@@ -1,0 +1,12 @@
+#!/bin/sh
+
+model=$(tr -d '\000' < /proc/device-tree/model)
+printf 'Board: %s\nAlpine: %s\nKernel: %s (%s)\n' "$model" "$(cat /etc/alpine-release)" "$(uname -r)" "$(uname -m)"
+awk '$2 == "/" { print "Root: " $3 }' /proc/mounts
+flash=/proc/device-tree/soc@30000000/flash-controller@1200000/status
+if [ -r "$flash" ]; then
+    printf 'Internal flash: %s\n' "$(tr -d '\000' < "$flash")"
+fi
+if [ -c /dev/ttyGS0 ]; then
+    printf 'USB serial: /dev/ttyGS0\n'
+fi

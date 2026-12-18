@@ -1,0 +1,78 @@
+#!/bin/sh
+
+set -eu
+
+power_status() {
+    for supply in /sys/class/power_supply/*; do
+        [ -r "$supply/uevent" ] || continue
+        printf '\n%s\n' "${supply##*/}"
+        grep -E '^POWER_SUPPLY_(TYPE|STATUS|CAPACITY|ONLINE|VOLTAGE_NOW|CURRENT_NOW|TEMP|CYCLE_COUNT|INPUT_CURRENT_LIMIT)=' "$supply/uevent" || :
+    done
+}
+
+devices() {
+    for device do
+        [ -e "$device" ] && printf '  %s\n' "$device"
+    done
+    return 0
+}
+
+case ${1:-status} in
+    status)
+        n94-info
+        printf '\nDisplay\n'
+        devices /dev/fb* /dev/dri/card* /dev/dri/renderD*
+        for mode in /sys/class/graphics/fb*/virtual_size; do
+            [ ! -r "$mode" ] || printf '  framebuffer: %s\n' "$(cat "$mode")"
+        done
+        printf '\nInput\n'
+        for device in /sys/class/input/event*; do
+            [ ! -r "$device/device/name" ] || printf '  /dev/input/%s %s\n' "${device##*/}" "$(cat "$device/device/name")"
+        done
+        printf '\nWireless\n'
+        iw dev || :
+        devices /sys/class/bluetooth/hci*
+        printf '\nAudio and camera\n'
+        devices /dev/snd/control* /dev/video*
+        printf '\nPower\n'
+        power_status
+        ;;
+    power) power_status ;;
+    touch-start)
+        if [ ! -c /dev/hx-touch ]; then
+            echo 'The N94 touchscreen control device is unavailable.' >&2
+            exit 1
+        fi
+        if [ ! -s /lib/firmware/N94.mtprops ] || [ ! -s /lib/firmware/N94.cal.bin ]; then
+            echo 'N94.mtprops and this phone’s N94.cal.bin are required.' >&2
+            exit 1
+        fi
+        exec z2-boot -Y -E 0x10001800 -b 9f0b0b02 \
+            -c /lib/firmware/N94.cal.bin /lib/firmware/N94.mtprops
+        ;;
+    touch)
+        if [ "$#" -eq 2 ]; then
+            exec evtest "$2"
+        fi
+        exec evtest
+        ;;
+    display)
+        # This is the exact pixel layout of the N94 simple framebuffer.
+        fb=/sys/class/graphics/fb0
+        if [ ! -c /dev/fb0 ] || [ ! -r "$fb/stride" ] ||
+           [ "$(cat "$fb/virtual_size")" != '640,960' ] ||
+           [ "$(cat "$fb/bits_per_pixel")" != 32 ] || [ "$(cat "$fb/stride")" != 2560 ]; then
+            echo 'N94 framebuffer layout is unavailable.' >&2
+            exit 1
+        fi
+        exec dd if=/usr/share/n94/color-bars.xrgb of=/dev/fb0 bs=2560 count=960
+        ;;
+    wifi-scan)
+        [ "$#" -eq 2 ] || { echo 'Usage: n94-hw wifi-scan INTERFACE' >&2; exit 2; }
+        ip link set dev "$2" up
+        exec iw dev "$2" scan
+        ;;
+    audio) exec aplay -l ;;
+    camera) exec v4l2-ctl --list-devices ;;
+    *) echo 'Usage: n94-hw [status|power|touch-start|touch [DEVICE]|display|wifi-scan INTERFACE|audio|camera]' >&2; exit 2 ;;
+esac

@@ -1,0 +1,83 @@
+#!/bin/sh
+
+export PATH=/sbin:/bin:/usr/sbin:/usr/bin
+if command -v nano >/dev/null 2>&1; then
+    export EDITOR=nano VISUAL=nano
+fi
+
+halt_init() {
+    echo "N94 Alpine: $*" >&2
+    while :; do sleep 60; done
+}
+
+mount -t devtmpfs devtmpfs /dev || halt_init 'could not mount devtmpfs'
+mount -t proc proc /proc || halt_init 'could not mount proc'
+mount -t sysfs sysfs /sys || halt_init 'could not mount sysfs'
+mount -t tmpfs -o mode=0755 tmpfs /run || halt_init 'could not mount /run'
+
+dt=/proc/device-tree
+apple=false
+if tr '\000' '\n' < "$dt/compatible" | grep -Fxq apple,n94ap; then
+    apple=true
+    flash="$dt/soc@30000000/flash-controller@1200000"
+    if [ ! -r "$flash/status" ] || [ "$(tr -d '\000' < "$flash/status")" != disabled ]; then
+        halt_init 'internal flash is enabled or the supplied N94 device tree is missing'
+    fi
+elif ! tr '\000' '\n' < "$dt/compatible" | grep -Fxq linux,dummy-virt; then
+    halt_init 'expected the iPhone 4S N94 or the QEMU virt test board'
+fi
+
+hostname n94-alpine
+cat > /etc/inittab <<'EOF'
+::askfirst:-/bin/sh
+::ctrlaltdel:/sbin/reboot
+EOF
+
+enable_usb_console() (
+    mount -t configfs configfs /sys/kernel/config || exit 1
+    for delay in 1 2 3 4 5 6 7 8 9 10; do
+        set -- /sys/class/udc/*
+        [ -e "$1" ] && break
+        sleep 1
+    done
+    [ -e "$1" ] || exit 1
+    udc=${1##*/}
+
+    mkdir /sys/kernel/config/usb_gadget/n94_console || exit 1
+    cd /sys/kernel/config/usb_gadget/n94_console || exit 1
+    printf '0x0525\n' > idVendor &&
+        printf '0xa4a7\n' > idProduct &&
+        mkdir -p strings/0x409 configs/c.1 functions/acm.console &&
+        printf 'N94 Alpine Console\n' > strings/0x409/product &&
+        ln -s functions/acm.console configs/c.1/acm.console &&
+        printf '%s\n' "$udc" > UDC
+)
+
+if $apple; then
+    if [ -x /usr/bin/n94-hw ]; then
+        for driver in apple-z2 brcmfmac; do
+            modprobe "$driver" || echo "N94 Alpine: could not load $driver" >&2
+        done
+    fi
+    if [ -c /dev/tty1 ]; then
+        echo 'tty1::askfirst:-/bin/sh' >> /etc/inittab
+    fi
+    case " $(cat /proc/cmdline) " in
+        *' n94.usb_serial=0 '*) echo 'N94 Alpine: USB console disabled by boot argument' ;;
+        *)
+            if enable_usb_console; then
+                echo 'ttyGS0::askfirst:-/bin/sh' >> /etc/inittab
+                echo 'N94 Alpine: USB CDC ACM console ready'
+            else
+                echo 'N94 Alpine: no USB console, use the kernel console' >&2
+            fi
+            ;;
+    esac
+fi
+
+printf '\nN94 Alpine RAM system | %s | kernel %s\n' "$(cat /etc/alpine-release)" "$(uname -r)"
+printf 'Run n94-info for board, kernel and storage status.\n\n'
+if [ -x /usr/bin/n94-hw ]; then
+    printf 'Run n94-hw for peripherals.\n\n'
+fi
+exec /sbin/init

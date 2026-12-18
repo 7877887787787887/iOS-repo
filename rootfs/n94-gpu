@@ -1,0 +1,36 @@
+#!/bin/sh
+
+set -eu
+
+mesa=/opt/n94-sgx
+if [ ! -x "$mesa/gltri" ] || [ ! -x "$mesa/sgxinfo" ]; then
+    echo 'The SGX Mesa tools are missing from this userspace archive.' >&2
+    exit 1
+fi
+
+case "${1:-info}" in
+    info) exec "$mesa/sgxinfo" ;;
+    software)
+        export LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=softpipe
+        renderer='softpipe'
+        ;;
+    render)
+        export SGX_PACK=/lib/firmware/apple/n94-sgx
+        if [ ! -s /lib/firmware/apple/sgx543.fw ] || [ ! -r "$SGX_PACK/pack.txt" ]; then
+            echo 'Supply the N94 SGX543 microkernel and 3D event program in the private build.' >&2
+            exit 1
+        fi
+        "$mesa/sgxinfo"
+        unset LIBGL_ALWAYS_SOFTWARE GALLIUM_DRIVER
+        renderer='[Ss][Gg][Xx]543'
+        ;;
+    *) echo 'Usage: n94-gpu [info|render|software]' >&2; exit 2 ;;
+esac
+
+export LD_LIBRARY_PATH="$mesa/lib" LIBGL_DRIVERS_PATH="$mesa/lib/dri"
+output=$(timeout 25 "$mesa/gltri") || { printf '%s\n' "$output"; exit 1; }
+printf '%s\n' "$output"
+if ! printf '%s\n' "$output" | grep -Eq "^GL_RENDERER .*${renderer}"; then
+    echo 'The renderer did not match the selected test.' >&2
+    exit 1
+fi
