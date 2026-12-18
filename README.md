@@ -8,6 +8,8 @@ The [preview release](https://github.com/7877887787787887/iOS-repo/releases/tag/
 
 The ARMv7 userspace boots in QEMU. The latest bundle passed an interactive nano save, 11 Mesa Softpipe pixel checks, and tests of a virtual framebuffer, sound card, tablet, and Ethernet adapter. See [TESTING.md](TESTING.md) for the coverage and [PERIPHERALS.md](PERIPHERALS.md) for the firmware inputs. A native test on the N94 is pending a working RAM loader.
 
+The [launcher preview](https://github.com/7877887787787887/iOS-repo/releases/tag/iphone4s-n94-alpine-v0.2.0-preview) adds a Windows QEMU launcher and an N94 FIT export. See [LAUNCHER.md](LAUNCHER.md) for both entry points.
+
 | File | Purpose |
 | --- | --- |
 | `zImage-n94` | ARM Linux kernel from Orchard v0.4.5 |
