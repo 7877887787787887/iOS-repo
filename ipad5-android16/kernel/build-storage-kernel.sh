@@ -100,5 +100,9 @@ if [[ ${1:-} == --full ]]; then
     sha256sum j72t-internal-nvme-overlay.tar.gz >> SHA256SUMS
     sha256sum --check --strict SHA256SUMS
     python3 "$scripts/vendor_modules.py" "$modules" "$stage/vendor-modules" --audio --wireless --coprocessors
+    if $android; then
+        python3 -B "$here/check-module-versions.py" "$out" "$stage/early" "$stage/vendor-modules" \
+            > "$stage/module-versions.json"
+    fi
     echo "Staged separate kernel candidate and matching modules in $stage"
 fi

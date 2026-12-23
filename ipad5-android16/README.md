@@ -52,6 +52,8 @@ bash "$project/kernel/build-storage-kernel.sh" --android --full
 
 The full build prints a unique staging directory under `$J72T_WORK/j72t-storage-*`. Use that exact directory below. Review `android-kconfig.json` for differences from the Android 6.12 reference. A successful device configuration check does not certify Android compatibility.
 
+The full Android kernel stage checks the imported symbol versions of the NVMe and vendor modules against that build's `Module.symvers` and records counts in `module-versions.json`. This requires the 16 KiB ARM64 configuration with basic module versioning. Run `python3 -B "$project/kernel/test-module-versions.py"` with Clang on the host to exercise the checker on synthetic ARM64 objects. A match still requires a real module load test.
+
 The included kernel patches adapt code from [Android Common Kernel](https://android.googlesource.com/kernel/common/+/2b61eb911346e930d0453e4b405b52f6c17df1f1/) and the [J72t ADBE patch](https://github.com/7877887787787887/ipad5-android/blob/dcd07c1514b9c906756353cdb07f202fe5badfde/android-stage/adbe-argb-primary.patch). Retain the upstream copyright and license notices. Patch regeneration is separate from building.
 
 ## Build and inspect Android
