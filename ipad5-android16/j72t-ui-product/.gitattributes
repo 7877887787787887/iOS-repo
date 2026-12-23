@@ -1,0 +1,7 @@
+scripts/*.sh text eol=lf
+validation/j72s-memory.sh text eol=lf
+ram-stage/init text eol=lf
+*.patch text eol=lf
+android-stage/vulkan-prebuilt.bp.in text eol=lf
+**/sepolicy/*.te text eol=lf
+**/sepolicy/*_contexts text eol=lf

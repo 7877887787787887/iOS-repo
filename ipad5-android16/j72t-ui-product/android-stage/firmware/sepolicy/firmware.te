@@ -1,0 +1,4 @@
+# Direct requests from the Apple and Broadcom drivers run with kernel credentials.
+type vendor_j72t_firmware_file, file_type, vendor_file_type;
+allow kernel vendor_j72t_firmware_file:dir search;
+allow kernel vendor_j72t_firmware_file:file { getattr open read };

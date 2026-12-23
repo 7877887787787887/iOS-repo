@@ -1,0 +1,20 @@
+diff --git a/dumb_driver.c b/dumb_driver.c
+--- a/dumb_driver.c
++++ b/dumb_driver.c
+@@ -84,6 +84,16 @@ static void adbe_resolve_format(struct driver *drv, uint32_t format, uint64_t use
+ 	if (format == DRM_FORMAT_FLEX_IMPLEMENTATION_DEFINED &&
+ 	    !(use_flags & (BO_USE_CAMERA_READ | BO_USE_CAMERA_WRITE)) && (use_flags & BO_USE_SCANOUT))
+ 		*out_format = DRM_FORMAT_XRGB8888;
++
++	/* Android's compositor usage requests scanout and texture access together.
++	 * ADBE uses client composition. Keep RGBA/RGBX app layers as textures
++	 * in their requested byte order and scan out the separate BGRA target.
++	 * Never relax a scanout-only request or any unrelated usage restriction.
++	 */
++	if ((format == DRM_FORMAT_ABGR8888 || format == DRM_FORMAT_XBGR8888) &&
++	    (use_flags & BO_USE_SCANOUT) && (use_flags & BO_USE_TEXTURE) &&
++	    !(use_flags & ~(BO_USE_RENDER_MASK | BO_USE_SCANOUT)))
++		*out_use_flags &= ~BO_USE_SCANOUT;
+ }
+ 
+ const struct backend backend_adbe = {

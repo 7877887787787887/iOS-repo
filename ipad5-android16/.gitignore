@@ -1,0 +1,12 @@
+android-probes/
+android-objects-v2.json
+__pycache__/
+.cache/
+vendor-inputs/
+vendor-vulkan/
+*.img
+*.dtb
+*.ko
+*.bin
+*.so
+*.log

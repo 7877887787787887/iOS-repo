@@ -1,0 +1,2175 @@
+--- /dev/null
++++ b/net/netfilter/xt_quota2.c
+@@ -0,0 +1,398 @@
++/*
++ * xt_quota2 - enhanced xt_quota that can count upwards and in packets
++ * as a minimal accounting match.
++ * by Jan Engelhardt <jengelh@medozas.de>, 2008
++ *
++ * Originally based on xt_quota.c:
++ * 	netfilter module to enforce network quotas
++ * 	Sam Johnston <samj@samj.net>
++ *
++ *	This program is free software; you can redistribute it and/or modify
++ *	it under the terms of the GNU General Public License; either
++ *	version 2 of the License, as published by the Free Software Foundation.
++ */
++#include <linux/list.h>
++#include <linux/module.h>
++#include <linux/proc_fs.h>
++#include <linux/skbuff.h>
++#include <linux/spinlock.h>
++#include <asm/atomic.h>
++#include <net/netlink.h>
++
++#include <linux/netfilter/x_tables.h>
++#include <linux/netfilter/xt_quota2.h>
++
++#ifdef CONFIG_NETFILTER_XT_MATCH_QUOTA2_LOG
++/* For compatibility, these definitions are copied from the
++ * deprecated header file <linux/netfilter_ipv4/ipt_ULOG.h> */
++#define ULOG_MAC_LEN	80
++#define ULOG_PREFIX_LEN	32
++
++/* Format of the ULOG packets passed through netlink */
++typedef struct ulog_packet_msg {
++	unsigned long mark;
++	long timestamp_sec;
++	long timestamp_usec;
++	unsigned int hook;
++	char indev_name[IFNAMSIZ];
++	char outdev_name[IFNAMSIZ];
++	size_t data_len;
++	char prefix[ULOG_PREFIX_LEN];
++	unsigned char mac_len;
++	unsigned char mac[ULOG_MAC_LEN];
++	unsigned char payload[0];
++} ulog_packet_msg_t;
++#endif
++
++/**
++ * @lock:	lock to protect quota writers from each other
++ */
++struct xt_quota_counter {
++	u_int64_t quota;
++	spinlock_t lock;
++	struct list_head list;
++	atomic_t ref;
++	char name[sizeof(((struct xt_quota_mtinfo2 *)NULL)->name)];
++	struct proc_dir_entry *procfs_entry;
++};
++
++#ifdef CONFIG_NETFILTER_XT_MATCH_QUOTA2_LOG
++/* Harald's favorite number +1 :D From ipt_ULOG.C */
++static int qlog_nl_event = 112;
++module_param_named(event_num, qlog_nl_event, uint, S_IRUGO | S_IWUSR);
++MODULE_PARM_DESC(event_num,
++		 "Event number for NETLINK_NFLOG message. 0 disables log."
++		 "111 is what ipt_ULOG uses.");
++static struct sock *nflognl;
++#endif
++
++static LIST_HEAD(counter_list);
++static DEFINE_SPINLOCK(counter_list_lock);
++
++static struct proc_dir_entry *proc_xt_quota;
++static unsigned int quota_list_perms = S_IRUGO | S_IWUSR;
++static kuid_t quota_list_uid = KUIDT_INIT(0);
++static kgid_t quota_list_gid = KGIDT_INIT(0);
++module_param_named(perms, quota_list_perms, uint, S_IRUGO | S_IWUSR);
++
++#ifdef CONFIG_NETFILTER_XT_MATCH_QUOTA2_LOG
++static void quota2_log(unsigned int hooknum,
++		       const struct sk_buff *skb,
++		       const struct net_device *in,
++		       const struct net_device *out,
++		       const char *prefix)
++{
++	ulog_packet_msg_t *pm;
++	struct sk_buff *log_skb;
++	size_t size;
++	struct nlmsghdr *nlh;
++
++	if (!qlog_nl_event)
++		return;
++
++	size = NLMSG_SPACE(sizeof(*pm));
++	size = max(size, (size_t)NLMSG_GOODSIZE);
++	log_skb = alloc_skb(size, GFP_ATOMIC);
++	if (!log_skb) {
++		pr_err("xt_quota2: cannot alloc skb for logging\n");
++		return;
++	}
++
++	nlh = nlmsg_put(log_skb, /*pid*/0, /*seq*/0, qlog_nl_event,
++			sizeof(*pm), 0);
++	if (!nlh) {
++		pr_err("xt_quota2: nlmsg_put failed\n");
++		kfree_skb(log_skb);
++		return;
++	}
++	pm = nlmsg_data(nlh);
++	memset(pm, 0, sizeof(*pm));
++	if (skb->tstamp == 0)
++		__net_timestamp((struct sk_buff *)skb);
++	pm->hook = hooknum;
++	if (prefix != NULL)
++		strscpy(pm->prefix, prefix, sizeof(pm->prefix));
++	if (in)
++		strscpy(pm->indev_name, in->name, sizeof(pm->indev_name));
++	if (out)
++		strscpy(pm->outdev_name, out->name, sizeof(pm->outdev_name));
++
++	NETLINK_CB(log_skb).dst_group = 1;
++	pr_debug("throwing 1 packets to netlink group 1\n");
++	netlink_broadcast(nflognl, log_skb, 0, 1, GFP_ATOMIC);
++}
++#else
++static void quota2_log(unsigned int hooknum,
++		       const struct sk_buff *skb,
++		       const struct net_device *in,
++		       const struct net_device *out,
++		       const char *prefix)
++{
++}
++#endif  /* if+else CONFIG_NETFILTER_XT_MATCH_QUOTA2_LOG */
++
++static ssize_t quota_proc_read(struct file *file, char __user *buf,
++			   size_t size, loff_t *ppos)
++{
++	struct xt_quota_counter *e = pde_data(file_inode(file));
++	char tmp[24];
++	size_t tmp_size;
++
++	spin_lock_bh(&e->lock);
++	tmp_size = scnprintf(tmp, sizeof(tmp), "%llu\n", e->quota);
++	spin_unlock_bh(&e->lock);
++	return simple_read_from_buffer(buf, size, ppos, tmp, tmp_size);
++}
++
++static ssize_t quota_proc_write(struct file *file, const char __user *input,
++                            size_t size, loff_t *ppos)
++{
++	struct xt_quota_counter *e = pde_data(file_inode(file));
++	char buf[sizeof("18446744073709551616")];
++
++	if (size > sizeof(buf))
++		size = sizeof(buf);
++	if (copy_from_user(buf, input, size) != 0)
++		return -EFAULT;
++	buf[sizeof(buf)-1] = '\0';
++	if (size < sizeof(buf))
++		buf[size] = '\0';
++
++	spin_lock_bh(&e->lock);
++	e->quota = simple_strtoull(buf, NULL, 0);
++	spin_unlock_bh(&e->lock);
++	return size;
++}
++
++static const struct proc_ops q2_counter_fops = {
++	.proc_read	= quota_proc_read,
++	.proc_write	= quota_proc_write,
++	.proc_lseek	= default_llseek,
++};
++
++static struct xt_quota_counter *
++q2_new_counter(const struct xt_quota_mtinfo2 *q, bool anon)
++{
++	struct xt_quota_counter *e;
++	unsigned int size;
++
++	/* Do not need all the procfs things for anonymous counters. */
++	size = anon ? offsetof(typeof(*e), list) : sizeof(*e);
++	e = kmalloc(size, GFP_KERNEL);
++	if (e == NULL)
++		return NULL;
++
++	e->quota = q->quota;
++	spin_lock_init(&e->lock);
++	if (!anon) {
++		INIT_LIST_HEAD(&e->list);
++		atomic_set(&e->ref, 1);
++		strscpy(e->name, q->name, sizeof(e->name));
++	}
++	return e;
++}
++
++/**
++ * q2_get_counter - get ref to counter or create new
++ * @name:	name of counter
++ */
++static struct xt_quota_counter *
++q2_get_counter(const struct xt_quota_mtinfo2 *q)
++{
++	struct proc_dir_entry *p;
++	struct xt_quota_counter *e = NULL;
++	struct xt_quota_counter *new_e;
++
++	if (*q->name == '\0')
++		return q2_new_counter(q, true);
++
++	/* No need to hold a lock while getting a new counter */
++	new_e = q2_new_counter(q, false);
++	if (new_e == NULL)
++		return NULL;
++
++	spin_lock_bh(&counter_list_lock);
++	list_for_each_entry(e, &counter_list, list)
++		if (strcmp(e->name, q->name) == 0) {
++			atomic_inc(&e->ref);
++			spin_unlock_bh(&counter_list_lock);
++			kfree(new_e);
++			pr_debug("xt_quota2: old counter name=%s", e->name);
++			return e;
++		}
++	e = new_e;
++	pr_debug("xt_quota2: new_counter name=%s", e->name);
++	list_add_tail(&e->list, &counter_list);
++	/* The entry having a refcount of 1 is not directly destructible.
++	 * This func has not yet returned the new entry, thus iptables
++	 * has not references for destroying this entry.
++	 * For another rule to try to destroy it, it would 1st need for this
++	 * func* to be re-invoked, acquire a new ref for the same named quota.
++	 * Nobody will access the e->procfs_entry either.
++	 * So release the lock. */
++	spin_unlock_bh(&counter_list_lock);
++
++	/* create_proc_entry() is not spin_lock happy */
++	p = e->procfs_entry = proc_create_data(e->name, quota_list_perms,
++	                      proc_xt_quota, &q2_counter_fops, e);
++
++	if (IS_ERR_OR_NULL(p)) {
++		spin_lock_bh(&counter_list_lock);
++		if (atomic_dec_and_test(&e->ref)) {
++			list_del(&e->list);
++			kfree(e);
++		} else {
++			e->procfs_entry = NULL;
++		}
++		spin_unlock_bh(&counter_list_lock);
++		return NULL;
++	}
++	proc_set_user(p, quota_list_uid, quota_list_gid);
++	return e;
++}
++
++static int quota_mt2_check(const struct xt_mtchk_param *par)
++{
++	struct xt_quota_mtinfo2 *q = par->matchinfo;
++
++	pr_debug("xt_quota2: check() flags=0x%04x", q->flags);
++
++	if (q->flags & ~XT_QUOTA_MASK)
++		return -EINVAL;
++
++	q->name[sizeof(q->name)-1] = '\0';
++	if (*q->name == '.' || strchr(q->name, '/') != NULL) {
++		printk(KERN_ERR "xt_quota.3: illegal name\n");
++		return -EINVAL;
++	}
++
++	q->master = q2_get_counter(q);
++	if (q->master == NULL) {
++		printk(KERN_ERR "xt_quota.3: memory alloc failure\n");
++		return -ENOMEM;
++	}
++
++	return 0;
++}
++
++static void quota_mt2_destroy(const struct xt_mtdtor_param *par)
++{
++	struct xt_quota_mtinfo2 *q = par->matchinfo;
++	struct xt_quota_counter *e = q->master;
++
++	if (*q->name == '\0') {
++		kfree(e);
++		return;
++	}
++
++	spin_lock_bh(&counter_list_lock);
++	if (!atomic_dec_and_test(&e->ref)) {
++		spin_unlock_bh(&counter_list_lock);
++		return;
++	}
++
++	list_del(&e->list);
++	spin_unlock_bh(&counter_list_lock);
++	remove_proc_entry(e->name, proc_xt_quota);
++	kfree(e);
++}
++
++static bool
++quota_mt2(const struct sk_buff *skb, struct xt_action_param *par)
++{
++	struct xt_quota_mtinfo2 *q = (void *)par->matchinfo;
++	struct xt_quota_counter *e = q->master;
++	int charge = (q->flags & XT_QUOTA_PACKET) ? 1 : skb->len;
++	bool no_change = q->flags & XT_QUOTA_NO_CHANGE;
++	bool ret = q->flags & XT_QUOTA_INVERT;
++
++	spin_lock_bh(&e->lock);
++	if (q->flags & XT_QUOTA_GROW) {
++		/*
++		 * While no_change is pointless in "grow" mode, we will
++		 * implement it here simply to have a consistent behavior.
++		 */
++		if (!no_change)
++			e->quota += charge;
++		ret = true; /* note: does not respect inversion (bug??) */
++	} else {
++		if (e->quota > charge) {
++			if (!no_change)
++				e->quota -= charge;
++			ret = !ret;
++		} else if (e->quota) {
++			/* We are transitioning, log that fact. */
++			quota2_log(xt_hooknum(par),
++				   skb,
++				   xt_in(par),
++				   xt_out(par),
++				   q->name);
++			/* we do not allow even small packets from now on */
++			e->quota = 0;
++		}
++	}
++	spin_unlock_bh(&e->lock);
++	return ret;
++}
++
++static struct xt_match quota_mt2_reg[] __read_mostly = {
++	{
++		.name       = "quota2",
++		.revision   = 3,
++		.family     = NFPROTO_IPV4,
++		.checkentry = quota_mt2_check,
++		.match      = quota_mt2,
++		.destroy    = quota_mt2_destroy,
++		.matchsize  = sizeof(struct xt_quota_mtinfo2),
++		.usersize   = offsetof(struct xt_quota_mtinfo2, master),
++		.me         = THIS_MODULE,
++	},
++	{
++		.name       = "quota2",
++		.revision   = 3,
++		.family     = NFPROTO_IPV6,
++		.checkentry = quota_mt2_check,
++		.match      = quota_mt2,
++		.destroy    = quota_mt2_destroy,
++		.matchsize  = sizeof(struct xt_quota_mtinfo2),
++		.usersize   = offsetof(struct xt_quota_mtinfo2, master),
++		.me         = THIS_MODULE,
++	},
++};
++
++static int __init quota_mt2_init(void)
++{
++	int ret;
++	pr_debug("xt_quota2: init()");
++
++#ifdef CONFIG_NETFILTER_XT_MATCH_QUOTA2_LOG
++	nflognl = netlink_kernel_create(&init_net, NETLINK_NFLOG, NULL);
++	if (!nflognl)
++		return -ENOMEM;
++#endif
++
++	proc_xt_quota = proc_mkdir("xt_quota", init_net.proc_net);
++	if (proc_xt_quota == NULL)
++		return -EACCES;
++
++	ret = xt_register_matches(quota_mt2_reg, ARRAY_SIZE(quota_mt2_reg));
++	if (ret < 0)
++		remove_proc_entry("xt_quota", init_net.proc_net);
++	pr_debug("xt_quota2: init() %d", ret);
++	return ret;
++}
++
++static void __exit quota_mt2_exit(void)
++{
++	xt_unregister_matches(quota_mt2_reg, ARRAY_SIZE(quota_mt2_reg));
++	remove_proc_entry("xt_quota", init_net.proc_net);
++}
++
++module_init(quota_mt2_init);
++module_exit(quota_mt2_exit);
++MODULE_DESCRIPTION("Xtables: countdown quota match; up counter");
++MODULE_AUTHOR("Sam Johnston <samj@samj.net>");
++MODULE_AUTHOR("Jan Engelhardt <jengelh@medozas.de>");
++MODULE_LICENSE("GPL");
++MODULE_ALIAS("ipt_quota2");
++MODULE_ALIAS("ip6t_quota2");
+--- /dev/null
++++ b/include/linux/netfilter/xt_quota2.h
+@@ -0,0 +1,26 @@
++#ifndef _XT_QUOTA_H
++#define _XT_QUOTA_H
++#include <linux/types.h>
++
++enum xt_quota_flags {
++	XT_QUOTA_INVERT    = 1 << 0,
++	XT_QUOTA_GROW      = 1 << 1,
++	XT_QUOTA_PACKET    = 1 << 2,
++	XT_QUOTA_NO_CHANGE = 1 << 3,
++	XT_QUOTA_MASK      = 0x0F,
++};
++
++struct xt_quota_counter;
++
++struct xt_quota_mtinfo2 {
++	char name[15];
++	u_int8_t flags;
++
++	/* Comparison-invariant */
++	aligned_u64 quota;
++
++	/* Used internally by the kernel */
++	struct xt_quota_counter *master __attribute__((aligned(8)));
++};
++
++#endif /* _XT_QUOTA_H */
+--- a/net/netfilter/xt_IDLETIMER.c
++++ b/net/netfilter/xt_IDLETIMER.c
+@@ -28,6 +28,11 @@
+ #include <linux/kobject.h>
+ #include <linux/workqueue.h>
+ #include <linux/sysfs.h>
++#include <linux/suspend.h>
++#include <net/sock.h>
++#include <net/inet_sock.h>
++
++#define NLMSG_MAX_SIZE 64
+ 
+ struct idletimer_tg {
+ 	struct list_head entry;
+@@ -38,14 +43,111 @@
+ 	struct kobject *kobj;
+ 	struct device_attribute attr;
+ 
++	struct timespec64 delayed_timer_trigger;
++	struct timespec64 last_modified_timer;
++	struct timespec64 last_suspend_time;
++	struct notifier_block pm_nb;
++
++	int timeout;
+ 	unsigned int refcnt;
+ 	u8 timer_type;
++
++	bool work_pending;
++	bool send_nl_msg;
++	bool active;
++	uid_t uid;
++	bool suspend_time_valid;
+ };
+ 
+ static LIST_HEAD(idletimer_tg_list);
+ static DEFINE_MUTEX(list_mutex);
++static DEFINE_SPINLOCK(timestamp_lock);
+ 
+ static struct kobject *idletimer_tg_kobj;
++
++static bool check_for_delayed_trigger(struct idletimer_tg *timer,
++				      struct timespec64 *ts)
++{
++	bool state;
++	struct timespec64 temp;
++	spin_lock_bh(&timestamp_lock);
++	timer->work_pending = false;
++	if ((ts->tv_sec - timer->last_modified_timer.tv_sec) > timer->timeout ||
++	    timer->delayed_timer_trigger.tv_sec != 0) {
++		state = false;
++		temp.tv_sec = timer->timeout;
++		temp.tv_nsec = 0;
++		if (timer->delayed_timer_trigger.tv_sec != 0) {
++			temp = timespec64_add(timer->delayed_timer_trigger,
++					      temp);
++			ts->tv_sec = temp.tv_sec;
++			ts->tv_nsec = temp.tv_nsec;
++			timer->delayed_timer_trigger.tv_sec = 0;
++			timer->work_pending = true;
++			schedule_work(&timer->work);
++		} else {
++			temp = timespec64_add(timer->last_modified_timer, temp);
++			ts->tv_sec = temp.tv_sec;
++			ts->tv_nsec = temp.tv_nsec;
++		}
++	} else {
++		state = timer->active;
++	}
++	spin_unlock_bh(&timestamp_lock);
++	return state;
++}
++
++static void notify_netlink_uevent(const char *iface, struct idletimer_tg *timer)
++{
++	char iface_msg[NLMSG_MAX_SIZE];
++	char state_msg[NLMSG_MAX_SIZE];
++	char timestamp_msg[NLMSG_MAX_SIZE];
++	char uid_msg[NLMSG_MAX_SIZE];
++	char *envp[] = { iface_msg, state_msg, timestamp_msg, uid_msg, NULL };
++	int res;
++	struct timespec64 ts;
++	u64 time_ns;
++	bool state;
++
++	res = snprintf(iface_msg, NLMSG_MAX_SIZE, "INTERFACE=%s",
++		       iface);
++	if (NLMSG_MAX_SIZE <= res) {
++		pr_err("message too long (%d)\n", res);
++		return;
++	}
++
++	ts = ktime_to_timespec64(ktime_get_boottime());
++	state = check_for_delayed_trigger(timer, &ts);
++	res = snprintf(state_msg, NLMSG_MAX_SIZE, "STATE=%s",
++		       state ? "active" : "inactive");
++
++	if (NLMSG_MAX_SIZE <= res) {
++		pr_err("message too long (%d)\n", res);
++		return;
++	}
++
++	if (state) {
++		res = snprintf(uid_msg, NLMSG_MAX_SIZE, "UID=%u", timer->uid);
++		if (NLMSG_MAX_SIZE <= res)
++			pr_err("message too long (%d)\n", res);
++	} else {
++		res = snprintf(uid_msg, NLMSG_MAX_SIZE, "UID=");
++		if (NLMSG_MAX_SIZE <= res)
++			pr_err("message too long (%d)\n", res);
++	}
++
++	time_ns = timespec64_to_ns(&ts);
++	res = snprintf(timestamp_msg, NLMSG_MAX_SIZE, "TIME_NS=%llu", time_ns);
++	if (NLMSG_MAX_SIZE <= res) {
++		timestamp_msg[0] = '\0';
++		pr_err("message too long (%d)\n", res);
++	}
++
++	pr_debug("putting nlmsg: <%s> <%s> <%s> <%s>\n", iface_msg, state_msg,
++		 timestamp_msg, uid_msg);
++	kobject_uevent_env(idletimer_tg_kobj, KOBJ_CHANGE, envp);
++	return;
++}
+ 
+ static
+ struct idletimer_tg *__idletimer_tg_find_by_label(const char *label)
+@@ -67,6 +169,7 @@
+ 	unsigned long expires = 0;
+ 	struct timespec64 ktimespec = {};
+ 	long time_diff = 0;
++	unsigned long now = jiffies;
+ 
+ 	mutex_lock(&list_mutex);
+ 
+@@ -78,14 +181,18 @@
+ 			time_diff = ktimespec.tv_sec;
+ 		} else {
+ 			expires = timer->timer.expires;
+-			time_diff = jiffies_to_msecs(expires - jiffies) / 1000;
++			time_diff = jiffies_to_msecs(expires - now) / 1000;
+ 		}
+ 	}
+ 
+ 	mutex_unlock(&list_mutex);
+ 
+-	if (time_after(expires, jiffies) || ktimespec.tv_sec > 0)
++	if (time_after(expires, now) || ktimespec.tv_sec > 0)
+ 		return sysfs_emit(buf, "%ld\n", time_diff);
++
++	if (timer->send_nl_msg)
++		return sysfs_emit(buf, "0 %d\n",
++				  jiffies_to_msecs(now - expires) / 1000);
+ 
+ 	return sysfs_emit(buf, "0\n");
+ }
+@@ -96,13 +203,71 @@
+ 						  work);
+ 
+ 	sysfs_notify(idletimer_tg_kobj, NULL, timer->attr.attr.name);
++
++	if (timer->send_nl_msg)
++		notify_netlink_uevent(timer->attr.attr.name, timer);
+ }
+ 
+ static void idletimer_tg_expired(struct timer_list *t)
+ {
+ 	struct idletimer_tg *timer = timer_container_of(timer, t, timer);
+ 
++	spin_lock_bh(&timestamp_lock);
++	timer->active = false;
++	timer->work_pending = true;
+ 	schedule_work(&timer->work);
++	spin_unlock_bh(&timestamp_lock);
++}
++
++static int idletimer_resume(struct notifier_block *notifier,
++			    unsigned long pm_event, void *unused)
++{
++	struct timespec64 ts;
++	unsigned long time_diff, now = jiffies;
++	struct idletimer_tg *timer = container_of(notifier,
++						  struct idletimer_tg, pm_nb);
++	if (!timer)
++		return NOTIFY_DONE;
++
++	switch (pm_event) {
++	case PM_SUSPEND_PREPARE:
++		timer->last_suspend_time =
++			ktime_to_timespec64(ktime_get_boottime());
++		timer->suspend_time_valid = true;
++		break;
++	case PM_POST_SUSPEND:
++		if (!timer->suspend_time_valid)
++			break;
++		timer->suspend_time_valid = false;
++
++		spin_lock_bh(&timestamp_lock);
++		if (!timer->active) {
++			spin_unlock_bh(&timestamp_lock);
++			break;
++		}
++		/* since jiffies are not updated when suspended now represents
++		 * the time it would have suspended */
++		if (time_after(timer->timer.expires, now)) {
++			ts = ktime_to_timespec64(ktime_get_boottime());
++			ts = timespec64_sub(ts, timer->last_suspend_time);
++			time_diff = timespec64_to_jiffies(&ts);
++			if (timer->timer.expires > (time_diff + now)) {
++				mod_timer_pending(&timer->timer,
++						  (timer->timer.expires - time_diff));
++			} else {
++				timer_delete(&timer->timer);
++				timer->timer.expires = 0;
++				timer->active = false;
++				timer->work_pending = true;
++				schedule_work(&timer->work);
++			}
++		}
++		spin_unlock_bh(&timestamp_lock);
++		break;
++	default:
++		break;
++	}
++	return NOTIFY_DONE;
+ }
+ 
+ static void idletimer_tg_alarmproc(struct alarm *alarm, ktime_t now)
+@@ -173,12 +338,29 @@
+ 	}
+ 
+ 	list_add(&info->timer->entry, &idletimer_tg_list);
++	pr_debug("timer type value is 0.\n");
++	info->timer->timer_type = 0;
++	info->timer->refcnt = 1;
++	info->timer->send_nl_msg = false;
++	info->timer->active = true;
++	info->timer->timeout = info->timeout;
++
++	info->timer->delayed_timer_trigger.tv_sec = 0;
++	info->timer->delayed_timer_trigger.tv_nsec = 0;
++	info->timer->work_pending = false;
++	info->timer->uid = 0;
++	info->timer->last_modified_timer =
++		ktime_to_timespec64(ktime_get_boottime());
++
++	info->timer->pm_nb.notifier_call = idletimer_resume;
++	ret = register_pm_notifier(&info->timer->pm_nb);
++	if (ret)
++		printk(KERN_WARNING "[%s] Failed to register pm notifier %d\n",
++		       __func__, ret);
++
++	INIT_WORK(&info->timer->work, idletimer_tg_work);
+ 
+ 	timer_setup(&info->timer->timer, idletimer_tg_expired, 0);
+-	info->timer->refcnt = 1;
+-
+-	INIT_WORK(&info->timer->work, idletimer_tg_work);
+-
+ 	mod_timer(&info->timer->timer,
+ 		  secs_to_jiffies(info->timeout) + jiffies);
+ 
+@@ -227,6 +409,23 @@
+ 	list_add(&info->timer->entry, &idletimer_tg_list);
+ 	info->timer->timer_type = info->timer_type;
+ 	info->timer->refcnt = 1;
++	info->timer->send_nl_msg = (info->send_nl_msg != 0);
++	info->timer->active = true;
++	info->timer->timeout = info->timeout;
++
++	info->timer->delayed_timer_trigger.tv_sec = 0;
++	info->timer->delayed_timer_trigger.tv_nsec = 0;
++	info->timer->work_pending = false;
++	info->timer->uid = 0;
++	info->timer->last_modified_timer =
++		ktime_to_timespec64(ktime_get_boottime());
++	info->timer->suspend_time_valid = false;
++
++	info->timer->pm_nb.notifier_call = idletimer_resume;
++	ret = register_pm_notifier(&info->timer->pm_nb);
++	if (ret)
++		printk(KERN_WARNING "[%s] Failed to register pm notifier %d\n",
++		       __func__, ret);
+ 
+ 	INIT_WORK(&info->timer->work, idletimer_tg_work);
+ 
+@@ -251,6 +450,44 @@
+ 	return ret;
+ }
+ 
++static void reset_timer(struct idletimer_tg * const info_timer,
++			const __u32 info_timeout,
++			struct sk_buff *skb)
++{
++	unsigned long now = jiffies;
++	bool timer_prev;
++
++	spin_lock_bh(&timestamp_lock);
++	timer_prev = info_timer->active;
++	info_timer->active = true;
++	/* timer_prev is used to guard overflow problem in time_before*/
++	if (!timer_prev || time_before(info_timer->timer.expires, now)) {
++		pr_debug("Starting Checkentry timer (Expired, Jiffies): %lu, %lu\n",
++			 info_timer->timer.expires, now);
++
++		/* Stores the uid resposible for waking up the radio */
++		if (skb && (skb->sk)) {
++			struct sock *full_sk = skb_to_full_sk(skb);
++
++			if (full_sk)
++				info_timer->uid = from_kuid_munged(current_user_ns(),
++								   sk_uid(full_sk));
++		}
++
++		/* checks if there is a pending inactive notification*/
++		if (info_timer->work_pending)
++			info_timer->delayed_timer_trigger = info_timer->last_modified_timer;
++		else {
++			info_timer->work_pending = true;
++			schedule_work(&info_timer->work);
++		}
++	}
++
++	info_timer->last_modified_timer = ktime_to_timespec64(ktime_get_boottime());
++	mod_timer(&info_timer->timer, secs_to_jiffies(info_timeout) + now);
++	spin_unlock_bh(&timestamp_lock);
++}
++
+ /*
+  * The actual xt_tables plugin.
+  */
+@@ -258,9 +495,18 @@
+ 					 const struct xt_action_param *par)
+ {
+ 	const struct idletimer_tg_info *info = par->targinfo;
+-
+-	mod_timer(&info->timer->timer,
+-		  secs_to_jiffies(info->timeout) + jiffies);
++	unsigned long now = jiffies;
++
++	info->timer->active = true;
++
++	if (time_before(info->timer->timer.expires, now)) {
++		schedule_work(&info->timer->work);
++		pr_debug("Starting timer %s (Expired, Jiffies): %lu, %lu\n",
++			 info->label, info->timer->timer.expires, now);
++	}
++
++	/* TODO: Avoid modifying timers on each packet */
++	reset_timer(info->timer, info->timeout, skb);
+ 
+ 	return XT_CONTINUE;
+ }
+@@ -272,12 +518,21 @@
+ 					 const struct xt_action_param *par)
+ {
+ 	const struct idletimer_tg_info_v1 *info = par->targinfo;
++	unsigned long now = jiffies;
+ 
+ 	if (info->timer->timer_type & XT_IDLETIMER_ALARM) {
+ 		idletimer_start_alarm_sec(info->timer, info->timeout);
+ 	} else {
+-		mod_timer(&info->timer->timer,
+-				secs_to_jiffies(info->timeout) + jiffies);
++		info->timer->active = true;
++
++		if (time_before(info->timer->timer.expires, now)) {
++			schedule_work(&info->timer->work);
++			pr_debug("Starting timer %s (Expired, Jiffies): %lu, %lu\n",
++				 info->label, info->timer->timer.expires, now);
++		}
++
++		/* TODO: Avoid modifying timers on each packet */
++		reset_timer(info->timer, info->timeout, skb);
+ 	}
+ 
+ 	return XT_CONTINUE;
+@@ -322,8 +577,7 @@
+ 		}
+ 
+ 		info->timer->refcnt++;
+-		mod_timer(&info->timer->timer,
+-			  secs_to_jiffies(info->timeout) + jiffies);
++		reset_timer(info->timer, info->timeout, NULL);
+ 	} else {
+ 		ret = idletimer_tg_create(info);
+ 		if (ret < 0) {
+@@ -341,15 +595,17 @@
+ 	struct idletimer_tg_info_v1 *info = par->targinfo;
+ 	int ret;
+ 
+-	if (info->send_nl_msg)
+-		return -EOPNOTSUPP;
+-
+ 	ret = idletimer_tg_helper((struct idletimer_tg_info *)info);
+ 	if(ret < 0)
+ 		return -EINVAL;
+ 
+ 	if (info->timer_type > XT_IDLETIMER_ALARM)
+ 		return -EINVAL;
++
++	if (info->send_nl_msg > 1) {
++		pr_debug("invalid value for send_nl_msg\n");
++		return -EINVAL;
++	}
+ 
+ 	mutex_lock(&list_mutex);
+ 
+@@ -370,8 +626,7 @@
+ 			if (ktimespec.tv_sec > 0)
+ 				idletimer_start_alarm_ktime(info->timer, tout);
+ 		} else {
+-				mod_timer(&info->timer->timer,
+-					secs_to_jiffies(info->timeout) + jiffies);
++			reset_timer(info->timer, info->timeout, NULL);
+ 		}
+ 	} else {
+ 		ret = idletimer_tg_create_v1(info);
+@@ -399,6 +654,7 @@
+ 	list_del(&info->timer->entry);
+ 	mutex_unlock(&list_mutex);
+ 
++	unregister_pm_notifier(&info->timer->pm_nb);
+ 	timer_shutdown_sync(&info->timer->timer);
+ 	cancel_work_sync(&info->timer->work);
+ 	sysfs_remove_file(idletimer_tg_kobj, &info->timer->attr.attr);
+@@ -420,6 +676,7 @@
+ 	list_del(&info->timer->entry);
+ 	mutex_unlock(&list_mutex);
+ 
++	unregister_pm_notifier(&info->timer->pm_nb);
+ 	if (info->timer->timer_type & XT_IDLETIMER_ALARM) {
+ 		alarm_cancel(&info->timer->alarm);
+ 	} else {
+@@ -537,3 +794,4 @@
+ MODULE_LICENSE("GPL v2");
+ MODULE_ALIAS("ipt_IDLETIMER");
+ MODULE_ALIAS("ip6t_IDLETIMER");
++MODULE_ALIAS("arpt_IDLETIMER");
+--- a/include/uapi/linux/netfilter/xt_IDLETIMER.h
++++ b/include/uapi/linux/netfilter/xt_IDLETIMER.h
+@@ -33,7 +33,7 @@
+ 
+ 	char label[MAX_IDLETIMER_LABEL_SIZE];
+ 
+-	__u8 send_nl_msg;   /* unused: for compatibility with Android */
++	__u8 send_nl_msg;
+ 	__u8 timer_type;
+ 
+ 	/* for kernel module internal use only */
+--- /dev/null
++++ b/drivers/misc/uid_sys_stats.c
+@@ -0,0 +1,806 @@
++/* drivers/misc/uid_sys_stats.c
++ *
++ * Copyright (C) 2014 - 2015 Google, Inc.
++ *
++ * This software is licensed under the terms of the GNU General Public
++ * License version 2, as published by the Free Software Foundation, and
++ * may be copied, distributed, and modified under those terms.
++ *
++ * This program is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++ * GNU General Public License for more details.
++ *
++ */
++
++#include <linux/atomic.h>
++#include <linux/err.h>
++#include <linux/hashtable.h>
++#include <linux/init.h>
++#include <linux/kernel.h>
++#include <linux/list.h>
++#include <linux/llist.h>
++#include <linux/mm.h>
++#include <linux/mutex.h>
++#include <linux/proc_fs.h>
++#include <linux/rcupdate.h>
++#include <linux/sched/cputime.h>
++#include <linux/seq_file.h>
++#include <linux/sizes.h>
++#include <linux/slab.h>
++#include <linux/uaccess.h>
++#include <linux/spinlock_types.h>
++#include <trace/events/sched.h>
++
++#define UID_HASH_BITS	10
++#define UID_HASH_NUMS	(1 << UID_HASH_BITS)
++DECLARE_HASHTABLE(hash_table, UID_HASH_BITS);
++/* uid_lock[bkt] ensure consistency of hash_table[bkt] */
++spinlock_t uid_lock[UID_HASH_NUMS];
++/* Serializes uid_io_show(), which owns uid_entry->io_curr and snap_*. */
++static DEFINE_MUTEX(uid_io_lock);
++/* Size of the last /proc/uid_io/stats output, used to size the next read. */
++static size_t uid_io_size_hint = SZ_16K;
++/* Serializes work_usw drains across kworker and procfs readers/writers. */
++static DEFINE_MUTEX(usw_lock);
++/* Source of unique uid_entry IDs, so a re-registered UID is never mistaken. */
++static atomic64_t uid_entry_ids = ATOMIC64_INIT(0);
++static void sync_work_usw(void);
++
++#define for_each_bkt(bkt) \
++	for (bkt = 0; bkt < HASH_SIZE(hash_table); bkt++)
++
++/* iterate over all uid_entrys hashing to the same bkt */
++#define for_each_uid_entry(uid_entry, bkt) \
++	hlist_for_each_entry(uid_entry, &hash_table[bkt], hash)
++
++#define for_each_uid_entry_safe(uid_entry, tmp, bkt) \
++	hlist_for_each_entry_safe(uid_entry, tmp,\
++			&hash_table[bkt], hash)
++
++static struct proc_dir_entry *cpu_parent;
++static struct proc_dir_entry *io_parent;
++static struct proc_dir_entry *proc_parent;
++
++struct io_stats {
++	u64 read_bytes;
++	u64 write_bytes;
++	u64 rchar;
++	u64 wchar;
++	u64 fsync;
++};
++
++#define UID_STATE_FOREGROUND	0
++#define UID_STATE_BACKGROUND	1
++#define UID_STATE_TOTAL_LAST	2
++#define UID_STATE_DEAD_TASKS	3
++#define UID_STATE_SIZE		4
++
++#define MAX_TASK_COMM_LEN 256
++
++struct task_entry {
++	char comm[MAX_TASK_COMM_LEN];
++	pid_t pid;
++	struct io_stats io[UID_STATE_SIZE];
++	struct hlist_node hash;
++};
++
++/* Per-read progress of a uid_entry in uid_io_show(). */
++enum uid_snap_state {
++	UID_SNAP_NONE = 0,	/* not part of the current snapshot */
++	UID_SNAP_READY,		/* io_curr filled by the task walk */
++	UID_SNAP_COMMITTED,	/* io[] refreshed, ready to emit */
++	UID_SNAP_EMITTED,	/* printed in this read */
++};
++
++struct uid_entry {
++	uid_t uid;
++	u64 utime;
++	u64 stime;
++	int state;
++	/* Unique per registration; never reused across remove/re-register. */
++	u64 id;
++	/* Bumped under uid_lock on every task exit charged to this entry. */
++	u32 exit_gen;
++	/* Bumped under uid_lock on every I/O commit. */
++	u32 io_gen;
++	/* Only used by uid_io_show() under uid_io_lock. */
++	u32 snap_exit_gen;
++	u32 snap_io_gen;
++	u8 snap_state;
++	struct io_stats io_curr;
++	struct io_stats io[UID_STATE_SIZE];
++	struct hlist_node hash;
++	struct rcu_head rcu;
++};
++
++static void init_hash_table_and_lock(void)
++{
++	int i;
++
++	hash_init(hash_table);
++	for (i = 0; i < UID_HASH_NUMS; i++)
++		spin_lock_init(&uid_lock[i]);
++}
++
++static inline int uid_to_bkt(uid_t uid)
++{
++	return hash_min(uid, HASH_BITS(hash_table));
++}
++
++static inline int trylock_uid(uid_t uid)
++{
++	return spin_trylock(&uid_lock[uid_to_bkt(uid)]);
++}
++
++static inline void lock_uid(uid_t uid)
++{
++	spin_lock(&uid_lock[uid_to_bkt(uid)]);
++}
++
++static inline void unlock_uid(uid_t uid)
++{
++	spin_unlock(&uid_lock[uid_to_bkt(uid)]);
++}
++
++static inline void lock_uid_by_bkt(u32 bkt)
++{
++	spin_lock(&uid_lock[bkt]);
++}
++
++static inline void unlock_uid_by_bkt(u32 bkt)
++{
++	spin_unlock(&uid_lock[bkt]);
++}
++
++static u64 compute_write_bytes(const struct task_io_accounting *ioac)
++{
++	u64 cancelled = READ_ONCE(ioac->cancelled_write_bytes);
++	u64 write_bytes = READ_ONCE(ioac->write_bytes);
++
++	if (write_bytes <= cancelled)
++		return 0;
++
++	return write_bytes - cancelled;
++}
++
++static void compute_io_bucket_stats(struct io_stats *io_bucket,
++					struct io_stats *io_curr,
++					struct io_stats *io_last,
++					struct io_stats *io_dead)
++{
++	/* tasks could switch to another uid group, but its io_last in the
++	 * previous uid group could still be positive.
++	 * therefore before each update, do an overflow check first
++	 */
++	int64_t delta;
++
++	delta = io_curr->read_bytes + io_dead->read_bytes -
++		io_last->read_bytes;
++	io_bucket->read_bytes += delta > 0 ? delta : 0;
++	delta = io_curr->write_bytes + io_dead->write_bytes -
++		io_last->write_bytes;
++	io_bucket->write_bytes += delta > 0 ? delta : 0;
++	delta = io_curr->rchar + io_dead->rchar - io_last->rchar;
++	io_bucket->rchar += delta > 0 ? delta : 0;
++	delta = io_curr->wchar + io_dead->wchar - io_last->wchar;
++	io_bucket->wchar += delta > 0 ? delta : 0;
++	delta = io_curr->fsync + io_dead->fsync - io_last->fsync;
++	io_bucket->fsync += delta > 0 ? delta : 0;
++
++	io_last->read_bytes = io_curr->read_bytes;
++	io_last->write_bytes = io_curr->write_bytes;
++	io_last->rchar = io_curr->rchar;
++	io_last->wchar = io_curr->wchar;
++	io_last->fsync = io_curr->fsync;
++
++	memset(io_dead, 0, sizeof(struct io_stats));
++}
++
++static struct uid_entry *find_uid_entry(uid_t uid)
++{
++	struct uid_entry *uid_entry;
++	u32 bkt = uid_to_bkt(uid);
++
++	for_each_uid_entry(uid_entry, bkt) {
++		if (uid_entry->uid == uid)
++			return uid_entry;
++	}
++	return NULL;
++}
++
++static struct uid_entry *find_uid_entry_rcu(uid_t uid)
++{
++	struct uid_entry *uid_entry;
++
++	hash_for_each_possible_rcu(hash_table, uid_entry, hash, uid) {
++		if (uid_entry->uid == uid)
++			return uid_entry;
++	}
++	return NULL;
++}
++
++static struct uid_entry *find_or_register_uid(uid_t uid)
++{
++	struct uid_entry *uid_entry;
++
++	uid_entry = find_uid_entry(uid);
++	if (uid_entry)
++		return uid_entry;
++
++	uid_entry = kzalloc(sizeof(struct uid_entry), GFP_ATOMIC);
++	if (!uid_entry)
++		return NULL;
++
++	uid_entry->uid = uid;
++	uid_entry->id = atomic64_inc_return(&uid_entry_ids);
++	hash_add_rcu(hash_table, &uid_entry->hash, uid);
++
++	return uid_entry;
++}
++
++static void calc_uid_cputime(struct uid_entry *uid_entry,
++			u64 *total_utime, u64 *total_stime)
++{
++	struct user_namespace *user_ns = current_user_ns();
++	struct task_struct *p, *t;
++	u64 utime, stime;
++	uid_t uid;
++
++	rcu_read_lock();
++	for_each_process(p) {
++		uid = from_kuid_munged(user_ns, task_uid(p));
++
++		if (uid != uid_entry->uid)
++			continue;
++
++		for_each_thread(p, t) {
++			/* avoid double accounting of dying threads */
++			if (!(t->flags & PF_EXITING)) {
++				task_cputime_adjusted(t, &utime, &stime);
++				*total_utime += utime;
++				*total_stime += stime;
++			}
++		}
++	}
++	rcu_read_unlock();
++}
++
++static int uid_cputime_show(struct seq_file *m, void *v)
++{
++	struct uid_entry *uid_entry = NULL;
++	u32 bkt;
++
++	for_each_bkt(bkt) {
++		lock_uid_by_bkt(bkt);
++		for_each_uid_entry(uid_entry, bkt) {
++			u64 total_utime = uid_entry->utime;
++			u64 total_stime = uid_entry->stime;
++
++			calc_uid_cputime(uid_entry, &total_utime, &total_stime);
++			seq_printf(m, "%d: %llu %llu\n", uid_entry->uid,
++				ktime_to_us(total_utime), ktime_to_us(total_stime));
++		}
++		unlock_uid_by_bkt(bkt);
++	}
++
++	return 0;
++}
++
++static int uid_cputime_open(struct inode *inode, struct file *file)
++{
++	return single_open(file, uid_cputime_show, pde_data(inode));
++}
++
++static const struct proc_ops uid_cputime_fops = {
++	.proc_open	= uid_cputime_open,
++	.proc_read	= seq_read,
++	.proc_lseek	= seq_lseek,
++	.proc_release	= single_release,
++};
++
++static int uid_remove_open(struct inode *inode, struct file *file)
++{
++	return single_open(file, NULL, NULL);
++}
++
++static ssize_t uid_remove_write(struct file *file,
++			const char __user *buffer, size_t count, loff_t *ppos)
++{
++	char uids[128];
++	char *start_uid, *end_uid = NULL;
++	long int uid_start = 0, uid_end = 0;
++
++	if (count >= sizeof(uids))
++		count = sizeof(uids) - 1;
++
++	if (copy_from_user(uids, buffer, count))
++		return -EFAULT;
++
++	uids[count] = '\0';
++	end_uid = uids;
++	start_uid = strsep(&end_uid, "-");
++
++	if (!start_uid || !end_uid)
++		return -EINVAL;
++
++	if (kstrtol(start_uid, 10, &uid_start) != 0 ||
++		kstrtol(end_uid, 10, &uid_end) != 0) {
++		return -EINVAL;
++	}
++
++	for (; uid_start <= uid_end; uid_start++) {
++		struct uid_entry *uid_entry;
++		struct hlist_node *tmp;
++		u32 bkt = uid_to_bkt((uid_t)uid_start);
++
++		lock_uid(uid_start);
++		for_each_uid_entry_safe(uid_entry, tmp, bkt) {
++			if (uid_start == uid_entry->uid) {
++				hash_del_rcu(&uid_entry->hash);
++				kfree_rcu(uid_entry, rcu);
++			}
++		}
++		unlock_uid(uid_start);
++	}
++
++	return count;
++}
++
++static const struct proc_ops uid_remove_fops = {
++	.proc_open	= uid_remove_open,
++	.proc_release	= single_release,
++	.proc_write	= uid_remove_write,
++};
++
++static void __add_uid_io_stats(struct uid_entry *uid_entry,
++			struct task_io_accounting *ioac, int slot)
++{
++	struct io_stats *io_slot = &uid_entry->io[slot];
++
++	io_slot->read_bytes += ioac->read_bytes;
++	io_slot->write_bytes += compute_write_bytes(ioac);
++	io_slot->rchar += ioac->rchar;
++	io_slot->wchar += ioac->wchar;
++}
++
++static void add_uid_io_stats(struct uid_entry *uid_entry,
++			struct task_struct *task, int slot)
++{
++	struct task_entry *task_entry __maybe_unused;
++
++	/* avoid double accounting of dying threads */
++	if (slot != UID_STATE_DEAD_TASKS && (task->flags & PF_EXITING))
++		return;
++
++	__add_uid_io_stats(uid_entry, &task->ioac, slot);
++}
++
++static void collect_task_io_stats(struct io_stats *io, struct task_struct *t)
++{
++	/*
++	 * Tasks with PF_EXITING set are skipped and accounted via DEAD_TASKS
++	 * when their exit runs. If a commit lands in between, the clamped
++	 * negative delta may count such a task twice, as before this change.
++	 */
++	if (!(READ_ONCE(t->flags) & PF_EXITING)) {
++		io->read_bytes += READ_ONCE(t->ioac.read_bytes);
++		io->write_bytes += compute_write_bytes(&t->ioac);
++		io->rchar += READ_ONCE(t->ioac.rchar);
++		io->wchar += READ_ONCE(t->ioac.wchar);
++	}
++}
++
++static void collect_uid_io_stats(uid_t target_uid, struct io_stats *io)
++{
++	struct user_namespace *user_ns = current_user_ns();
++	struct task_struct *p, *t;
++
++	memset(io, 0, sizeof(*io));
++
++	rcu_read_lock();
++	for_each_process(p) {
++		if (from_kuid_munged(user_ns, task_uid(p)) != target_uid)
++			continue;
++
++		for_each_thread(p, t)
++			collect_task_io_stats(io, t);
++	}
++	rcu_read_unlock();
++}
++
++static void commit_uid_io(struct uid_entry *e, struct io_stats *io)
++{
++	compute_io_bucket_stats(&e->io[e->state], io,
++				&e->io[UID_STATE_TOTAL_LAST],
++				&e->io[UID_STATE_DEAD_TASKS]);
++	e->io_gen++;
++}
++
++/* Task walks per refresh before committing despite a racing task exit. */
++#define UID_IO_MAX_TRIES	2
++
++/*
++ * Refresh @uid's I/O stats with the task walk outside uid_lock. With
++ * @new_state >= 0 (/proc/uid_procstat/set), register @uid if needed and
++ * switch its state. Otherwise refresh it for uid_io_show(), which holds
++ * uid_io_lock.
++ */
++static int update_uid_io_stats(uid_t uid, int new_state)
++{
++	struct uid_entry *uid_entry;
++	struct io_stats io;
++	bool commit = true;
++	int tries;
++
++	if (new_state < 0) {
++		lockdep_assert_held(&uid_io_lock);
++	} else {
++		bool same;
++
++		/* Skip the drain and the walk if the state does not change. */
++		lock_uid(uid);
++		uid_entry = find_uid_entry(uid);
++		same = uid_entry && uid_entry->state == new_state;
++		unlock_uid(uid);
++		if (same)
++			return 0;
++	}
++
++	for (tries = 1; ; tries++) {
++		u32 start_exit_gen, start_io_gen;
++		u64 id;
++
++		sync_work_usw();
++
++		lock_uid(uid);
++		uid_entry = new_state >= 0 ? find_or_register_uid(uid) :
++					     find_uid_entry(uid);
++		if (!uid_entry)
++			goto out_unlock;
++		if (new_state < 0 && uid_entry->snap_state != UID_SNAP_READY)
++			goto out_unlock;
++		if (new_state >= 0 && uid_entry->state == new_state)
++			goto out_unlock;
++		id = uid_entry->id;
++		start_exit_gen = uid_entry->exit_gen;
++		start_io_gen = uid_entry->io_gen;
++		unlock_uid(uid);
++
++		collect_uid_io_stats(uid, &io);
++		sync_work_usw();
++
++		lock_uid(uid);
++		uid_entry = new_state >= 0 ? find_or_register_uid(uid) :
++					     find_uid_entry(uid);
++		if (!uid_entry)
++			goto out_unlock;
++		if (new_state < 0 && uid_entry->id != id)
++			goto out_unlock;
++		if (new_state >= 0 && uid_entry->state == new_state)
++			goto out_unlock;
++
++		if (likely(uid_entry->id == id &&
++			   uid_entry->io_gen == start_io_gen)) {
++			/*
++			 * No concurrent commit or re-registration. If only a
++			 * task exit raced with the walk, retry once, then
++			 * commit anyway, as the old walk under uid_lock did:
++			 * any error is bounded by tasks exiting during the
++			 * walk.
++			 */
++			if (likely(uid_entry->exit_gen == start_exit_gen) ||
++			    tries >= UID_IO_MAX_TRIES)
++				break;
++		} else if (new_state < 0) {
++			/*
++			 * Another commit already refreshed this UID after our
++			 * walk started; keep its newer stats instead of
++			 * rewinding io_last with stale @io.
++			 */
++			commit = false;
++			break;
++		} else if (tries >= UID_IO_MAX_TRIES) {
++			/*
++			 * Never commit stale @io across a concurrent commit or
++			 * UID re-registration; skip the commit and avoid
++			 * rewinding io_last.
++			 */
++			commit = false;
++			break;
++		}
++
++		unlock_uid(uid);
++		cond_resched();
++	}
++
++	if (commit)
++		commit_uid_io(uid_entry, &io);
++
++	if (new_state >= 0)
++		uid_entry->state = new_state;
++	else
++		uid_entry->snap_state = UID_SNAP_COMMITTED;
++out_unlock:
++	unlock_uid(uid);
++	return (new_state >= 0 && !uid_entry) ? -EINVAL : 0;
++}
++
++static int uid_io_show(struct seq_file *m, void *v)
++{
++	struct user_namespace *user_ns = current_user_ns();
++	struct uid_entry *uid_entry;
++	struct task_struct *p, *t;
++	u32 bkt;
++
++	if (mutex_lock_killable(&uid_io_lock))
++		return -ERESTARTSYS;
++	sync_work_usw();
++
++	for_each_bkt(bkt) {
++		lock_uid_by_bkt(bkt);
++		for_each_uid_entry(uid_entry, bkt) {
++			uid_entry->snap_exit_gen = uid_entry->exit_gen;
++			uid_entry->snap_io_gen = uid_entry->io_gen;
++			uid_entry->snap_state = UID_SNAP_READY;
++			memset(&uid_entry->io_curr, 0,
++			       sizeof(uid_entry->io_curr));
++		}
++		unlock_uid_by_bkt(bkt);
++	}
++
++	rcu_read_lock();
++	for_each_process(p) {
++		uid_t uid = from_kuid_munged(user_ns, task_uid(p));
++
++		uid_entry = find_uid_entry_rcu(uid);
++		if (!uid_entry || uid_entry->snap_state != UID_SNAP_READY)
++			continue;
++
++		for_each_thread(p, t)
++			collect_task_io_stats(&uid_entry->io_curr, t);
++	}
++	rcu_read_unlock();
++
++	sync_work_usw();
++
++	for_each_bkt(bkt) {
++		if (seq_has_overflowed(m))
++			break;
++rescan_bkt:
++		lock_uid_by_bkt(bkt);
++		for_each_uid_entry(uid_entry, bkt) {
++			if (uid_entry->snap_state == UID_SNAP_NONE ||
++			    uid_entry->snap_state == UID_SNAP_EMITTED)
++				continue;
++			if (likely(uid_entry->snap_state == UID_SNAP_READY &&
++				   uid_entry->exit_gen == uid_entry->snap_exit_gen &&
++				   uid_entry->io_gen == uid_entry->snap_io_gen)) {
++				commit_uid_io(uid_entry, &uid_entry->io_curr);
++			} else if (uid_entry->snap_state != UID_SNAP_COMMITTED) {
++				uid_t uid = uid_entry->uid;
++
++				unlock_uid_by_bkt(bkt);
++				update_uid_io_stats(uid, -1);
++				goto rescan_bkt;
++			}
++			uid_entry->snap_state = UID_SNAP_EMITTED;
++
++			seq_printf(m, "%d %llu %llu %llu %llu %llu %llu %llu %llu %llu %llu\n",
++				uid_entry->uid,
++				uid_entry->io[UID_STATE_FOREGROUND].rchar,
++				uid_entry->io[UID_STATE_FOREGROUND].wchar,
++				uid_entry->io[UID_STATE_FOREGROUND].read_bytes,
++				uid_entry->io[UID_STATE_FOREGROUND].write_bytes,
++				uid_entry->io[UID_STATE_BACKGROUND].rchar,
++				uid_entry->io[UID_STATE_BACKGROUND].wchar,
++				uid_entry->io[UID_STATE_BACKGROUND].read_bytes,
++				uid_entry->io[UID_STATE_BACKGROUND].write_bytes,
++				uid_entry->io[UID_STATE_FOREGROUND].fsync,
++				uid_entry->io[UID_STATE_BACKGROUND].fsync);
++			if (seq_has_overflowed(m))
++				break;
++		}
++		unlock_uid_by_bkt(bkt);
++	}
++
++	if (!seq_has_overflowed(m))
++		WRITE_ONCE(uid_io_size_hint, m->count);
++	mutex_unlock(&uid_io_lock);
++	return 0;
++}
++
++static int uid_io_open(struct inode *inode, struct file *file)
++{
++	return single_open_size(file, uid_io_show, pde_data(inode),
++				READ_ONCE(uid_io_size_hint) + SZ_4K);
++}
++
++static const struct proc_ops uid_io_fops = {
++	.proc_open	= uid_io_open,
++	.proc_read	= seq_read,
++	.proc_lseek	= seq_lseek,
++	.proc_release	= single_release,
++};
++
++static int uid_procstat_open(struct inode *inode, struct file *file)
++{
++	return single_open(file, NULL, NULL);
++}
++
++static ssize_t uid_procstat_write(struct file *file,
++			const char __user *buffer, size_t count, loff_t *ppos)
++{
++	char input[128];
++	int argc, state;
++	uid_t uid;
++
++	if (count >= sizeof(input))
++		return -EINVAL;
++
++	if (copy_from_user(input, buffer, count))
++		return -EFAULT;
++
++	input[count] = '\0';
++
++	argc = sscanf(input, "%u %d", &uid, &state);
++	if (argc != 2)
++		return -EINVAL;
++
++	if (state != UID_STATE_BACKGROUND && state != UID_STATE_FOREGROUND)
++		return -EINVAL;
++
++	return update_uid_io_stats(uid, state) ?: count;
++}
++
++static const struct proc_ops uid_procstat_fops = {
++	.proc_open	= uid_procstat_open,
++	.proc_release	= single_release,
++	.proc_write	= uid_procstat_write,
++};
++
++struct update_stats_work {
++	uid_t uid;
++	struct task_io_accounting ioac;
++	u64 utime;
++	u64 stime;
++	struct llist_node node;
++};
++
++static LLIST_HEAD(work_usw);
++
++/*
++ * Apply exits deferred to work_usw, waiting for any drain in flight.
++ *
++ * The xchg() in llist_del_all() is a full barrier, ordering a caller's
++ * preceding task walk before the drain. An exiting task is queued by
++ * llist_add() before release_task() unhashes it, so a task such a walk
++ * missed because it was already unhashed is applied here. Exits applied
++ * directly under uid_lock bump exit_gen instead.
++ */
++static void sync_work_usw(void)
++{
++	struct update_stats_work *usw, *t;
++	struct uid_entry *uid_entry;
++	struct task_entry *task_entry __maybe_unused;
++	struct llist_node *node;
++
++	mutex_lock(&usw_lock);
++	node = llist_del_all(&work_usw);
++	llist_for_each_entry_safe(usw, t, node, node) {
++		lock_uid(usw->uid);
++		uid_entry = find_uid_entry(usw->uid);
++		if (!uid_entry)
++			goto next;
++
++		uid_entry->utime += usw->utime;
++		uid_entry->stime += usw->stime;
++		uid_entry->exit_gen++;
++
++		__add_uid_io_stats(uid_entry, &usw->ioac, UID_STATE_DEAD_TASKS);
++next:
++		unlock_uid(usw->uid);
++		kfree(usw);
++	}
++	mutex_unlock(&usw_lock);
++}
++
++static void update_stats_workfn(struct work_struct *work)
++{
++	sync_work_usw();
++}
++static DECLARE_WORK(update_stats_work, update_stats_workfn);
++
++static void uid_process_exit(void *data, struct task_struct *task, bool group)
++{
++	struct uid_entry *uid_entry;
++	u64 utime, stime;
++	uid_t uid;
++
++	if (!task)
++		return;
++
++	uid = from_kuid_munged(current_user_ns(), task_uid(task));
++	if (!trylock_uid(uid)) {
++		struct update_stats_work *usw;
++
++		usw = kmalloc(sizeof(struct update_stats_work), GFP_KERNEL);
++		if (usw) {
++			usw->uid = uid;
++			/*
++			 * Copy task->ioac since task might be destroyed before
++			 * the work is later performed.
++			 */
++			usw->ioac = task->ioac;
++			task_cputime_adjusted(task, &usw->utime, &usw->stime);
++			llist_add(&usw->node, &work_usw);
++			schedule_work(&update_stats_work);
++		}
++		return;
++	}
++
++	uid_entry = find_or_register_uid(uid);
++	if (!uid_entry) {
++		pr_err("%s: failed to find uid %d\n", __func__, uid);
++		goto exit;
++	}
++
++	task_cputime_adjusted(task, &utime, &stime);
++	uid_entry->utime += utime;
++	uid_entry->stime += stime;
++	uid_entry->exit_gen++;
++
++	add_uid_io_stats(uid_entry, task, UID_STATE_DEAD_TASKS);
++
++exit:
++	unlock_uid(uid);
++}
++
++static int __init proc_uid_sys_stats_init(void)
++{
++	init_hash_table_and_lock();
++
++	cpu_parent = proc_mkdir("uid_cputime", NULL);
++	if (!cpu_parent) {
++		pr_err("%s: failed to create uid_cputime proc entry\n",
++			__func__);
++		goto err;
++	}
++
++	proc_create_data("remove_uid_range", 0222, cpu_parent,
++		&uid_remove_fops, NULL);
++	proc_create_data("show_uid_stat", 0444, cpu_parent,
++		&uid_cputime_fops, NULL);
++
++	io_parent = proc_mkdir("uid_io", NULL);
++	if (!io_parent) {
++		pr_err("%s: failed to create uid_io proc entry\n",
++			__func__);
++		goto err;
++	}
++
++	proc_create_data("stats", 0444, io_parent,
++		&uid_io_fops, NULL);
++
++	proc_parent = proc_mkdir("uid_procstat", NULL);
++	if (!proc_parent) {
++		pr_err("%s: failed to create uid_procstat proc entry\n",
++			__func__);
++		goto err;
++	}
++
++	proc_create_data("set", 0222, proc_parent,
++		&uid_procstat_fops, NULL);
++
++	register_trace_sched_process_exit(uid_process_exit, NULL);
++
++	return 0;
++
++err:
++	remove_proc_subtree("uid_cputime", NULL);
++	remove_proc_subtree("uid_io", NULL);
++	remove_proc_subtree("uid_procstat", NULL);
++	return -ENOMEM;
++}
++
++early_initcall(proc_uid_sys_stats_init);
+--- /dev/null
++++ b/drivers/cpufreq/cpufreq_times.c
+@@ -0,0 +1,210 @@
++/* drivers/cpufreq/cpufreq_times.c
++ *
++ * Copyright (C) 2018 Google, Inc.
++ *
++ * This software is licensed under the terms of the GNU General Public
++ * License version 2, as published by the Free Software Foundation, and
++ * may be copied, distributed, and modified under those terms.
++ *
++ * This program is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++ * GNU General Public License for more details.
++ *
++ */
++
++#include <linux/cpufreq.h>
++#include <linux/cpufreq_times.h>
++#include <linux/jiffies.h>
++#include <linux/sched.h>
++#include <linux/seq_file.h>
++#include <linux/slab.h>
++#include <linux/spinlock.h>
++#include <linux/threads.h>
++
++static DEFINE_SPINLOCK(task_time_in_state_lock); /* task->time_in_state */
++
++/**
++ * struct cpu_freqs - per-cpu frequency information
++ * @offset: start of these freqs' stats in task time_in_state array
++ * @max_state: number of entries in freq_table
++ * @last_index: index in freq_table of last frequency switched to
++ * @freq_table: list of available frequencies
++ */
++struct cpu_freqs {
++	unsigned int offset;
++	unsigned int max_state;
++	unsigned int last_index;
++	unsigned int freq_table[];
++};
++
++static struct cpu_freqs *all_freqs[NR_CPUS];
++
++static unsigned int next_offset;
++
++void cpufreq_task_times_init(struct task_struct *p)
++{
++	unsigned long flags;
++
++	spin_lock_irqsave(&task_time_in_state_lock, flags);
++	p->time_in_state = NULL;
++	spin_unlock_irqrestore(&task_time_in_state_lock, flags);
++	p->max_state = 0;
++}
++
++void cpufreq_task_times_alloc(struct task_struct *p)
++{
++	void *temp;
++	unsigned long flags;
++	unsigned int max_state = READ_ONCE(next_offset);
++
++	/* We use one array to avoid multiple allocs per task */
++	temp = kcalloc(max_state, sizeof(p->time_in_state[0]), GFP_ATOMIC);
++	if (!temp)
++		return;
++
++	spin_lock_irqsave(&task_time_in_state_lock, flags);
++	p->time_in_state = temp;
++	spin_unlock_irqrestore(&task_time_in_state_lock, flags);
++	p->max_state = max_state;
++}
++
++/* Caller must hold task_time_in_state_lock */
++static int cpufreq_task_times_realloc_locked(struct task_struct *p)
++{
++	void *temp;
++	unsigned int max_state = READ_ONCE(next_offset);
++
++	temp = krealloc(p->time_in_state, max_state * sizeof(u64), GFP_ATOMIC);
++	if (!temp)
++		return -ENOMEM;
++	p->time_in_state = temp;
++	memset(p->time_in_state + p->max_state, 0,
++	       (max_state - p->max_state) * sizeof(u64));
++	p->max_state = max_state;
++	return 0;
++}
++
++void cpufreq_task_times_exit(struct task_struct *p)
++{
++	unsigned long flags;
++	void *temp;
++
++	if (!p->time_in_state)
++		return;
++
++	spin_lock_irqsave(&task_time_in_state_lock, flags);
++	temp = p->time_in_state;
++	p->time_in_state = NULL;
++	spin_unlock_irqrestore(&task_time_in_state_lock, flags);
++	kfree(temp);
++}
++
++int proc_time_in_state_show(struct seq_file *m, struct pid_namespace *ns,
++	struct pid *pid, struct task_struct *p)
++{
++	unsigned int cpu, i;
++	u64 cputime;
++	unsigned long flags;
++	struct cpu_freqs *freqs;
++	struct cpu_freqs *last_freqs = NULL;
++
++	spin_lock_irqsave(&task_time_in_state_lock, flags);
++	for_each_possible_cpu(cpu) {
++		freqs = all_freqs[cpu];
++		if (!freqs || freqs == last_freqs)
++			continue;
++		last_freqs = freqs;
++
++		seq_printf(m, "cpu%u\n", cpu);
++		for (i = 0; i < freqs->max_state; i++) {
++			cputime = 0;
++			if (freqs->offset + i < p->max_state &&
++			    p->time_in_state)
++				cputime = p->time_in_state[freqs->offset + i];
++			seq_printf(m, "%u %lu\n", freqs->freq_table[i],
++				   (unsigned long)nsec_to_clock_t(cputime));
++		}
++	}
++	spin_unlock_irqrestore(&task_time_in_state_lock, flags);
++	return 0;
++}
++
++void cpufreq_acct_update_power(struct task_struct *p, u64 cputime)
++{
++	unsigned long flags;
++	unsigned int state;
++	struct cpu_freqs *freqs = all_freqs[task_cpu(p)];
++
++	if (!freqs || is_idle_task(p) || p->flags & PF_EXITING)
++		return;
++
++	state = freqs->offset + READ_ONCE(freqs->last_index);
++
++	spin_lock_irqsave(&task_time_in_state_lock, flags);
++	if ((state < p->max_state || !cpufreq_task_times_realloc_locked(p)) &&
++	    p->time_in_state)
++		p->time_in_state[state] += cputime;
++	spin_unlock_irqrestore(&task_time_in_state_lock, flags);
++}
++
++static int cpufreq_times_get_index(struct cpu_freqs *freqs, unsigned int freq)
++{
++	int index;
++        for (index = 0; index < freqs->max_state; ++index) {
++		if (freqs->freq_table[index] == freq)
++			return index;
++        }
++	return -1;
++}
++
++void cpufreq_times_create_policy(struct cpufreq_policy *policy)
++{
++	int cpu, index = 0;
++	unsigned int count = 0;
++	struct cpufreq_frequency_table *pos, *table;
++	struct cpu_freqs *freqs;
++	void *tmp;
++
++	if (all_freqs[policy->cpu])
++		return;
++
++	table = policy->freq_table;
++	if (!table)
++		return;
++
++	cpufreq_for_each_valid_entry(pos, table)
++		count++;
++
++	tmp = kzalloc(struct_size(freqs, freq_table, count), GFP_KERNEL);
++	if (!tmp)
++		return;
++
++	freqs = tmp;
++	freqs->max_state = count;
++
++	cpufreq_for_each_valid_entry(pos, table)
++		freqs->freq_table[index++] = pos->frequency;
++
++	index = cpufreq_times_get_index(freqs, policy->cur);
++	if (index >= 0)
++		WRITE_ONCE(freqs->last_index, index);
++
++	freqs->offset = next_offset;
++	WRITE_ONCE(next_offset, freqs->offset + count);
++	for_each_cpu(cpu, policy->related_cpus)
++		all_freqs[cpu] = freqs;
++}
++
++void cpufreq_times_record_transition(struct cpufreq_policy *policy,
++	unsigned int new_freq)
++{
++	int index;
++	struct cpu_freqs *freqs = all_freqs[policy->cpu];
++	if (!freqs)
++		return;
++
++	index = cpufreq_times_get_index(freqs, new_freq);
++	if (index >= 0)
++		WRITE_ONCE(freqs->last_index, index);
++}
+--- /dev/null
++++ b/include/linux/cpufreq_times.h
+@@ -0,0 +1,42 @@
++/* drivers/cpufreq/cpufreq_times.c
++ *
++ * Copyright (C) 2018 Google, Inc.
++ *
++ * This software is licensed under the terms of the GNU General Public
++ * License version 2, as published by the Free Software Foundation, and
++ * may be copied, distributed, and modified under those terms.
++ *
++ * This program is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++ * GNU General Public License for more details.
++ *
++ */
++
++#ifndef _LINUX_CPUFREQ_TIMES_H
++#define _LINUX_CPUFREQ_TIMES_H
++
++#include <linux/cpufreq.h>
++#include <linux/pid.h>
++
++#ifdef CONFIG_CPU_FREQ_TIMES
++void cpufreq_task_times_init(struct task_struct *p);
++void cpufreq_task_times_alloc(struct task_struct *p);
++void cpufreq_task_times_exit(struct task_struct *p);
++int proc_time_in_state_show(struct seq_file *m, struct pid_namespace *ns,
++			    struct pid *pid, struct task_struct *p);
++void cpufreq_acct_update_power(struct task_struct *p, u64 cputime);
++void cpufreq_times_create_policy(struct cpufreq_policy *policy);
++void cpufreq_times_record_transition(struct cpufreq_policy *policy,
++                                     unsigned int new_freq);
++#else
++static inline void cpufreq_task_times_init(struct task_struct *p) {}
++static inline void cpufreq_task_times_alloc(struct task_struct *p) {}
++static inline void cpufreq_task_times_exit(struct task_struct *p) {}
++static inline void cpufreq_acct_update_power(struct task_struct *p,
++					     u64 cputime) {}
++static inline void cpufreq_times_create_policy(struct cpufreq_policy *policy) {}
++static inline void cpufreq_times_record_transition(
++	struct cpufreq_policy *policy, unsigned int new_freq) {}
++#endif /* CONFIG_CPU_FREQ_TIMES */
++#endif /* _LINUX_CPUFREQ_TIMES_H */
+--- a/net/netfilter/Kconfig
++++ b/net/netfilter/Kconfig
+@@ -1514,6 +1514,29 @@
+ 	  If you want to compile it as a module, say M here and read
+ 	  <file:Documentation/kbuild/modules.rst>.  If unsure, say `N'.
+ 
++config NETFILTER_XT_MATCH_QUOTA2
++	tristate '"quota2" match support'
++	depends on NETFILTER_ADVANCED
++	help
++	  This option adds a `quota2' match, which allows to match on a
++	  byte counter correctly and not per CPU.
++	  It allows naming the quotas.
++	  This is based on http://xtables-addons.git.sourceforge.net
++
++	  If you want to compile it as a module, say M here and read
++	  <file:Documentation/kbuild/modules.txt>.  If unsure, say `N'.
++
++config NETFILTER_XT_MATCH_QUOTA2_LOG
++	bool '"quota2" Netfilter LOG support'
++	depends on NETFILTER_XT_MATCH_QUOTA2
++	default n
++	help
++	  This option allows `quota2' to log ONCE when a quota limit
++	  is passed. It logs via NETLINK using the NETLINK_NFLOG family.
++	  It logs similarly to how ipt_ULOG would without data.
++
++	  If unsure, say `N'.
++
+ config NETFILTER_XT_MATCH_RATEEST
+ 	tristate '"rateest" match support'
+ 	depends on NETFILTER_ADVANCED
+--- a/net/netfilter/Makefile
++++ b/net/netfilter/Makefile
+@@ -220,6 +220,7 @@
+ obj-$(CONFIG_NETFILTER_XT_MATCH_PKTTYPE) += xt_pkttype.o
+ obj-$(CONFIG_NETFILTER_XT_MATCH_POLICY) += xt_policy.o
+ obj-$(CONFIG_NETFILTER_XT_MATCH_QUOTA) += xt_quota.o
++obj-$(CONFIG_NETFILTER_XT_MATCH_QUOTA2) += xt_quota2.o
+ obj-$(CONFIG_NETFILTER_XT_MATCH_RATEEST) += xt_rateest.o
+ obj-$(CONFIG_NETFILTER_XT_MATCH_REALM) += xt_realm.o
+ obj-$(CONFIG_NETFILTER_XT_MATCH_RECENT) += xt_recent.o
+--- a/drivers/misc/Makefile
++++ b/drivers/misc/Makefile
+@@ -68,6 +68,7 @@
+ lan966x-pci-objs		+= lan966x_pci.dtbo.o
+ obj-$(CONFIG_MCHP_LAN966X_PCI)	+= lan966x-pci.o
+ obj-y				+= keba/
++obj-$(CONFIG_UID_SYS_STATS)	+= uid_sys_stats.o
+ obj-y				+= amd-sbi/
+ obj-$(CONFIG_MISC_RP1)		+= rp1/
+ obj-$(CONFIG_INTEL_SSEI)	+= issei/
+--- a/drivers/cpufreq/Kconfig
++++ b/drivers/cpufreq/Kconfig
+@@ -33,6 +33,13 @@
+ 	  Export CPU frequency statistics information through sysfs.
+ 
+ 	  If in doubt, say N.
++
++config CPU_FREQ_TIMES
++       bool "CPU frequency time-in-state statistics"
++       help
++         Export CPU time-in-state information through procfs.
++
++         If in doubt, say N.
+ 
+ choice
+ 	prompt "Default CPUFreq governor"
+--- a/drivers/cpufreq/Makefile
++++ b/drivers/cpufreq/Makefile
+@@ -5,7 +5,10 @@
+ # CPUfreq stats
+ obj-$(CONFIG_CPU_FREQ_STAT)             += cpufreq_stats.o
+ 
+-# CPUfreq governors 
++# CPUfreq times
++obj-$(CONFIG_CPU_FREQ_TIMES)		+= cpufreq_times.o
++
++# CPUfreq governors
+ obj-$(CONFIG_CPU_FREQ_GOV_PERFORMANCE)	+= cpufreq_performance.o
+ obj-$(CONFIG_CPU_FREQ_GOV_POWERSAVE)	+= cpufreq_powersave.o
+ obj-$(CONFIG_CPU_FREQ_GOV_USERSPACE)	+= cpufreq_userspace.o
+--- a/drivers/cpufreq/cpufreq.c
++++ b/drivers/cpufreq/cpufreq.c
+@@ -16,6 +16,7 @@
+ 
+ #include <linux/cpu.h>
+ #include <linux/cpufreq.h>
++#include <linux/cpufreq_times.h>
+ #include <linux/cpu_cooling.h>
+ #include <linux/delay.h>
+ #include <linux/device.h>
+@@ -331,6 +333,7 @@
+ 					 CPUFREQ_POSTCHANGE, freqs);
+ 
+ 		cpufreq_stats_record_transition(policy, freqs->new);
++		cpufreq_times_record_transition(policy, freqs->new);
+ 		policy->cur = freqs->new;
+ 	}
+ }
+@@ -1536,6 +1546,7 @@
+ 			goto out_destroy_policy;
+ 
+ 		cpufreq_stats_create_table(policy);
++		cpufreq_times_create_policy(policy);
+ 
+ 		write_lock_irqsave(&cpufreq_driver_lock, flags);
+ 		list_add(&policy->policy_list, &cpufreq_policy_list);
+--- a/include/linux/sched.h
++++ b/include/linux/sched.h
+@@ -1135,6 +1138,10 @@
+ 	u64				stimescaled;
+ #endif
+ 	u64				gtime;
++#ifdef CONFIG_CPU_FREQ_TIMES
++	u64				*time_in_state;
++	unsigned int			max_state;
++#endif
+ 	struct prev_cputime		prev_cputime;
+ #ifdef CONFIG_VIRT_CPU_ACCOUNTING_GEN
+ 	struct vtime			vtime;
+--- a/fs/proc/base.c
++++ b/fs/proc/base.c
+@@ -98,6 +98,7 @@
+ #include <linux/resctrl.h>
+ #include <linux/cn_proc.h>
+ #include <linux/ksm.h>
++#include <linux/cpufreq_times.h>
+ #include <uapi/linux/lsm.h>
+ #include <trace/events/oom.h>
+ #include "internal.h"
+@@ -3378,6 +3379,9 @@
+ #ifdef CONFIG_LIVEPATCH
+ 	ONE("patch_state",  S_IRUSR, proc_pid_patch_state),
+ #endif
++#ifdef CONFIG_CPU_FREQ_TIMES
++	ONE("time_in_state", 0444, proc_time_in_state_show),
++#endif
+ #ifdef CONFIG_KSTACK_ERASE_METRICS
+ 	ONE("stack_depth", S_IRUGO, proc_stack_depth),
+ #endif
+@@ -3735,6 +3739,9 @@
+ #ifdef CONFIG_KSM
+ 	ONE("ksm_merging_pages",  S_IRUSR, proc_pid_ksm_merging_pages),
+ 	ONE("ksm_stat",  S_IRUSR, proc_pid_ksm_stat),
++#endif
++#ifdef CONFIG_CPU_FREQ_TIMES
++	ONE("time_in_state", 0444, proc_time_in_state_show),
+ #endif
+ };
+ 
+--- a/drivers/misc/Kconfig
++++ b/drivers/misc/Kconfig
+@@ -437,6 +437,14 @@
+ config MISC_RTSX
+ 	tristate
+ 	default MISC_RTSX_PCI || MISC_RTSX_USB
++
++config UID_SYS_STATS
++	bool "Per-UID statistics"
++	depends on PROFILING && TASK_IO_ACCOUNTING
++	help
++	  Per UID based cpu time statistics exported to /proc/uid_cputime
++	  Per UID based io statistics exported to /proc/uid_io
++	  Per UID based procstat control in /proc/uid_procstat
+ 
+ config OPEN_DICE
+ 	tristate "Open Profile for DICE driver"
+--- a/kernel/fork.c
++++ b/kernel/fork.c
+@@ -107,6 +107,7 @@
+ #include <linux/iommu.h>
+ #include <linux/rseq.h>
+ #include <uapi/linux/pidfd.h>
++#include <linux/cpufreq_times.h>
+ #include <linux/pidfs.h>
+ #include <linux/tick.h>
+ #include <linux/unwind_deferred.h>
+@@ -535,6 +536,7 @@
+ #ifdef CONFIG_SECCOMP
+ 	WARN_ON_ONCE(tsk->seccomp.filter);
+ #endif
++	cpufreq_task_times_exit(tsk);
+ 	release_user_cpus_ptr(tsk);
+ 	scs_release(tsk);
+ 	smp_task_ipi_mask_free(tsk);
+@@ -2133,6 +2135,7 @@
+ 	p = dup_task_struct(current, node);
+ 	if (!p)
+ 		goto fork_out;
++	cpufreq_task_times_init(p);
+ 	retval = copy_exec_state(clone_flags, p);
+ 	if (retval)
+ 		goto bad_fork_free;
+@@ -2769,6 +2772,8 @@
+ 	if (IS_ERR(p))
+ 		return PTR_ERR(p);
+ 
++	cpufreq_task_times_alloc(p);
++
+ 	/*
+ 	 * Do this prior waking up the new thread - the thread pointer
+ 	 * might get invalid after that point, if the thread exits quickly.
+--- a/kernel/sched/cputime.c
++++ b/kernel/sched/cputime.c
+@@ -6,6 +6,7 @@
+ #include <linux/sched/cputime.h>
+ #include <linux/tsacct_kern.h>
+ #include "sched.h"
++#include <linux/cpufreq_times.h>
+ 
+ #ifdef CONFIG_VIRT_CPU_ACCOUNTING_NATIVE
+  #include <asm/cputime.h>
+@@ -137,6 +138,7 @@
+ 
+ 	/* Account for user time used */
+ 	acct_account_cputime(p);
++	cpufreq_acct_update_power(p, cputime);
+ }
+ 
+ /*
+@@ -181,6 +183,7 @@
+ 
+ 	/* Account for system time used */
+ 	acct_account_cputime(p);
++	cpufreq_acct_update_power(p, cputime);
+ }
+ 
+ /*

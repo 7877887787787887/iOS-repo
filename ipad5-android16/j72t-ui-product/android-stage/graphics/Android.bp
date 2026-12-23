@@ -1,0 +1,16 @@
+cc_binary {
+    name: "j72t-display-probe",
+    compile_multilib: "64",
+    srcs: ["display_probe.c"],
+    shared_libs: [
+        "libnativewindow",
+        "libvulkan",
+    ],
+    c_std: "c17",
+    cflags: [
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+    ],
+    ldflags: ["-Wl,-z,max-page-size=16384"],
+}

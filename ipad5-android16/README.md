@@ -1,0 +1,80 @@
+# Android 16 for the fifth-generation iPad J72t
+
+This is a development overlay for the cellular iPad6,12 with the TSMC A9. The UI build checks for `apple,j72t` and `apple,s8003` in the device tree. Shared driver filenames containing `j72s` and the kernel's `iPad6,11 Touchscreen` input name are intentional. Do not use this build for J72s.
+
+**Android boot and the home screen remain unverified on the iPad.** This directory contains source and host checks. It includes no installable images, device firmware, user data, bootloader or installation procedure. The iPhone project in the parent directory is independent.
+
+The tablet target uses 16 KiB pages, ARM64 with secondary ARM support, a 64-bit primary zygote, the PowerVR Vulkan HAL and a 1536 × 2048 panel at 320 dpi. That corresponds to 768 × 1024 dp before system insets. The product uses low-memory settings and packages product and system extension content in the system image.
+
+## Prepare a dedicated Linux workspace
+
+Use an x86-64 Linux AOSP build host. Install the Android build prerequisites, Python 3.10 or later with lxml, GNU Make, a host C compiler with sanitizers, binutils, device-tree-compiler, e2fsprogs, kmod, patch, the kernel build dependencies and the libdrm runtime. Choose a fresh absolute path without whitespace. The scripts patch the two kernel trees and the AOSP checkouts of minigbm, drm_hwcomposer and hardware/interfaces.
+
+From the root of this repository, set the paths and sync AOSP. The manifest for `android-16.0.0_r1` is pinned below.
+
+```bash
+set -e
+project="$PWD/ipad5-android16"
+export J72T_WORK=/absolute/path/to/j72t
+aosp="$J72T_WORK/aosp"
+device="$aosp/device/apple/j72t-port"
+mkdir -p "$aosp"
+(
+    cd "$aosp"
+    repo init -u https://android.googlesource.com/platform/manifest -b android-16.0.0_r1
+    test "$(git -C .repo/manifests rev-parse HEAD)" = 2e764235335a27ee8cc8efc16baef4c0f6a5b3fe
+    repo sync -c -j4
+)
+```
+
+Apply the overlay to the pinned [base device port](https://github.com/7877887787787887/ipad5-android-j72t-build). Access to that repository is required. Preserve LF line endings, including in SELinux policy files.
+
+```bash
+git -c core.autocrlf=false clone https://github.com/7877887787787887/ipad5-android-j72t-build.git "$device"
+git -C "$device" -c core.autocrlf=false checkout --detach 6a0b1a799bd44ab27de3037b977e0e7b7a316d56
+cp -a "$project/j72t-ui-product/." "$device/"
+(cd "$device" && python3 -B -m unittest discover -s scripts)
+```
+
+## Build the kernel candidate
+
+Extract two independent, clean copies of the [Orchard v0.3.8 Apple 16 KiB kernel source](https://github.com/OrchardLinux/orchard/releases/download/v0.3.8/kernel-source-apple-16k.tar.gz) with the kernel Makefile directly under `$J72T_WORK/kernel-source` and `$J72T_WORK/kernel-android-source`. The source archive used here had SHA-256 `2f4c537bbe415c4c44eb6a660ced546bab66e87c6b07a72a282996c0fb1512a7`.
+
+Supply the matching original J72t `candidate.config` and `s8003-j72t.dtb` under `$J72T_WORK/kernel`. The first pass generates `kernel-storage-build/.config`. The Android pass derives its own configuration, checks selected objects and compares the rebuilt device tree with the original.
+
+```bash
+bash "$project/kernel/build-storage-kernel.sh"
+bash "$project/kernel/build-storage-kernel.sh" --android
+python3 -B "$project/kernel/check-android-objects.py"
+python3 -B "$project/test-j72t-touch.py"
+bash "$project/kernel/build-storage-kernel.sh" --android --full
+```
+
+The full build prints a unique staging directory under `$J72T_WORK/j72t-storage-*`. Use that exact directory below. Review `android-kconfig.json` for differences from the Android 6.12 reference. A successful device configuration check does not certify Android compatibility.
+
+The included kernel patches adapt code from [Android Common Kernel](https://android.googlesource.com/kernel/common/+/2b61eb911346e930d0453e4b405b52f6c17df1f1/) and the [J72t ADBE patch](https://github.com/7877887787787887/ipad5-android/blob/dcd07c1514b9c906756353cdb07f202fe5badfde/android-stage/adbe-argb-primary.patch). Retain the upstream copyright and license notices. Patch regeneration is separate from building.
+
+## Build and inspect Android
+
+Provide a locally sourced Orchard J72t firmware cache accepted by the base port's `scripts/stage_j72s_firmware.py` and a vendor Vulkan directory from its `scripts/build-android-gpu.sh`. The latter must contain the matching `Android.bp` and `vulkan.j72s.so`. Set the three example paths to those inputs and the kernel stage.
+
+```bash
+candidate="$J72T_WORK/j72t-storage-XXXXXXXX"
+firmware="$J72T_WORK/inputs/firmware"
+vulkan="$J72T_WORK/inputs/vulkan"
+export OUT_DIR=out-j72t J72T_BUILD_JOBS=4 NINJA_HIGHMEM_NUM_JOBS=1
+export J72S_FIRST_STAGE_OUTPUT_DIR="$J72T_WORK/first-stage"
+bash "$device/scripts/build-j72t-vendor.sh" --ui "$aosp" "$candidate/kernel" "$firmware" "$vulkan"
+python3 -B "$project/test-j72t-audio.py"
+bash "$project/test-adbe-layers.sh"
+bash "$project/build-display-probe.sh"
+python3 -B "$project/test-j72t-ui.py"
+python3 -B "$project/check-j72t-ui.py" --plan "$aosp/$OUT_DIR"
+python3 -B "$project/check-j72t-ui.py" --images "$aosp/$OUT_DIR/target/product/j72t-port"
+```
+
+The build selects `j72t_ui-aosp_current-userdebug`, requests first-stage init and both raw ext4 images, and checks the filesystems and UI components. The separate image checker reads the image contents with debugfs. The fixture test deliberately corrupts temporary files. The touch and display host tests use synthetic inputs. None of these commands contacts the iPad.
+
+## Remaining device work
+
+Validate the boot handoff, NVMe initialization and host memory buffer, partition mapping, encrypted data mounts and a device-bound KeyMint provider before attempting a persistent installation. An earlier VM test stopped at Keystore2. Physical tests under Orchard Linux established GPU readback and PCM submission. Wi-Fi had packet loss. Android still needs a full boot, hardware rendering, physical touch, audio playback and capture, networking, charging and suspend/resume tests. Preserve the existing device installation and data.

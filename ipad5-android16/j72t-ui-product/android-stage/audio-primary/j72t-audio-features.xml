@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Built-in CS42L81 routes on J72t. No latency or professional audio claims. -->
+<permissions>
+    <feature name="android.hardware.audio.output" />
+    <feature name="android.hardware.microphone" />
+</permissions>

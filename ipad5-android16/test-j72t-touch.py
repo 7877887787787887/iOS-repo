@@ -1,0 +1,133 @@
+#!/usr/bin/env python3
+"""Exercise J72t touch decoding with synthetic frames and a host input sink."""
+import argparse
+import os
+from pathlib import Path
+import re
+import subprocess as sp
+import tempfile
+
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("--work", type=Path, default=Path(os.environ.get("J72T_WORK", ".")))
+parser.add_argument("--zig", type=Path, help="Windows host cross-check with Zig cc and Python fdt")
+args = parser.parse_args()
+work = args.work
+src = work / "kernel-android-source/drivers/input"
+dtb = work / "kernel-android-v2/arch/arm64/boot/dts/apple/s8003-j72t.dtb"
+panel = "/soc/spi@20a08c000/touchscreen@0"
+if args.zig:
+    import fdt
+    tree = fdt.parse_dtb(dtb.read_bytes())
+
+def dt(node, prop, fmt="s"):
+    if args.zig:
+        return " ".join(map(str, tree.get_property(prop, node).data))
+    return sp.check_output(["fdtget", "-t", fmt, dtb, node, prop], text=True).strip()
+
+assert dt("/", "compatible").split()[:2] == ["apple,j72t", "apple,s8003"]
+assert dt(panel, "compatible") == "apple,j71t-touchscreen"
+attrs = ([prop.name for prop in tree.get_node(panel).props] if args.zig else
+         sp.check_output(["fdtget", "-p", dtb, panel], text=True).splitlines())
+assert "touchscreen-inverted-y" in attrs
+assert not {"touchscreen-inverted-x", "touchscreen-swapped-x-y"}.intersection(attrs)
+width, height = [int(dt(panel, "touchscreen-size-" + axis, "u")) for axis in "xy"]
+assert (width, height) == (1536, 2048)
+driver = (src / "touchscreen/apple_z2.c").read_text()
+helpers = (src / "touchscreen.c").read_text()
+name = re.search(r'apple_z2_j71t_info\s*=\s*\{\s*\.name = "([^"]+)"', driver)[1]
+assert name == "iPad6,11 Touchscreen"
+idc = work / "aosp/device/apple/j72t-port/android-hal/input" / (re.sub(r"[^A-Za-z0-9_-]", "_", name) + ".idc")
+settings = dict(tuple(s.strip() for s in line.split("=", 1)) for line in idc.read_text().splitlines() if "=" in line)
+assert settings["touch.deviceType"] == "touchScreen" and settings["touch.orientationAware"] == "1"
+assert settings["device.internal"] == "1" and settings.get("touch.orientation", "0") == "0"
+
+def function(source, start):
+    i = source.index(start)
+    return source[i:source.index("\n}", i)+2] + "\n"
+
+code = r'''
+#include <assert.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+typedef uint8_t u8;
+typedef int16_t s16;
+typedef uint64_t u64;
+typedef int64_t s64;
+#define DECLARE_BITMAP(a,n) bool a[n]
+#define bitmap_zero(a,n) memset(a,0,n)
+static bool test_and_set_bit(u8 bit, bool *a) { bool old=a[bit]; a[bit]=true; return old; }
+#define DIV_ROUND_CLOSEST_ULL(n,d) (((n)+(d)/2)/(d))
+#define swap(a,b) do { unsigned tmp=(a); (a)=(b); (b)=tmp; } while(0)
+#define dev_warn_ratelimited(...) ((void)0)
+static unsigned get_unaligned_le16(const u8 *p) { return p[0] | (p[1]<<8); }
+enum {MT_TOOL_FINGER, ABS_MT_POSITION_X, ABS_MT_POSITION_Y, ABS_MT_TOUCH_MAJOR,
+      ABS_MT_TOUCH_MINOR, ABS_MT_ORIENTATION, ABS_X, ABS_Y};
+struct touchscreen_properties { unsigned max_x,max_y; bool invert_x,invert_y,swap_x_y; };
+struct input_dev { unsigned slot, frames; bool active[256]; int axes[256][8]; };
+struct apple_z2 {
+    struct input_dev *input_dev;
+    struct touchscreen_properties props;
+    bool surface_descriptor_valid;
+    s16 sensor_min_x,sensor_max_x,sensor_min_y,sensor_max_y;
+};
+static int input_mt_get_slot_by_key(struct input_dev *d, int id) { (void)d; return id; }
+static void input_mt_slot(struct input_dev *d,int id) { d->slot=id; }
+static bool input_mt_report_slot_state(struct input_dev *d,int tool,bool on) {
+    assert(tool==MT_TOOL_FINGER); d->active[d->slot]=on; return on;
+}
+static void input_report_abs(struct input_dev *d,int a,int v) {d->axes[d->slot][a]=v;}
+static void input_mt_sync_frame(struct input_dev *d) { (void)d; }
+static void input_sync(struct input_dev *d) { d->frames++; }
+'''
+code += "\n".join(re.findall(r"^#define APPLE_Z2_(?:TOUCH_STARTED|TOUCH_MOVED|CLASSIC_\w+)\s+\S+", driver, re.M)) + "\n"
+code += function(helpers, "static void\ntouchscreen_apply_prop_to_x_y(")
+code += function(helpers, "void touchscreen_report_pos(")
+code += function(driver, "static bool apple_z2_scale_iphone7_coord(")
+code += function(driver, "static void apple_z2_parse_classic_touches(")
+code += r'''
+static void pos(u8 *p,int x,int y) {
+    p[4]=x; p[5]=(uint16_t)x>>8; p[6]=y; p[7]=(uint16_t)y>>8;
+}
+int main(void) {
+    struct input_dev input={0};
+    // Synthetic descriptor endpoints cover the full panel including negative coordinates.
+    struct apple_z2 d={&input,{W-1,H-1,false,true,false},true,-7500,7500,-10000,10000};
+    u8 buf[62]={0x43,0,22,[16]=2,[17]=20,[22]=3,[23]=3,[42]=7,[43]=3};
+    u8 *a=buf+22,*b=buf+42;
+    pos(a,-7500,10000); pos(b,7500,-10000);
+    apple_z2_parse_classic_touches(&d,buf,sizeof buf);
+    assert(input.frames==1 && input.active[3] && input.active[7]);
+    assert(input.axes[3][ABS_MT_POSITION_X]==0 && input.axes[3][ABS_MT_POSITION_Y]==0);
+    assert(input.axes[7][ABS_MT_POSITION_X]==W-1 && input.axes[7][ABS_MT_POSITION_Y]==H-1);
+    a[0]=7; b[0]=3; a[1]=b[1]=4; buf[0]=0x44;
+    pos(a,0,0); pos(b,-7500,-10000);
+    apple_z2_parse_classic_touches(&d,buf,sizeof buf);
+    assert(input.axes[7][ABS_MT_POSITION_X]==W/2 && input.axes[7][ABS_MT_POSITION_Y]==H/2-1);
+    assert(input.axes[3][ABS_MT_POSITION_X]==0 && input.axes[3][ABS_MT_POSITION_Y]==H-1);
+    pos(a,8000,11000); b[1]=0; buf[0]=0x45;
+    apple_z2_parse_classic_touches(&d,buf,sizeof buf);
+    assert(!input.active[3] && input.active[7] && input.frames==3);
+    assert(input.axes[7][ABS_MT_POSITION_X]==W-1 && input.axes[7][ABS_MT_POSITION_Y]==0);
+    for(size_t i=0;i<sizeof buf;i++) apple_z2_parse_classic_touches(&d,buf,i);
+    b[0]=7; a[1]=0;
+    apple_z2_parse_classic_touches(&d,buf,sizeof buf);
+    assert(input.frames==3 && input.active[7]);
+    b[0]=3; d.surface_descriptor_valid=false;
+    apple_z2_parse_classic_touches(&d,buf,sizeof buf);
+    assert(input.frames==3 && input.active[7]);
+    puts("PASS J72t touch parser: corners, center, two IDs, motion, release, bounds and rejected frames");
+}
+'''
+with tempfile.TemporaryDirectory() as folder:
+    root = Path(folder)
+    (root / "touch.c").write_text(code)
+    if args.zig:
+        cc, exe = [str(args.zig.resolve()), "cc"], "touch.exe"
+    else:
+        cc, exe = ["nice", "-n", "18", "cc", "-fsanitize=address,undefined",
+                   "-fno-sanitize-recover=all", "-no-pie"], "touch"
+    sp.run([*cc, "-std=c11", "-O1", "-Wall", "-Werror", "-UNDEBUG",
+            f"-DW={width}", f"-DH={height}", "touch.c", "-o", exe], cwd=root, check=True)
+    sp.run([root / exe], check=True)

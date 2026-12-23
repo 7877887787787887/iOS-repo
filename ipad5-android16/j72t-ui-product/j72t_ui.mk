@@ -1,0 +1,39 @@
+# Select the ARM64 app runtime before full_base pulls in the default 32-bit
+# startup configuration. The PowerVR Vulkan HAL is built for ARM64.
+$(call inherit-product, $(SRC_TARGET_DIR)/product/core_64_bit.mk)
+$(call inherit-product, device/apple/j72t-port/j72t_vendor.mk)
+$(call inherit-product, $(SRC_TARGET_DIR)/product/full_base.mk)
+$(call inherit-product, $(SRC_TARGET_DIR)/product/updatable_apex.mk)
+
+PRODUCT_NAME := j72t_ui
+PRODUCT_DEVICE := j72t-port
+PRODUCT_BRAND := Android
+PRODUCT_MODEL := iPad (5th generation) J72t Android development build
+PRODUCT_CHARACTERISTICS := tablet
+PRODUCT_AAPT_PREF_CONFIG := xhdpi
+PRODUCT_BUILD_SYSTEM_IMAGE := true
+
+# The J72t vendor supplies PowerVR Vulkan. Use the system ANGLE libraries
+# installed by base_system.mk for clients that start through EGL/OpenGL ES.
+PRODUCT_VENDOR_PROPERTIES += ro.hardware.egl=angle
+
+# PixelFormat::BGRA_8888 matches the ADBE primary plane's linear DRM ARGB8888
+# and the target requested by the J72t composer on its first validation.
+PRODUCT_VENDOR_PROPERTIES += ro.surface_flinger.default_composition_pixel_format=5
+
+# Manual offscreen hardware buffer test. No service or automatic launch.
+PRODUCT_PACKAGES_DEBUG += j72t-display-probe
+
+# Use the Android Go build settings for the UI's system services.
+PRODUCT_SYSTEM_SERVER_COMPILER_FILTER := speed-profile
+PRODUCT_ART_TARGET_INCLUDE_DEBUG_BUILD := false
+PRODUCT_MINIMIZE_JAVA_DEBUG_INFO := true
+
+# Keep product and system_ext content inside system.img for the existing
+# first-stage layout, which mounts system and vendor.
+PRODUCT_BUILD_PRODUCT_IMAGE := false
+PRODUCT_BUILD_SYSTEM_EXT_IMAGE := false
+PRODUCT_PACKAGES += \
+    Launcher3QuickStep \
+    Settings \
+    SystemUI
