@@ -75,6 +75,12 @@ python3 -B "$project/check-j72t-ui.py" --images "$aosp/$OUT_DIR/target/product/j
 
 The build selects `j72t_ui-aosp_current-userdebug`, requests first-stage init and both raw ext4 images, and checks the filesystems and UI components. The separate image checker reads the image contents with debugfs. The fixture test deliberately corrupts temporary files. The touch and display host tests use synthetic inputs. None of these commands contacts the iPad.
 
+## Check the keystore prerequisites
+
+Run `python3 -B "$project/test-j72t-services.py"` for synthetic inventory tests. With the product output directory in `out="$aosp/$OUT_DIR/target/product/j72t-port"`, run `python3 -B "$project/check-j72t-services.py" --plan "$out"` to list possible provider files. The plan deliberately returns exit code 2 because filenames alone are inconclusive. Run this separately from a build shell using `set -e`.
+
+Once both images exist, run `python3 -B "$project/check-j72t-services.py" --images "$out"`. This checks system clients and default KeyMint and Gatekeeper AIDL declarations in the main vendor manifest and its XML fragments. It reports legacy Keymaster separately. The check excludes ODM, SKU overrides and manifests inside APEX packages. A zero exit status still requires runtime validation of service registration, device-backed protection and successful startup.
+
 ## Remaining device work
 
 Validate the boot handoff, NVMe initialization and host memory buffer, partition mapping, encrypted data mounts and a device-bound KeyMint provider before attempting a persistent installation. An earlier VM test stopped at Keystore2. Physical tests under Orchard Linux established GPU readback and PCM submission. Wi-Fi had packet loss. Android still needs a full boot, hardware rendering, physical touch, audio playback and capture, networking, charging and suspend/resume tests. Preserve the existing device installation and data.
