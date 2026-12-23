@@ -81,6 +81,12 @@ Run `python3 -B "$project/test-j72t-services.py"` for synthetic inventory tests.
 
 Once both images exist, run `python3 -B "$project/check-j72t-services.py" --images "$out"`. This checks system clients and default KeyMint and Gatekeeper AIDL declarations in the main vendor manifest and its XML fragments. It reports legacy Keymaster separately. The check excludes ODM, SKU overrides and manifests inside APEX packages. A zero exit status still requires runtime validation of service registration, device-backed protection and successful startup.
 
+## Check charging after Android starts
+
+Run `python3 -B "$project/test-j72t-charging.py"` for offline tests. After Android boots, use `python3 -B "$project/check-j72t-charging.py" --serial "$serial"` with an authorized ADB serial. The check reads the product, board, battery gauge, Lightning source and Android BatteryService. It never sets current limits or changes battery state. Device tree and power supply files must be readable from the Android shell.
+
+The default four readings span at least 90 seconds. Exit code 0 requires consistent reports, positive battery current and an increase in stored charge. Code 2 means charging was unconfirmed, including when full or when the counter has not yet advanced. Code 1 indicates a read or verification error. A mismatch during a plug change may reflect sample timing.
+
 ## Remaining device work
 
 Validate the boot handoff, NVMe initialization and host memory buffer, partition mapping, encrypted data mounts and a device-bound KeyMint provider before attempting a persistent installation. An earlier VM test stopped at Keystore2. Physical tests under Orchard Linux established GPU readback and PCM submission. Wi-Fi had packet loss. Android still needs a full boot, hardware rendering, physical touch, audio playback and capture, networking, charging and suspend/resume tests. Preserve the existing device installation and data.
