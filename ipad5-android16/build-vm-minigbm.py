@@ -23,6 +23,12 @@ code = code[:start] + code[end:]
 code = code.replace('char const *render_nodes_fmt = "%s/renderD%d";', '')
 code = code.replace("uint32_t min_render_node = DRM_RENDER_NODE_START;", "")
 code = code.replace("uint32_t max_render_node = (min_render_node + num_nodes);", "")
+old = "drv_resolve_format_and_use_flags(drv_.get(), descriptor->drm_format, descriptor->use_flags,"
+new = "drv_resolve_format_and_use_flags(drv_.get(), descriptor->drm_format, use_flags,"
+if code.count(old) != 1:
+    raise RuntimeError("Unexpected minigbm usage resolution")
+# Preserve CPU access flags added above for the software renderer.
+code = code.replace(old, new)
 anchor = "drv = drv_create(fd);"
 if code.count(anchor) != 1:
     raise RuntimeError("Unexpected minigbm DRM initialization")
