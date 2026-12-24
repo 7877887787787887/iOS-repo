@@ -1,0 +1,9 @@
+c719f035ed301690d5688bf3378dde99ec398c4ceec1e5dce0983b4496a930e2  frameworks/native/vulkan/include/hardware/hwvulkan.h
+05cc2f0108d6c87e36384380559943d34acd104e3c2ade9aeba4415cfb23aee8  hardware/libhardware/include_all/hardware/hardware.h
+af0277ffd3756c4c1047071742c362ef1b3f036552eefad98980266fc4660e9c  system/core/libcutils/include/cutils/native_handle.h
+3ad78e6b394e080fb034e1ae4ff6f893e2ecf6c093235990b3d9e8d0daf8250d  system/core/libsystem/include/system/graphics.h
+1950723d8660b2c00cf5685f51031e79af0814ad4c00b94ef48caf4af3646d1f  system/core/libsystem/include/system/graphics-base-v1.0.h
+37cc94dc65e7cd6cf370332c7c580a831f53b3a8e80b701a6c5777caf54e3b4f  system/core/libsystem/include/system/graphics-base-v1.2.h
+58dadf516c74c48ebf0ca652f5eb5fb15a0f432fe7b4d18888bf36b42444fa4a  system/core/libsystem/include/system/graphics-base.h
+8e22bfdc66a7ec548e972238b53e827574303ea3c066a7cd4e9708159b5b6d39  system/core/libsystem/include/system/graphics-base-v1.1.h
+957e089937f69aee425c4a2de7995ab42bfbee606567963af625fa429e7f5497  system/core/libsystem/include/system/graphics-sw.h

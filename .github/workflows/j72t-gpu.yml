@@ -1,0 +1,55 @@
+name: J72t PowerVR diagnostics
+on:
+  push:
+    branches: [codex/j72t-android16]
+    paths:
+      - '.github/workflows/j72t-gpu.yml'
+      - 'ipad5-android16/gpu-probes/**'
+permissions:
+  contents: read
+jobs:
+  gpu:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: ipad5-android16/gpu-probes
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify Android 16 platform headers against local AOSP hashes
+        run: |
+          fetch() {
+            set -eo pipefail
+            path=$1
+            project=$(cut -d/ -f1,2 <<< "$path")
+            mkdir -p "$(dirname "$path")"
+            curl -fsSL --retry 3 "https://android.googlesource.com/platform/$project/+/android-16.0.0_r1/${path#"$project"/}?format=TEXT" | base64 -d > "$path"
+          }
+          export -f fetch
+          awk '{print $2}' headers.sha256 | xargs -n1 -P "$(nproc)" bash -c 'fetch "$1"' _
+          sha256sum --check --strict headers.sha256
+      - name: Cross-compile and inspect ARM64 diagnostics
+        run: |
+          build() {
+            set -eo pipefail
+            out="j72t-$1"
+            "$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/clang" \
+              --target=aarch64-linux-android36 -std=c17 -O2 -Wall -Wextra -Werror -fPIE -pie \
+              -Iframeworks/native/vulkan/include -Ihardware/libhardware/include_all \
+              -Isystem/core/libcutils/include -Isystem/core/libsystem/include \
+              -DTEST_"${1^^}" -Wl,-z,max-page-size=16384,-z,now,-z,relro,--no-undefined hal.c -ldl -o "$out"
+            readelf -Wh "$out" | grep AArch64
+            readelf -Wl "$out" | awk '$1=="LOAD" {n++; if ($NF!="0x4000") exit 1} END {if (!n) exit 1}'
+          }
+          export -f build
+          printf '%s\n' ext fill export | xargs -n1 -P "$(nproc)" bash -c 'build "$1"' _
+          sha256sum j72t-* > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: j72t-pvr-probes
+          retention-days: 3
+          path: |
+            ipad5-android16/gpu-probes/j72t-*
+            ipad5-android16/gpu-probes/SHA256SUMS

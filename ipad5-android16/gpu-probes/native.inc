@@ -1,0 +1,16 @@
+ DEV(CreateImage);DEV(GetImageMemoryRequirements);DEV(BindImageMemory);DEV(CmdClearColorImage);DEV(CmdCopyImageToBuffer);DEV(DestroyImage);
+ VkImageCreateInfo imageInfo={.sType=VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,.imageType=VK_IMAGE_TYPE_2D,.format=VK_FORMAT_B8G8R8A8_UNORM,.extent={1536,2048,1},.mipLevels=1,.arrayLayers=1,.samples=VK_SAMPLE_COUNT_1_BIT,.tiling=VK_IMAGE_TILING_OPTIMAL,.usage=VK_IMAGE_USAGE_TRANSFER_SRC_BIT|VK_IMAGE_USAGE_TRANSFER_DST_BIT|VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT,.sharingMode=VK_SHARING_MODE_EXCLUSIVE};
+ VkImage image;OK(CreateImage(dev,&imageInfo,NULL,&image));
+ GetImageMemoryRequirements(dev,image,&req);
+ for(i=0;i<mem.memoryTypeCount;i++)if(req.memoryTypeBits&(1u<<i))break;
+ assert(i<mem.memoryTypeCount);
+ ai.memoryTypeIndex=i;ai.allocationSize=req.size;
+ VkDeviceMemory imem;OK(AllocateMemory(dev,&ai,NULL,&imem));OK(BindImageMemory(dev,image,imem,0));
+ VkImageMemoryBarrier ib={.sType=VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,.image=image,.srcQueueFamilyIndex=VK_QUEUE_FAMILY_IGNORED,.dstQueueFamilyIndex=VK_QUEUE_FAMILY_IGNORED,.subresourceRange={VK_IMAGE_ASPECT_COLOR_BIT,0,1,0,1},.oldLayout=VK_IMAGE_LAYOUT_UNDEFINED,.newLayout=VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,.dstAccessMask=VK_ACCESS_TRANSFER_WRITE_BIT};
+ CmdPipelineBarrier(cmd,VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,VK_PIPELINE_STAGE_TRANSFER_BIT,0,0,NULL,0,NULL,1,&ib);
+ VkClearColorValue color={.float32={1,0,0,1}};
+ CmdClearColorImage(cmd,image,ib.newLayout,&color,1,&ib.subresourceRange);
+ ib.oldLayout=ib.newLayout;ib.newLayout=VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;ib.srcAccessMask=VK_ACCESS_TRANSFER_WRITE_BIT;ib.dstAccessMask=VK_ACCESS_TRANSFER_READ_BIT;
+ CmdPipelineBarrier(cmd,VK_PIPELINE_STAGE_TRANSFER_BIT,VK_PIPELINE_STAGE_TRANSFER_BIT,0,0,NULL,0,NULL,1,&ib);
+ VkBufferImageCopy copy={.imageSubresource={VK_IMAGE_ASPECT_COLOR_BIT,0,0,1},.imageExtent={1536,2048,1}};
+ CmdCopyImageToBuffer(cmd,image,ib.newLayout,buf,1,&copy);
