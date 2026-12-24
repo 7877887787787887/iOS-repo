@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# Disposable QEMU storage fixture. Never use this initrd on the tablet.
+set -euo pipefail
+umask 077
+[[ $# == 5 ]] || { echo "usage: $0 Image paired-initrd system.img vendor.img new-workdir" >&2; exit 2; }
+kernel=$(realpath "$1")
+initrd=$(realpath "$2")
+system=$(realpath "$3")
+vendor=$(realpath "$4")
+mkdir -m700 "$5"
+cd "$5"
+mkdir stage
+cd stage
+gzip -dc "$initrd" | cpio --quiet -idm --no-absolute-filenames
+test -x init
+test -d debug_ramdisk && test -d second_stage_resources
+mkdir -p backing/j72t-android-paired
+cp --reflink=auto "$system" backing/j72t-android-paired/system.img
+cp --reflink=auto "$vendor" backing/j72t-android-paired/vendor.img
+# Pin both external files independently. This fixture uses the seeder-adjusted test system.
+(cd backing/j72t-android-paired; sha256sum -c - <<'HASH'
+277e5dbee92a4fd807fbbb7c2debb0406246730ba6253709cfa26367ead93b58  system.img
+95c5bb1c65ce729114d5a183dac1d3739d8d31cde1dc9a7349261c6f299d672f  vendor.img
+HASH
+)
+cat >vm-init <<'END'
+#!/bin/sh
+set -eu
+export PATH=/bin
+bb=/bin/busybox
+"$bb" mount -t devtmpfs devtmpfs /dev
+"$bb" mount -t sysfs sysfs /sys
+"$bb" mount -t proc proc /proc
+exec >/dev/kmsg 2>&1
+"$bb" mount -o bind /backing /backing
+END
+# The open diagnostic log descriptor holds /dev. Detach that mount lazily.
+sed -n '/^cd \/backing$/,$p' j72t-preinit | sed -e '/sha256sum -c \/images.sha256/d' -e 's|umount /dev|umount -l /dev|' >> vm-init
+grep -qx 'cd j72t-android-paired' vm-init
+grep -qx 'exec /init' vm-init
+chmod 755 vm-init
+find . -print0 | cpio --null -o -H newc --owner=0:0 >../android.cpio
+cd ..
+exec qemu-system-aarch64 -machine virt,gic-version=3 -cpu max -m 4096 -smp 2 \
+    -nodefaults -display none -nic none -kernel "$kernel" -initrd android.cpio \
+    -append "arm64.nomops nokaslr rdinit=/vm-init androidboot.hardware=j72t androidboot.fstab_suffix=j72t printk.devkmsg=on panic=0" \
+    -monitor unix:android.sock,server=on,wait=off -no-reboot -no-shutdown -daemonize -pidfile android.pid

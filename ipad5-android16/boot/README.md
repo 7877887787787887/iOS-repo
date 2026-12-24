@@ -120,3 +120,28 @@ The helper loads the return image before the storage checks. An EXIT trap
 can request a return only after arming and before exec of Android init.
 It cannot handle early kernel failures, hangs or later Android failures.
 Loading and unloading the images does not prove a successful round trip.
+
+### Timed kernel and VM fixture
+
+`bash build-timed-kernel.sh /path/to/android16` uses the matching
+kernel-android-source and kernel-android-v2 build output in a private
+mount namespace. It checks config, release and exported symbol versions
+against the original build. The standalone trial kernel requires the
+J72t/S8003 compatible strings, one possible CPU and `j72t_return=300`.
+It requests a kexec return on an ordinary restart or after approximately
+five minutes, even if Android starts successfully. The kernel must still be
+running, with an Orchard image already loaded. A failed return, failed
+image load, kernel panic, power loss or hardware lockup can require physical
+recovery. The timer is experimental and does not change any boot defaults.
+
+For local VM work, use a trusted paired ramdisk and images, GNU cpio and
+QEMU for AArch64. Run the following from this directory in Linux.
+
+    bash run-j72t-vm.sh Image paired-initrd system.img vendor.img new-private-vm-dir
+
+The VM uses a 4 GiB ARM64 virt machine and a temporary backing directory.
+It exercises Android init, the real framework, SELinux policy and vendor files.
+It cannot establish that Apple NVMe, graphics, USB or other hardware works.
+The direct VM init script and its kernel arguments are for emulation only.
+Use the private QEMU monitor socket android.sock in the output directory for
+diagnostics and issue quit to stop the VM. Treat memory dumps as sensitive.

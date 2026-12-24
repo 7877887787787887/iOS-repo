@@ -32,6 +32,14 @@ if any(s.startswith("ro.adb.secure=") for s in text):
     raise ValueError("Check existing ADB policy")
 with prop.open("a") as f:
     f.write("\nro.adb.secure=1\n")
+# No registered hwrng provider on J72t. Wait for the Linux random generator
+# to initialize before seeding Android. Keep this local to the test image.
+rc = system / "etc/init/prng_seeder.rc"
+line = "service prng_seeder /system/bin/prng_seeder\n"
+contents = rc.read_text()
+if contents.count(line) != 1 or rc.is_symlink():
+    raise ValueError("Unexpected PRNG seeder service")
+rc.write_text(contents.replace(line, line.rstrip() + " --source /dev/random\n"))
 PY
 { cat "$meta/file_list.txt"; printf '\nproduct/etc/security/adb_keys\n'; } | sed '/^$/d' > "$out/files"
 build_image --input-directory-filter-file "$out/files" "$out/system" "$meta/system_image_info.txt" "$out/system.img" "$out/system"
