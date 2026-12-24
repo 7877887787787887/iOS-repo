@@ -1,0 +1,16 @@
+#!/bin/sh
+# Reconstruct only inside an empty private RAM mount.
+set -eu
+bb=$1
+templates=$2
+cd "$3"
+[ "$("$bb" stat -f -c %T .)" = tmpfs ]
+for name in data metadata; do
+    image=$name.img
+    [ ! -e "$image" ] && [ ! -L "$image" ] || exit 1
+    "$bb" truncate -s "$("$bb" cat "$templates/$name.size")" "$image"
+    for piece in "$templates/$name/"*; do
+        "$bb" dd if="$piece" of="$image" bs=16384 seek="${piece##*/}" conv=notrunc 2>/dev/null
+    done
+    "$bb" sha256sum -c "$templates/$name.sha256"
+done

@@ -67,6 +67,14 @@ for dev in /dev/loop0 /dev/loop1; do
 done
 cd /
 "$bb" umount -l /backing
+"$bb" mount -t tmpfs -o size=432m,nosuid,nodev,noexec tmpfs /volatile
+"$bb" sh /restore-volatile "$bb" /templates /volatile
+"$bb" losetup /dev/loop2 /volatile/data.img
+"$bb" losetup /dev/loop3 /volatile/metadata.img
+for dev in /dev/loop2 /dev/loop3; do
+    [ "$("$bb" blockdev --getro "$dev")" = 0 ]
+done
+"$bb" umount -l /volatile
 "$bb" umount /proc
 "$bb" umount /sys
 "$bb" umount /dev

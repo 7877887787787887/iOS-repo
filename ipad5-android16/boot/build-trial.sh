@@ -27,6 +27,9 @@ mkdir -p "$root"/{dev,proc,sys,mnt,backing,bin,storage,system,vendor,first_stage
 install -m755 pkg/bin/busybox "$root/bin/busybox"
 ln -s busybox "$root/bin/sh"
 install -m755 "$here/j72t-preinit" "$root/j72t-preinit"
+install -m755 "$here/restore-volatile" "$root/restore-volatile"
+mkdir "$root/volatile" "$root/metadata" "$root/data"
+python3 "$here/pack-volatile.py" "$root/templates"
 install -m400 omarchy.uuid.sha256 "$root/"
 for name in nvme-core nvme; do
     tar -xOzf j72t-internal-nvme-overlay.tar.gz "./lib/modules/7.3.0-rc1_16k/kernel/drivers/nvme/host/$name.ko" > "$root/storage/$name.ko"
@@ -67,6 +70,8 @@ readelf -lW "$root/init" | awk '/INTERP/{exit 1} /LOAD/{n++; if ($NF!="0x4000") 
 cat > "$root/fstab.j72t" <<'FSTAB'
 /dev/block/loop0 /system ext4 ro,noload wait,first_stage_mount
 /dev/block/loop1 /vendor ext4 ro,noload wait,first_stage_mount
+/dev/block/loop2 /data ext4 noatime,nosuid,nodev wait,first_stage_mount
+/dev/block/loop3 /metadata ext4 noatime,nosuid,nodev wait,first_stage_mount
 FSTAB
 chmod 755 "$root" "$root"/{dev,proc,sys,mnt,system,vendor,first_stage_ramdisk}
 (cd "$root" && find . -print0 | sort -z | cpio --null -o -H newc --owner=0:0 | gzip -n -6) > "$tmp/trial/initrd"

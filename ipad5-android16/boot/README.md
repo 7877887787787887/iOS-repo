@@ -25,8 +25,22 @@ set read-only block flags and bind the images to read-only loop devices. The
 inspect mode stops after identity checks. It does not exercise loading modules,
 mounting, write protection or Android startup.
 
+The first-stage trial uses a fresh 384 MiB ext4 data filesystem on loop2
+and a 32 MiB metadata filesystem on loop3. Both use sparse RAM backing.
+All changes disappear on reboot. The 432 MiB tmpfs ceiling limits their combined
+backing storage, and actual memory use grows with writes. Do not use this
+experimental build for real accounts or personal data.
+
+The builder needs Python 3.11+, e2fsprogs, cpio, binutils and fdtget on the Pi.
+For a hardware storage test, use the extracted templates and restore-volatile
+script alongside pkg/bin/busybox in a private directory on the J72t under
+Orchard. Run test-orchard-loop.sh there as root with loops 0–3 and 7 free.
+The test uses a private mount namespace and temporary images under /tmp on
+tmpfs. It checks synthetic system/vendor markers and real template writes
+after remount. It does not run Android init or use the NVMe partition.
+
 Still required before use are validation of the loader's runtime DT fixups,
 verification of storage protections, Android first-stage device discovery,
-writable Android data and metadata, security providers and a recovery path.
+Android access to the temporary filesystems, security providers and a recovery path.
 The arguments file contains only the trial-specific additions. It is not a complete
 boot configuration. No successful Android boot has been demonstrated.
