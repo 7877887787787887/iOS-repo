@@ -33,6 +33,12 @@ r=$product/system/product/etc/selinux
 test "$(cat "$v/plat_sepolicy_vers.txt")" = 202504
 test "$(cat "$v/genfs_labels_version.txt")" = 202504
 echo '(typeattributeset hal_gatekeeper_client (keystore_202504))' >> "$v/vendor_sepolicy.cil"
+# Apply the product's DRM composer policy to older staged vendor builds.
+cat >> "$v/vendor_sepolicy.cil" <<'CIL'
+(typeattributeset halclientdomain (hal_graphics_composer_default))
+(typeattributeset hal_graphics_allocator_client (hal_graphics_composer_default))
+(allow hal_graphics_composer_default self (netlink_kobject_uevent_socket (create bind read)))
+CIL
 secilc -m -M true -G -c 30 -o "$v/precompiled_sepolicy" -f /dev/null \
     "$s/plat_sepolicy.cil" "$s/plat_sepolicy_genfs_202504.cil" "$s/mapping/202504.cil" \
     "$e/system_ext_sepolicy.cil" "$e/mapping/202504.cil" \

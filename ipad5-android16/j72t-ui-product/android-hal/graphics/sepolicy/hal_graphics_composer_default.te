@@ -1,0 +1,3 @@
+# DRM HWC imports buffers through minigbm and listens for display hotplug.
+hal_client_domain(hal_graphics_composer_default, hal_graphics_allocator)
+allow hal_graphics_composer_default self:netlink_kobject_uevent_socket { create bind read };
