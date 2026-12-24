@@ -40,7 +40,9 @@ def checked(root, name):
     for part in name.split("/"):
         path = path / part
         require(not path.is_symlink(), "Symlinks are not allowed")
-    require(path.is_file() and path.stat().st_size, f"Missing or empty {name}")
+    # depmod emits an empty index when the early modules have no soft dependencies.
+    softdep = re.fullmatch(r"(?:first-stage-inputs/)?early-storage/lib/modules/[\w.-]+/modules\.softdep", name)
+    require(path.is_file() and (path.stat().st_size or softdep), f"Missing or empty {name}")
     return path
 
 
@@ -58,13 +60,34 @@ def manifest(root, required):
     return hashes
 
 
+def verify_early_storage(overlay, first):
+    expected = {name.removeprefix("early-storage/"): digest for name, digest in first.items()
+                if name.startswith("early-storage/")}
+    seen = set()
+    with tarfile.open(overlay, "r:gz") as archive:
+        for item in archive:
+            if item.isdir():
+                continue
+            name = item.name.removeprefix("./")
+            require(item.isfile() and name in expected and name not in seen,
+                    f"Unexpected or duplicate storage entry: {name}")
+            with archive.extractfile(item) as source:
+                require(hashlib.file_digest(source, "sha256").hexdigest() == expected[name],
+                        f"Mixed early storage: {name}")
+            seen.add(name)
+    require(seen == expected.keys() and any(name.endswith("/modules.load") for name in seen),
+            "Incomplete early storage")
+
+
 def verify(root):
     main = manifest(root, {"system.img", "vendor.img", "init", "ui-check.json",
                            "kernel/SHA256SUMS", "first-stage-inputs/SHA256SUMS"})
     kernel = manifest(root / "kernel", {"Image.gz", "s8003-j72t.dtb", "candidate.config",
                                         "modules.tar.gz", "kernel-release.txt",
                                         "j72t-internal-nvme-overlay.tar.gz"})
-    first = manifest(root / "first-stage-inputs", {"first-stage-inputs.json"})
+    first = manifest(root / "first-stage-inputs", {"first-stage-inputs.json", "android-init.input"})
+    require(first["android-init.input"] == main["init"], "Mixed first-stage init")
+    verify_early_storage(root / "kernel/j72t-internal-nvme-overlay.tar.gz", first)
     report = json.loads((root / "first-stage-inputs/first-stage-inputs.json").read_text())
     ui = json.loads((root / "ui-check.json").read_text())
     require(isinstance(ui, dict) and ui.get("scope") == "images" and ui.get("errors") == []

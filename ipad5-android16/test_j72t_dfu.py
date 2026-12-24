@@ -48,13 +48,21 @@ class TestHost(unittest.TestCase):
         first.mkdir()
         subprocess.run(["dtc", "-I", "dts", "-O", "dtb", "-o", kernel / "s8003-j72t.dtb"],
                        input=b'/dts-v1/; / { compatible = "apple,j72t", "apple,s8003"; };', check=True)
-        for name in ("Image.gz", "candidate.config", "modules.tar.gz", "kernel-release.txt",
-                     "j72t-internal-nvme-overlay.tar.gz"):
+        for name in ("Image.gz", "candidate.config", "modules.tar.gz", "kernel-release.txt"):
             (kernel / name).write_text(name)
+        storage = first / "early-storage"
+        modules = storage / "lib/modules/7.3.0-rc1_16k"
+        modules.mkdir(parents=True)
+        (modules / "modules.softdep").touch()
+        (modules / "modules.load").write_text("nvme-core.ko\nnvme.ko\n")
+        with tarfile.open(kernel / "j72t-internal-nvme-overlay.tar.gz", "w:gz") as archive:
+            archive.add(storage, arcname=".")
         k = hashes(kernel)
         (root / "ui-check.json").write_text(json.dumps(dict(
             scope="images", errors=[], firmware_link_and_labels_checked=True)))
         (root / "init").write_bytes(b"\x7fELF\x02\x01" + bytes(12) + b"\xb7\0")
+        staged_init = first / "android-init.input"
+        staged_init.write_bytes((root / "init").read_bytes())
         (root / "system.img").write_bytes(b"mock system")
         (root / "vendor.img").write_bytes(b"mock vendor")
         parts = hashes(root)
@@ -69,8 +77,25 @@ class TestHost(unittest.TestCase):
         tool.stage(root, out)
         with tarfile.open(out) as archive:
             self.assertIn("j72t-inputs/kernel/Image.gz", archive.getnames())
+            softdep = (modules / "modules.softdep").relative_to(root).as_posix()
+            self.assertEqual(archive.getmember("j72t-inputs/" + softdep).size, 0)
         with self.assertRaises(FileExistsError):
             tool.stage(root, out)
+        for path, data, message in (
+            (staged_init, b"different init", "Mixed first-stage init"),
+            (modules / "modules.load", b"nvme.ko\n", "Mixed early storage"),
+            (modules / "modules.load", b"", "Missing or empty"),
+        ):
+            with self.subTest(message=message):
+                original = path.read_bytes()
+                path.write_bytes(data)
+                hashes(first)
+                hashes(root)
+                with self.assertRaisesRegex(ValueError, message):
+                    tool.verify(root)
+                path.write_bytes(original)
+        hashes(first)
+        hashes(root)
         (root / "vendor.img").write_bytes(b"modified")
         with self.assertRaisesRegex(ValueError, "Checksum mismatch"):
             tool.verify(root)
