@@ -1,0 +1,85 @@
+name: J72t ARM64 builds
+on:
+  push:
+    branches: [codex/j72t-android16]
+    paths:
+      - '.github/workflows/j72t.yml'
+      - 'ipad5-android16/kernel/**'
+      - 'ipad5-android16/j72t-ui-product/android-stage/graphics/**'
+      - 'ipad5-android16/test-display-pixels.c'
+permissions:
+  contents: read
+jobs:
+  display:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test pixels and compile Android 16 Vulkan probe
+        working-directory: ipad5-android16
+        run: |
+          cc -std=c17 -Wall -Wextra -Werror -O2 -fsanitize=address,undefined test-display-pixels.c -o pixels
+          ./pixels
+          bin="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          "$bin/clang" --target=aarch64-linux-android36 -std=c17 -Wall -Wextra -Werror -O2 -fPIE -pie \
+            -Wl,-z,max-page-size=16384,-z,now,-z,relro,--no-undefined \
+            j72t-ui-product/android-stage/graphics/display_probe.c -lnativewindow -lvulkan -o j72t-display-probe
+          readelf -Whl j72t-display-probe | grep AArch64
+          readelf -Wl j72t-display-probe | awk '$1=="LOAD" {n++; if ($NF!="0x4000") exit 1} END {if (!n) exit 1}'
+          sha256sum j72t-display-probe > display.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: j72t-display
+          retention-days: 3
+          path: |
+            ipad5-android16/j72t-display-probe
+            ipad5-android16/display.sha256
+  kernel:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y bc bison flex libssl-dev libelf-dev kmod clang-18 lld-18 llvm-18 zstd
+      - name: Build Orchard Apple 16K with Android patches
+        working-directory: ipad5-android16/kernel
+        run: |
+          curl -fL --retry 3 https://github.com/OrchardLinux/orchard/releases/download/v0.3.8/kernel-source-apple-16k.tar.gz -o source.tar.gz
+          echo '2f4c537bbe415c4c44eb6a660ced546bab66e87c6b07a72a282996c0fb1512a7  source.tar.gz' | sha256sum -c -
+          mkdir src bundle
+          tar -xzf source.tar.gz -C src
+          for patchfile in j72t-android-storage.patch j72t-android-services.patch j72t-ashmem.patch; do
+            patch -d src --batch --forward --fuzz=0 -p1 < "$patchfile"
+          done
+          cp j72t-ci.config src/.config
+          export ARCH=arm64 LLVM=-18
+          make -C src olddefconfig
+          for opt in ARM64_16K_PAGES ANDROID_BINDER_IPC ANDROID_BINDERFS SECURITY_SELINUX DM_DEFAULT_KEY PCIE_APPLE_H9P; do
+            grep -Fx "CONFIG_$opt=y" src/.config
+          done
+          make -C src -j"$(nproc)" apple/s8003-j72t.dtb
+          cp src/arch/arm64/boot/dts/apple/s8003-j72t.dtb bundle/
+          echo '432bb97972e1b954c9c48b58d402fa71aa7db01d7a8ed026e6463162b69d4a9f  bundle/s8003-j72t.dtb' | sha256sum -c -
+          make -s -C src -j"$(nproc)" Image.gz modules
+          for symbol in cpufreq_acct_update_power uid_process_exit ashmem_memfd_ioctl; do
+            grep -Eq "[[:space:]]${symbol}(\\.|$)" src/System.map
+          done
+          make -s -C src INSTALL_MOD_PATH="$PWD/stage" INSTALL_MOD_STRIP=1 modules_install
+          tar -C stage --exclude=build --exclude=source -czf bundle/modules.tar.gz .
+          cp src/arch/arm64/boot/Image.gz bundle/
+          cp src/.config bundle/candidate.config
+          cp src/include/config/kernel.release bundle/kernel-release.txt
+          cd bundle
+          sha256sum Image.gz candidate.config modules.tar.gz kernel-release.txt s8003-j72t.dtb > SHA256SUMS
+          sha256sum -c SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: j72t-kernel
+          retention-days: 3
+          path: ipad5-android16/kernel/bundle/
