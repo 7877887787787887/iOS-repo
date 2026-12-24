@@ -19,6 +19,21 @@ these against the manifest and the pinned kernel inputs before embedding image
 digests. Android image files would need to reside in the j72t-android directory
 at the root of the Linux filesystem. The builder does not put them there.
 
+For an already assembled two-argument trial, the desktop can do the final step
+without transferring the images to the Pi. Run the following with Python 3.11+
+from this directory. Use the independently recorded initrd SHA-256 from the
+original Pi build. The test uses the local kernel directory containing the
+matching NVMe overlay, temporary synthetic images and a libarchive tar reader.
+
+    python3 test-bind-export.py TRIAL KERNEL_DIRECTORY TRUSTED_INITRD_SHA256
+    python3 bind-export.py TRIAL TRUSTED_INITRD_SHA256 VERIFIED_EXPORT NEW_OUTPUT
+
+The binder relies on the build pipeline's completed filesystem and UI checks.
+It verifies the exported checksums and board, requires the identical init and
+storage inputs, then inserts the image digests into the newc archive. If the
+init changed, rebuild the trial. The output remains host-only. Keep the image
+files in the verified export. The manifest proves consistency, not authenticity.
+
 The intended path uses rdinit to check the live board and a nonzero NVMe HMB,
 load both storage modules, check the Linux partition, require a clean filesystem,
 set read-only block flags and bind the images to read-only loop devices. The
