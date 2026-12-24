@@ -23,11 +23,27 @@ if [ "${1:-}" = --inspect ]; then
 else
     [ "$$" = 1 ] || exit 2
     binding=/omarchy.uuid.sha256
-    trap 'echo "J72t preinit stopped" >&2; while :; do /bin/busybox sleep 60; done' EXIT
+    early_failure() {
+        echo "J72t preinit stopped" >&2
+        if [ -f /orchard/armed ]; then
+            exec /orchard/return return
+        fi
+        while :; do /bin/busybox sleep 60; done
+    }
+    trap early_failure EXIT
     [ -f /images.sha256 ]
     "$bb" mount -t devtmpfs devtmpfs /dev
     "$bb" mount -t sysfs sysfs /sys
     "$bb" mount -t proc proc /proc
+    if [ -f /orchard/return ]; then
+        cd /orchard
+        [ "$("$bb" cat /sys/devices/system/cpu/possible)" = 0 ]
+        "$bb" sha256sum -c SHA256SUMS
+        ./return load
+        [ "$("$bb" cat /sys/kernel/kexec/loaded)" = 1 ]
+        : > armed
+        cd /
+    fi
 fi
 dt=/sys/firmware/devicetree/base
 board=$("$bb" tr '\000' '\n' < "$dt/compatible" | "$bb" head -n 2)

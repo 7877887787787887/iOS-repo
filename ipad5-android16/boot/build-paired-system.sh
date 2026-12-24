@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# Run in the AOSP tree. Keep this local image private to the paired Pi.
+set -euo pipefail
+umask 077
+pub=$(realpath "$1")
+p=out-j72t/target/product/j72t-port
+meta=$p/obj/PACKAGING/system_intermediates
+export PATH="$PWD/out-j72t/host/linux-x86/bin:$PWD/prebuilts/build-tools/linux-x86/bin:$PATH"
+out=$(mktemp -d "$p/paired-XXXXXXXX")
+echo "$out"
+cp -a --reflink=auto "$p/system" "$out/system"
+python3 - "$pub" "$out/system" <<'PY'
+from pathlib import Path
+from base64 import b64decode
+import sys
+pub, system = map(Path,sys.argv[1:])
+lines = pub.read_text("ascii").splitlines()
+if len(lines) != 1:
+    raise ValueError("Expected a single ADB public key")
+key = lines[0].split()[0]
+if len(b64decode(key,validate=True)) != 524:
+    raise ValueError("Invalid Android public key format")
+target = system / "product/etc/security/adb_keys"
+target.parent.mkdir(parents=True,exist_ok=True)
+with target.open("x") as f:
+    f.write(key + " j72t-pi\n")
+prop = system / "build.prop"
+text = prop.read_text().splitlines()
+if not {"ro.debuggable=1","ro.secure=1","ro.build.version.sdk=36"} <= set(text):
+    raise ValueError("Expected Android 16 userdebug")
+if any(s.startswith("ro.adb.secure=") for s in text):
+    raise ValueError("Check existing ADB policy")
+with prop.open("a") as f:
+    f.write("\nro.adb.secure=1\n")
+PY
+{ cat "$meta/file_list.txt"; printf '\nproduct/etc/security/adb_keys\n'; } | sed '/^$/d' > "$out/files"
+build_image --input-directory-filter-file "$out/files" "$out/system" "$meta/system_image_info.txt" "$out/system.img" "$out/system"
+e2fsck -fn "$out/system.img"
+sha256sum "$out/system.img"

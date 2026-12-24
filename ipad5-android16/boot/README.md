@@ -88,3 +88,35 @@ verification of storage protections, Android first-stage device discovery,
 Android access to the temporary filesystems, security providers and a recovery path.
 The arguments file contains only the trial-specific additions. It is not a complete
 boot configuration. No successful Android boot has been demonstrated.
+
+### Paired USB trial
+
+Run `bash build-paired-system.sh /private/path/adbkey.pub` from the Android
+source tree with the existing J72t userdebug output. This produces a separate
+system image. Keep the resulting image private. Verify its filesystem, key
+label and contents, then bind its new digest to a separate trial ramdisk.
+Keep the Pi's private key on the Pi. Authentication stays enabled.
+
+On the Pi, `python3 watch-j72t.py 3-1 --seconds 300` observes the physical
+USB port. Confirm the port first. The simulated cases in test-watch-j72t.py
+exercise USB identity, transport selection and Android readiness reporting.
+The boot report requires API 36, the J72t vendor and platform, Zygote,
+SurfaceFlinger, SystemUI and sys.boot_completed. It cannot verify screen output.
+
+Over SSH to the Pi, `bash paired-usb.sh 3-1 shell id` requests userdebug ADB
+root on the identified device and checks UID 0. The helper also accepts
+`pull` and `push`. Android SELinux and read-only mounts still apply. No SSH
+daemon runs inside the Android image.
+
+### Experimental early return
+
+The optional orchard-return.c helper requires an ARM64 static build supporting
+16 KiB pages and a private /orchard directory inside the trial initrd.
+The directory contains the helper named return, the original uncompressed
+Orchard Image, original initrd, original cmdline and SHA256SUMS covering
+those four files. Never distribute these device-specific files.
+The trial requires nr_cpus=1 for the candidate's spin-table CPU implementation.
+The helper loads the return image before the storage checks. An EXIT trap
+can request a return only after arming and before exec of Android init.
+It cannot handle early kernel failures, hangs or later Android failures.
+Loading and unloading the images does not prove a successful round trip.
