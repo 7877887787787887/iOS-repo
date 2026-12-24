@@ -1,0 +1,15 @@
+# The experimental Apple A9 Mesa HAL opts out of enumeration by default.
+# Restrict the opt-in to debuggable J72t images before graphics services start.
+on early-init && property:ro.debuggable=1 && property:ro.product.vendor.device=j72t-port && property:ro.board.platform=s8003
+    export PVR_I_WANT_A_BROKEN_VULKAN_DRIVER 1
+
+# Load the vendor drivers after /vendor is mounted and before the HAL class starts.
+on init
+    exec_start vendor.j72s-modules
+
+service vendor.j72s-modules /vendor/bin/modprobe -b -s --all=/vendor/lib/modules/modules.load
+    user root
+    group root
+    seclabel u:r:vendor_modprobe:s0
+    disabled
+    oneshot

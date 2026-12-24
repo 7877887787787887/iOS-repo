@@ -270,6 +270,10 @@ class VendorProductTest(unittest.TestCase):
         loader = "init.j72s.modules.rc"
         self.assertEqual(paths[(DEVICE / loader).as_posix()], f"vendor/etc/init/{loader}")
         rc = (REPO / loader).read_text(encoding="utf-8")
+        self.assertIn("on early-init && property:ro.debuggable=1 && "
+                      "property:ro.product.vendor.device=j72t-port && property:ro.board.platform=s8003\n"
+                      "    export PVR_I_WANT_A_BROKEN_VULKAN_DRIVER 1\n", rc)
+        self.assertEqual(rc.count("PVR_I_WANT_A_BROKEN_VULKAN_DRIVER"), 1)
         self.assertIn("exec_start vendor.j72s-modules", rc)
         self.assertIn("--all=/vendor/lib/modules/modules.load", rc)
         policy = REPO / "android-stage/audio-primary/audio_policy_configuration.xml"
