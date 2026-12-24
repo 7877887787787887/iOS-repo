@@ -18,6 +18,10 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Install device tree tools for DFU archive tests
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y device-tree-compiler
       - name: Run independent host checks
         working-directory: ipad5-android16
         run: |
