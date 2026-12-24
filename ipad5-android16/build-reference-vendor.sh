@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# Host-only J72t userdebug image for disposable bring-up. No device access.
+set -euo pipefail
+umask 077
+here=$(cd "$(dirname "$0")" && pwd)
+cd "${J72T_WORK:?Set J72T_WORK}/aosp"
+out=${OUT_DIR:-out-j72t}
+product=$out/target/product/j72t-port
+tools=$out/host/linux-x86/bin
+info=$product/obj/PACKAGING/vendor_intermediates
+export PATH="$PWD/$tools:/usr/sbin:/usr/bin:/sbin:/bin"
+exec 9>"$J72T_WORK/.build.lock"
+flock -n 9
+for setting in ro.product.vendor.device=j72t-port ro.vendor.build.type=userdebug ro.board.platform=s8003; do
+    grep -Fx "$setting" "$product/vendor/build.prop"
+done
+stage=$(mktemp -d "$J72T_WORK/.reference-XXXXXXXX")
+trap 'rm -rf -- "$stage"' EXIT
+mkdir "$stage/result"
+python3 -B "$here/check-j72t-reference.py" "$out" > "$stage/result/services.json"
+cp -a "$product/vendor" "$stage/vendor"
+cp "$info/file_list.txt" "$stage/files"
+for name in com.android.hardware.gatekeeper.nonsecure com.android.hardware.keymint.rust_nonsecure; do
+    test ! -e "$stage/vendor/apex/$name.apex"
+    cp "$product/obj/ETC/${name}_intermediates/$name.apex" "$stage/vendor/apex/"
+    printf '%s\n' "apex/$name.apex" >> "$stage/files"
+done
+image=$stage/result/vendor.img
+build_image --input-directory-filter-file "$stage/files" "$stage/vendor" \
+    "$info/vendor_image_info.txt" "$image" "$product/system"
+e2fsck -fn "$image"
+python3 -B - "$stage" "$product" <<'PY'
+from pathlib import Path
+import hashlib, json, subprocess, sys
+stage, product = map(Path, sys.argv[1:])
+image = stage / "result/vendor.img"
+for item in json.loads((stage / "result/services.json").read_text()):
+    path = "/apex/" + item["module"] + ".apex"
+    def read(cmd):
+        return subprocess.check_output(["/usr/sbin/debugfs", "-R", cmd, image], stderr=subprocess.DEVNULL)
+    if hashlib.sha256(read("cat " + path)).hexdigest() != item["sha256"]:
+        raise ValueError(f"Embedded APEX mismatch {path}")
+    label = read(f"ea_get -f /dev/stdout {path} security.selinux").rstrip(b"\0")
+    if label != b"u:object_r:vendor_apex_file:s0":
+        raise ValueError(f"Wrong vendor APEX label {path}: {label}")
+    print("Verified embedded package and label", path)
+PY
+(
+    cd "$stage/result"
+    echo "TEST ONLY. Software credentials. No hardware isolation. No real accounts or persistent data." > HOST-ONLY.txt
+    sha256sum vendor.img services.json HOST-ONLY.txt > SHA256SUMS
+    sha256sum --strict -c SHA256SUMS
+)
+mv -T "$stage/result" "$J72T_WORK/j72t-reference-${stage##*-}"
+echo "Host-only candidate at $J72T_WORK/j72t-reference-${stage##*-}"

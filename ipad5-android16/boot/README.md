@@ -34,6 +34,35 @@ storage inputs, then inserts the image digests into the newc archive. If the
 init changed, rebuild the trial. The output remains host-only. Keep the image
 files in the verified export. The manifest proves consistency, not authenticity.
 
+### Optional software service experiment
+
+For disposable startup testing only, AOSP includes software Gatekeeper and
+KeyMint reference packages. They lack hardware isolation. Keep this trial
+separate from the base vendor image. Never use real credentials, accounts,
+production keys or persistent user data. No install or activation is performed.
+
+With the J72t userdebug build configured and its original images exported,
+use the existing AOSP build environment and the same OUT_DIR. Build only the
+two intermediate targets so they stay out of the product vendor directory.
+From the AOSP root, with project pointing to this repository's ipad5-android16
+directory and J72T_WORK set to the AOSP parent directory, run
+
+    targets=()
+    for module in com.android.hardware.gatekeeper.nonsecure com.android.hardware.keymint.rust_nonsecure; do
+        targets+=("$OUT_DIR/target/product/j72t-port/obj/ETC/${module}_intermediates/$module.apex")
+    done
+    m -j6 "${targets[@]}"
+    bash "$project/build-reference-vendor.sh"
+
+The builder copies the vendor staging directory and uses AOSP build_image
+with the existing file list plus the two packages. It verifies the embedded
+APEX digests, SELinux labels and filesystem. The reference checker also reads
+the service manifests inside those packages. The older static services checker
+only examines loose VINTF fragments and cannot confirm services inside APEXes.
+Repeat the image checks and first-stage preparation on this new pair before
+binding a separate host-only candidate. Runtime APEX activation, service
+registration and Android boot remain unverified.
+
 The intended path uses rdinit to check the live board and a nonzero NVMe HMB,
 load both storage modules, check the Linux partition, require a clean filesystem,
 set read-only block flags and bind the images to read-only loop devices. The
