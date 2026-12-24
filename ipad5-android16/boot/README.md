@@ -157,8 +157,15 @@ The VM uses a 6 GiB ARM64 virt machine, a 1536 × 2048 portrait VirtIO
 display and a temporary backing directory. The guest needs room for both
 the initial archive and the unpacked images. For software Vulkan, build the
 ARM64 vendor variant of vulkan.pastel in AOSP, then run
-build-reference-vendor.sh with J72T_VM_SWIFTSHADER=1. Only the staged
-vendor copy selects SwiftShader. Keep the VM-ONLY image off the iPad.
+build-reference-vendor.sh with J72T_VM_SWIFTSHADER=1. Keep the original
+minigbm linker response file from Ninja (-d keeprsp). The VM build compiles
+a private copy of the allocator against the existing Android output. The
+2D VirtIO driver needs a primary DRM node to create dumb buffers. The
+allocator releases DRM master so that the composer can control the screen.
+J72T_VM_MINIGBM may point to the resulting library for repeated VM builds.
+Only the staged VM copy selects SwiftShader through ANGLE and permits
+SurfaceFlinger and bootanim to execute JIT code. Keep the VM-ONLY image
+offline, off the iPad and free of real accounts or private data.
 It exercises Android init, the real framework, SELinux policy and vendor files.
 It cannot establish that Apple NVMe, graphics, USB or other hardware works.
 The direct VM init script and its kernel arguments are for emulation only.

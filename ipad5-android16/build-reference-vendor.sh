@@ -39,6 +39,13 @@ cat >> "$v/vendor_sepolicy.cil" <<'CIL'
 (typeattributeset hal_graphics_allocator_client (hal_graphics_composer_default))
 (allow hal_graphics_composer_default self (netlink_kobject_uevent_socket (create bind read)))
 CIL
+if [[ ${J72T_VM_SWIFTSHADER:-0} == 1 ]]; then
+    # Match AOSP Goldfish's JIT permissions only in this offline VM.
+    cat >> "$v/vendor_sepolicy.cil" <<'CIL'
+(allow surfaceflinger self (process (execmem)))
+(allow bootanim self (process (execmem)))
+CIL
+fi
 secilc -m -M true -G -c 30 -o "$v/precompiled_sepolicy" -f /dev/null \
     "$s/plat_sepolicy.cil" "$s/plat_sepolicy_genfs_202504.cil" "$s/mapping/202504.cil" \
     "$e/system_ext_sepolicy.cil" "$e/mapping/202504.cil" \
@@ -62,6 +69,12 @@ case ${J72T_VM_SWIFTSHADER:-0} in
         printf '\ndebug.renderengine.backend=skiaglthreaded\ndebug.hwui.renderer=skiagl\n' >> "$prop"
         sed -i 's/^ro\.hardware\.vulkan=j72s$/ro.hardware.vulkan=pastel/' "$prop"
         install -m 0755 "$src" "$stage/vendor/$hal"
+        gbm=${J72T_VM_MINIGBM:-}
+        if [[ -z $gbm ]]; then
+            python3 -B "$here/build-vm-minigbm.py" "$stage/allocator"
+            gbm=$stage/allocator/libminigbm_gralloc.so
+        fi
+        install -m 0644 "$gbm" "$stage/vendor/lib64/libminigbm_gralloc.so"
         echo '/vendor/lib64/hw/vulkan\.pastel\.so u:object_r:same_process_hal_file:s0' >> "$v/vendor_file_contexts"
         echo "$hal" >> "$stage/files"
         ;;
@@ -81,6 +94,8 @@ if [[ ${J72T_VM_SWIFTSHADER:-0} == 1 ]]; then
     debugfs -w -R "ea_set -f $stage/hal.label /$hal security.selinux" "$image"
     debugfs -R "ea_get -f /dev/stdout /$hal security.selinux" "$image" | cmp - "$stage/hal.label"
     debugfs -R "cat /$hal" "$image" | cmp - "$src"
+    debugfs -R 'cat /lib64/libminigbm_gralloc.so' "$image" | cmp - "$gbm"
+    debugfs -R 'ea_get -f /dev/stdout /lib64/libminigbm_gralloc.so security.selinux' "$image" | cmp - "$stage/hal.label"
     debugfs -R 'cat /build.prop' "$image" | grep -Fx ro.hardware.vulkan=pastel
     debugfs -R 'cat /build.prop' "$image" | grep -Fx debug.renderengine.backend=skiaglthreaded
     echo "VM only. SwiftShader software Vulkan." > "$stage/result/VM-ONLY.txt"
