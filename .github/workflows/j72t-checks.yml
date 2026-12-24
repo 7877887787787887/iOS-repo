@@ -1,0 +1,68 @@
+name: J72t independent validation
+on:
+  push:
+    branches: [codex/j72t-android16]
+    paths:
+      - '.github/workflows/j72t-checks.yml'
+      - 'ipad5-android16/*.py'
+      - 'ipad5-android16/j72t-vendor-modules.list'
+      - 'ipad5-android16/package-ci-drivers.sh'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  offline:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Run independent host checks
+        working-directory: ipad5-android16
+        run: |
+          printf '%s\n' test_j72t_dfu.py test-j72t-charging.py test-j72t-services.py kernel/test-module-versions.py |
+            xargs -P "$(nproc)" -n1 python3 -B
+          bash -n package-ci-drivers.sh
+  drivers:
+    if: contains(github.event.head_commit.message, '[package-kernel]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Locate matching kernel without compiling it again
+        id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          api="repos/$GITHUB_REPOSITORY/actions/runs"
+          id=$(gh api "$api?branch=codex%2Fj72t-android16&per_page=100" --jq '[.workflow_runs[] | select(.path==".github/workflows/j72t.yml" and .event=="push")][0].id')
+          [[ "$id" =~ ^[0-9]+$ ]]
+          sha=$(gh api "$api/$id" --jq .head_sha)
+          for f in ipad5-android16/kernel/{j72t-ci.config,j72t-*.patch}; do
+            test "$(git hash-object "$f")" = "$(gh api "repos/$GITHUB_REPOSITORY/contents/$f?ref=$sha" --jq .sha)"
+          done
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+          echo "Waiting for kernel run $id at $sha"
+          while true; do
+            status=$(gh api "$api/$id" --jq '.conclusion // .status')
+            case "$status" in
+              success) break ;;
+              in_progress|queued|waiting|pending) sleep 60 ;;
+              *) echo "Kernel run returned $status"; exit 1 ;;
+            esac
+          done
+      - uses: actions/download-artifact@v4
+        with:
+          name: j72t-kernel
+          path: bundle
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.source.outputs.id }}
+      - run: bash ipad5-android16/package-ci-drivers.sh bundle
+      - uses: actions/upload-artifact@v4
+        with:
+          name: j72t-driver-candidate
+          retention-days: 3
+          path: drivers/
