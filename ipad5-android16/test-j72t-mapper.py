@@ -8,12 +8,16 @@ check = runpy.run_path(str(Path(__file__).with_name("check-j72t-ui.py")))["hal_e
 
 
 class MapperTest(unittest.TestCase):
-    def evaluate(self, body, kind="native", name="mapper"):
+    context = b"mapper/minigbm u:object_r:hal_graphics_mapper_service:s0\n"
+
+    def evaluate(self, body, kind="native", name="mapper", contexts=context):
         xml = (f'<manifest type="device"><hal format="{kind}"><name>{name}</name>'
                f'{body}</hal></manifest>').encode()
         expected = check.__globals__["HAL_MANIFESTS"]["mapper.minigbm.xml"]
 
         def read(image, command):
+            if command.endswith("vendor_service_contexts"):
+                return contexts
             if command.startswith("ea_get"):
                 return b"u:object_r:vendor_idc_file:s0"
             if command.endswith("build.prop"):
@@ -26,6 +30,13 @@ class MapperTest(unittest.TestCase):
 
     def test_native(self):
         self.assertEqual(self.evaluate("<fqname>@5.0/minigbm</fqname>"), [])
+
+    def test_mapper_lookup(self):
+        for contexts in (b"", b"# " + self.context, self.context * 2,
+                         self.context.replace(b"mapper_service", b"allocator_service")):
+            with self.subTest(contexts=contexts):
+                self.assertIn("Missing, duplicate or incorrect mapper/minigbm service context",
+                              self.evaluate("<fqname>@5.0/minigbm</fqname>", contexts=contexts))
 
     def test_reject(self):
         good = "<fqname>@5.0/minigbm</fqname>"

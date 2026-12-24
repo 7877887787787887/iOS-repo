@@ -203,6 +203,11 @@ def firmware_errors(system, vendor, inputs):
 def hal_errors(system, vendor):
     errors = property_errors(read_fs(system, "cat /system/build.prop").decode().splitlines(),
                              SYSTEM_PROPERTIES)
+    contexts = read_fs(vendor, "cat /etc/selinux/vendor_service_contexts").splitlines()
+    bindings = [row.partition(b"#")[0].split() for row in contexts]
+    mapper = [row[1:] for row in bindings if row and row[0] == b"mapper/minigbm"]
+    if mapper != [[b"u:object_r:hal_graphics_mapper_service:s0"]]:
+        errors.append("Missing, duplicate or incorrect mapper/minigbm service context")
     for name, expected in {**HAL_LABELS, TOUCH_IDC: "vendor_idc_file"}.items():
         label = read_fs(vendor, f"ea_get -f /dev/stdout {name} security.selinux").rstrip(b"\0")
         if label != f"u:object_r:{expected}:s0".encode():

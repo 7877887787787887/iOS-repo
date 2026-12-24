@@ -22,6 +22,11 @@ cp -a "$product/vendor" "$stage/vendor"
 # The reference Gatekeeper exposes ISharedSecret/gatekeeper. Apply the
 # hal_gatekeeper_client membership used by the matching AOSP reference HAL.
 v=$stage/vendor/etc/selinux
+mapper=$(cat "$here/j72t-ui-product/android-hal/graphics/sepolicy/service_contexts")
+if ! grep -qE '^mapper/minigbm[[:space:]]' "$v/vendor_service_contexts"; then
+    printf '\n%s\n' "$mapper" >> "$v/vendor_service_contexts"
+fi
+grep -Ex 'mapper/minigbm[[:space:]]+u:object_r:hal_graphics_mapper_service:s0' "$v/vendor_service_contexts"
 s=$product/system/etc/selinux
 e=$product/system/system_ext/etc/selinux
 r=$product/system/product/etc/selinux
@@ -42,6 +47,13 @@ case ${J72T_VM_SWIFTSHADER:-0} in
         prop=$stage/vendor/build.prop
         test "$(grep -c '^ro.hardware.vulkan=' "$prop")" = 1
         grep -qxF ro.hardware.vulkan=j72s "$prop"
+        # This SwiftShader build lacks the external SYNC_FD semaphore
+        # features required by the Vulkan backend. Use GL through ANGLE.
+        grep -qxF ro.hardware.egl=angle "$prop"
+        for lib in libEGL_angle libGLESv2_angle; do
+            test -s "$product/system/lib64/$lib.so"
+        done
+        printf '\ndebug.renderengine.backend=skiaglthreaded\ndebug.hwui.renderer=skiagl\n' >> "$prop"
         sed -i 's/^ro\.hardware\.vulkan=j72s$/ro.hardware.vulkan=pastel/' "$prop"
         install -m 0755 "$src" "$stage/vendor/$hal"
         echo '/vendor/lib64/hw/vulkan\.pastel\.so u:object_r:same_process_hal_file:s0' >> "$v/vendor_file_contexts"
@@ -64,9 +76,11 @@ if [[ ${J72T_VM_SWIFTSHADER:-0} == 1 ]]; then
     debugfs -R "ea_get -f /dev/stdout /$hal security.selinux" "$image" | cmp - "$stage/hal.label"
     debugfs -R "cat /$hal" "$image" | cmp - "$src"
     debugfs -R 'cat /build.prop' "$image" | grep -Fx ro.hardware.vulkan=pastel
+    debugfs -R 'cat /build.prop' "$image" | grep -Fx debug.renderengine.backend=skiaglthreaded
     echo "VM only. SwiftShader software Vulkan." > "$stage/result/VM-ONLY.txt"
 fi
 e2fsck -fn "$image"
+debugfs -R 'cat /etc/selinux/vendor_service_contexts' "$image" | grep -Ex 'mapper/minigbm[[:space:]]+u:object_r:hal_graphics_mapper_service:s0'
 python3 -B - "$stage" "$product" <<'PY'
 from pathlib import Path
 import hashlib, json, subprocess, sys

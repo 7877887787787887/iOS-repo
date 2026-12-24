@@ -85,6 +85,9 @@ fixture:
                        "ro.build.characteristics=tablet\n")
     sysprops = root / "root/system/build.prop"
     sysprops.write_text("debug.renderengine.backend=skiavkthreaded\n")
+    contexts = root / "vendor/etc/selinux/vendor_service_contexts"
+    contexts.parent.mkdir(parents=True, exist_ok=True)
+    contexts.write_bytes((device / "android-hal/graphics/sepolicy/service_contexts").read_bytes())
     manifests = root / "vendor/etc/vintf/manifest"
     health = manifests / "android.hardware.health-service.j72s.xml"
     health.write_bytes((device / "android-hal/power" / health.name).read_bytes())
