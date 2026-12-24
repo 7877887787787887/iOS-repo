@@ -5,13 +5,19 @@ TARGET_ARCH := arm64
 TARGET_ARCH_VARIANT := armv8-a
 TARGET_CPU_ABI := arm64-v8a
 TARGET_CPU_VARIANT := generic
+TARGET_SUPPORTS_64_BIT_APPS := true
+ifeq ($(TARGET_PRODUCT),j72t_ui)
+# The 32-bit app_process in AOSP has 4 KiB LOAD segments on this target.
+# Keep the 16 KiB UI and the PowerVR driver on the same ARM64 ABI.
+TARGET_SUPPORTS_32_BIT_APPS := false
+else
 TARGET_2ND_ARCH := arm
 TARGET_2ND_ARCH_VARIANT := armv7-a-neon
 TARGET_2ND_CPU_ABI := armeabi-v7a
 TARGET_2ND_CPU_ABI2 := armeabi
 TARGET_2ND_CPU_VARIANT := cortex-a15
-TARGET_SUPPORTS_64_BIT_APPS := true
 TARGET_SUPPORTS_32_BIT_APPS := true
+endif
 TARGET_BOARD_PLATFORM := s8003
 # The J72t kernel boots with CONFIG_ARM64_16K_PAGES. ELF alignment alone
 # does not set the page size Android reports in its product properties.

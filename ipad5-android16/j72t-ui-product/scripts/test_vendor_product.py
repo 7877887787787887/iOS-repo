@@ -47,9 +47,10 @@ class VendorProductTest(unittest.TestCase):
         base = self.root / "aosp/product/base_vendor.mk"
         base.parent.mkdir(parents=True)
         base.write_text("PRODUCT_PACKAGES += selinux_policy_vendor\n", encoding="utf-8")
-        (base.parent / "core_64_bit.mk").write_text(
-            "PRODUCT_PACKAGES += init.zygote64.rc init.zygote64_32.rc\n"
-            "PRODUCT_VENDOR_PROPERTIES += ro.zygote=zygote64_32\n", encoding="utf-8",
+        (base.parent / "core_64_bit_only.mk").write_text(
+            "PRODUCT_PACKAGES += init.zygote64.rc\n"
+            "PRODUCT_VENDOR_PROPERTIES += ro.zygote=zygote64 dalvik.vm.dex2oat64.enabled=true\n",
+            encoding="utf-8",
         )
         (base.parent / "full_base.mk").write_text(
             "PRODUCT_DEVICE := generic\nPRODUCT_BRAND := generic\n", encoding="utf-8",
@@ -165,15 +166,18 @@ class VendorProductTest(unittest.TestCase):
                 self.assertEqual(folders.split().count("metadata"), count)
                 self.assertEqual(partition, "")
 
-    def test_ui_starts_arm64_apps_before_secondary_arm(self):
+    def test_ui_uses_only_the_16k_aligned_arm64_runtime(self):
         result = self.read_target("check", "j72t_ui")
         self.assertEqual(result.returncode, 0, result.stderr)
         lines = result.stdout.splitlines()
-        self.assertTrue({"init.zygote64.rc", "init.zygote64_32.rc"}.issubset(lines[1].split()))
+        self.assertEqual([p for p in lines[1].split() if p.startswith("init.zygote")],
+                         ["init.zygote64.rc"])
+        self.assertEqual(lines[6].split()[-2:], ["true", "false"])
+        self.assertIn("dalvik.vm.dex2oat64.enabled=true", lines[-1].split())
         self.assertEqual([p for p in lines[-1].split() if p.startswith("ro.zygote=")],
-                         ["ro.zygote=zygote64_32"])
+                         ["ro.zygote=zygote64"])
         product = (self.device / "j72t_ui.mk").read_text()
-        self.assertLess(product.index("/core_64_bit.mk"), product.index("/full_base.mk"))
+        self.assertLess(product.index("/core_64_bit_only.mk"), product.index("/full_base.mk"))
 
     def test_display_probe_only_in_ui_debug_packages(self):
         for product, count in (("j72t_vendor", 0), ("j72t_ui", 1)):

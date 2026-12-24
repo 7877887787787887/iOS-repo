@@ -1,6 +1,6 @@
 # Select the ARM64 app runtime before full_base pulls in the default 32-bit
 # startup configuration. The PowerVR Vulkan HAL is built for ARM64.
-$(call inherit-product, $(SRC_TARGET_DIR)/product/core_64_bit.mk)
+$(call inherit-product, $(SRC_TARGET_DIR)/product/core_64_bit_only.mk)
 $(call inherit-product, device/apple/j72t-port/j72t_vendor.mk)
 $(call inherit-product, $(SRC_TARGET_DIR)/product/full_base.mk)
 $(call inherit-product, $(SRC_TARGET_DIR)/product/updatable_apex.mk)

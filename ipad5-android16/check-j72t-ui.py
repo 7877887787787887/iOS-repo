@@ -74,14 +74,14 @@ FILES = ARM64 + UI_ARCHIVES + (
     *(f"vendor/etc/vintf/manifest/android.hardware.wifi{name}.xml"
       for name in ("-service", ".supplicant", ".hostapd")),
     *("vendor/etc/vintf/manifest/" + name for name in HAL_MANIFESTS),
-    "system/etc/init/hw/init.zygote64.rc", "system/etc/init/hw/init.zygote64_32.rc",
-    "system/bin/app_process32",
+    "system/etc/init/hw/init.zygote64.rc",
 )
 PROPERTIES = {
-    "ro.zygote": "zygote64_32", "ro.hardware.egl": "angle", "ro.hardware.vulkan": "j72s",
+    "ro.zygote": "zygote64", "ro.hardware.egl": "angle", "ro.hardware.vulkan": "j72s",
+    "dalvik.vm.dex2oat64.enabled": "true",
     "ro.surface_flinger.default_composition_pixel_format": "5",
 }
-PANEL_PROPERTIES = {"ro.sf.lcd_density": "320"}
+VENDOR_IMAGE_PROPERTIES = {"ro.sf.lcd_density": "320", "ro.vendor.product.cpu.abilist": "arm64-v8a"}
 PRODUCT_PROPERTIES = {"ro.product.page_size": "16384", "ro.product.cpu.pagesize.max": "16384",
                       "ro.build.characteristics": "tablet"}
 
@@ -154,6 +154,8 @@ def staged_inputs(device):
     validate(firmware)
     inputs = {"vendor/firmware/" + name: (firmware / name).read_bytes() for name in inventory}
     inputs.update(audio_inputs(device))
+    inputs["system/etc/init/hw/init.zygote64.rc"] = (
+        device.parents[2] / "system/core/rootdir/init.zygote64.rc").read_bytes()
     wifi = device / "android-stage/wifi"
     regdb = wifi / "regdb"
     external = device.parents[2] / "external"
@@ -274,7 +276,7 @@ def verify_images(folder, inputs):
                 raise ValueError(f"Expected raw ext4: {image}")
     props = read_fs(vendor, "cat /build.prop").decode().splitlines()
     errors = property_errors(props, dict(PROPERTIES, **{"ro.product.vendor.device": "j72t-port"}))
-    errors.extend(property_errors(props, PANEL_PROPERTIES))
+    errors.extend(property_errors(props, VENDOR_IMAGE_PROPERTIES))
     product = read_fs(system, "cat /system/product/etc/build.prop").decode().splitlines()
     errors.extend(property_errors(product, PRODUCT_PROPERTIES))
     errors.extend(root_errors(system))

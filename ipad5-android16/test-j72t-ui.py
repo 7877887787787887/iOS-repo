@@ -77,7 +77,8 @@ fixture:
         else:
             dest.write_bytes(inputs.get(path, b"fixture"))
     props = root / "vendor/build.prop"
-    props.write_text("ro.product.vendor.device=j72t-port\nro.sf.lcd_density=320\n" +
+    props.write_text("ro.product.vendor.device=j72t-port\nro.sf.lcd_density=320\n"
+                     "ro.vendor.product.cpu.abilist=arm64-v8a\n" +
                      "".join(f"{k}={v}\n" for k, v in properties.items()))
     product = root / "root/system/product/etc/build.prop"
     product.write_text("ro.product.page_size=16384\nro.product.cpu.pagesize.max=16384\n"
@@ -116,7 +117,7 @@ fixture:
                     f"ea_set {touch} security.selinux u:object_r:vendor_file:s0",
                     str(root / "vendor.img")], capture_output=True, check=True)
     assert check["verify_images"](root, inputs) == [f"Wrong SELinux label for /vendor{touch}"]
-    props.write_text(props.read_text().replace("zygote64_32", "zygote32").replace(
+    props.write_text(props.read_text().replace("zygote64", "zygote32").replace(
         "default_composition_pixel_format=5", "default_composition_pixel_format=1"))
     (root / check["FIRMWARE"]).write_bytes(b"wrong firmware")
     (root / "vendor/etc/permissions/j72t-audio-features.xml").write_text("<permissions/>\n")
@@ -140,6 +141,9 @@ fixture:
     (root / "root/data").symlink_to("/system")
     (root / "root/init").unlink()
     (root / "root/init").symlink_to("/system/bin/other")
+    (root / "root/system/etc/init/hw/init.zygote64.rc").write_text(
+        "service zygote /system/bin/app_process32 -Xzygote /system/bin --zygote\n")
+    props.write_text(props.read_text().replace("abilist=arm64-v8a", "abilist=arm64-v8a,armeabi-v7a"))
     framework = root / "root/system/framework"
     (framework / "services.jar").write_bytes(b"interrupted")
     jar = framework / "framework.jar"
@@ -165,7 +169,9 @@ fixture:
                      "Missing or duplicate resources.arsc in system/framework/framework-res.apk",
                      "Invalid resource header for AndroidManifest.xml in system/system_ext/priv-app/SystemUI"):
         assert any(error.startswith(expected) for error in errors), errors
-    assert len(errors) == 27 and all(any(key in e for e in errors) for key in
+    assert "Different from staged file: system/etc/init/hw/init.zygote64.rc" in errors
+    assert any(e.startswith("Expected ro.vendor.product.cpu.abilist=") for e in errors)
+    assert len(errors) == 29 and all(any(key in e for e in errors) for key in
                                     ("zygote", "gfx-s8003", "/lib/firmware", "j72t-fwstart",
                                      "j72t-audio-features.xml", "primary_audio_policy_configuration.xml",
                                      "com.android.hardware.audio.apex",

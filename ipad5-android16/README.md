@@ -6,6 +6,12 @@ This is a development overlay for the cellular iPad6,12 with the TSMC A9. The UI
 
 The tablet target uses 16 KiB pages, ARM64 with secondary ARM support, a 64-bit primary zygote, the PowerVR Vulkan HAL and a 1536 × 2048 panel at 320 dpi. That corresponds to 768 × 1024 dp before system insets. The product uses low-memory settings and packages product and system extension content in the system image.
 
+The J72t UI product uses Android's ARM64-only startup profile with a single
+64-bit Zygote and 64-bit dex2oat. This keeps the app runtime aligned with
+the 16 KiB kernel and ARM64 PowerVR driver. Apps requiring 32-bit native
+libraries cannot run on this product. Regenerate the build plan after changing
+the ABI and verify the rebuilt system and vendor images together.
+
 ## DFU detection and offline installer preparation
 
 Run these commands from this directory on Linux with Python 3.11 or newer and
