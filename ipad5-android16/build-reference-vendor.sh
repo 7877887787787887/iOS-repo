@@ -34,6 +34,20 @@ secilc -m -M true -G -c 30 -o "$v/precompiled_sepolicy" -f /dev/null \
     "$r/product_sepolicy.cil" "$r/mapping/202504.cil" \
     "$v/plat_pub_versioned.cil" "$v/vendor_sepolicy.cil"
 cp "$info/file_list.txt" "$stage/files"
+case ${J72T_VM_SWIFTSHADER:-0} in
+    0) ;;
+    1)
+        hal=lib64/hw/vulkan.pastel.so
+        src=$out/soong/.intermediates/external/swiftshader/src/vulkan.pastel/android_vendor_arm64_armv8-a_shared/vulkan.pastel.so
+        prop=$stage/vendor/build.prop
+        test "$(grep -c '^ro.hardware.vulkan=' "$prop")" = 1
+        grep -qxF ro.hardware.vulkan=j72s "$prop"
+        sed -i 's/^ro\.hardware\.vulkan=j72s$/ro.hardware.vulkan=pastel/' "$prop"
+        install -m 0755 "$src" "$stage/vendor/$hal"
+        echo "$hal" >> "$stage/files"
+        ;;
+    *) echo "J72T_VM_SWIFTSHADER must be 0 or 1" >&2; exit 2 ;;
+esac
 for name in com.android.hardware.gatekeeper.nonsecure com.android.hardware.keymint.rust_nonsecure; do
     test ! -e "$stage/vendor/apex/$name.apex"
     cp "$product/obj/ETC/${name}_intermediates/$name.apex" "$stage/vendor/apex/"
@@ -43,6 +57,11 @@ image=$stage/result/vendor.img
 build_image --input-directory-filter-file "$stage/files" "$stage/vendor" \
     "$info/vendor_image_info.txt" "$image" "$product/system"
 e2fsck -fn "$image"
+if [[ ${J72T_VM_SWIFTSHADER:-0} == 1 ]]; then
+    debugfs -R "cat /$hal" "$image" | cmp - "$src"
+    debugfs -R 'cat /build.prop' "$image" | grep -Fx ro.hardware.vulkan=pastel
+    echo "VM only. SwiftShader software Vulkan." > "$stage/result/VM-ONLY.txt"
+fi
 python3 -B - "$stage" "$product" <<'PY'
 from pathlib import Path
 import hashlib, json, subprocess, sys

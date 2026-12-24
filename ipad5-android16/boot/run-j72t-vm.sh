@@ -43,6 +43,6 @@ find . -print0 | cpio --null -o -H newc --owner=0:0 >../android.cpio
 cd ..
 exec qemu-system-aarch64 -machine virt,gic-version=3 -cpu max -m 4096 -smp 2 \
     -nodefaults -display none -nic none -kernel "$kernel" -initrd android.cpio \
-    -global virtio-mmio.force-legacy=false -device virtio-gpu-device,xres=1024,yres=768 \
+    -global virtio-mmio.force-legacy=false -device virtio-gpu-device,xres=1536,yres=2048 \
     -append "arm64.nomops nokaslr rdinit=/vm-init androidboot.hardware=j72t androidboot.fstab_suffix=j72t printk.devkmsg=on panic=0" \
     -monitor unix:android.sock,server=on,wait=off -no-reboot -no-shutdown -daemonize -pidfile android.pid
