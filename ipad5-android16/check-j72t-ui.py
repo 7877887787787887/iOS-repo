@@ -2,12 +2,15 @@
 """Read-only J72t UI preflight. A plan check cannot establish image or hardware status."""
 import argparse
 import hashlib
+import io
 import json
 import re
 import subprocess
 import sys
 import xml.etree.ElementTree as ET
 import os
+import zipfile
+import zlib
 from pathlib import Path
 
 VULKAN = "vendor/lib64/hw/vulkan.j72s.so"
@@ -48,7 +51,13 @@ ARM64 = (
     "system/lib64/libEGL_angle.so", "system/lib64/libGLESv1_CM_angle.so",
     "system/lib64/libGLESv2_angle.so",
 )
-FILES = ARM64 + (
+UI_ARCHIVES = (
+    "system/framework/framework.jar", "system/framework/services.jar",
+    "system/framework/framework-res.apk",
+    *(f"system/system_ext/priv-app/{name}/{name}.apk"
+      for name in ("SystemUI", "Launcher3QuickStep", "Settings")),
+)
+FILES = ARM64 + UI_ARCHIVES + (
     "system/etc/init/audioserver.rc", "vendor/apex/com.android.hardware.audio.apex",
     *(f"vendor/lib/modules/{name}.ko" for name in
       ("clk-apple-nco", "snd-soc-apple-s8000-mca", "snd-soc-cs42l81", "snd-soc-simple-card")),
@@ -66,9 +75,7 @@ FILES = ARM64 + (
       for name in ("-service", ".supplicant", ".hostapd")),
     *("vendor/etc/vintf/manifest/" + name for name in HAL_MANIFESTS),
     "system/etc/init/hw/init.zygote64.rc", "system/etc/init/hw/init.zygote64_32.rc",
-    "system/bin/app_process32", "system/framework/framework.jar",
-    *(f"system/system_ext/priv-app/{name}/{name}.apk"
-      for name in ("SystemUI", "Launcher3QuickStep", "Settings")),
+    "system/bin/app_process32",
 )
 PROPERTIES = {
     "ro.zygote": "zygote64_32", "ro.hardware.egl": "angle", "ro.hardware.vulkan": "j72s",
@@ -232,6 +239,30 @@ def root_errors(system):
     return errors
 
 
+def archive_errors(path, data):
+    # ART may move DEX code into preoptimized files. Check the container and
+    # resource chunks without assuming that every installed archive holds DEX.
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as package:
+            bad = package.testzip()
+            if bad is not None:
+                return [f"Corrupt archive member in {path}: {bad}"]
+            if path.endswith(".apk"):
+                for name, chunk in (("AndroidManifest.xml", 3), ("resources.arsc", 2)):
+                    if package.namelist().count(name) != 1:
+                        return [f"Missing or duplicate {name} in {path}"]
+                    info = package.getinfo(name)
+                    with package.open(info) as stream:
+                        header = stream.read(8)
+                    if (len(header) != 8 or int.from_bytes(header[:2], "little") != chunk
+                            or not 8 <= int.from_bytes(header[2:4], "little") < info.file_size
+                            or int.from_bytes(header[4:], "little") != info.file_size):
+                        return [f"Invalid resource header for {name} in {path}"]
+    except (zipfile.BadZipFile, EOFError, RuntimeError, zlib.error) as exc:
+        return [f"Invalid Android archive {path}: {exc}"]
+    return []
+
+
 def verify_images(folder, inputs):
     vendor, system = folder / "vendor.img", folder / "system.img"
     for image in (vendor, system):
@@ -257,8 +288,10 @@ def verify_images(folder, inputs):
         if b"Type: regular" not in stat or not re.search(rb"\bSize:\s+[1-9]\d*", stat):
             errors.append(f"Expected nonempty regular file: {path}")
             continue
-        if path in ARM64 or path in inputs:
+        if path in ARM64 or path in inputs or path in UI_ARCHIVES:
             data = read_fs(image, "cat " + name)
+            if path in UI_ARCHIVES:
+                errors.extend(archive_errors(path, data))
             if path in ARM64:
                 check_elf(data, path)
             if path in inputs and data != inputs[path]:

@@ -2,8 +2,10 @@
 """Exercise the raw ext4 reader using temporary files only. No hardware tests."""
 import os
 import runpy
+import struct
 import subprocess
 import tempfile
+import zipfile
 from pathlib import Path
 
 check = runpy.run_path(str(Path(__file__).with_name("check-j72t-ui.py")))
@@ -65,6 +67,13 @@ fixture:
             dest.write_bytes(source.read_bytes())
         elif path in check["ARM64"]:
             os.link(source, dest)
+        elif path in check["UI_ARCHIVES"]:
+            with zipfile.ZipFile(dest, "w") as package:
+                if path.endswith(".apk"):
+                    for name, kind in (("AndroidManifest.xml", 3), ("resources.arsc", 2)):
+                        package.writestr(name, struct.pack("<HHII", kind, 8, 12, 0))
+                else:
+                    package.writestr("META-INF/MANIFEST.MF", b"Manifest-Version: 1.0\n")
         else:
             dest.write_bytes(inputs.get(path, b"fixture"))
     props = root / "vendor/build.prop"
@@ -131,6 +140,14 @@ fixture:
     (root / "root/data").symlink_to("/system")
     (root / "root/init").unlink()
     (root / "root/init").symlink_to("/system/bin/other")
+    framework = root / "root/system/framework"
+    (framework / "services.jar").write_bytes(b"interrupted")
+    jar = framework / "framework.jar"
+    jar.write_bytes(jar.read_bytes().replace(b"Version: 1.0", b"Version: 2.0"))
+    with zipfile.ZipFile(framework / "framework-res.apk", "w") as package:
+        package.writestr("AndroidManifest.xml", struct.pack("<HHII", 3, 8, 12, 0))
+    with zipfile.ZipFile(root / "root/system/system_ext/priv-app/SystemUI/SystemUI.apk", "w") as package:
+        package.writestr("AndroidManifest.xml", b"invalid header")
     ext4("system")
     ext4("vendor")
     subprocess.run(["debugfs", "-w", "-R",
@@ -143,7 +160,12 @@ fixture:
                     "ea_set /bin/hw/android.hardware.health-service.j72s security.selinux u:object_r:vendor_file:s0",
                     str(root / "vendor.img")], capture_output=True, check=True)
     errors = check["verify_images"](root, inputs)
-    assert len(errors) == 23 and all(any(key in e for e in errors) for key in
+    for expected in ("Invalid Android archive system/framework/services.jar",
+                     "Corrupt archive member in system/framework/framework.jar",
+                     "Missing or duplicate resources.arsc in system/framework/framework-res.apk",
+                     "Invalid resource header for AndroidManifest.xml in system/system_ext/priv-app/SystemUI"):
+        assert any(error.startswith(expected) for error in errors), errors
+    assert len(errors) == 27 and all(any(key in e for e in errors) for key in
                                     ("zygote", "gfx-s8003", "/lib/firmware", "j72t-fwstart",
                                      "j72t-audio-features.xml", "primary_audio_policy_configuration.xml",
                                      "com.android.hardware.audio.apex",
@@ -154,4 +176,4 @@ fixture:
                                      "wpa_supplicant_overlay.conf", "vendor_hals/j72s.xml",
                                      "default_composition_pixel_format", "debug.renderengine.backend",
                                      "hwc3-drm.xml", "allocator-service.minigbm")), errors
-print("Temporary ext4 checks passed. Rejected incorrect ELF architecture, a mislabeled touchscreen file and twenty-three other image faults.")
+print("Temporary ext4 checks passed, including corrupt archives, resource headers and touchscreen labels.")
