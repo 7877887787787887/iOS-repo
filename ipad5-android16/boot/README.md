@@ -153,8 +153,9 @@ Use the vendor image from build-reference-vendor.sh with the corresponding
 Gatekeeper client policy. The VM kernel needs CONFIG_VIRTIO_MENU,
 CONFIG_VIRTIO_MMIO and CONFIG_DRM_VIRTIO_GPU built in. Keep this separate
 from the tablet kernel. Use a QEMU installation with virtio-gpu-device support.
-The VM uses a 4 GiB ARM64 virt machine, a 1536 × 2048 portrait VirtIO
-display and a temporary backing directory. For software Vulkan, build the
+The VM uses a 6 GiB ARM64 virt machine, a 1536 × 2048 portrait VirtIO
+display and a temporary backing directory. The guest needs room for both
+the initial archive and the unpacked images. For software Vulkan, build the
 ARM64 vendor variant of vulkan.pastel in AOSP, then run
 build-reference-vendor.sh with J72T_VM_SWIFTSHADER=1. Only the staged
 vendor copy selects SwiftShader. Keep the VM-ONLY image off the iPad.
