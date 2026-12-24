@@ -1,0 +1,73 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+# rdinit for the read-only Android first-stage trial. No partition edits or journal replay.
+set -eu
+export PATH=/bin
+bb=/bin/busybox
+if [ "${1:-}" = --inspect ]; then
+    bb=$2
+    binding=$3
+else
+    [ "$$" = 1 ] || exit 2
+    binding=/omarchy.uuid.sha256
+    trap 'echo "J72t preinit stopped" >&2; while :; do /bin/busybox sleep 60; done' EXIT
+    [ -f /images.sha256 ]
+    "$bb" mount -t devtmpfs devtmpfs /dev
+    "$bb" mount -t sysfs sysfs /sys
+    "$bb" mount -t proc proc /proc
+fi
+dt=/sys/firmware/devicetree/base
+board=$("$bb" tr '\000' '\n' < "$dt/compatible" | "$bb" head -n 2)
+[ "$board" = "apple,j72t
+apple,s8003" ]
+hmb="$dt/reserved-memory/nvme-hmb@0"
+[ -e "$hmb/no-map" ]
+[ "$("$bb" wc -c < "$hmb/reg")" -eq 16 ]
+reg=$("$bb" hexdump -v -e '1/1 "%02x"' "$hmb/reg")
+[ "${reg%????????????????}" != 0000000000000000 ]
+[ "${reg#????????????????}" != 0000000000000000 ]
+if [ "${1:-}" != --inspect ]; then
+    "$bb" insmod /storage/nvme-core.ko
+    "$bb" insmod /storage/nvme.ko
+fi
+disk=/dev/nvme0n1p3
+sys=/sys/class/block/nvme0n1p3
+i=0
+while [ ! -b "$disk" ] && [ "$i" -lt 20 ]; do
+    "$bb" sleep 1
+    i=$((i + 1))
+done
+[ -b "$disk" ]
+"$bb" grep -qx PARTNAME=omarchy-a "$sys/uevent"
+[ "$("$bb" cat "$sys/start")" = 94799872 ]
+[ "$("$bb" cat "$sys/size")" = 155199488 ]
+uuid=$("$bb" dd if="$disk" bs=1 skip=1128 count=16 2>/dev/null | "$bb" sha256sum)
+[ "${uuid%% *}" = "$("$bb" cat "$binding")" ]
+echo 'J72t board, nonzero HMB and Omarchy partition identity matched'
+if [ "${1:-}" = --inspect ]; then exit 0; fi
+# Refuse a dirty ext4 filesystem. The state field must be VALID_FS alone.
+state=$("$bb" dd if="$disk" bs=1 skip=1082 count=2 2>/dev/null | "$bb" hexdump -v -e '1/1 "%02x"')
+[ "$state" = 0100 ]
+"$bb" blockdev --setro /dev/nvme0n1
+[ "$("$bb" blockdev --getro /dev/nvme0n1)" = 1 ]
+"$bb" blockdev --setro "$disk"
+[ "$("$bb" blockdev --getro "$disk")" = 1 ]
+"$bb" mount -t ext4 -o ro,noload,nosuid,nodev,noexec "$disk" /backing
+cd /backing
+for item in j72t-android j72t-android/system.img j72t-android/vendor.img; do
+    [ ! -L "$item" ]
+done
+cd j72t-android
+[ -f system.img ] && [ -f vendor.img ]
+"$bb" sha256sum -c /images.sha256
+"$bb" losetup -r /dev/loop0 system.img
+"$bb" losetup -r /dev/loop1 vendor.img
+for dev in /dev/loop0 /dev/loop1; do
+    [ "$("$bb" blockdev --getro "$dev")" = 1 ]
+done
+cd /
+"$bb" umount -l /backing
+"$bb" umount /proc
+"$bb" umount /sys
+"$bb" umount /dev
+exec /init
