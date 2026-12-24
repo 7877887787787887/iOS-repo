@@ -76,6 +76,8 @@ endif
 
 PRODUCT_COPY_FILES += \
     $(J72T_DEVICE_PATH)/ueventd.rc:$(TARGET_COPY_OUT_VENDOR)/etc/ueventd.rc \
+    $(J72T_DEVICE_PATH)/fstab.j72t:$(TARGET_COPY_OUT_VENDOR)/etc/fstab.j72t \
+    $(J72T_DEVICE_PATH)/init.j72t.fs.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/init.j72t.fs.rc \
     $(J72T_DEVICE_PATH)/android-stage/memory/fstab.j72s.zram:$(TARGET_COPY_OUT_VENDOR)/etc/fstab.j72s.zram \
     $(J72T_DEVICE_PATH)/android-stage/memory/init.j72s.memory.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/init.j72s.memory.rc \
     $(J72T_DEVICE_PATH)/android-stage/usb/init.j72s.usb.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/init.j72s.usb.rc \

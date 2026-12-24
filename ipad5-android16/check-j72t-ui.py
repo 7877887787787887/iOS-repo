@@ -177,6 +177,8 @@ def staged_inputs(device):
         "vendor/firmware/regulatory.db": (regdb / "regulatory.db.bin").read_bytes(),
         "vendor/firmware/regulatory.db.p7s": (regdb / "regulatory.db.p7s").read_bytes(),
         "vendor/etc/init/init.j72s.modules.rc": (device / "init.j72s.modules.rc").read_bytes(),
+        "vendor/etc/init/init.j72t.fs.rc": (device / "init.j72t.fs.rc").read_bytes(),
+        "vendor/etc/fstab.j72t": (device / "fstab.j72t").read_bytes(),
         "vendor/etc/init/allocator.rc": (external / "minigbm/cros_gralloc/aidl/allocator.rc").read_bytes(),
         "vendor/etc/init/hwc3-drm.rc": (external / "drm_hwcomposer/hwc3/hwc3-drm.rc").read_bytes(),
         "vendor/etc/ueventd.rc": (device / "ueventd.rc").read_bytes(),

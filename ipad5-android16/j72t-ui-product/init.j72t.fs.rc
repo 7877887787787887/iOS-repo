@@ -1,0 +1,4 @@
+# All four loop filesystems are mounted by first-stage init. Let fs_mgr
+# report the result to init so it can start the main and late_start classes.
+on late-fs && property:ro.boot.hardware=j72t && property:ro.boot.fstab_suffix=j72t
+    mount_all /vendor/etc/fstab.j72t --late

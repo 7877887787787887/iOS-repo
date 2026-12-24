@@ -31,6 +31,7 @@ class VendorProductTest(unittest.TestCase):
             "AndroidProducts.mk", "j72t_vendor.mk", "j72t_ui.mk", "BoardConfig.mk",
             "vendor-inputs.mk", "j72t_desktop.mk",
             "manifest.xml", "ueventd.rc", "init.j72s.modules.rc",
+            "fstab.j72t", "init.j72t.fs.rc",
             "android-hal/BoardConfigJ72sHal.mk", "android-hal/j72s-hal.mk",
         ):
             destination = self.device / path
@@ -276,6 +277,20 @@ class VendorProductTest(unittest.TestCase):
         self.assertEqual(rc.count("PVR_I_WANT_A_BROKEN_VULKAN_DRIVER"), 1)
         self.assertIn("exec_start vendor.j72s-modules", rc)
         self.assertIn("--all=/vendor/lib/modules/modules.load", rc)
+        for rel in ("etc/init/init.j72t.fs.rc", "etc/fstab.j72t"):
+            self.assertEqual(paths[(DEVICE / Path(rel).name).as_posix()], f"vendor/{rel}")
+        actions = [line.strip() for line in (REPO / "init.j72t.fs.rc").read_text().splitlines()
+                   if line.strip() and not line.lstrip().startswith("#")]
+        self.assertEqual(actions, [
+            "on late-fs && property:ro.boot.hardware=j72t && property:ro.boot.fstab_suffix=j72t",
+            "mount_all /vendor/etc/fstab.j72t --late",
+        ])
+        rows = [line.split() for line in (REPO / "fstab.j72t").read_text().splitlines()]
+        self.assertEqual(rows, [
+            [f"/dev/block/loop{i}", "/" + name, "ext4",
+             "ro,noload" if i < 2 else "noatime,nosuid,nodev", "wait,first_stage_mount"]
+            for i, name in enumerate(("system", "vendor", "data", "metadata"))
+        ])
         policy = REPO / "android-stage/audio-primary/audio_policy_configuration.xml"
         includes = {
             element.get("href")

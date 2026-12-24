@@ -69,12 +69,7 @@ PY
 fi
 readelf -h "$root/init" | grep -q AArch64
 readelf -lW "$root/init" | awk '/INTERP/{exit 1} /LOAD/{n++; if ($NF!="0x4000") exit 1} END{if(!n)exit 1}'
-cat > "$root/fstab.j72t" <<'FSTAB'
-/dev/block/loop0 /system ext4 ro,noload wait,first_stage_mount
-/dev/block/loop1 /vendor ext4 ro,noload wait,first_stage_mount
-/dev/block/loop2 /data ext4 noatime,nosuid,nodev wait,first_stage_mount
-/dev/block/loop3 /metadata ext4 noatime,nosuid,nodev wait,first_stage_mount
-FSTAB
+install -m644 "$here/../j72t-ui-product/fstab.j72t" "$root/fstab.j72t"
 chmod 755 "$root" "$root"/{dev,proc,sys,mnt,system,vendor,first_stage_ramdisk,debug_ramdisk,second_stage_resources}
 (cd "$root" && find . -print0 | sort -z | cpio --null -o -H newc --owner=0:0 | gzip -n -6) > "$tmp/trial/initrd"
 (cd "$tmp/check" && gzip -dc ../trial/initrd | cpio -id --no-absolute-filenames)

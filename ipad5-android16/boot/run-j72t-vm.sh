@@ -4,6 +4,7 @@ set -euo pipefail
 umask 077
 [[ $# == 5 ]] || { echo "usage: $0 Image paired-initrd system.img vendor.img new-workdir" >&2; exit 2; }
 kernel=$(realpath "$1")
+product=$(realpath "$(dirname "$0")/../j72t-ui-product")
 initrd=$(realpath "$2")
 system=$(realpath "$3")
 vendor=$(realpath "$4")
@@ -14,13 +15,14 @@ cd stage
 gzip -dc "$initrd" | cpio --quiet -idm --no-absolute-filenames
 test -x init
 test -d debug_ramdisk && test -d second_stage_resources
+cmp fstab.j72t "$product/fstab.j72t"
 mkdir -p backing/j72t-android-paired
 cp --reflink=auto "$system" backing/j72t-android-paired/system.img
 cp --reflink=auto "$vendor" backing/j72t-android-paired/vendor.img
 # Pin both external files independently. This fixture uses the seeder-adjusted test system.
 (cd backing/j72t-android-paired; sha256sum -c - <<'HASH'
 7f9a55db5cbb79161a214e838f017563b03ceeba8fe8aeecf6ebafe5b67cce4f  system.img
-de32f2dd92240dbc2bf83497d3d56a23dca4527d15c83a2fe3aa177ce4d6aee8  vendor.img
+93be0e6ea2db71f1ae296826274e335640e6f169fb3af1736bb0f4f0a838737d  vendor.img
 HASH
 )
 cat >vm-init <<'END'

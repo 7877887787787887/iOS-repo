@@ -53,11 +53,20 @@ secilc -m -M true -G -c 30 -o "$v/precompiled_sepolicy" -f /dev/null \
     "$r/product_sepolicy.cil" "$r/mapping/202504.cil" \
     "$v/plat_pub_versioned.cil" "$v/vendor_sepolicy.cil"
 cp "$info/file_list.txt" "$stage/files"
+# The retained product tree may predate the late-fs action.
+for rel in etc/init/init.j72t.fs.rc etc/fstab.j72t; do
+    install -m 0644 "$here/j72t-ui-product/${rel##*/}" "$stage/vendor/$rel"
+    grep -Fxq "$rel" "$stage/files" || echo "$rel" >> "$stage/files"
+done
 case ${J72T_VM_SWIFTSHADER:-0} in
     0) ;;
     1)
         hal=lib64/hw/vulkan.pastel.so
-        src=$out/soong/.intermediates/external/swiftshader/src/vulkan.pastel/android_vendor_arm64_armv8-a_shared/vulkan.pastel.so
+        src=${J72T_VM_PASTEL:-}
+        if [[ -z $src ]]; then
+            python3 -B "$here/build-vm-swiftshader.py" "$stage/pastel"
+            src=$stage/pastel/vulkan.pastel.so
+        fi
         prop=$stage/vendor/build.prop
         test "$(grep -c '^ro.hardware.vulkan=' "$prop")" = 1
         grep -qxF ro.hardware.vulkan=j72s "$prop"
@@ -68,6 +77,12 @@ case ${J72T_VM_SWIFTSHADER:-0} in
             test -s "$product/system/lib64/$lib.so"
         done
         printf '\ndebug.renderengine.backend=skiaglthreaded\ndebug.hwui.renderer=skiagl\n' >> "$prop"
+        # Let the translated software renderer compile effects on first use.
+        for effect in hole_punch solid_layers solid_dimmed_layers image_layers \
+            image_dimmed_layers clipped_layers shadow_layers pip_image_layers \
+            transparent_image_dimmed_layers clipped_dimmed_image_layers edge_extension_shader; do
+            printf 'debug.sf.prime_shader_cache.%s=false\n' "$effect" >> "$prop"
+        done
         sed -i 's/^ro\.hardware\.vulkan=j72s$/ro.hardware.vulkan=pastel/' "$prop"
         install -m 0755 "$src" "$stage/vendor/$hal"
         gbm=${J72T_VM_MINIGBM:-}
@@ -76,6 +91,13 @@ case ${J72T_VM_SWIFTSHADER:-0} in
             gbm=$stage/allocator/libminigbm_gralloc.so
         fi
         install -m 0644 "$gbm" "$stage/vendor/lib64/libminigbm_gralloc.so"
+        composer=bin/hw/android.hardware.composer.hwc3-service.drm
+        hwc=${J72T_VM_COMPOSER:-}
+        if [[ -z $hwc ]]; then
+            python3 -B "$here/build-vm-composer.py" "$stage/composer"
+            hwc=$stage/composer/${composer##*/}
+        fi
+        install -m 0755 "$hwc" "$stage/vendor/$composer"
         echo '/vendor/lib64/hw/vulkan\.pastel\.so u:object_r:same_process_hal_file:s0' >> "$v/vendor_file_contexts"
         echo "$hal" >> "$stage/files"
         ;;
@@ -89,6 +111,9 @@ done
 image=$stage/result/vendor.img
 build_image --input-directory-filter-file "$stage/files" "$stage/vendor" \
     "$info/vendor_image_info.txt" "$image" "$product/system"
+for rel in etc/init/init.j72t.fs.rc etc/fstab.j72t; do
+    debugfs -R "cat /$rel" "$image" | cmp - "$stage/vendor/$rel"
+done
 if [[ ${J72T_VM_SWIFTSHADER:-0} == 1 ]]; then
     # The product's compiled file contexts predate this VM-only HAL.
     printf 'u:object_r:same_process_hal_file:s0\0' > "$stage/hal.label"
@@ -96,6 +121,9 @@ if [[ ${J72T_VM_SWIFTSHADER:-0} == 1 ]]; then
     debugfs -R "ea_get -f /dev/stdout /$hal security.selinux" "$image" | cmp - "$stage/hal.label"
     debugfs -R "cat /$hal" "$image" | cmp - "$src"
     debugfs -R 'cat /lib64/libminigbm_gralloc.so' "$image" | cmp - "$gbm"
+    debugfs -R "cat /$composer" "$image" | cmp - "$hwc"
+    printf 'u:object_r:hal_graphics_composer_default_exec:s0\0' > "$stage/composer.label"
+    debugfs -R "ea_get -f /dev/stdout /$composer security.selinux" "$image" | cmp - "$stage/composer.label"
     debugfs -R 'ea_get -f /dev/stdout /lib64/libminigbm_gralloc.so security.selinux' "$image" | cmp - "$stage/hal.label"
     debugfs -R 'cat /build.prop' "$image" | grep -Fx ro.hardware.vulkan=pastel
     debugfs -R 'cat /build.prop' "$image" | grep -Fx debug.renderengine.backend=skiaglthreaded

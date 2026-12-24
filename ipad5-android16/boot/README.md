@@ -149,8 +149,14 @@ QEMU for AArch64. Run the following from this directory in Linux.
 
     bash run-j72t-vm.sh Image paired-initrd system.img vendor.img new-private-vm-dir
 
-Use the vendor image from build-reference-vendor.sh with the corresponding
-Gatekeeper client policy. The VM kernel needs CONFIG_VIRTIO_MENU,
+The launcher pins the test system and SwiftShader vendor images by SHA-256.
+The trial ramdisk and vendor image share j72t-ui-product/fstab.j72t.
+All four loop mounts are first-stage only. The vendor late-fs action runs
+mount_all with --late so Android init starts the main and late_start classes.
+Check the init log for the nonencrypted event and the installd process.
+Neither confirms that a launcher frame was drawn.
+
+The VM kernel needs CONFIG_VIRTIO_MENU,
 CONFIG_VIRTIO_MMIO and CONFIG_DRM_VIRTIO_GPU built in. Keep this separate
 from the tablet kernel. Use a QEMU installation with virtio-gpu-device support.
 The VM uses a 6 GiB ARM64 virt machine, a 1536 × 2048 portrait VirtIO
@@ -158,11 +164,17 @@ display and a temporary backing directory. The guest needs room for both
 the initial archive and the unpacked images. For software Vulkan, build the
 ARM64 vendor variant of vulkan.pastel in AOSP, then run
 build-reference-vendor.sh with J72T_VM_SWIFTSHADER=1. Keep the original
-minigbm linker response file from Ninja (-d keeprsp). The VM build compiles
-a private copy of the allocator against the existing Android output. The
+SwiftShader, minigbm and DRM composer linker response files from Ninja
+(-d keeprsp). The VM build compiles private copies of these components. The
 2D VirtIO driver needs a primary DRM node to create dumb buffers. The
 allocator releases DRM master so that the composer can control the screen.
 J72T_VM_MINIGBM may point to the resulting library for repeated VM builds.
+J72T_VM_COMPOSER may point to the resulting composer executable.
+J72T_VM_PASTEL may point to the rebuilt VM vulkan.pastel.so. The unmodified
+library lacks the platform BGRA buffer mapping used by this composer.
+VirtIO 2D exposes an XRGB8888 primary plane. The VM composer requests a
+BGRA client target and ignores alpha only on that fully composited frame.
+The VM also defers optional shader cache work until effects are used.
 Only the staged VM copy selects SwiftShader through ANGLE and permits
 SurfaceFlinger and bootanim to execute JIT code. Keep the VM-ONLY image
 offline, off the iPad and free of real accounts or private data.

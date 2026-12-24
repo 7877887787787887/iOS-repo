@@ -1,4 +1,6 @@
 scripts/*.sh text eol=lf
+fstab.j72t text eol=lf
+init.j72t.fs.rc text eol=lf
 validation/j72s-memory.sh text eol=lf
 ram-stage/init text eol=lf
 *.patch text eol=lf
