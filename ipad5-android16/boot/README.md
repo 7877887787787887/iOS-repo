@@ -111,7 +111,11 @@ On the Pi, `python3 watch-j72t.py 3-1 --seconds 300` observes the physical
 USB port. Confirm the port first. The simulated cases in test-watch-j72t.py
 exercise USB identity, transport selection and Android readiness reporting.
 The boot report requires API 36, the J72t vendor and platform, Zygote,
-SurfaceFlinger, SystemUI and sys.boot_completed. It cannot verify screen output.
+SurfaceFlinger, SystemUI, a stopped boot animation and sys.boot_completed.
+Launcher3 tracks the launcher process separately. HomeFocused=yes requires
+QuickstepLauncher to hold window focus on the primary display while it is
+the top focused display. A missing or incomplete dump reports unknown.
+Use a screen capture or physical observation to confirm the actual pixels.
 
 Over SSH to the Pi, `bash paired-usb.sh 3-1 shell id` requests userdebug ADB
 root on the identified device and checks UID 0. The helper also accepts

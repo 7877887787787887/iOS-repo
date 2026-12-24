@@ -10,7 +10,32 @@ PROPS = ("ro.product.vendor.device", "ro.board.platform", "ro.build.version.sdk"
          "init.svc.zygote", "init.svc.surfaceflinger", "init.svc.bootanim",
          "sys.boot_completed")
 QUERY = "; ".join("getprop " + p for p in PROPS) + (
-    "; getenforce; pidof com.android.systemui || echo absent")
+    "; getenforce; pidof com.android.systemui || echo absent"
+    "; pidof com.android.launcher3 || echo absent")
+# The displays subcommand omits mTopFocusedDisplayId.
+FOCUS = ("dumpsys window | grep -E "
+         "'^[[:space:]]*(Display: mDisplayId=|mCurrentFocus=|mTopFocusedDisplayId=)'")
+
+
+def launcher_focused(dump):
+    """Interpret the Android 16 window dump without printing any window titles."""
+    primary = False
+    top = []
+    focus = []
+    for line in dump.splitlines():
+        line = line.strip()
+        if line.startswith("mTopFocusedDisplayId="):
+            top.append(line.removeprefix("mTopFocusedDisplayId="))
+        elif line.startswith("Display: mDisplayId="):
+            primary = line.split()[1] == "mDisplayId=0"
+        elif primary and line.startswith("mCurrentFocus="):
+            focus.append(line)
+    if len(top) != 1 or len(focus) != 1:
+        return "unknown"
+    home = re.fullmatch(
+        r"mCurrentFocus=Window\{[0-9a-fA-F]+ u[0-9]+ com\.android\.launcher3/"
+        r"(?:com\.android\.launcher3)?\.uioverrides\.QuickstepLauncher\}", focus[0])
+    return "yes" if top == ["0"] and home else "no"
 
 
 def adb(*args):
@@ -42,13 +67,20 @@ def probe(port, root=Path("/sys/bus/usb/devices"), run=adb):
     if len(ids) != 1:
         return "ADB transport ID unavailable"
     lines = run("-t", ids[0], "shell", QUERY).splitlines()
-    if len(lines) != 9 or lines[:3] != ["j72t-port", "s8003", "36"]:
+    if len(lines) != 10 or lines[:3] != ["j72t-port", "s8003", "36"]:
         return "Unconfirmed Android identity or incomplete properties"
-    ui = bool(re.fullmatch(r"[0-9]+( [0-9]+)*", lines[8]))
-    ready = lines[3:5] == ["running", "running"] and lines[6] == "1" and ui
+    ui, launcher = (bool(re.fullmatch(r"[1-9][0-9]*( [1-9][0-9]*)*", p)) for p in lines[8:])
+    ready = lines[3:7] == ["running", "running", "stopped", "1"] and ui
+    focus = "unknown"
+    if ready and launcher:
+        try:
+            focus = launcher_focused(run("-t", ids[0], "shell", FOCUS))
+        except (OSError, subprocess.SubprocessError):
+            pass  # The transport may disappear while collecting the optional window dump.
     return ("Android boot completed" if ready else "Android starting") + (
         f" | zygote={lines[3]} surfaceflinger={lines[4]} bootanim={lines[5]}"
-        f" completed={lines[6]} SELinux={lines[7]} SystemUI={ui}")
+        f" completed={lines[6]} SELinux={lines[7]} SystemUI={ui}"
+        f" Launcher3={launcher} HomeFocused={focus}")
 
 
 if __name__ == "__main__":
