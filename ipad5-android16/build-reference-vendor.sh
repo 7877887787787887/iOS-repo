@@ -38,6 +38,7 @@ cat >> "$v/vendor_sepolicy.cil" <<'CIL'
 (typeattributeset halclientdomain (hal_graphics_composer_default))
 (typeattributeset hal_graphics_allocator_client (hal_graphics_composer_default))
 (allow hal_graphics_composer_default self (netlink_kobject_uevent_socket (create bind read)))
+(allow hal_sensors_j72s system_server (binder (call)))
 CIL
 if [[ ${J72T_VM_SWIFTSHADER:-0} == 1 ]]; then
     # Match AOSP Goldfish's JIT permissions only in this offline VM.

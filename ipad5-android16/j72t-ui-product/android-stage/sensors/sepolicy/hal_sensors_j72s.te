@@ -1,6 +1,8 @@
 type hal_sensors_j72s, domain;
 hal_server_domain(hal_sensors_j72s, hal_sensors)
 binder_use(hal_sensors_j72s)
+# The sensors HAL calls the system server callback when events are ready.
+allow hal_sensors_j72s system_server:binder call;
 
 type hal_sensors_j72s_exec, exec_type, vendor_file_type, file_type;
 init_daemon_domain(hal_sensors_j72s)
