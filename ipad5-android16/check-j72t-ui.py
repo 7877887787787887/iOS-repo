@@ -303,6 +303,7 @@ def verify_images(folder, inputs):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--desktop", action="store_true", help="Check the J72t desktop profile")
     parser.add_argument("--aosp", type=Path, default=Path(os.environ.get("J72T_WORK", ".")) / Path("aosp"))
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--plan", type=Path, help="AOSP OUT_DIR")
@@ -312,6 +313,13 @@ def main():
     driver = device / "vendor-vulkan/vulkan.j72s.so"
     inputs = staged_inputs(device)
     required = set(FILES).union(inputs)
+    target = "j72t_desktop" if args.desktop else "j72t_ui"
+    desktop_features = {
+        f"vendor/etc/permissions/android.software.{name}.xml"
+        for name in ("freeform_window_management", "picture_in_picture")
+    }
+    if args.desktop:
+        required.update(desktop_features)
     check_elf(inputs[VULKAN], VULKAN)
     symbols = subprocess.check_output(["readelf", "--dyn-syms", "-W", str(driver)], text=True)
     if not re.search(r"OBJECT\s+GLOBAL\s+DEFAULT\s+\d+\s+HMI$", symbols, re.M):
@@ -320,10 +328,12 @@ def main():
         raise ValueError("Empty GPU firmware")
     if args.plan:
         paths = set((args.plan / "target/product/j72t-port/.installable_files").read_text().split())
-        vars_file = args.plan / "soong/soong.j72t_ui.extra.variables"
+        vars_file = args.plan / f"soong/soong.{target}.extra.variables"
         config = json.loads(vars_file.read_text())
         errors = property_errors(config["PRODUCT_VENDOR_PROPERTIES"], PROPERTIES)
-        soong = json.loads((args.plan / "soong/soong.j72t_ui.variables").read_text())
+        soong = json.loads((args.plan / f"soong/soong.{target}.variables").read_text())
+        if args.desktop:
+            errors.extend(property_errors(config["PRODUCT_VENDOR_PROPERTIES"], {"ro.config.low_ram": "false"}))
         for values, key, value in (
                 (config, "ScreenDensity", "320"), (config, "TargetBoots16K", True),
                 (soong, "AAPTCharacteristics", "tablet"), (soong, "AAPTPreferredConfig", "xhdpi"),
@@ -334,6 +344,15 @@ def main():
         errors.extend("Not planned: " + path for path in sorted(required - paths))
     else:
         errors = verify_images(args.images, inputs)
+        if args.desktop:
+            vendor = args.images / "vendor.img"
+            props = read_fs(vendor, "cat /build.prop").decode().splitlines()
+            errors.extend(property_errors(props, {"ro.config.low_ram": "false"}))
+            for path in sorted(desktop_features):
+                content = read_fs(vendor, "cat " + path[len("vendor"):], allow_missing=True)
+                if not content or not any(feature.get("name") == Path(path).stem
+                                          for feature in ET.fromstring(content).findall("feature")):
+                    errors.append("Missing desktop feature: " + path)
     print(json.dumps({"scope": "plan" if args.plan else "images", "runtime_tested": False,
                       "required_paths": len(required), "firmware_link_and_labels_checked": bool(args.images),
                       "staged_sha256": {
@@ -345,5 +364,5 @@ def main():
 if __name__ == "__main__":
     try:
         sys.exit(main())
-    except (OSError, subprocess.CalledProcessError, ValueError) as exc:
+    except (OSError, subprocess.CalledProcessError, ValueError, ET.ParseError) as exc:
         sys.exit(str(exc))

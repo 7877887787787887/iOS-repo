@@ -6,7 +6,7 @@ TARGET_ARCH_VARIANT := armv8-a
 TARGET_CPU_ABI := arm64-v8a
 TARGET_CPU_VARIANT := generic
 TARGET_SUPPORTS_64_BIT_APPS := true
-ifeq ($(TARGET_PRODUCT),j72t_ui)
+ifneq ($(filter j72t_ui j72t_desktop,$(TARGET_PRODUCT)),)
 # The 32-bit app_process in AOSP has 4 KiB LOAD segments on this target.
 # Keep the 16 KiB UI and the PowerVR driver on the same ARM64 ABI.
 TARGET_SUPPORTS_32_BIT_APPS := false
@@ -27,7 +27,7 @@ TARGET_NO_BOOTLOADER := true
 TARGET_NO_KERNEL := true
 TARGET_COPY_OUT_VENDOR := vendor
 BOARD_VENDORIMAGE_FILE_SYSTEM_TYPE := ext4
-ifeq ($(TARGET_PRODUCT),j72t_ui)
+ifneq ($(filter j72t_ui j72t_desktop,$(TARGET_PRODUCT)),)
 BOARD_SYSTEMIMAGE_FILE_SYSTEM_TYPE := ext4
 # 1536 x 2048 native pixels give a 768 x 1024 dp portrait viewport.
 TARGET_SCREEN_DENSITY := 320

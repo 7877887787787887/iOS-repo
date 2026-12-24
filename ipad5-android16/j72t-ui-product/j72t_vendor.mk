@@ -15,9 +15,14 @@ PRODUCT_MAX_PAGE_SIZE_SUPPORTED := 16384
 PRODUCT_NO_BIONIC_PAGE_SIZE_MACRO := true
 PRODUCT_CHECK_PREBUILT_MAX_PAGE_SIZE := true
 
-# Use Android's low-RAM framework mode and AOSP Go's per-app ART heap limits.
+# ActivityTaskManager disables tablet multi-window in low-RAM mode.
+ifeq ($(TARGET_PRODUCT),j72t_desktop)
+PRODUCT_VENDOR_PROPERTIES += ro.config.low_ram=false
+else
+PRODUCT_VENDOR_PROPERTIES += ro.config.low_ram=true
+endif
+# Retain the per-app ART limits in both modes.
 PRODUCT_VENDOR_PROPERTIES += \
-    ro.config.low_ram=true \
     dalvik.vm.heapgrowthlimit=128m \
     dalvik.vm.heapsize=256m
 

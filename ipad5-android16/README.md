@@ -110,6 +110,22 @@ The included kernel patches adapt code from [Android Common Kernel](https://andr
 
 ## Build and inspect Android
 
+### Optional desktop product
+
+Use the same board inputs as the tablet build below. Select the desktop product in a separate output directory after the tablet build finishes. Both products share the AOSP source tree and driver staging paths.
+
+```bash
+export OUT_DIR=out-j72t-desktop
+export J72S_FIRST_STAGE_OUTPUT_DIR="$J72T_WORK/first-stage-desktop"
+bash "$device/scripts/build-j72t-vendor.sh" --desktop "$aosp" "$candidate/kernel" "$firmware" "$vulkan"
+python3 -B "$project/check-j72t-ui.py" --desktop --plan "$aosp/$OUT_DIR"
+python3 -B "$project/check-j72t-ui.py" --desktop --images "$aosp/$OUT_DIR/target/product/j72t-port"
+```
+
+The J72t desktop profile opts into AOSP desktop sessions on the internal display, drag-to-maximize, split screen, freeform windows and picture-in-picture. It keeps Launcher3 Quickstep and SystemUI. It disables the framework low-RAM flag to allow multi-window, keeps the existing app heap limits and requests at most two active desktop tasks. The default tablet product retains low-RAM mode. Test taskbar visibility, keyboard and mouse input, app resizing, memory pressure and returning to fullscreen on a booted device. External display support and Android GPU acceleration remain unverified.
+
+### Low-memory tablet product
+
 The J72t audio controller uses NCO clock channel 2. The UI build stages the Orchard `clk-apple-nco.ko` driver from the matching kernel archive and loads it before the MCA audio driver. Keep the new modules separate from any existing baseline inputs.
 
 Provide a locally sourced Orchard J72t firmware cache accepted by the base port's `scripts/stage_j72s_firmware.py` and a vendor Vulkan directory from its `scripts/build-android-gpu.sh`. The latter must contain the matching `Android.bp` and `vulkan.j72s.so`. Set the three example paths to those inputs and the kernel stage.

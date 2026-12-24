@@ -7,9 +7,10 @@ product=j72t_vendor
 case "${1:-}" in
     --stage-only) stage_only=true; shift ;;
     --ui) product=j72t_ui; shift ;;
+    --desktop) product=j72t_desktop; shift ;;
 esac
 if [[ $# != 4 ]]; then
-    echo "Usage: bash $0 [--stage-only|--ui] AOSP_ROOT KERNEL_ARTIFACTS FIRMWARE_CACHE VULKAN_STAGE" >&2
+    echo "Usage: bash $0 [--stage-only|--ui|--desktop] AOSP_ROOT KERNEL_ARTIFACTS FIRMWARE_CACHE VULKAN_STAGE" >&2
     exit 2
 fi
 
@@ -86,7 +87,7 @@ for name in Image.gz s8003-j72t.dtb modules.tar.gz candidate.config; do
     awk -v name="$name" '$2 == name { print; found++ } END { exit (found != 1) }' \
         "$kernel/SHA256SUMS" | (cd "$kernel" && sha256sum --check --strict)
 done
-if [[ $product == j72t_ui ]]; then
+if [[ $product != j72t_vendor ]]; then
     command -v fdtget > /dev/null ||
         fail 'Install device-tree-compiler to verify the J72t kernel device tree.'
     compatibles=$(fdtget -t s "$kernel/s8003-j72t.dtb" / compatible) ||
@@ -133,7 +134,7 @@ PY
     fail 'The module archive has no modules.dep for the supplied kernel release.'
 python3 "$device/scripts/vendor_modules.py" "$scratch/lib/modules/$release" \
     "$scratch/staged" --audio --wireless --coprocessors
-if [[ $product == j72t_ui ]]; then
+if [[ $product != j72t_vendor ]]; then
     cp "$scratch/lib/modules/$release/kernel/drivers/clk/clk-apple-nco.ko" "$scratch/staged/"
 fi
 if [[ -e $inputs/modules || -L $inputs/modules ]]; then
@@ -161,7 +162,7 @@ if ! git -C "$minigbm" apply --reverse --check "$scanout" 2>/dev/null; then
     apply_patch "$minigbm" minigbm-adbe.patch
     apply_patch "$minigbm" minigbm-adbe-bgra.patch
 fi
-if [[ $product == j72t_ui ]]; then
+if [[ $product != j72t_vendor ]]; then
     apply_patch "$minigbm" minigbm-adbe-layers.patch
 fi
 apply_patch "$composer" drm-hwc-adbe-client-backend.patch
@@ -197,7 +198,7 @@ fi
 
     targets=(init_first_stage vendorimage)
     images=("$product_out/vendor.img")
-    if [[ $product == j72t_ui ]]; then
+    if [[ $product != j72t_vendor ]]; then
         targets+=(systemimage)
         images+=("$product_out/system.img")
     fi
@@ -225,7 +226,7 @@ PY
     for image in "${images[@]}"; do
         e2fsck -fn "$image"
     done
-    if [[ $product == j72t_ui ]]; then
+    if [[ $product != j72t_vendor ]]; then
         python3 - "$product_out/system" <<'PY'
 import sys
 from pathlib import Path

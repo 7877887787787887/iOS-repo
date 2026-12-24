@@ -29,7 +29,7 @@ class VendorProductTest(unittest.TestCase):
         self.device = self.root / DEVICE
         for path in (
             "AndroidProducts.mk", "j72t_vendor.mk", "j72t_ui.mk", "BoardConfig.mk",
-            "vendor-inputs.mk",
+            "vendor-inputs.mk", "j72t_desktop.mk",
             "manifest.xml", "ueventd.rc", "init.j72s.modules.rc",
             "android-hal/BoardConfigJ72sHal.mk", "android-hal/j72s-hal.mk",
         ):
@@ -97,6 +97,8 @@ class VendorProductTest(unittest.TestCase):
             "'$(PRODUCT_AAPT_PREF_CONFIG)' '$(TARGET_BOOTS_16K)' '$(PRODUCT_MAX_PAGE_SIZE_SUPPORTED)'\n"
             "mount-points:\n"
             "\t@printf '%s\\n' '$(BOARD_ROOT_EXTRA_FOLDERS)' '$(BOARD_USES_METADATA_PARTITION)'\n"
+            "overlays:\n"
+            "\t@printf '%s\\n' '$(PRODUCT_PACKAGE_OVERLAYS)'\n"
             "debug-packages:\n"
             "\t@printf '%s\\n' '$(PRODUCT_PACKAGES_DEBUG)'\n"
             "ui:\n"
@@ -128,6 +130,36 @@ class VendorProductTest(unittest.TestCase):
         self.assertEqual(result.stdout.splitlines(), [
             "j72t_vendor", "j72t-port", "iPad (5th generation) J72t", "s8003",
         ])
+
+    def test_desktop_keeps_board_and_limits_windows_without_disabling_multitasking(self):
+        desktop = "j72t_desktop"
+        (self.device / "vendor-inputs/modules/clk-apple-nco.ko").touch()
+        ui = self.read_target("ui", desktop)
+        self.assertEqual(ui.returncode, 0, ui.stderr)
+        self.assertEqual(ui.stdout.splitlines()[:5], [
+            desktop, "j72t-port", "s8003", "true true false false", "ext4"])
+        for app in ("Launcher3QuickStep", "SystemUI", "Settings"):
+            self.assertIn(app, ui.stdout.split())
+        for product in (desktop, "j72t_ui"):
+            result = self.read_target("check", product)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            fields = result.stdout.splitlines()
+            self.assertIn("clk-apple-nco.ko", fields[2])
+            self.assertIn("dalvik.vm.heapgrowthlimit=128m", fields[-1])
+            self.assertEqual([v for v in fields[-1].split() if v.startswith("ro.config.low_ram=")],
+                             ["ro.config.low_ram=" + ("false" if product == desktop else "true")])
+            for feature in ("picture_in_picture", "freeform_window_management"):
+                self.assertEqual(f"vendor/etc/permissions/android.software.{feature}.xml" in fields[3],
+                                 product == desktop)
+            self.assertEqual(self.read_target("overlays", product).stdout.strip(),
+                             str(DEVICE / "desktop-overlay") if product == desktop else "")
+        config = REPO / "desktop-overlay/frameworks/base/core/res/res/values/config.xml"
+        values = {e.get("name"): e.text for e in ElementTree.parse(config).getroot()}
+        for key in ("config_isDesktopModeSupported", "config_canInternalDisplayHostDesktops",
+                    "config_supportsMultiWindow", "config_supportsSplitScreenMultiWindow",
+                    "config_dragToMaximizeInDesktopMode"):
+            self.assertEqual(values[key], "true")
+        self.assertEqual(values["config_maxDesktopWindowingActiveTasks"], "2")
 
     def test_ui_product_keeps_j72t_identity_and_packages_the_framework_ui(self):
         result = self.read_target("ui", "j72t_ui")
@@ -205,6 +237,7 @@ class VendorProductTest(unittest.TestCase):
         lunch, packages, modules, copies, manifest, pages, images, policies, *_ = result.stdout.splitlines()
         self.assertEqual(lunch.split(), [
             "j72t_vendor-aosp_current-userdebug", "j72t_ui-aosp_current-userdebug",
+            "j72t_desktop-aosp_current-userdebug",
         ])
         self.assertEqual(policies.split(), [(DEVICE / path).as_posix() for path in (
             "android-hal/lights/sepolicy",
