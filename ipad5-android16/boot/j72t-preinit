@@ -4,6 +4,19 @@
 set -eu
 export PATH=/bin
 bb=/bin/busybox
+clean_ext4() {
+    magic=$("$bb" dd if="$1" bs=1 skip=1080 count=4 2>/dev/null | "$bb" hexdump -v -e '1/1 "%02x"')
+    [ "$magic" = 53ef0100 ] || return 1
+    # EXT4_FEATURE_INCOMPAT_RECOVER is independent of EXT4_VALID_FS.
+    flags=$("$bb" dd if="$1" bs=1 skip=1120 count=1 2>/dev/null | "$bb" hexdump -v -e '1/1 "%02x"')
+    [ "${#flags}" = 2 ] || return 1
+    [ "$((0x$flags & 4))" = 0 ]
+}
+if [ "${1:-}" = --check-ext4 ]; then
+    bb=$2
+    clean_ext4 "$3"
+    exit $?
+fi
 if [ "${1:-}" = --inspect ]; then
     bb=$2
     binding=$3
@@ -45,13 +58,21 @@ uuid=$("$bb" dd if="$disk" bs=1 skip=1128 count=16 2>/dev/null | "$bb" sha256sum
 [ "${uuid%% *}" = "$("$bb" cat "$binding")" ]
 echo 'J72t board, nonzero HMB and Omarchy partition identity matched'
 if [ "${1:-}" = --inspect ]; then exit 0; fi
-# Refuse a dirty ext4 filesystem. The state field must be VALID_FS alone.
-state=$("$bb" dd if="$disk" bs=1 skip=1082 count=2 2>/dev/null | "$bb" hexdump -v -e '1/1 "%02x"')
-[ "$state" = 0100 ]
-"$bb" blockdev --setro /dev/nvme0n1
-[ "$("$bb" blockdev --getro /dev/nvme0n1)" = 1 ]
-"$bb" blockdev --setro "$disk"
-[ "$("$bb" blockdev --getro "$disk")" = 1 ]
+# Require the full layout observed on this tablet before touching any flags.
+set -- /sys/class/block/nvme*
+[ "$#" = 10 ]
+for suffix in 1 1p1 1p2 1p3 2 3 4 5 6 7; do
+    [ -b "/dev/nvme0n$suffix" ]
+done
+for node in "$@"; do
+    dev=/dev/${node##*/}
+    "$bb" blockdev --setro "$dev"
+    [ "$("$bb" blockdev --getro "$dev")" = 1 ]
+done
+for node in /sys/class/block/nvme*; do
+    [ "$("$bb" cat "$node/ro")" = 1 ]
+done
+clean_ext4 "$disk"
 "$bb" mount -t ext4 -o ro,noload,nosuid,nodev,noexec "$disk" /backing
 cd /backing
 for item in j72t-android j72t-android/system.img j72t-android/vendor.img; do
