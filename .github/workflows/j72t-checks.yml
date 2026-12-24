@@ -25,7 +25,7 @@ jobs:
       - name: Run independent host checks
         working-directory: ipad5-android16
         run: |
-          printf '%s\n' test_j72t_dfu.py test-j72t-charging.py test-j72t-services.py kernel/test-module-versions.py |
+          printf '%s\n' test_j72t_dfu.py test-j72t-charging.py test-j72t-services.py test-j72t-mapper.py kernel/test-module-versions.py |
             xargs -P "$(nproc)" -n1 bash -c '
               if [[ "$1" == test_j72t_dfu.py ]]; then
                 exec python3 -B -m unittest -v "$1"

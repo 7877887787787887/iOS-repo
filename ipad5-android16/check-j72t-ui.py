@@ -214,6 +214,10 @@ def hal_errors(system, vendor):
             errors.append(f"Invalid HAL manifest {filename}")
             continue
         def matches(hal):
+            if kind == "native" and not interface and hal.findall("fqname"):
+                return (hal.get("format") == kind and hal.findtext("name") == name
+                        and [f.text for f in hal.findall("fqname")] == [f"@{version}/{instance}"]
+                        and all(v.text == version for v in hal.findall("version")))
             if (hal.get("format") != kind or hal.findtext("name") != name
                     or version not in [v.text for v in hal.findall("version")]):
                 return False
