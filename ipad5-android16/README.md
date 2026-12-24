@@ -6,6 +6,36 @@ This is a development overlay for the cellular iPad6,12 with the TSMC A9. The UI
 
 The tablet target uses 16 KiB pages, ARM64 with secondary ARM support, a 64-bit primary zygote, the PowerVR Vulkan HAL and a 1536 × 2048 panel at 320 dpi. That corresponds to 768 × 1024 dp before system insets. The product uses low-memory settings and packages product and system extension content in the system image.
 
+## DFU detection and offline installer preparation
+
+Run these commands from this directory on Linux with Python 3.11 or newer and
+device-tree-compiler installed. The USB check runs on the machine with the USB cable.
+
+```sh
+python3 -B -m unittest -v test_j72t_dfu
+python3 -B j72t_dfu.py
+```
+
+The read-only check accepts one Apple DFU device with CPID 8003 and BDID 12
+(hexadecimal). These [device descriptors](https://github.com/libimobiledevice/libirecovery/blob/1.2.1/src/libirecovery.c)
+identify the J72t board variant, not a unique tablet. Exit code 1 means detection
+failed. Code 3 means matching descriptors were found but installation is unavailable.
+The tool never sends a USB command, restores firmware or changes storage.
+
+For a trusted local export containing system.img, vendor.img, init, ui-check.json,
+kernel/ and first-stage-inputs/ with their SHA256SUMS manifests, prepare an offline
+archive on a filesystem with enough free space for another copy.
+
+```sh
+python3 -B j72t_dfu.py --prepare /path/to/export --output /path/to/new-inputs.tar
+```
+
+The archive contains private build inputs. Keep it local. Checksums check consistency
+and cannot establish authenticity. A successful archive is not flashable. Stock
+[Apple secure boot](https://support.apple.com/guide/security/boot-process-for-ipad-and-iphone-devices-secb3000f149/web)
+requires signed boot stages. A verified boot path, live device tree, storage mapping
+and data protection checks are still missing. No installation is implemented.
+
 ## Prepare a dedicated Linux workspace
 
 Use an x86-64 Linux AOSP build host. Install the Android build prerequisites, Python 3.10 or later with lxml, GNU Make, a host C compiler with sanitizers, binutils, device-tree-compiler, e2fsprogs, kmod, patch, the kernel build dependencies and the libdrm runtime. Choose a fresh absolute path without whitespace. The scripts patch the two kernel trees and the AOSP checkouts of minigbm, drm_hwcomposer and hardware/interfaces.
