@@ -94,12 +94,19 @@ fixture:
                                for p in [*check["FW_DIRS"], *names])
             commands += "".join(f"ea_set {p} security.selinux u:object_r:{label}:s0\n"
                                 for p, label in check["HAL_LABELS"].items())
+            commands += f"ea_set {check['TOUCH_IDC']} security.selinux u:object_r:vendor_idc_file:s0\n"
             subprocess.run(["debugfs", "-w", "-f", "-", str(root / "vendor.img")],
                            input=commands, text=True, capture_output=True, check=True)
 
     ext4("system")
     ext4("vendor")
     assert check["verify_images"](root, inputs) == []
+    # Keep the touchscreen file contents valid and change only its security label.
+    touch = check["TOUCH_IDC"]
+    subprocess.run(["debugfs", "-w", "-R",
+                    f"ea_set {touch} security.selinux u:object_r:vendor_file:s0",
+                    str(root / "vendor.img")], capture_output=True, check=True)
+    assert check["verify_images"](root, inputs) == [f"Wrong SELinux label for /vendor{touch}"]
     props.write_text(props.read_text().replace("zygote64_32", "zygote32").replace(
         "default_composition_pixel_format=5", "default_composition_pixel_format=1"))
     (root / check["FIRMWARE"]).write_bytes(b"wrong firmware")
@@ -147,4 +154,4 @@ fixture:
                                      "wpa_supplicant_overlay.conf", "vendor_hals/j72s.xml",
                                      "default_composition_pixel_format", "debug.renderengine.backend",
                                      "hwc3-drm.xml", "allocator-service.minigbm")), errors
-print("Temporary ext4 checks passed. Rejected incorrect ELF architecture and twenty-three image faults.")
+print("Temporary ext4 checks passed. Rejected incorrect ELF architecture, a mislabeled touchscreen file and twenty-three other image faults.")

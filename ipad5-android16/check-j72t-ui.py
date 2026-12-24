@@ -19,6 +19,7 @@ ROOT_DIRS = ("/dev", "/proc", "/sys", "/mnt", "/debug_ramdisk", "/second_stage_r
              "/system", "/vendor", "/data", "/metadata", "/apex", "/linkerconfig")
 ROOT_LINKS = {"/init": "/system/bin/init", "/product": "/system/product",
               "/system_ext": "/system/system_ext"}
+TOUCH_IDC = "/usr/idc/iPad6_11_Touchscreen.idc"
 HAL_LABELS = {
     "/bin/hw/android.hardware.health-service.j72s": "hal_health_default_exec",
     "/lib64/hw/vulkan.j72s.so": "same_process_hal_file",
@@ -151,7 +152,7 @@ def staged_inputs(device):
     external = device.parents[2] / "external"
     supplicant = external / "wpa_supplicant_8/wpa_supplicant"
     inputs.update({
-        "vendor/usr/idc/iPad6_11_Touchscreen.idc":
+        "vendor" + TOUCH_IDC:
             (device / "android-hal/input/iPad6_11_Touchscreen.idc").read_bytes(),
         "vendor/etc/permissions/android.hardware.touchscreen.multitouch.distinct.xml":
             (device.parents[2] / "frameworks/native/data/etc/android.hardware.touchscreen.multitouch.distinct.xml").read_bytes(),
@@ -193,7 +194,7 @@ def firmware_errors(system, vendor, inputs):
 def hal_errors(system, vendor):
     errors = property_errors(read_fs(system, "cat /system/build.prop").decode().splitlines(),
                              SYSTEM_PROPERTIES)
-    for name, expected in HAL_LABELS.items():
+    for name, expected in {**HAL_LABELS, TOUCH_IDC: "vendor_idc_file"}.items():
         label = read_fs(vendor, f"ea_get -f /dev/stdout {name} security.selinux").rstrip(b"\0")
         if label != f"u:object_r:{expected}:s0".encode():
             errors.append(f"Wrong SELinux label for /vendor{name}")
