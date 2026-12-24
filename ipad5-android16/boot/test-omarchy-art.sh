@@ -100,6 +100,18 @@ namespace.default.permitted.paths = /system:/apex
 CONF
 chmod 644 "$root/linkerconfig/ld.config.txt"
 runner /system/bin/toybox uname -m
+# --all derives this directory from modules.load. Use -D with explicit
+# names to query the same dependency graph without inserting any module.
+mapfile -t modules < "$root/vendor/lib/modules/modules.load"
+test "${#modules[@]}" -eq 15
+LD_LIBRARY_PATH="/vendor/lib64:$lib" runner /vendor/bin/modprobe -D -b -d /vendor/lib/modules "${modules[@]}" > "$dir/modules" 2>&1 || { tail -12 "$dir/modules"; exit 1; }
+for module in "${modules[@]}"; do
+    grep -Fxq "Dependencies for $module:" "$dir/modules"
+    grep -Fxq "/vendor/lib/modules/$module" "$dir/modules"
+done
+grep '^/vendor/lib/modules/' "$dir/modules" | sort -u > "$dir/paths"
+while read -r path; do test -s "$root$path"; done < "$dir/paths"
+echo "PASS Android modprobe dry run for ${#modules[@]} drivers, $(wc -l < "$dir/paths") unique module files"
 export ANDROID_LOG_TAGS='*:i'
 mkdir -p "$root/dev/socket"
 chmod 755 "$root/dev" "$root/dev/socket" "$root/apex" "$root/data"

@@ -33,7 +33,7 @@ def checked(folder, required):
     return hashes
 
 
-def entries(raw):
+def entries(raw, modes=None):
     pos = 0
     files = {}
     while True:
@@ -49,6 +49,8 @@ def entries(raw):
         if name == "TRAILER!!!":
             require(size == 0 and not any(raw[offset:]), "Unexpected trailer data")
             return files, pos
+        if modes is not None:
+            modes[name] = fields[1]
         files[name] = raw[offset:offset+size]
         pos = (offset + size + 3) & ~3
 
@@ -70,7 +72,11 @@ def inspect(trial, trusted):
     hashes = checked(trial, ["linux", "initrd", "s8003-j72t.dtb", "required-args.txt"])
     require(hashes["initrd"] == trusted, "Different trial ramdisk")
     raw = gzip.decompress((trial / "initrd").read_bytes())
-    files, _ = entries(raw)
+    modes = {}
+    files, _ = entries(raw, modes)
+    for name in ("dev", "proc", "sys", "mnt", "debug_ramdisk", "second_stage_resources",
+                 "system", "vendor", "data", "metadata"):
+        require(modes.get(name, 0) & 0o170000 == 0o040000, f"Missing mount directory {name}")
     for name in ("init", "j72t-preinit", "storage/nvme-core.ko", "storage/nvme.ko",
                  "omarchy.uuid.sha256", "restore-volatile", "templates/data.sha256",
                  "templates/metadata.sha256", "bin/busybox"):

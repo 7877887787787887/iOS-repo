@@ -29,6 +29,8 @@ ln -s busybox "$root/bin/sh"
 install -m755 "$here/j72t-preinit" "$root/j72t-preinit"
 install -m755 "$here/restore-volatile" "$root/restore-volatile"
 mkdir "$root/volatile" "$root/metadata" "$root/data"
+# FirstStageMain mounts these before /system becomes the new root.
+mkdir "$root/debug_ramdisk" "$root/second_stage_resources"
 python3 "$here/pack-volatile.py" "$root/templates"
 install -m400 omarchy.uuid.sha256 "$root/"
 for name in nvme-core nvme; do
@@ -73,7 +75,7 @@ cat > "$root/fstab.j72t" <<'FSTAB'
 /dev/block/loop2 /data ext4 noatime,nosuid,nodev wait,first_stage_mount
 /dev/block/loop3 /metadata ext4 noatime,nosuid,nodev wait,first_stage_mount
 FSTAB
-chmod 755 "$root" "$root"/{dev,proc,sys,mnt,system,vendor,first_stage_ramdisk}
+chmod 755 "$root" "$root"/{dev,proc,sys,mnt,system,vendor,first_stage_ramdisk,debug_ramdisk,second_stage_resources}
 (cd "$root" && find . -print0 | sort -z | cpio --null -o -H newc --owner=0:0 | gzip -n -6) > "$tmp/trial/initrd"
 (cd "$tmp/check" && gzip -dc ../trial/initrd | cpio -id --no-absolute-filenames)
 diff -qr --no-dereference "$root" "$tmp/check"

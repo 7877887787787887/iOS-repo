@@ -69,11 +69,19 @@ with tempfile.TemporaryDirectory() as tmp:
     run()
     output = root / "bound"
     archive = output / "initrd"
-    listing = subprocess.check_output(["tar", "-tf", str(archive)], text=True).splitlines()
+    def read_archive(name=None):
+        if shutil.which("cpio"):
+            args = ["-it"] if name is None else ["-i", "--to-stdout", name]
+            return subprocess.check_output(["cpio", "--quiet", *args],
+                                           input=gzip.decompress(archive.read_bytes()))
+        return subprocess.check_output(["tar", "-tf", str(archive)] if name is None else
+                                       ["tar", "-xOf", str(archive), name])
+
+    listing = read_archive().decode().splitlines()
     assert set(listing) == set(files) | {"images.sha256"}
     for name in ("images.sha256", "init", "fstab.j72t", "j72t-preinit"):
         expected = (output / name).read_bytes() if name == "images.sha256" else files[name]
-        assert subprocess.check_output(["tar", "-xOf", str(archive), name]) == expected
+        assert read_archive(name) == expected
     print("Independent CPIO reader verified the bound archive")
     reject("new destination", run)
     reject("Already bound", lambda: tool["insert"](gzip.decompress(archive.read_bytes()), b"x"))
