@@ -147,9 +147,13 @@ recovery. The timer is experimental and does not change any boot defaults.
 For local VM work, use a trusted paired ramdisk and images, GNU cpio and
 QEMU for AArch64. Run the following from this directory in Linux.
 
-    bash run-j72t-vm.sh Image paired-initrd system.img vendor.img new-private-vm-dir
+    bash run-j72t-vm.sh Image paired-initrd system.img vendor.img new-private-vm-dir vm-surfaceflinger
 
-The launcher pins the test system and SwiftShader vendor images by SHA-256.
+From the AOSP root, run `python3 /path/to/ipad5-android16/build-vm-surfaceflinger.py /new/private/output`
+and use the resulting surfaceflinger executable for the final argument.
+The launcher pins the test system, SwiftShader vendor image and VM display
+service by SHA-256. Only the private copy of the system image receives the
+Skia BGRA texture change. The original system image stays untouched.
 The trial ramdisk and vendor image share j72t-ui-product/fstab.j72t.
 All four loop mounts are first-stage only. The vendor late-fs action runs
 mount_all with --late so Android init starts the main and late_start classes.

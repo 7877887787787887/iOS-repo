@@ -2,7 +2,9 @@
 # Disposable QEMU storage fixture. Never use this initrd on the tablet.
 set -euo pipefail
 umask 077
-[[ $# == 5 ]] || { echo "usage: $0 Image paired-initrd system.img vendor.img new-workdir" >&2; exit 2; }
+[[ $# == 6 ]] || { echo "usage: $0 Image paired-initrd system.img vendor.img new-workdir vm-surfaceflinger" >&2; exit 2; }
+engine=$(realpath "$6")
+here=$(realpath "$(dirname "$0")")
 kernel=$(realpath "$1")
 product=$(realpath "$(dirname "$0")/../j72t-ui-product")
 initrd=$(realpath "$2")
@@ -25,6 +27,7 @@ cp --reflink=auto "$vendor" backing/j72t-android-paired/vendor.img
 93be0e6ea2db71f1ae296826274e335640e6f169fb3af1736bb0f4f0a838737d  vendor.img
 HASH
 )
+bash "$here/stage-vm-surfaceflinger.sh" "$engine"
 cat >vm-init <<'END'
 #!/bin/sh
 set -eu
