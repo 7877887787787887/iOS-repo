@@ -166,6 +166,7 @@ if [[ $product == j72t_ui ]]; then
 fi
 apply_patch "$composer" drm-hwc-adbe-client-backend.patch
 apply_patch "$composer" drm-hwc-adbe-client-target.patch
+python3 -B "$device/scripts/prepare-j72t-routes.py" "$device" "$interfaces"
 bash "$device/scripts/stage-j72s-audio.sh" "$interfaces"
 bash "$device/scripts/stage-j72s-bluetooth.sh" "$interfaces"
 
