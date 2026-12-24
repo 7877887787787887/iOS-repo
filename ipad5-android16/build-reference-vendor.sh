@@ -44,6 +44,7 @@ case ${J72T_VM_SWIFTSHADER:-0} in
         grep -qxF ro.hardware.vulkan=j72s "$prop"
         sed -i 's/^ro\.hardware\.vulkan=j72s$/ro.hardware.vulkan=pastel/' "$prop"
         install -m 0755 "$src" "$stage/vendor/$hal"
+        echo '/vendor/lib64/hw/vulkan\.pastel\.so u:object_r:same_process_hal_file:s0' >> "$v/vendor_file_contexts"
         echo "$hal" >> "$stage/files"
         ;;
     *) echo "J72T_VM_SWIFTSHADER must be 0 or 1" >&2; exit 2 ;;
@@ -56,12 +57,16 @@ done
 image=$stage/result/vendor.img
 build_image --input-directory-filter-file "$stage/files" "$stage/vendor" \
     "$info/vendor_image_info.txt" "$image" "$product/system"
-e2fsck -fn "$image"
 if [[ ${J72T_VM_SWIFTSHADER:-0} == 1 ]]; then
+    # The product's compiled file contexts predate this VM-only HAL.
+    printf 'u:object_r:same_process_hal_file:s0\0' > "$stage/hal.label"
+    debugfs -w -R "ea_set -f $stage/hal.label /$hal security.selinux" "$image"
+    debugfs -R "ea_get -f /dev/stdout /$hal security.selinux" "$image" | cmp - "$stage/hal.label"
     debugfs -R "cat /$hal" "$image" | cmp - "$src"
     debugfs -R 'cat /build.prop' "$image" | grep -Fx ro.hardware.vulkan=pastel
     echo "VM only. SwiftShader software Vulkan." > "$stage/result/VM-ONLY.txt"
 fi
+e2fsck -fn "$image"
 python3 -B - "$stage" "$product" <<'PY'
 from pathlib import Path
 import hashlib, json, subprocess, sys
