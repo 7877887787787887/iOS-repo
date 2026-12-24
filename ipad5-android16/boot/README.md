@@ -91,8 +91,18 @@ boot configuration. No successful Android boot has been demonstrated.
 
 ### Paired USB trial
 
-Run `bash build-paired-system.sh /private/path/adbkey.pub` from the Android
-source tree with the existing J72t userdebug output. This produces a separate
+The J72t trial uses a separate second-stage init. Apply `j72t-init.patch`
+with `patch -p1` in a private copy of AOSP system/core before compiling
+init_second_stage. Check the hashes of init/init.cpp around this zero-context
+patch. The input is 41d2d534a6faf23fa8a00e6eb32ce71996b01ab2f28719b618aab54d94d0ff63
+and the result is e6fc99b57c23b5c0a08381ef269b5003657798bc62e279714a376d89f08b3972.
+This creates bootstrap namespaces before starting property workers and gives
+the main thread a private filesystem context for its later setns call.
+
+Run `bash build-paired-system.sh /private/path/adbkey.pub /path/to/patched/init`
+from the Android source tree with the existing J72t userdebug output.
+Use the second-stage executable installed at system/bin/init. The ramdisk
+first-stage init is a different executable. This produces a separate
 system image. Keep the resulting image private. Verify its filesystem, key
 label and contents, then bind its new digest to a separate trial ramdisk.
 Keep the Pi's private key on the Pi. Authentication stays enabled.
@@ -139,6 +149,10 @@ QEMU for AArch64. Run the following from this directory in Linux.
 
     bash run-j72t-vm.sh Image paired-initrd system.img vendor.img new-private-vm-dir
 
+Use the vendor image from build-reference-vendor.sh with the corresponding
+Gatekeeper client policy. The VM kernel needs CONFIG_VIRTIO_MENU,
+CONFIG_VIRTIO_MMIO and CONFIG_DRM_VIRTIO_GPU built in. Keep this separate
+from the tablet kernel. Use a QEMU installation with virtio-gpu-device support.
 The VM uses a 4 GiB ARM64 virt machine and a temporary backing directory.
 It exercises Android init, the real framework, SELinux policy and vendor files.
 It cannot establish that Apple NVMe, graphics, USB or other hardware works.

@@ -19,6 +19,20 @@ trap 'rm -rf -- "$stage"' EXIT
 mkdir "$stage/result"
 python3 -B "$here/check-j72t-reference.py" "$out" > "$stage/result/services.json"
 cp -a "$product/vendor" "$stage/vendor"
+# The reference Gatekeeper exposes ISharedSecret/gatekeeper. Apply the
+# hal_gatekeeper_client membership used by the matching AOSP reference HAL.
+v=$stage/vendor/etc/selinux
+s=$product/system/etc/selinux
+e=$product/system/system_ext/etc/selinux
+r=$product/system/product/etc/selinux
+test "$(cat "$v/plat_sepolicy_vers.txt")" = 202504
+test "$(cat "$v/genfs_labels_version.txt")" = 202504
+echo '(typeattributeset hal_gatekeeper_client (keystore_202504))' >> "$v/vendor_sepolicy.cil"
+secilc -m -M true -G -c 30 -o "$v/precompiled_sepolicy" -f /dev/null \
+    "$s/plat_sepolicy.cil" "$s/plat_sepolicy_genfs_202504.cil" "$s/mapping/202504.cil" \
+    "$e/system_ext_sepolicy.cil" "$e/mapping/202504.cil" \
+    "$r/product_sepolicy.cil" "$r/mapping/202504.cil" \
+    "$v/plat_pub_versioned.cil" "$v/vendor_sepolicy.cil"
 cp "$info/file_list.txt" "$stage/files"
 for name in com.android.hardware.gatekeeper.nonsecure com.android.hardware.keymint.rust_nonsecure; do
     test ! -e "$stage/vendor/apex/$name.apex"

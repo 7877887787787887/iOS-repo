@@ -1,0 +1,17 @@
+--- a/init/init.cpp
++++ b/init/init.cpp
+@@ -1048,0 +1049,3 @@
++    if (!SetupMountNamespaces()) {
++        PLOG(FATAL) << "SetupMountNamespaces failed";
++    }
+@@ -1049,0 +1053,5 @@
++    // The property threads keep the bootstrap filesystem view. The main
++    // thread must own its fs_struct before switching namespaces in post-fs-data.
++    if (unshare(CLONE_FS) != 0) {
++        PLOG(FATAL) << "Unable to detach init filesystem context";
++    }
+@@ -1076,4 +1083,0 @@
+-
+-    if (!SetupMountNamespaces()) {
+-        PLOG(FATAL) << "SetupMountNamespaces failed";
+-    }

@@ -19,8 +19,8 @@ cp --reflink=auto "$system" backing/j72t-android-paired/system.img
 cp --reflink=auto "$vendor" backing/j72t-android-paired/vendor.img
 # Pin both external files independently. This fixture uses the seeder-adjusted test system.
 (cd backing/j72t-android-paired; sha256sum -c - <<'HASH'
-277e5dbee92a4fd807fbbb7c2debb0406246730ba6253709cfa26367ead93b58  system.img
-95c5bb1c65ce729114d5a183dac1d3739d8d31cde1dc9a7349261c6f299d672f  vendor.img
+7f9a55db5cbb79161a214e838f017563b03ceeba8fe8aeecf6ebafe5b67cce4f  system.img
+de32f2dd92240dbc2bf83497d3d56a23dca4527d15c83a2fe3aa177ce4d6aee8  vendor.img
 HASH
 )
 cat >vm-init <<'END'
@@ -43,5 +43,6 @@ find . -print0 | cpio --null -o -H newc --owner=0:0 >../android.cpio
 cd ..
 exec qemu-system-aarch64 -machine virt,gic-version=3 -cpu max -m 4096 -smp 2 \
     -nodefaults -display none -nic none -kernel "$kernel" -initrd android.cpio \
+    -global virtio-mmio.force-legacy=false -device virtio-gpu-device,xres=1024,yres=768 \
     -append "arm64.nomops nokaslr rdinit=/vm-init androidboot.hardware=j72t androidboot.fstab_suffix=j72t printk.devkmsg=on panic=0" \
     -monitor unix:android.sock,server=on,wait=off -no-reboot -no-shutdown -daemonize -pidfile android.pid

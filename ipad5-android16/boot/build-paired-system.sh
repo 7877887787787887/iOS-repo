@@ -9,6 +9,11 @@ export PATH="$PWD/out-j72t/host/linux-x86/bin:$PWD/prebuilts/build-tools/linux-x
 out=$(mktemp -d "$p/paired-XXXXXXXX")
 echo "$out"
 cp -a --reflink=auto "$p/system" "$out/system"
+if [[ $# == 2 ]]; then
+    # Optional separately compiled second stage from the identical AOSP tree.
+    readelf -h "$2" | grep -q AArch64
+    install -m755 "$2" "$out/system/bin/init"
+fi
 python3 - "$pub" "$out/system" <<'PY'
 from pathlib import Path
 from base64 import b64decode
@@ -40,6 +45,11 @@ contents = rc.read_text()
 if contents.count(line) != 1 or rc.is_symlink():
     raise ValueError("Unexpected PRNG seeder service")
 rc.write_text(contents.replace(line, line.rstrip() + " --source /dev/random\n"))
+# Match the reference software Gatekeeper instance to its existing HAL type.
+ctx = system / "system_ext/etc/selinux/system_ext_service_contexts"
+if ctx.is_symlink() or ctx.stat().st_size:
+    raise ValueError("Inspect existing system_ext service contexts before merging")
+ctx.write_text("android.hardware.security.sharedsecret.ISharedSecret/gatekeeper u:object_r:hal_gatekeeper_service:s0\n")
 PY
 { cat "$meta/file_list.txt"; printf '\nproduct/etc/security/adb_keys\n'; } | sed '/^$/d' > "$out/files"
 build_image --input-directory-filter-file "$out/files" "$out/system" "$meta/system_image_info.txt" "$out/system.img" "$out/system"
