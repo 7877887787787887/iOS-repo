@@ -133,6 +133,9 @@ PY
     fail 'The module archive has no modules.dep for the supplied kernel release.'
 python3 "$device/scripts/vendor_modules.py" "$scratch/lib/modules/$release" \
     "$scratch/staged" --audio --wireless --coprocessors
+if [[ $product == j72t_ui ]]; then
+    cp "$scratch/lib/modules/$release/kernel/drivers/clk/clk-apple-nco.ko" "$scratch/staged/"
+fi
 if [[ -e $inputs/modules || -L $inputs/modules ]]; then
     [[ -d $inputs/modules && ! -L $inputs/modules ]] &&
         diff -qr "$inputs/modules" "$scratch/staged" ||

@@ -101,6 +101,7 @@ if [[ ${1:-} == --full ]]; then
     sha256sum --check --strict SHA256SUMS
     python3 "$scripts/vendor_modules.py" "$modules" "$stage/vendor-modules" --audio --wireless --coprocessors
     if $android; then
+        cp "$modules/kernel/drivers/clk/clk-apple-nco.ko" "$stage/vendor-modules/"
         python3 -B "$here/check-module-versions.py" "$out" "$stage/early" "$stage/vendor-modules" \
             > "$stage/module-versions.json"
     fi

@@ -64,5 +64,14 @@ $(error Missing J72t vendor inputs: $(j72t_missing_inputs))
 endif
 
 include $(J72T_DEVICE_PATH)/android-hal/BoardConfigJ72sHal.mk
+# The S8003 MCA consumes NCO channel 2 via the device tree. modules.dep
+# does not record this clock dependency. Preserve the legacy input set.
+ifeq ($(J72S_ENABLE_AUDIO_MODULES),true)
+j72t_nco := $(wildcard $(J72S_VENDOR_MODULES_DIR)/clk-apple-nco.ko)
+ifneq ($(j72t_nco),)
+j72t_mca := $(J72S_VENDOR_MODULES_DIR)/snd-soc-apple-s8000-mca.ko
+BOARD_VENDOR_KERNEL_MODULES_LOAD := $(subst $(j72t_mca),$(j72t_nco) $(j72t_mca),$(BOARD_VENDOR_KERNEL_MODULES_LOAD))
+endif
+endif
 BOARD_VENDOR_SEPOLICY_DIRS += $(J72T_DEVICE_PATH)/android-stage/sensors/sepolicy
 BOARD_VENDOR_SEPOLICY_DIRS += $(J72T_DEVICE_PATH)/android-stage/firmware/sepolicy

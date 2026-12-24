@@ -58,12 +58,15 @@ The included kernel patches adapt code from [Android Common Kernel](https://andr
 
 ## Build and inspect Android
 
+The J72t audio controller uses NCO clock channel 2. The UI build stages the Orchard `clk-apple-nco.ko` driver from the matching kernel archive and loads it before the MCA audio driver. Keep the new modules separate from any existing baseline inputs.
+
 Provide a locally sourced Orchard J72t firmware cache accepted by the base port's `scripts/stage_j72s_firmware.py` and a vendor Vulkan directory from its `scripts/build-android-gpu.sh`. The latter must contain the matching `Android.bp` and `vulkan.j72s.so`. Set the three example paths to those inputs and the kernel stage.
 
 ```bash
 candidate="$J72T_WORK/j72t-storage-XXXXXXXX"
 firmware="$J72T_WORK/inputs/firmware"
 vulkan="$J72T_WORK/inputs/vulkan"
+export J72T_SEPARATE_MODULES=1
 export OUT_DIR=out-j72t J72T_BUILD_JOBS=4 NINJA_HIGHMEM_NUM_JOBS=1
 export J72S_FIRST_STAGE_OUTPUT_DIR="$J72T_WORK/first-stage"
 bash "$device/scripts/build-j72t-vendor.sh" --ui "$aosp" "$candidate/kernel" "$firmware" "$vulkan"

@@ -50,7 +50,7 @@ ARM64 = (
 FILES = ARM64 + (
     "system/etc/init/audioserver.rc", "vendor/apex/com.android.hardware.audio.apex",
     *(f"vendor/lib/modules/{name}.ko" for name in
-      ("snd-soc-apple-s8000-mca", "snd-soc-cs42l81", "snd-soc-simple-card")),
+      ("clk-apple-nco", "snd-soc-apple-s8000-mca", "snd-soc-cs42l81", "snd-soc-simple-card")),
     "system/product/etc/build.prop", "vendor/lib/modules/apple_z2.ko",
     "system/etc/init/hw/init.rc", "system/etc/init/vold.rc", "system/etc/init/apexd.rc",
     "system/etc/init/keystore2.rc",

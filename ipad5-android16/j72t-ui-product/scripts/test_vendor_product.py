@@ -112,6 +112,15 @@ class VendorProductTest(unittest.TestCase):
             cwd=self.root, capture_output=True, text=True,
         )
 
+    def test_ui_loads_nco_clock_before_mca(self):
+        (self.device / "vendor-inputs/modules/clk-apple-nco.ko").touch()
+        result = self.read_target(product="j72t_ui")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        modules = [Path(item).stem for item in result.stdout.splitlines()[2].split()]
+        expected = list(MODULES)
+        expected.insert(expected.index("snd-soc-apple-s8000-mca"), "clk-apple-nco")
+        self.assertEqual(modules, expected)
+
     def test_product_identifies_j72t_and_s8003(self):
         result = self.read_target("identity")
         self.assertEqual(result.returncode, 0, result.stderr)
