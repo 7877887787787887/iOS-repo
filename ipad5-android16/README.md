@@ -36,6 +36,22 @@ and cannot establish authenticity. A successful archive is not flashable. Stock
 requires signed boot stages. A verified boot path, live device tree, storage mapping
 and data protection checks are still missing. No installation is implemented.
 
+### Orchard space check
+
+With a trusted Orchard release tree matching the reviewed v0.4.5 layout module,
+run `python3 -I orchard_space.py /path/to/orchard-release < snapshot.json`.
+The snapshot uses the JSON output of a read-only `sfdisk --json /dev/nvme0n1`
+inspection with a top-level `compatible` array from the same running iPad's
+device tree. Keep the snapshot private. Only the partition start, size and type
+fields are needed from each partition. No serial numbers are needed.
+
+The check uses the installed Orchard J72t profile and its checksum-pinned
+install_layout.py options function. Exit 2 means no eligible free range, 1
+means invalid inputs and 0 means Orchard found a free range. This estimates
+Orchard Linux space only. Existing Linux replacement options are always excluded.
+Free bytes inside an existing filesystem do not count as unallocated sectors.
+No output authorizes installation or proves Android would fit.
+
 ## Prepare a dedicated Linux workspace
 
 Use an x86-64 Linux AOSP build host. Install the Android build prerequisites, Python 3.10 or later with lxml, GNU Make, a host C compiler with sanitizers, binutils, device-tree-compiler, e2fsprogs, kmod, patch, the kernel build dependencies and the libdrm runtime. Choose a fresh absolute path without whitespace. The scripts patch the two kernel trees and the AOSP checkouts of minigbm, drm_hwcomposer and hardware/interfaces.
