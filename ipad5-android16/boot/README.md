@@ -48,6 +48,15 @@ The development test exercises a synthetic capture and discards its output.
 Actual assembly requires a separate verified capture of the installed entry.
 The development ZIP contains the ordinary kernel and no captured recovery files.
 
+For an isolated immediate recovery test, run
+`bash test-return-vm.sh TIMER.gz ORCHARD.gz HELPER BUSYBOX` with the
+December 25 development timer, compressed Orchard reference Image, static
+return executable and ARM64 BusyBox. Use QEMU system AArch64, GNU cpio,
+Python 3 and a private temporary filesystem with at least 1 GiB available.
+The diskless guest uses test init scripts and a synthetic root argument.
+The harness checks both kernel release markers and the loaded state in
+guest RAM after shutdown. The J72t-only timer remains inactive on virt.
+
 For an already assembled two-argument trial, the desktop can do the final step
 without transferring the images to the Pi. Run the following with Python 3.11+
 from this directory. Use the independently recorded initrd SHA-256 from the

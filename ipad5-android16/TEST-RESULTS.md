@@ -1,5 +1,20 @@
 # J72t iPad Android 16 build and runtime audit
 
+## ARM64 recovery handoff in QEMU
+
+Two clean runs of `boot/test-return-vm.sh` reached first-stage test init
+on the timed Android kernel, observed kexec loaded, and reached a second
+test init running the Orchard apple-16k reference kernel. The guest shut
+down from that second init. The harness rejected the ordinary kernel
+in place of the timed build. Both guests used synthetic initramfs files.
+Initial QEMU trials without arm64.nomops stalled or faulted before the
+helper ran. The passing configuration uses arm64.nomops on both kernels.
+This is a VM setting. No tablet boot arguments changed.
+
+This exercises immediate PID 1 recovery via the ARM64 helper. QEMU virt
+does not match the Apple board guard, so this test cannot activate the
+five-minute timer. It does not boot installed Omarchy or test NVMe.
+
 25 December 2026 · iPad6,12 · J72tAP · S8003 · hardware image snapshot 201ffe9
 
 ## Native development kernel · 25 December
