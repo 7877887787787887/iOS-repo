@@ -146,6 +146,8 @@ case ${J72T_VM_SWIFTSHADER:-0} in
             printf 'debug.sf.prime_shader_cache.%s=false\n' "$effect" >> "$prop"
         done
         sed -i 's/^ro\.hardware\.vulkan=j72s$/ro.hardware.vulkan=pastel/' "$prop"
+        python3 -B "$here/vm-keymint-properties.py" "$out/soong/soong.j72t_ui.variables" \
+            "$product/system/build.prop" "$prop"
         install -m 0755 "$src" "$stage/vendor/$hal"
         gbm=${J72T_VM_MINIGBM:-}
         if [[ -z $gbm ]]; then
@@ -209,6 +211,7 @@ if [[ ${J72T_VM_SWIFTSHADER:-0} == 1 ]]; then
     debugfs -R 'cat /build.prop' "$image" | grep -Fx ro.hardware.vulkan=pastel
     debugfs -R 'cat /build.prop' "$image" | grep -Fx ro.hw_timeout_multiplier=4
     debugfs -R 'cat /build.prop' "$image" | grep -Fx debug.renderengine.backend=skiaglthreaded
+    debugfs -R 'cat /build.prop' "$image" | cmp - "$stage/vendor/build.prop"
     echo "VM only. SwiftShader software Vulkan." > "$stage/result/VM-ONLY.txt"
 fi
 e2fsck -fn "$image"

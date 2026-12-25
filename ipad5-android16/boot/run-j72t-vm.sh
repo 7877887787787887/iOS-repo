@@ -24,7 +24,7 @@ cp --reflink=auto "$vendor" backing/j72t-android-paired/vendor.img
 # Pin both external files independently. This fixture uses the seeder-adjusted test system.
 (cd backing/j72t-android-paired; sha256sum -c - <<'HASH'
 7f9a55db5cbb79161a214e838f017563b03ceeba8fe8aeecf6ebafe5b67cce4f  system.img
-b621e95f55a03c82d9a3c098c4a846f9aa90335c945af26a66d30443e29f6b66  vendor.img
+70d0c326b2e7a608158d31617b3c4fed4534d67c2d5aee4d2f0076cb2c93aac5  vendor.img
 HASH
 )
 bash "$here/stage-vm-surfaceflinger.sh" "$engine"

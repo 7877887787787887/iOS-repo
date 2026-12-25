@@ -54,5 +54,36 @@ class Inventory(unittest.TestCase):
             self.assertEqual(check["images"](Path("fixture"))["missing_modern_declarations"], [keymint])
 
 
+class VMPropertyTests(unittest.TestCase):
+    def setUp(self):
+        self.configure = runpy.run_path(str(Path(__file__).with_name("vm-keymint-properties.py")))["configure"]
+        self.config = dict(BuildId="fixture", Platform_sdk_version=36, Platform_security_patch="2025-06-05")
+        def profile(partition):
+            fields = {"id": "fixture", "type": "userdebug", "version.sdk": 36, "tags": "test-keys"}
+            return "".join(f"ro.{partition}.build.{key}={value}\n" for key, value in fields.items())
+        self.system = profile("system") + "ro.build.version.security_patch=2025-06-05\n"
+        self.vendor = profile("vendor") + "ro.vendor.build.security_patch=\nro.hardware.vulkan=pastel\n"
+
+    def test_software_guest_properties(self):
+        result = self.configure(self.config, self.system, self.vendor)
+        for key in ("ro.vendor.build.security_patch", "ro.vendor.boot_security_patch"):
+            self.assertEqual(result.splitlines().count(key + "=2025-06-05"), 1)
+        with self.assertRaises(ValueError):
+            self.configure(self.config, self.system, result)
+
+    def test_refuse_board_mismatch_and_existing_metadata(self):
+        for vendor in (self.vendor.replace("pastel", "j72s"), self.vendor.replace("fixture", "other"),
+                       self.vendor.replace("userdebug", "user"), self.vendor + "ro.vendor.boot_security_patch=\n",
+                       self.vendor + "ro.vendor.build.security_patch=\n",
+                       self.vendor.replace("patch=\n", "patch=2025-05-01\n")):
+            with self.subTest(vendor=vendor), self.assertRaises(ValueError):
+                self.configure(self.config, self.system, vendor)
+
+    def test_reject_invalid_or_mismatched_patch(self):
+        for patch in ("", "2025-02-30", "2025-06-01"):
+            with self.subTest(patch=patch), self.assertRaises(ValueError):
+                self.configure(dict(self.config, Platform_security_patch=patch), self.system, self.vendor)
+
+
 if __name__ == "__main__":
     unittest.main()
