@@ -1,44 +1,262 @@
 #!/usr/bin/env python3
-"""Read-only J72t kexec prerequisites. Never load a kernel or modify boot state."""
+"""Check a J72t archive or live prerequisites without loading a kernel or mounting images."""
+import argparse
 import gzip
+import hashlib
+import os
+import re
+import runpy
 import shutil
+import stat
 import struct
+import subprocess
+import zipfile
 from pathlib import Path
 
-dt = Path("/proc/device-tree")
-failures = []
+HERE = Path(__file__).resolve().parent
+binder = runpy.run_path(str(HERE / "bind-export.py"))
+require = binder["require"]
+# Known private startup export. Other profiles need their own independently recorded pins.
+INITRD = "4f1aede4a689167d633cd312ce1ee4fb2ee5059e92d3911f68e642487b794775"
+LINUX = "3aa14d6bc30f8627a5fc8f890da43190d78f88f41919adb7eaaff0abef01fd96"
+STATIC_DTB = "432bb97972e1b954c9c48b58d402fa71aa7db01d7a8ed026e6463162b69d4a9f"
+PARTS = ("system.img", "vendor.img")
+HMB = "reserved-memory/nvme-hmb@0"
 
-def check(label, ok):
-    print("PASS" if ok else "BLOCK", label)
-    if not ok:
-        failures.append(label)
 
-def ranges(node):
-    data = node.read_bytes()
-    if not data or len(data) % 16:
-        raise ValueError(node)
-    return [(start, start + size) for start, size in struct.iter_unpack(">QQ", data)]
+def verified_bytes(data, expected, name):
+    require(hashlib.sha256(data).hexdigest() == expected, f"Unexpected {name} digest")
+    return gzip.decompress(data)
 
-check("board", (dt / "compatible").read_bytes().split(b"\0")[:2] == [b"apple,j72t", b"apple,s8003"])
-config = gzip.open("/proc/config.gz", "rt").read().splitlines()
-check("file handoff enabled", "CONFIG_KEXEC_FILE=y" in config and
-      Path("/proc/sys/kernel/kexec_load_disabled").read_text().strip() == "0")
-check("no existing kernel staged", Path("/sys/kernel/kexec_loaded").read_text().strip() == "0")
-check("kexec utility present", shutil.which("kexec") is not None)
-image = gzip.open("linux").read()
-offset, size, flags = struct.unpack_from("<QQQ", image, 8)
-check("ARM64 little-endian 16K Image", image[56:60] == b"ARMd" and flags & 7 == 4 and size >= len(image))
-ram = [span for reg in dt.glob("memory@*/reg") for span in ranges(reg)]
-hmb = dt / "reserved-memory/nvme-hmb@0"
-(start, end), = ranges(hmb / "reg")
-check("live 18 MiB NVMe reservation outside advertised RAM",
-      start > 0 and end - start == 18 << 20 and (hmb / "no-map").exists() and
-      bool(ram) and all(b <= start or a >= end for a, b in ram))
-needed = offset + size + Path("initrd").stat().st_size + (2 << 20)
-check("RAM bank size for kernel, initrd and DTB (capacity only)",
-      any(b - ((a + 0x1fffff) & ~0x1fffff) >= needed for a, b in ram))
-for part in ("system", "vendor"):
-    path = Path("/j72t-android") / (part + ".img")
-    check(str(path), path.is_file() and not path.is_symlink() and not path.parent.is_symlink())
-print("No kernel loaded. Physical recovery and handoff tests still required.")
-raise SystemExit(bool(failures))
+
+def manifest(data):
+    hashes = {}
+    for line in data.splitlines(keepends=True):
+        match = re.fullmatch(rb"([a-f0-9]{64})  (system|vendor)\.img\n", line)
+        require(match is not None, "Invalid image binding")
+        name = match[2].decode("ascii") + ".img"
+        require(name not in hashes, "Duplicate image binding")
+        hashes[name] = match[1].decode("ascii")
+    require(set(hashes) == set(PARTS), "Missing image binding")
+    return hashes
+
+
+def check_ext4(header, size, name):
+    # The J72t profile uses raw 4 KiB ext4. s_state must be clean, independently
+    # of the needs-recovery bit in s_feature_incompat.
+    require(len(header) >= 2048 and header[1080:1084] == b"\x53\xef\x01\x00",
+            f"{name}: missing or unclean ext4 superblock")
+    incompat, = struct.unpack_from("<I", header, 1120)
+    require(not incompat & 4, f"{name}: journal recovery required")
+    log_size, = struct.unpack_from("<I", header, 1048)
+    blocks, = struct.unpack_from("<I", header, 1028)
+    if incompat & 0x80:
+        blocks |= struct.unpack_from("<I", header, 1360)[0] << 32
+    require(log_size == 2 and blocks * 4096 == size, f"{name}: wrong filesystem size or block size")
+
+
+def verify_image(stream, expected, name):
+    header = stream.read(2048)
+    digest = hashlib.sha256(header)
+    length = len(header)
+    while chunk := stream.read(1024 * 1024):
+        digest.update(chunk)
+        length += len(chunk)
+    check_ext4(header, length, name)
+    require(digest.hexdigest() == expected, f"{name}: digest differs from ramdisk")
+    print("PASS", name, length, "bytes, clean header and matching bound digest")
+
+
+def check_template(files, part, mib):
+    base = "templates/" + part
+    length = mib << 20
+    require(files.get(base + ".size") == f"{length}\n".encode(), f"Unexpected {part} template size")
+    size = 16384
+    zero = bytes(size)
+    blocks = {}
+    for name, data in files.items():
+        if name.startswith(base + "/"):
+            index = name[len(base) + 1:]
+            require(index.isdecimal() and str(int(index)) == index and int(index) < length // size
+                    and len(data) == size, f"Invalid {part} template chunk")
+            blocks[int(index)] = data
+    check_ext4(blocks.get(0, b""), length, part)
+    digest = hashlib.sha256()
+    for index in range(length // size):
+        digest.update(blocks.get(index, zero))
+    wanted = f"{digest.hexdigest()}  {part}.img\n".encode()
+    require(files.get(base + ".sha256") == wanted, f"{part} template digest mismatch")
+
+
+def verify_inputs(kernel, initrd, kernel_sha, initrd_sha):
+    image = verified_bytes(kernel, kernel_sha, "kernel")
+    require(len(image) >= 64 and image[56:60] == b"ARMd", "Not an ARM64 kernel")
+    offset, size, flags = struct.unpack_from("<QQQ", image, 8)
+    require(flags & 7 == 4 and size >= len(image), "Expected little-endian 16 KiB ARM64 image")
+    modes = {}
+    files, _ = binder["entries"](verified_bytes(initrd, initrd_sha, "initrd"), modes)
+    require(modes.get("images.sha256") == 0o100400, "Missing read-only binding")
+    hashes = manifest(files["images.sha256"])
+    require(re.fullmatch(rb"[a-f0-9]{64}\n?", files.get("omarchy.uuid.sha256", b"")),
+            "Missing private Omarchy partition binding")
+    for name in ("init", "j72t-preinit", "restore-volatile", "bin/busybox"):
+        require(modes.get(name) == 0o100755 and files[name], f"Missing executable {name}")
+    for name in ("storage/nvme-core.ko", "storage/nvme.ko"):
+        require(modes.get(name) == 0o100600 and files[name], f"Missing storage module {name}")
+    mounts = files.get("fstab.j72t", b"").splitlines()
+    expected = []
+    for i, part in enumerate(("system", "vendor", "data", "metadata")):
+        options = "ro,noload" if i < 2 else "noatime,nosuid,nodev"
+        expected.append(f"/dev/block/loop{i} /{part} ext4 {options} wait,first_stage_mount".encode())
+    require(mounts == expected, "Unexpected first-stage loop mounts")
+    check_template(files, "data", 384)
+    check_template(files, "metadata", 32)
+    print("PASS kernel, bound initrd, loop mount policy and volatile data/metadata templates")
+    return hashes, files, offset + size + len(initrd) + (2 << 20)
+
+
+def check_archive(path, kernel_sha, initrd_sha):
+    with zipfile.ZipFile(path) as archive:
+        names = archive.namelist()
+        require(len(set(names)) == len(names), "Duplicate ZIP entry")
+        kernel = archive.read("bound/linux")
+        hashes, files, _ = verify_inputs(kernel, archive.read("bound/initrd"), kernel_sha, initrd_sha)
+        require(kernel == archive.read("pair/kernel/Image.gz"), "Kernel differs across export")
+        tree = archive.read("bound/s8003-j72t.dtb")
+        require(hashlib.sha256(tree).hexdigest() == STATIC_DTB and tree == archive.read("pair/kernel/s8003-j72t.dtb"),
+                "Unexpected J72t static device tree")
+        print("Static tree matches the known template. Its zero-length RAM and NVMe ranges are unusable as-is.")
+        require(files["images.sha256"] == archive.read("bound/images.sha256"), "Manifest differs across export")
+        require(files["init"] == archive.read("pair/init") == archive.read("pair/first-stage-inputs/android-init.input"),
+                "First-stage init differs across export")
+        for module in ("nvme-core.ko", "nvme.ko"):
+            paths = [n for n in names if n.startswith("pair/first-stage-inputs/early-storage/")
+                     and n.endswith("/" + module)]
+            require(len(paths) == 1 and files["storage/" + module] == archive.read(paths[0]),
+                    f"{module} differs across export")
+        print("PASS exported first-stage init and both NVMe modules match the ramdisk")
+        for name in PARTS:
+            with archive.open("pair/" + name) as stream:
+                verify_image(stream, hashes[name], name)
+    print("Archive only. Live device tree, partition identity and recovery remain unchecked.")
+
+
+def ranges(data):
+    require(data and len(data) % 16 == 0, "Invalid device-tree range length")
+    out = []
+    for start, size in struct.iter_unpack(">QQ", data):
+        require(size and start + size <= 1 << 64, "Empty or overflowing memory range")
+        out.append((start, start + size))
+    return out
+
+
+def boot_properties(blob):
+    # ARM64 file handoff starts with initial_boot_params. The live tree alone
+    # does not show whether the bootloader supplied the same reservations.
+    def get(*args):
+        return subprocess.check_output(["fdtget", *args], text=True, timeout=10).split()
+
+    def prop(node, field):
+        return bytes(int(v, 16) for v in get("-t", "bx", str(blob), "/" + node, field))
+
+    banks = [node for node in get("-l", str(blob), "/") if node.startswith("memory@")]
+    return {"compatible": prop("", "compatible"),
+            HMB + "/reg": prop(HMB, "reg"), HMB + "/no-map": prop(HMB, "no-map"),
+            **{node + "/reg": prop(node, "reg") for node in banks}}
+
+
+def check_memory(dt, needed, original):
+    props = {key: (dt / key).read_bytes() for key in ("compatible", HMB + "/reg", HMB + "/no-map")}
+    for bank in dt.glob("memory@*"):
+        props[bank.name + "/reg"] = (bank / "reg").read_bytes()
+    require(props == original, "Boot and live device-tree memory or board properties differ")
+    require(props["compatible"].split(b"\0")[:2] == [b"apple,j72t", b"apple,s8003"],
+            "Wrong iPad board or SoC")
+    ram = sorted(span for key, data in props.items() if key.startswith("memory@") for span in ranges(data))
+    require(ram and all(a[1] <= b[0] for a, b in zip(ram, ram[1:])), "Missing or overlapping RAM banks")
+    require(props[HMB + "/no-map"] == b"", "Invalid NVMe no-map property")
+    regions = ranges(props[HMB + "/reg"])
+    require(len(regions) == 1, "Unexpected NVMe reservation count")
+    start, end = regions[0]
+    require(start > 0 and end - start == 18 << 20 and all(b <= start or a >= end for a, b in ram),
+            "Invalid 18 MiB NVMe reservation or overlap with RAM")
+    require(any(b - ((a + 0x1fffff) & ~0x1fffff) >= needed for a, b in ram),
+            "No RAM bank large enough for kernel, initrd and device tree")
+    print("PASS J72t/S8003, NVMe reservation and RAM bank capacity only")
+
+
+def check_layout(blocks):
+    expected = {"nvme0n" + str(i) for i in range(1, 8)} | {"nvme0n1p1", "nvme0n1p2", "nvme0n1p3"}
+    require({node.name for node in blocks.glob("nvme*")} == expected, "Unexpected NVMe layout")
+    partition = blocks / "nvme0n1p3"
+    require("PARTNAME=omarchy-a" in (partition / "uevent").read_text().splitlines()
+            and (partition / "start").read_text().strip() == "94799872"
+            and (partition / "size").read_text().strip() == "155199488",
+            "Wrong Omarchy partition name, start or length")
+    major, minor = (partition / "dev").read_text().strip().split(":")
+    return int(major), int(minor)
+
+
+def check_binding(superblock, binding):
+    require(len(superblock) == 1024 and superblock[56:58] == b"\x53\xef", "Missing Omarchy ext4 header")
+    require(hashlib.sha256(superblock[104:120]).hexdigest().encode() == binding.strip(),
+            "Omarchy partition binding mismatch")
+
+
+def check_storage(root, binding):
+    major, minor = check_layout(Path("/sys/class/block"))
+    device = os.makedev(major, minor)
+    require(root.is_dir() and not root.is_symlink() and root.stat().st_dev == device,
+            "Images must be on the expected Omarchy partition")
+    # Only inspect the primary superblock. A live mounted root can be dirty.
+    # The boot-time guard separately requires a clean offline filesystem.
+    with open("/dev/nvme0n1p3", "rb", buffering=0) as disk:
+        info = os.fstat(disk.fileno())
+        require(stat.S_ISBLK(info.st_mode) and info.st_rdev == device, "Unexpected partition device")
+        disk.seek(1024)
+        check_binding(disk.read(1024), binding)
+    print("PASS NVMe layout and private Omarchy filesystem binding")
+    return device
+
+
+def check_live(kernel_sha, initrd_sha):
+    dt = Path("/proc/device-tree")
+    require(dt.is_dir(), "No live device tree. For an offline check use --archive")
+    with gzip.open("/proc/config.gz", "rt") as stream:
+        config = stream.read().splitlines()
+    require("CONFIG_KEXEC_FILE=y" in config and Path("/proc/sys/kernel/kexec_load_disabled").read_text().strip() == "0",
+            "File handoff unavailable")
+    state = Path("/sys/kernel/kexec/loaded")
+    if not state.exists():
+        state = Path("/sys/kernel/kexec_loaded")
+    require(state.read_text().strip() == "0", "Another kernel is already staged")
+    require(shutil.which("kexec"), "Missing kexec utility")
+    for name in ("linux", "initrd"):
+        require(not Path(name).is_symlink() and Path(name).is_file(), f"Expected regular {name}")
+    hashes, files, needed = verify_inputs(Path("linux").read_bytes(), Path("initrd").read_bytes(),
+                                          kernel_sha, initrd_sha)
+    check_memory(dt, needed, boot_properties("/sys/firmware/fdt"))
+    root = Path("/j72t-android")
+    device = check_storage(root, files["omarchy.uuid.sha256"])
+    for name in PARTS:
+        path = root / name
+        require(not path.is_symlink() and path.is_file(), f"Expected regular {name}")
+        with path.open("rb") as stream:
+            require(os.fstat(stream.fileno()).st_dev == device, f"Wrong filesystem for {name}")
+            verify_image(stream, hashes[name], name)
+    print("No kernel loaded. Boot-time write protection and recovery still require verification.")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--archive", type=Path, help="Verify the private startup ZIP without accessing a device")
+    parser.add_argument("--linux-sha256", default=LINUX, help="Independently trusted compressed kernel digest")
+    parser.add_argument("--initrd-sha256", default=INITRD, help="Independently trusted bound ramdisk digest")
+    args = parser.parse_args()
+    try:
+        if args.archive:
+            check_archive(args.archive, args.linux_sha256, args.initrd_sha256)
+        else:
+            check_live(args.linux_sha256, args.initrd_sha256)
+    except (ValueError, OSError, EOFError, KeyError, zipfile.BadZipFile, subprocess.SubprocessError) as exc:
+        raise SystemExit(f"BLOCK {exc}") from exc

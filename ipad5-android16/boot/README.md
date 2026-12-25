@@ -34,6 +34,35 @@ storage inputs, then inserts the image digests into the newc archive. If the
 init changed, rebuild the trial. The output remains host-only. Keep the image
 files in the verified export. The manifest proves consistency, not authenticity.
 
+### Read-only trial checks
+
+Run these from the boot source directory with Python 3.11 or later. The
+archive check reads the private startup ZIP directly. The tests use
+synthetic files and never open a physical device.
+
+    python3 -B test-ram-boot.py
+    python3 -B check-ram-boot.py --archive "$archive"
+
+The archive check verifies the retained kernel and ramdisk digests, the
+exported first-stage init and NVMe modules, the exact loop mount options,
+both raw ext4 images and the reconstructed volatile templates. The static
+device tree is a template with zero-length RAM and NVMe reservations.
+Passing the archive check does not make that tree suitable for booting.
+
+On the running J72t Linux system the same checker without `--archive`
+reads `linux` and `initrd` in its working directory and the two image files
+under `/j72t-android`. Keep `bind-export.py` alongside the checker. Live
+mode needs `fdtget`, the kexec utility and read access to the Omarchy
+partition superblock. It compares the original boot FDT with the live
+device tree, checks the 18 MiB NVMe reservation and verifies the expected
+partition layout and filesystem binding. It neither mounts filesystems
+nor loads a kernel. The default digests select the archived startup
+candidate. Use `--linux-sha256` and `--initrd-sha256` only with independently
+recorded digests for a different verified trial.
+
+These are prerequisite checks. They cannot verify the future kernel's
+effective device tree, block write protection or physical recovery path.
+
 ### Optional software service experiment
 
 For disposable startup testing only, AOSP includes software Gatekeeper and

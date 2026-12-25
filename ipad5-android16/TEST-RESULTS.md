@@ -128,6 +128,23 @@ SwiftShader vendor image and SurfaceFlinger. Its SHA-256 is
 It complements the startup ZIP. The source tree and host tools are still
 needed for staging.
 
+## Storage verification after shutdown
+
+The [read-only checker](boot/README.md#read-only-trial-checks) streamed
+both real ext4 images and matched their digests against the manifest
+inside the pinned ramdisk. The kernel, first-stage init, two NVMe modules,
+loop mount options and reconstructed volatile data and metadata digests
+passed. Changing one byte near the end of a temporary in-memory copy of
+the real vendor image triggered a digest mismatch. The ZIP was unchanged.
+
+Seven offline test groups passed, including wrong-board, overlapping
+memory, mismatched boot and live trees, partition identity, journal and
+image corruption cases. The Pi's copy of the archived static DTB matched
+SHA-256 `432bb97972e1b954c9c48b58d402fa71aa7db01d7a8ed026e6463162b69d4a9f`.
+Reading it with `fdtget` confirmed zero-length RAM and NVMe regions.
+The runtime check rejected those values in a simulated device tree.
+The iPad's actual bootloader fixups and partition state remain unverified.
+
 ## Resume checklist
 
 1. Preserve iPadOS and Orchard. Keep using disposable guest storage for software tests. Treat the last VM shutdown as potentially unclean.
