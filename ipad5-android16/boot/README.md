@@ -55,7 +55,17 @@ return executable and ARM64 BusyBox. Use QEMU system AArch64, GNU cpio,
 Python 3 and a private temporary filesystem with at least 1 GiB available.
 The diskless guest uses test init scripts and a synthetic root argument.
 The harness checks both kernel release markers and the loaded state in
-guest RAM after shutdown. The J72t-only timer remains inactive on virt.
+guest RAM after shutdown. The timer remains inactive in the default test.
+
+For automatic return, pass `--timer` before the four paths. This needs
+fdtget and fdtput. The harness adds the two board compatibility strings
+to a temporary QEMU virt device tree, leaving all hardware virtual. Test
+init loads the Orchard reference image and logs uptime once per second.
+It never requests a reboot. The harness expects the last guest uptime
+between 295 and 315 seconds and the second kernel's init marker.
+Allow 390 seconds. This tests kernel control flow without tablet devices,
+installed startup files or a real suspend cycle. A monotonic deadline
+cannot guarantee recovery if the kernel hangs or enters suspend.
 
 For an already assembled two-argument trial, the desktop can do the final step
 without transferring the images to the Pi. Run the following with Python 3.11+

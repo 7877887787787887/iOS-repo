@@ -31,7 +31,7 @@ def sha(data):
     return hashlib.sha256(data).hexdigest()
 
 
-DEV_TIMER = "e21cf190272ce7b0cb9ad52da907882ad44f633aa7273a4429525151f28fe92c"
+DEV_TIMER = "e04ab87d32fdd6acb734d4a824899c460cddaa9085973ca579de16034b7dd9f8"
 
 
 def check_tools(linux, helper, development=False):

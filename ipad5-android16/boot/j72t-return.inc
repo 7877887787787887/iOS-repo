@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // Included in kernel/reboot.c for the temporary J72t trial kernel only.
-#include <linux/delay.h>
+#include <linux/hrtimer.h>
 #include <linux/kthread.h>
 #include <linux/of.h>
 
@@ -15,9 +15,14 @@ __setup("j72t_return=", j72t_request);
 
 static int j72t_timer(void *unused)
 {
+    ktime_t deadline = ktime_add_ms(ktime_get(), 300000);
     int rc;
 
-    msleep(300000);
+    /* A long msleep can overshoot substantially on the kernel timer wheel. */
+    do {
+        set_current_state(TASK_UNINTERRUPTIBLE);
+        rc = schedule_hrtimeout(&deadline, HRTIMER_MODE_ABS);
+    } while (rc == -EINTR);
     mutex_lock(&system_transition_mutex);
     if (system_state == SYSTEM_RUNNING && READ_ONCE(kexec_image)) {
         pr_notice("J72t trial deadline reached, requesting Orchard return\n");

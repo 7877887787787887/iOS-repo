@@ -11,9 +11,18 @@ Initial QEMU trials without arm64.nomops stalled or faulted before the
 helper ran. The passing configuration uses arm64.nomops on both kernels.
 This is a VM setting. No tablet boot arguments changed.
 
-This exercises immediate PID 1 recovery via the ARM64 helper. QEMU virt
-does not match the Apple board guard, so this test cannot activate the
-five-minute timer. It does not boot installed Omarchy or test NVMe.
+The default test exercises immediate PID 1 recovery via the ARM64 helper.
+The separate timer test supplies J72t compatibility strings on a synthetic
+virt device tree. Neither test boots installed Omarchy or tests NVMe.
+The initial timer using msleep(300000) reached Orchard but failed the
+timing check with a final Android uptime of 331 seconds. The development
+timer now uses an absolute monotonic high-resolution deadline.
+The real-time rerun passed with the last recorded Android uptime at
+299 seconds, followed by the Orchard reference init marker and clean
+guest shutdown. Sampling once per second does not measure the precise
+handoff instant. The replacement also passed immediate return and the
+synthetic capture assembly test. An earlier accelerated-clock experiment
+stalled at five guest seconds and was discarded.
 
 25 December 2026 · iPad6,12 · J72tAP · S8003 · hardware image snapshot 201ffe9
 
@@ -35,7 +44,7 @@ copy retained the configuration, release and exported symbol versions.
 | Artifact | SHA-256 |
 | --- | --- |
 | Image.gz | `38633b2a9e311d441ca856f54622e7081e6b03c746d5dce747e3c8cbd7af99c1` |
-| Timed Image.gz | `e21cf190272ce7b0cb9ad52da907882ad44f633aa7273a4429525151f28fe92c` |
+| Timed Image.gz | `e04ab87d32fdd6acb734d4a824899c460cddaa9085973ca579de16034b7dd9f8` |
 | s8003-j72t.dtb | `e7a0a0c4d77849ea73e15e35b755aec563d57eaa8ba56d6138c898f351189358` |
 
 The new vendor image (77,291,520 bytes, SHA-256
