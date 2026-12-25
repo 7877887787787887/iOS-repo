@@ -182,6 +182,10 @@ The example service supplies IPower/default to Android 16 HintManagerService
 in the VM only. It cannot control iPad clocks, charging or sleep. The zram
 fstab uses LF endings and skips the removed max_comp_streams sysfs setting.
 Check the guest's /proc/swaps before assuming compressed RAM is active.
+The VM sets `ro.hw_timeout_multiplier=4` for slow ARM64 emulation. Android
+applies this to the default system_server watchdog deadline. A longer
+deadline can mask a slow startup. Check service timings and the launcher
+frame before declaring success. Keep normal deadlines on the tablet.
 Keep the original
 SwiftShader, minigbm and DRM composer linker response files from Ninja
 (-d keeprsp). The VM build compiles private copies of these components. The

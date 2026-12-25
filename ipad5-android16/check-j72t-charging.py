@@ -12,6 +12,19 @@ def fields(text, delimiter):
             (line.partition(delimiter) for line in text.splitlines()) if sep}
 
 
+def supply_report(read, name):
+    # Use the scalar nodes labeled sysfs_batteryinfo in the device policy.
+    # The generic uevent file may be inaccessible to an enforcing ADB shell.
+    attrs = {"battery": ("type", "present", "capacity", "current_now", "charge_now", "status"),
+             "lightning": ("type", "online", "current_max", "usb_type")}[name]
+    root = f"/sys/class/power_supply/{name}/"
+    values = read("cat", *(root + key for key in attrs)).splitlines()
+    if len(values) != len(attrs) or not all(v.strip() for v in values):
+        raise ValueError(f"Incomplete {name} report")
+    return "\n".join([f"POWER_SUPPLY_NAME={name}"] + [
+        f"POWER_SUPPLY_{key.upper()}={value}" for key, value in zip(attrs, values)])
+
+
 def compare(gauge, lightning, android):
     if "UPDATES STOPPED" in android:
         raise ValueError("BatteryService updates are frozen")
@@ -38,19 +51,36 @@ def compare(gauge, lightning, android):
             raise ValueError("Cannot identify active Lightning source")
         source = {"DCP": "AC", "BrickID": "AC", "ACA": "Dock"}.get(active[0], "USB")
     grant = int(usb["POWER_SUPPLY_CURRENT_MAX"]) if online else 0
-    expected = {"status": codes[status], "level": str(level), "Max charging current": str(grant)}
+    if grant < 0:
+        raise ValueError("Invalid Lightning current grant")
+    expected = {"status": codes[status], "level": str(level), "Max charging current": str(grant),
+                "Max charging voltage": "5000000" if grant > 0 else "0"}
     for name in ("AC", "USB", "Dock", "Wireless"):
         expected[name + " powered"] = str(name == source).lower()
     mismatch = [key for key, value in expected.items() if info.get(key) != value]
+    try:
+        counter = int(info["Charge counter"])
+    except (KeyError, ValueError):
+        counter = None
+    if (counter is None or not 0 <= counter <= 2**31 - 1 or
+            (counter == 0 and charge > 0 and level > 0)):
+        mismatch.append("Charge counter")
     return dict(source=source, level=level, status=status, current_uA=current,
-                charge_uAh=charge, grant_uA=grant, mismatches=mismatch)
+                charge_uAh=charge, android_charge_uAh=counter, grant_uA=grant, mismatches=mismatch)
 
 
 def increased(samples):
-    return (len(samples) >= 2 and all(
-        not row["mismatches"] and row["source"] and row["status"] == "Charging"
-        and row["current_uA"] > 0 for row in samples)
-        and samples[-1]["charge_uAh"] > samples[0]["charge_uAh"])
+    if len(samples) < 2 or any(
+            row["mismatches"] or not row["source"] or row["status"] != "Charging"
+            or row["current_uA"] <= 0 or row["grant_uA"] <= 0 for row in samples):
+        return False
+    # BatteryService can lag sysfs. Require rising counters with overlapping
+    # ranges instead of requiring two asynchronous reads to match exactly.
+    first, last = samples[0], samples[-1]
+    start, end = first["charge_uAh"], last["charge_uAh"]
+    android_start, android_end = first["android_charge_uAh"], last["android_charge_uAh"]
+    return (end > start and android_end > android_start
+            and max(start, android_start) <= min(end, android_end))
 
 
 def main():
@@ -75,12 +105,13 @@ def main():
         board = read("cat", "/sys/firmware/devicetree/base/compatible").split("\0")
         if board[:2] != ["apple,j72t", "apple,s8003"]:
             raise ValueError("Cannot verify J72t/S8003 from the device tree")
-        root = "/sys/class/power_supply/"
-        row = compare(read("cat", root + "battery/uevent"), read("cat", root + "lightning/uevent"),
+        row = compare(supply_report(read, "battery"), supply_report(read, "lightning"),
                       read("dumpsys", "battery"))
         rows.append(row)
         print(json.dumps(row), flush=True)
+    counters = [row["android_charge_uAh"] for row in rows]
     print(json.dumps({"net_charging_confirmed": increased(rows),
+                      "android_delta_uAh": None if None in counters else counters[-1] - counters[0],
                       "delta_uAh": rows[-1]["charge_uAh"] - rows[0]["charge_uAh"]}))
     return 0 if increased(rows) else 2
 

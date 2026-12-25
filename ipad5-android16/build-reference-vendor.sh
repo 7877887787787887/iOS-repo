@@ -91,6 +91,13 @@ case ${J72T_VM_SWIFTSHADER:-0} in
             src=$stage/pastel/vulkan.pastel.so
         fi
         prop=$stage/vendor/build.prop
+        # ARM64 software emulation can exceed the default 60 s system_server
+        # deadline during first boot. Keep the watchdog active in this VM.
+        if grep -q '^ro\.hw_timeout_multiplier=' "$prop"; then
+            echo "Unexpected existing hardware timeout multiplier" >&2
+            exit 1
+        fi
+        printf '\nro.hw_timeout_multiplier=4\n' >> "$prop"
         test "$(grep -c '^ro.hardware.vulkan=' "$prop")" = 1
         grep -qxF ro.hardware.vulkan=j72s "$prop"
         # This SwiftShader build lacks the external SYNC_FD semaphore
@@ -155,6 +162,7 @@ if [[ ${J72T_VM_SWIFTSHADER:-0} == 1 ]]; then
     debugfs -R "ea_get -f /dev/stdout /$composer security.selinux" "$image" | cmp - "$stage/composer.label"
     debugfs -R 'ea_get -f /dev/stdout /lib64/libminigbm_gralloc.so security.selinux' "$image" | cmp - "$stage/hal.label"
     debugfs -R 'cat /build.prop' "$image" | grep -Fx ro.hardware.vulkan=pastel
+    debugfs -R 'cat /build.prop' "$image" | grep -Fx ro.hw_timeout_multiplier=4
     debugfs -R 'cat /build.prop' "$image" | grep -Fx debug.renderengine.backend=skiaglthreaded
     echo "VM only. SwiftShader software Vulkan." > "$stage/result/VM-ONLY.txt"
 fi
