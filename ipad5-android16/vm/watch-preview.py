@@ -20,6 +20,10 @@ FAULT = re.compile(
     r"|Failure starting|FATAL EXCEPTION: main Process: com\.android\.launcher3"
     r"|avc:\s+denied.*execmem.*system_server|vulkan\.pastel\.so.*\(BuildId:")
 POWER = re.compile(r"Power(?:ManagerService|Group): (?:Going to sleep|Sleeping power group|Waking up)")
+AUDIO_ROUTE = re.compile(
+    r"J72s endpoint discovery failed|Default device AUDIO_DEVICE_OUT_SPEAKER.*unreachable"
+    r"|Cannot open output stream for devices AUDIO_DEVICE_OUT_SPEAKER")
+AUDIO_PORTS = re.compile(r"listAudioPorts.*(?:[Ff]ailed|error -\d+)")
 
 
 def milestones(lines, seen):
@@ -28,6 +32,7 @@ def milestones(lines, seen):
         if not re.match(r"^\d{8} ", line):
             continue
         for tag, pattern in (("fault", FAULT), ("launcher", DISPLAYED),
+                             ("audio-route-error", AUDIO_ROUTE), ("audio-port-error", AUDIO_PORTS),
                              ("home-request", REQUESTED), ("keyguard", KEYGUARD),
                              ("launcher-delay", LAUNCH_DELAY),
                              ("power", POWER), ("progress", PROGRESS)):

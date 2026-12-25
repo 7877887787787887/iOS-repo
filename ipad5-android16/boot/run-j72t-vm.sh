@@ -92,6 +92,11 @@ fi
 find . -print0 | cpio --null -o -H newc --owner=0:0 >../android.cpio
 cd ..
 machine=virt,gic-version=3
+args="arm64.nomops nokaslr rdinit=/vm-init androidboot.hardware=j72t androidboot.fstab_suffix=j72t printk.devkmsg=on panic=0"
+if [[ $folder == j72t-android ]]; then
+    # The archive profiles use the QEMU-only IDs from stage-vm-audio.py.
+    args+=" androidboot.audio.tinyalsa.simulate_input=true androidboot.audio.tinyalsa.ignore_output=true"
+fi
 devices=(-cpu max -accel tcg,thread=multi,tb-size=512 -m 6144 -smp 4
     -nodefaults -display none -nic none -kernel "$kernel"
     -global virtio-mmio.force-legacy=false -device virtio-gpu-device,xres=1536,yres=2048
@@ -103,5 +108,5 @@ test "$(fdtget -t u guest.dtb /gpio-keys/poweroff linux,code)" = 116
 fdtput guest.dtb /gpio-keys/poweroff wakeup-source
 fdtget -p guest.dtb /gpio-keys/poweroff | grep -Fx wakeup-source
 exec qemu-system-aarch64 -machine "$machine" "${devices[@]}" -dtb guest.dtb -initrd android.cpio \
-    -append "arm64.nomops nokaslr rdinit=/vm-init androidboot.hardware=j72t androidboot.fstab_suffix=j72t printk.devkmsg=on panic=0" \
+    -append "$args" \
     -monitor unix:android.sock,server=on,wait=off -no-reboot -no-shutdown -daemonize -pidfile android.pid

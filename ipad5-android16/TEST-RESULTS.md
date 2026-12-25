@@ -243,6 +243,24 @@ policy digest and a different binary policy digest. The rule query
 also rejected a requirement for kernel write access to the firmware type.
 No policy was installed, and no driver was loaded on the iPad.
 
+## VM audio startup
+
+The archived wake and later display logs show J72s endpoint discovery
+failing with error -19 and an unreachable default speaker. The VM had no
+ALSA card. Across deduplicated samples, 3,228 and 1,212 log records
+respectively reported audio-port failures. Several layers can log one
+failed call. These counts do not measure elapsed time or establish the
+cause of the renderer crash or launcher delay.
+
+The [silent VM stage](boot/README.md#audio-in-the-archive-vm) produced
+SHA-256 `cfaff563eac55e84c3b2b95afb6c297174624ffa787a3370988fee774a88294c`
+before resource overlays. On the Pi the temporary ext4 copy passed
+`e2fsck -fn` and the two changed XML ports read back correctly. The
+audio APEX, SELinux policy and file label were unchanged. Restoring
+the two address strings reproduced the exact input bytes. Repeated
+and truncated inputs were rejected. The VM policy allows the audio HAL
+to read the boot properties. Runtime stream startup remains unverified.
+
 ## Resume checklist
 
 1. Preserve iPadOS and Orchard. Keep using disposable guest storage for software tests. Treat the last VM shutdown as potentially unclean.

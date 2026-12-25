@@ -434,6 +434,23 @@ staged guest. It regenerates the system and vendor hashes after staging.
 The original ZIP and extracted inputs stay private. For a later boot use a
 new work directory and omit the stage-only flag.
 
+### Audio in the archive VM
+
+The `startup-previews-off` and `home-trial` profiles use silent output and
+simulated microphone input. The QEMU kernel has no virtual sound card.
+The J72s HAL recognizes the physical speaker and microphone by address
+and tries to find the iPad's ALSA endpoints before it checks its
+simulation properties. In a copy of the pinned VM vendor image,
+`stage-vm-audio.py` changes just these two addresses to `qemu-speaker`
+and `qemu-mic`. The launcher passes the corresponding tinyalsa boot
+properties. The overlays and image manifest are generated after the edit.
+Baseline, `previews-off` and physical tablet inputs remain unchanged.
+
+During a trial, inspect the watcher for `audio-route-error` and
+`audio-port-error`. Confirm the primary stream opens and the repeated
+audio-port failures stop. This path cannot test speaker sound or
+microphone capture on the tablet.
+
 ### Optional home screen trial
 
 Select `J72T_VM_PROFILE=home-trial` in the archive workflow to change one

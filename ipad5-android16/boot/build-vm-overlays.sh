@@ -11,7 +11,8 @@ case "$profile" in
     home-trial) count=5 ;;
     *) echo "Unknown overlay profile" >&2; exit 2 ;;
 esac
-spec=$(realpath "$(dirname "$0")/vm-overlays.list")
+here=$(realpath "$(dirname "$0")")
+spec=$here/vm-overlays.list
 image=$(realpath "$1")
 dest=$(realpath -m "$2")
 [[ ! -e "$dest" && ! -L "$dest" ]]
@@ -37,9 +38,13 @@ mkdir -m700 "$dest"
 tmp=$(mktemp -d "$dest/work-XXXXXXXX")
 trap 'rm -rf -- "$tmp"' EXIT
 cd "$tmp"
-cp "$image" vendor.img
-cmp "$image" vendor.img
-e2fsck -fn vendor.img
+if [[ $profile == previews-off ]]; then
+    cp "$image" vendor.img
+    cmp "$image" vendor.img
+    e2fsck -fn vendor.img
+else
+    python3 -B "$here/stage-vm-audio.py" "$image" vendor.img
+fi
 printf 'u:object_r:vendor_overlay_file:s0\0' > label
 set_label() {
     debugfs -w -R "ea_set -f label $1 security.selinux" vendor.img

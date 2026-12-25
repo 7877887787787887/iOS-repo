@@ -29,6 +29,20 @@ def verify_vm_archive(path):
         manifest = "".join(f"{digest}  {name}\n" for name, digest in VM_FILES.items())
         if archive.read("SHA256SUMS") != manifest.encode("ascii"):
             raise ValueError("Unexpected VM input manifest")
+        audio = runpy.run_path(str(HERE / "stage-vm-audio.py"))
+        vendor = archive.read("vm-vendor.img")
+        silent = audio["transform"](vendor)
+        restored = silent.replace(b'address="qemu-speaker"', b'address="j72s-speaker"')
+        restored = restored.replace(b'address="qemu-mic"', b'address="j72s-mic"')
+        if restored != vendor or silent == vendor:
+            raise ValueError("Audio staging changed other vendor bytes")
+        for invalid in (silent, vendor[:-1]):
+            try:
+                audio["transform"](invalid)
+            except ValueError:
+                continue
+            raise ValueError("Unexpected VM audio input accepted")
+        print("Verified isolated VM audio edits and rejected repeated or truncated inputs")
     print("Verified VM kernel, vendor image, SurfaceFlinger and manifest")
 
 

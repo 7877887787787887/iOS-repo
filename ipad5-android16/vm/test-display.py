@@ -24,6 +24,21 @@ def table(name, apk, rid, reverse=True):
 
 
 class GuestTest(unittest.TestCase):
+    def test_audio_errors_are_separate_from_launcher_and_crash_events(self):
+        records = [
+            "00001288 1.0 450 479 E AHAL_StreamPrimary: setConnectedDevices: J72s endpoint discovery failed: -19",
+            "00001442 1.1 456 456 E APM_AudioPolicyManager: Default device AUDIO_DEVICE_OUT_SPEAKER is unreachable",
+            "00028398 2.0 648 1697 E AudioSystem: Function: listAudioPorts Line: 1861 Failed",
+            "00028407 2.1 648 1697 W AudioManager: updateAudioPortCache: listAudioPorts failed",
+            "00028408 2.2 648 1697 D AudioManager: listAudioPorts succeeded",
+        ]
+        seen = set()
+        self.assertEqual(watch["milestones"](records, seen),
+                         {"audio-route-error": records[1], "audio-port-error": records[3]})
+        self.assertEqual(watch["milestones"](records, seen), {})
+        jni = "00028409 2.3 648 1597 E AudioSystem-JNI: AudioSystem::listAudioPorts error -19"
+        self.assertEqual(watch["milestones"]([jni], seen), {"audio-port-error": jni})
+
     def test_home_profile_is_separate(self):
         recovery = targets("startup-previews-off")
         home = targets("home-trial")
