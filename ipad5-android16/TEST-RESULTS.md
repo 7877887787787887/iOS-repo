@@ -8,8 +8,8 @@ Built `7.3.0-rc1-j72t-android-dev16k` from Orchard e136b3f with the
 Android patches and ten Netfilter files restored from v0.3.8. The J72t
 DTB matched the development reference byte for byte. The compiler warned
 about the simple-bus unit address and a missing prototype for
-`pvr_apple_g10p_ring_index`. PowerVR compiled into the kernel and has
-no hardware test result here.
+`pvr_apple_g10p_ring_index`. The kernel uses a loadable `powervr.ko`
+with Apple support enabled. Hardware acceleration remains untested.
 
 The build produced 108 modules. The host verified 41 selected vendor
 modules, two early NVMe modules and 3,638 symbol imports. The first-stage
@@ -23,8 +23,17 @@ copy retained the configuration, release and exported symbol versions.
 | Timed Image.gz | `e21cf190272ce7b0cb9ad52da907882ad44f633aa7273a4429525151f28fe92c` |
 | s8003-j72t.dtb | `e7a0a0c4d77849ea73e15e35b755aec563d57eaa8ba56d6138c898f351189358` |
 
-These results cover a separate kernel package. The previous startup
-archive still uses its original kernel. A matching vendor image, first-stage
+The new vendor image (77,291,520 bytes, SHA-256
+`e2f7e9b6103d11d489d94bb997e3f0954edea4d3cea939b1433c85ad96b2ffa7`)
+passed read-only ext4 checks. Readback verified all 41 stripped modules,
+their dependency closure and 15 load entries. The 234 regular files outside
+the module directory matched the earlier vendor content. Two repacks gave
+different filesystem hashes but identical extracted file contents and
+symlink targets. The unprivileged extraction did not reproduce ownership.
+The first-stage tool accepted the system image, vendor image, init and
+storage overlay and marked the staged inputs non-launchable.
+
+The previous startup archive still uses its original kernel. The new
 ramdisk and on-device validation remain outstanding. The static NVMe host
 memory buffer reservation is zero. Verify the live loader allocation and
 Orchard return image before any trial. The timer cannot recover an early hang.

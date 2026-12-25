@@ -121,6 +121,16 @@ Keep both exported paths set for `build-tools/verify-vendor-drivers.sh`
 when checking the rebuilt vendor image. The older CI bundle targets a
 different release and retains its original fixed module inventory.
 
+If the native j72t_ui AOSP staging tree, host tools, system image and
+verified first-stage init already exist and only the modules changed,
+run `bash build-tools/repack-native-vendor.sh "$work/vendor-trial"`.
+Set J72T_WORK, J72T_VALIDATION_DIR, J72T_KERNEL_BUILD and
+J72T_KERNEL_CANDIDATE to absolute paths first. Use a new private output
+directory outside AOSP. The script copies the vendor tree, regenerates
+module indexes, rebuilds ext4 with the existing AOSP file contexts,
+checks the packaged modules and stages unbound first-stage inputs.
+It does not create a launchable ramdisk or modify the original images.
+
 To repeat the packaging regression test on the previous Android build,
 run `build-tools/test-native-kernel.py` with Python 3.11+, the same
 `--scripts` option, and `--build` and `--installed` pointing to the
