@@ -7,7 +7,14 @@ init with the development kernel and real system and vendor images. QEMU
 assigned the synthetic partitioned namespace different Linux indices.
 The revised preinit selects the unique third partition on NSID 1 and
 retains the geometry, partition name, UUID and layout checks. This change
-is staged as a VM overlay and is absent from the earlier guarded ZIP.
+was first staged as a VM overlay. The replacement v4 initrd includes
+it and waits for all ten storage nodes within the original timeout.
+
+The v4 retest used the packaged preinit directly. It verified all four
+loop mount modes, both image digests, first-stage init, policy loading
+and second-stage init. Both bootstrap and vendor self-test exited zero.
+The hwrng error persisted. Wrong board, empty HMB and missing disk each
+triggered recovery in separate VMs. The missing-disk run took 26 seconds.
 
 The isolated run verified read-only system and vendor mounts without
 journal replay and writable temporary data and metadata. Coldboot took
@@ -85,7 +92,7 @@ The first-stage tool accepted the system image, vendor image, init and
 storage overlay and marked the staged inputs non-launchable.
 
 Built a separate offline trial initrd with SHA-256
-`911e36c5ca35cb6f5a64cd49de3c3c93b0402137d958af0a236e29ec74bff760`.
+`8ab1dfbf704e6d3489b6535e8e335e5bb2a6b74ac6ffd402c961b66520409533`.
 The extracted tree matched the staging tree. Under QEMU user emulation,
 ARM64 BusyBox verified both image hashes and accepted their ext4 headers.
 It rejected invalid magic, dirty state and journal recovery for each image.
@@ -96,8 +103,8 @@ development kernel and has no installed Orchard return image.
 The first development ramdisk used mode 0600 for images.sha256.
 The revised archive uses 0400 and passed the strict verifier and repeated
 ARM64 checks. The private development ZIP SHA-256 is
-`531e5078ca349f5da3465d15ce45cea8f7a7b84e0ae7392278dd084b9dcf5a73`
-for Startup-Dev-Guarded-HostOnly.zip. This revision supersedes the earlier
+`183b8f00e6f28f0417a4333e4ea4eeb703660dbeafc2da1e8b1bda0e40552567`
+for Startup-Dev-Namespace-HostOnly.zip. This revision supersedes the earlier
 development ZIP. Before NVMe module loading, the preinit script now checks
 the 18 MiB HMB reservation, empty no-map property and absence of overlap
 between the reservation and RAM or between RAM banks. ARM64 BusyBox

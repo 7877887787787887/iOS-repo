@@ -77,7 +77,7 @@ printf 'root=/dev/test rootwait rw nr_cpus=1 arm64.nomops nokaslr\n' >first/orch
 (cd second && find . | cpio -o -H newc --owner=0:0 | gzip -1 > ../first/orchard/initrd)
 if [[ -n ${guarded:-} ]]; then
     cp "$guarded" test.gz
-    echo '911e36c5ca35cb6f5a64cd49de3c3c93b0402137d958af0a236e29ec74bff760  test.gz' | sha256sum -c -
+    echo '8ab1dfbf704e6d3489b6535e8e335e5bb2a6b74ac6ffd402c961b66520409533  test.gz' | sha256sum -c -
     # Append just the test recovery files. Keep the production PID 1 script intact.
     (cd first/orchard && sha256sum return Image initrd cmdline > SHA256SUMS)
     (cd first && find orchard | cpio -o -H newc --owner=0:0 | gzip -1 >> ../test.gz)

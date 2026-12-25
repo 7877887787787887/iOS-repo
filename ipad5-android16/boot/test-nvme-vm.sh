@@ -11,12 +11,12 @@ e=$work/export
 base=$(dirname "$work")
 export ARCH=arm64 LLVM=1 LOCALVERSION=-j72t-android-dev16k
 export PATH="$base/aosp/prebuilts/clang/host/linux-x86/clang-r547379/bin:$PATH"
-for file in "$timer" "$work/ramdisk-v3/initrd" "$e"/{system,vendor}.img; do
+for file in "$timer" "$work/ramdisk-v4/initrd" "$e"/{system,vendor}.img; do
     test -f "$file" && test ! -L "$file" || exit 1
 done
 sha256sum -c - <<SUMS
 e04ab87d32fdd6acb734d4a824899c460cddaa9085973ca579de16034b7dd9f8  $timer
-911e36c5ca35cb6f5a64cd49de3c3c93b0402137d958af0a236e29ec74bff760  $work/ramdisk-v3/initrd
+8ab1dfbf704e6d3489b6535e8e335e5bb2a6b74ac6ffd402c961b66520409533  $work/ramdisk-v4/initrd
 b00be207923112ef891210ee88986092c7e94b3241b5084bdebfc3b30b925aac  $e/system.img
 e2f7e9b6103d11d489d94bb997e3f0954edea4d3cea939b1433c85ad96b2ffa7  $e/vendor.img
 SUMS
@@ -50,7 +50,6 @@ fdtput -t s virt.dtb / compatible apple,j72t apple,s8003 linux,dummy-virt
 node=/reserved-memory/nvme-hmb@0
 fdtput -p -t x virt.dtb "$node" reg 0 c0000000 0 1200000
 fdtput virt.dtb "$node" no-map
-install -m755 "$b/j72t-preinit" extra/j72t-preinit
 cat >extra/test-init <<'EOF'
 #!/bin/sh
 set -eu
@@ -62,7 +61,7 @@ $bb insmod /pci-host-generic.ko
 exec /bin/sh /j72t-preinit
 EOF
 chmod 755 extra/test-init
-cp "$work/ramdisk-v3/initrd" test.gz
+cp "$work/ramdisk-v4/initrd" test.gz
 (cd extra; find . | cpio -o -H newc --owner=0:0 | gzip -1 >>../test.gz)
 args=(-device nvme,id=ctrl,serial=trial)
 for n in {1..7}; do args+=(-drive file=disk$n,if=none,id=d$n,format=raw,snapshot=on -device nvme-ns,drive=d$n,bus=ctrl,nsid=$n); done

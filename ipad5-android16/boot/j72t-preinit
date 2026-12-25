@@ -106,7 +106,13 @@ while :; do
         disk=/dev/${sys##*/}
         parent=${sys%p3}
         [ "$("$bb" cat "$parent/nsid")" = 1 ]
-        break
+        set -- /sys/class/block/nvme*
+        [ "$#" -le 10 ]
+        ready=1
+        for node in "$@"; do
+            [ -b "/dev/${node##*/}" ] || ready=0
+        done
+        if [ "$#" = 10 ] && [ "$ready" = 1 ]; then break; fi
     fi
     [ "$i" -lt 20 ]
     "$bb" sleep 1
