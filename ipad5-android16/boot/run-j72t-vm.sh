@@ -2,8 +2,13 @@
 # Disposable QEMU storage fixture. Never use this initrd on the tablet.
 set -euo pipefail
 umask 077
-[[ $# == 6 ]] || { echo "usage: $0 Image paired-initrd system.img vendor.img new-workdir vm-surfaceflinger" >&2; exit 2; }
+[[ $# == 6 || $# == 7 ]] || { echo "usage: $0 Image paired-initrd system.img vendor.img new-workdir vm-surfaceflinger [libandroid_servers.so]" >&2; exit 2; }
 engine=$(realpath "$6")
+services=()
+if [[ $# == 7 ]]; then
+    library=$(realpath -e "$7")
+    services+=("$library")
+fi
 here=$(realpath "$(dirname "$0")")
 kernel=$(realpath "$1")
 product=$(realpath "$(dirname "$0")/../j72t-ui-product")
@@ -24,10 +29,10 @@ cp --reflink=auto "$vendor" backing/j72t-android-paired/vendor.img
 # Pin both external files independently. This fixture uses the seeder-adjusted test system.
 (cd backing/j72t-android-paired; sha256sum -c - <<'HASH'
 7f9a55db5cbb79161a214e838f017563b03ceeba8fe8aeecf6ebafe5b67cce4f  system.img
-70d0c326b2e7a608158d31617b3c4fed4534d67c2d5aee4d2f0076cb2c93aac5  vendor.img
+d91efc793f3c301b54b7153c2cb744092a8783fe48d1076f1c43211ebfcdfae9  vendor.img
 HASH
 )
-bash "$here/stage-vm-surfaceflinger.sh" "$engine"
+bash "$here/stage-vm-surfaceflinger.sh" "$engine" "${services[@]}"
 cat >vm-init <<'END'
 #!/bin/sh
 set -eu
@@ -46,8 +51,9 @@ grep -qx 'exec /init' vm-init
 chmod 755 vm-init
 find . -print0 | cpio --null -o -H newc --owner=0:0 >../android.cpio
 cd ..
-exec qemu-system-aarch64 -machine virt,gic-version=3 -cpu max -m 6144 -smp 2 \
+exec qemu-system-aarch64 -machine virt,gic-version=3 -cpu max -accel tcg,thread=multi,tb-size=512 -m 6144 -smp 4 \
     -nodefaults -display none -nic none -kernel "$kernel" -initrd android.cpio \
     -global virtio-mmio.force-legacy=false -device virtio-gpu-device,xres=1536,yres=2048 \
+    -device virtio-keyboard-device -device virtio-tablet-device \
     -append "arm64.nomops nokaslr rdinit=/vm-init androidboot.hardware=j72t androidboot.fstab_suffix=j72t printk.devkmsg=on panic=0" \
     -monitor unix:android.sock,server=on,wait=off -no-reboot -no-shutdown -daemonize -pidfile android.pid

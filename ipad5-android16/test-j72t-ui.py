@@ -140,6 +140,7 @@ fixture:
         "default_composition_pixel_format=5", "default_composition_pixel_format=1"))
     (root / check["FIRMWARE"]).write_bytes(b"wrong firmware")
     (root / "vendor/etc/permissions/j72t-audio-features.xml").write_text("<permissions/>\n")
+    (root / "vendor/etc/permissions/android.software.app_widgets.xml").write_text("<permissions/>\n")
     (root / "vendor/etc/primary_audio_policy_configuration.xml").write_text("<module/>\n")
     (root / "vendor/apex/com.android.hardware.audio.apex").unlink()
     props.write_text(props.read_text().replace("lcd_density=320", "lcd_density=160"))
@@ -192,7 +193,8 @@ fixture:
     assert any(e.startswith("Expected ro.vendor.product.cpu.abilist=") for e in errors)
     assert "Missing, duplicate or incorrect mapper/minigbm service context" in errors
     assert "Expected a single swap_block_device label for /dev/block/zram0" in errors
-    assert len(errors) == 31 and all(any(key in e for e in errors) for key in
+    assert "Different from staged file: vendor/etc/permissions/android.software.app_widgets.xml" in errors
+    assert len(errors) == 32 and all(any(key in e for e in errors) for key in
                                     ("zygote", "gfx-s8003", "/lib/firmware", "j72t-fwstart",
                                      "j72t-audio-features.xml", "primary_audio_policy_configuration.xml",
                                      "com.android.hardware.audio.apex",

@@ -160,6 +160,12 @@ def staged_inputs(device):
     validate(firmware)
     inputs = {"vendor/firmware/" + name: (firmware / name).read_bytes() for name in inventory}
     inputs.update(audio_inputs(device))
+    widget = "android.software.app_widgets.xml"
+    feature = (device.parents[2] / "frameworks/native/data/etc" / widget).read_bytes()
+    if not any(node.get("name") == "android.software.app_widgets"
+               for node in ET.fromstring(feature).findall("feature")):
+        raise ValueError("Launcher3 requires the AOSP app widget feature")
+    inputs["vendor/etc/permissions/" + widget] = feature
     inputs["system/etc/init/hw/init.zygote64.rc"] = (
         device.parents[2] / "system/core/rootdir/init.zygote64.rc").read_bytes()
     wifi = device / "android-stage/wifi"

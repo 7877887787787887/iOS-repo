@@ -156,8 +156,13 @@ QEMU for AArch64. Run the following from this directory in Linux.
 From the AOSP root, run `python3 /path/to/ipad5-android16/build-vm-surfaceflinger.py /new/private/output`
 and use the resulting surfaceflinger executable for the final argument.
 The launcher pins the test system, SwiftShader vendor image and VM display
-service by SHA-256. Only the private copy of the system image receives the
+service by SHA-256. The optional seventh argument is the rebuilt
+`libandroid_servers.so` described below. Only the private copy receives the
 Skia BGRA texture change. The original system image stays untouched.
+The VM kernel needs CONFIG_VIRTIO_INPUT=y and CONFIG_GPIO_PL061=y for the
+keyboard, absolute pointing device and GPIO power button. The launcher runs
+four emulated cores with a shared 512 MiB translation cache. These settings
+are specific to QEMU. Monitor input tests do not verify the iPad touchscreen.
 The trial ramdisk and vendor image share j72t-ui-product/fstab.j72t.
 All four loop mounts are first-stage only. The vendor late-fs action runs
 mount_all with --late so Android init starts the main and late_start classes.
@@ -223,6 +228,25 @@ window. The patched LowMemDetector initializer registered all three
 listeners. Verify registration again in the rebuilt system server, then
 check event delivery and recovery under controlled memory pressure.
 
+For the retained J72t Android 16 build, the commands below reuse the trusted
+Soong object files and linker response files. Run them from the AOSP root
+with `project` pointing to this repository's `ipad5-android16` directory.
+Choose a new output directory for each command.
+
+    python3 -B "$project/build-j72t-psi.py" "$J72T_WORK/new-psi"
+    python3 -B "$project/build-j72t-startup.py" "$J72T_WORK/new-psi/libandroid_servers.so" "$J72T_WORK/new-system"
+
+The second command creates a separate device-profile system image. It
+matches the retained input by SHA-256, compares the DEX files in each
+installed APK with the compiler inputs and checks that the VDEX is unchanged.
+It rebuilds just SystemUI, Launcher3QuickStep, TeleService and Settings with
+the ART speed filter. Fresh product builds select the same four apps through
+PRODUCT_DEXPREOPT_SPEED_APPS. The device-profile image must be paired with
+a J72t vendor image that declares android.software.app_widgets. Android
+skips AppWidgetService without this feature and Launcher3 crashes while
+creating the search widget. Recheck the pair with `check-j72t-ui.py --images`.
+The modified system is a development artifact without verified boot.
+
 ### Disposable guest settings
 
 For the VM only, the vendor builder uses the platform security patch date
@@ -230,10 +254,12 @@ from the matching AOSP test build for both software KeyMint properties.
 It rejects mismatched builds and existing patch metadata. This date does
 not certify the iPad firmware or the Orchard kernel.
 
-The VM sets `ro.hw_timeout_multiplier=4` for slow ARM64 emulation. Android
+The VM sets `ro.hw_timeout_multiplier=12` for slow ARM64 emulation. Android
 applies this to the default system_server watchdog deadline. A longer
 deadline can mask a slow startup. Check service timings and the launcher
 frame before declaring success. Keep normal deadlines on the tablet.
+The VM omits the two Bluetooth feature declarations because it has no
+controller. The J72t device profile retains both declarations.
 Keep the original
 SwiftShader, minigbm and DRM composer linker response files from Ninja
 (-d keeprsp). The VM build compiles private copies of these components. The

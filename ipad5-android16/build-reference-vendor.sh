@@ -80,6 +80,11 @@ if [[ ${J72T_VM_SWIFTSHADER:-0} == 0 ]]; then
         'neverallow shell sysfs:file { open read };'
 fi
 cp "$info/file_list.txt" "$stage/files"
+# Match the UI product when repacking a retained vendor tree. Without this
+# feature SystemServer skips AppWidgetService and QuickstepLauncher crashes.
+widget=etc/permissions/android.software.app_widgets.xml
+install -m 0644 "frameworks/native/data/etc/${widget##*/}" "$stage/vendor/$widget"
+grep -Fxq "$widget" "$stage/files" || echo "$widget" >> "$stage/files"
 memory=$here/j72t-ui-product/android-stage/memory/fstab.j72s.zram
 install -m 0644 "$memory" "$stage/vendor/etc/fstab.j72s.zram"
 # The retained product tree may predate the late-fs action.
@@ -116,6 +121,13 @@ grep -Fxq "$rule" "$v/vendor_file_contexts" || printf '\n%s\n' "$rule" >> "$v/ve
 case ${J72T_VM_SWIFTSHADER:-0} in
     0) ;;
     1)
+        # The offline QEMU machine has no Bluetooth controller. Keep the
+        # board's Bluetooth declarations exclusively in its hardware profile.
+        for feature in android.hardware.bluetooth android.hardware.bluetooth_le; do
+            grep -Fvx "etc/permissions/$feature.xml" "$stage/files" > "$stage/filtered"
+            mv "$stage/filtered" "$stage/files"
+            rm -- "$stage/vendor/etc/permissions/$feature.xml"
+        done
         hal=lib64/hw/vulkan.pastel.so
         src=${J72T_VM_PASTEL:-}
         if [[ -z $src ]]; then
@@ -129,7 +141,7 @@ case ${J72T_VM_SWIFTSHADER:-0} in
             echo "Unexpected existing hardware timeout multiplier" >&2
             exit 1
         fi
-        printf '\nro.hw_timeout_multiplier=4\n' >> "$prop"
+        printf '\nro.hw_timeout_multiplier=12\n' >> "$prop"
         test "$(grep -c '^ro.hardware.vulkan=' "$prop")" = 1
         grep -qxF ro.hardware.vulkan=j72s "$prop"
         # This SwiftShader build lacks the external SYNC_FD semaphore
@@ -183,6 +195,20 @@ printf '\ntimestamp=%s\n' "$epoch" >> "$stage/image_info.txt"
 build_image --input-directory-filter-file "$stage/files" "$stage/vendor" \
     "$stage/image_info.txt" "$image" "$product/system"
 debugfs -R 'cat /etc/fstab.j72s.zram' "$image" | cmp - "$memory"
+debugfs -R "cat /$widget" "$image" | cmp - "$stage/vendor/$widget"
+printf 'u:object_r:vendor_configs_file:s0\0' > "$stage/widget.label"
+debugfs -R "ea_get -f /dev/stdout /$widget security.selinux" "$image" | cmp - "$stage/widget.label"
+for feature in android.hardware.bluetooth android.hardware.bluetooth_le; do
+    path=etc/permissions/$feature.xml
+    if [[ ${J72T_VM_SWIFTSHADER:-0} == 1 ]]; then
+        if debugfs -R "stat /$path" "$image" 2>/dev/null | grep -q '^Inode:'; then
+            echo "Unexpected emulated Bluetooth feature" >&2
+            exit 1
+        fi
+    else
+        debugfs -R "cat /$path" "$image" | cmp - "$product/vendor/$path"
+    fi
+done
 debugfs -R 'cat /etc/selinux/vendor_file_contexts' "$image" |
     awk '$1 == "/dev/block/zram0" { count++; if (NF != 2 || $2 != "u:object_r:swap_block_device:s0") bad=1 }
          END { exit (count != 1 || bad) }'
@@ -209,7 +235,7 @@ if [[ ${J72T_VM_SWIFTSHADER:-0} == 1 ]]; then
     debugfs -R "ea_get -f /dev/stdout /$composer security.selinux" "$image" | cmp - "$stage/composer.label"
     debugfs -R 'ea_get -f /dev/stdout /lib64/libminigbm_gralloc.so security.selinux' "$image" | cmp - "$stage/hal.label"
     debugfs -R 'cat /build.prop' "$image" | grep -Fx ro.hardware.vulkan=pastel
-    debugfs -R 'cat /build.prop' "$image" | grep -Fx ro.hw_timeout_multiplier=4
+    debugfs -R 'cat /build.prop' "$image" | grep -Fx ro.hw_timeout_multiplier=12
     debugfs -R 'cat /build.prop' "$image" | grep -Fx debug.renderengine.backend=skiaglthreaded
     debugfs -R 'cat /build.prop' "$image" | cmp - "$stage/vendor/build.prop"
     echo "VM only. SwiftShader software Vulkan." > "$stage/result/VM-ONLY.txt"

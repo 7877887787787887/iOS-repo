@@ -29,6 +29,13 @@ PRODUCT_SYSTEM_SERVER_COMPILER_FILTER := speed-profile
 PRODUCT_ART_TARGET_INCLUDE_DEBUG_BUILD := false
 PRODUCT_MINIMIZE_JAVA_DEBUG_INFO := true
 
+# Launcher3's search fragment needs AppWidgetManager on the first home screen.
+PRODUCT_COPY_FILES += \
+    frameworks/native/data/etc/android.software.app_widgets.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.software.app_widgets.xml
+
+# Keep full AOT compilation limited to the startup apps.
+PRODUCT_DEXPREOPT_SPEED_APPS += SystemUI Launcher3QuickStep Settings TeleService
+
 # Keep product and system_ext content inside system.img for the existing
 # first-stage layout, which mounts system and vendor.
 PRODUCT_BUILD_PRODUCT_IMAGE := false

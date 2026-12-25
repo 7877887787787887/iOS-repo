@@ -102,6 +102,8 @@ class VendorProductTest(unittest.TestCase):
             "\t@printf '%s\\n' '$(PRODUCT_PACKAGE_OVERLAYS)'\n"
             "debug-packages:\n"
             "\t@printf '%s\\n' '$(PRODUCT_PACKAGES_DEBUG)'\n"
+            "startup:\n"
+            "\t@printf '%s\\n' '$(PRODUCT_COPY_FILES)' '$(PRODUCT_DEXPREOPT_SPEED_APPS)'\n"
             "ui:\n"
             "\t@printf '%s\\n' '$(PRODUCT_NAME)' '$(PRODUCT_DEVICE)' '$(TARGET_BOARD_PLATFORM)' "
             "'$(PRODUCT_BUILD_SYSTEM_IMAGE) $(PRODUCT_BUILD_VENDOR_IMAGE) "
@@ -170,6 +172,16 @@ class VendorProductTest(unittest.TestCase):
         self.assertEqual(images, "true true false false")
         self.assertEqual(filesystem, "ext4")
         self.assertTrue({"Launcher3QuickStep", "Settings", "SystemUI"}.issubset(packages.split()))
+
+    def test_launcher_widget_and_startup_compilation(self):
+        for product in ("j72t_ui", "j72t_desktop"):
+            result = self.read_target("startup", product)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            files, speed = result.stdout.splitlines()
+            xml = "android.software.app_widgets.xml"
+            self.assertEqual(files.split().count(
+                f"frameworks/native/data/etc/{xml}:vendor/etc/permissions/{xml}"), 1)
+            self.assertCountEqual(speed.split(), ["SystemUI", "Launcher3QuickStep", "Settings", "TeleService"])
 
     def test_ui_can_find_vendor_firmware_with_or_without_boot_argument(self):
         result = self.read_target("firmware", "j72t_ui")
