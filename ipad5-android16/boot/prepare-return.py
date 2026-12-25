@@ -31,8 +31,12 @@ def sha(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def check_tools(linux, helper):
-    require(sha(linux) == TIMER and sha(helper) == HELPER, "Unexpected timer kernel or return helper")
+DEV_TIMER = "e21cf190272ce7b0cb9ad52da907882ad44f633aa7273a4429525151f28fe92c"
+
+
+def check_tools(linux, helper, development=False):
+    require(sha(linux) == (DEV_TIMER if development else TIMER) and sha(helper) == HELPER,
+            "Unexpected timer kernel or return helper")
     image = gzip.decompress(linux)
     require(b"j72t_return=" in image and b"J72t timed trial enabled" in image, "Missing timer")
     require(helper[:6] == b"\x7fELF\x02\x01" and struct.unpack_from("<HH", helper, 16) == (2, 183),
@@ -227,14 +231,16 @@ def pack(raw, original, helper):
 def assemble(args):
     linux = args.timer.read_bytes()
     helper = args.helper.read_bytes()
-    check_tools(linux, helper)
+    check_tools(linux, helper, args.development)
+    kernel_pin = checks["DEV_KERNEL" if args.development else "LINUX"]
+    initrd_pin = checks["DEV_INITRD" if args.development else "INITRD"]
     original = unpack_capture(args.capture.read_bytes(), args.capture_sha256)
     require(not args.output.exists() and not args.output.is_symlink(), "Choose a new private directory")
-    checks["check_archive"](args.archive, checks["LINUX"], checks["INITRD"])
+    checks["check_archive"](args.archive, kernel_pin, initrd_pin)
     with zipfile.ZipFile(args.archive) as archive:
-        raw = checks["verified_bytes"](archive.read("bound/initrd"), checks["INITRD"], "initrd")
+        raw = checks["verified_bytes"](archive.read("bound/initrd"), initrd_pin, "initrd")
     initrd = pack(raw, original, helper)
-    _, files, _ = checks["verify_inputs"](linux, initrd, TIMER, sha(initrd))
+    _, files, _ = checks["verify_inputs"](linux, initrd, DEV_TIMER if args.development else TIMER, sha(initrd))
     # This describes an experiment, never a default boot entry.
     cmd = b"rdinit=/j72t-preinit androidboot.hardware=j72t androidboot.fstab_suffix=j72t nr_cpus=1 j72t_return=300\n"
     artifacts = {"linux": linux, "initrd": initrd, "images.sha256": files["images.sha256"],
@@ -260,6 +266,7 @@ def main():
     for name in ("archive", "timer", "helper", "capture", "output"):
         build.add_argument("--" + name, type=Path, required=True)
     build.add_argument("--capture-sha256", required=True)
+    build.add_argument("--development", action="store_true", help="Require the e136b3f Android kernel and matching timer")
     args = parser.parse_args()
     if args.command == "capture":
         capture()

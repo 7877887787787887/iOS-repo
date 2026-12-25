@@ -34,13 +34,22 @@ The first-stage tool accepted the system image, vendor image, init and
 storage overlay and marked the staged inputs non-launchable.
 
 Built a separate offline trial initrd with SHA-256
-`59fcc32b2ef76a5cb5c183c9d3347e0813eda00079911f1e91cbce986bb6a1ce`.
+`6d206bb4ed7b8f48d725f4ef96509b679a0bbcd874d00e6c68f37684498f1f59`.
 The extracted tree matched the staging tree. Under QEMU user emulation,
 ARM64 BusyBox verified both image hashes and accepted their ext4 headers.
 It rejected invalid magic, dirty state and journal recovery for each image.
 The volatile 384 MiB data and 32 MiB metadata templates reconstructed in
 tmpfs and passed digest checks and e2fsck. This trial uses the ordinary
 development kernel and has no installed Orchard return image.
+
+The first development ramdisk used mode 0600 for images.sha256.
+The revised archive uses 0400 and passed the strict verifier and repeated
+ARM64 checks. The private development ZIP SHA-256 is
+`72394198312461f6c26e8576d121fa28931fe5de02bdfbfa0f5d9e04b126bdb6`.
+Both the original and development profiles passed offline recovery assembly
+with a synthetic Orchard capture. The tests rejected cross-profile timers,
+incorrect bindings and altered helper bytes. The test discarded its
+synthetic recovery ramdisk. No real Orchard return has been attempted.
 
 The previous startup archive still uses its original kernel. The static NVMe host
 memory buffer reservation is zero. Verify the live loader allocation and

@@ -93,18 +93,21 @@ def main():
     parser = ArgumentParser(description=__doc__)
     for name in ("archive", "timer", "helper", "reference"):
         parser.add_argument("--" + name, type=Path, required=True)
+    parser.add_argument("--development", action="store_true")
     args = parser.parse_args()
     with zipfile.ZipFile(args.archive) as archive:
-        raw = tool["checks"]["verified_bytes"](archive.read("bound/initrd"), tool["checks"]["INITRD"], "initrd")
+        pin = tool["checks"]["DEV_INITRD" if args.development else "INITRD"]
+        raw = tool["checks"]["verified_bytes"](archive.read("bound/initrd"), pin, "initrd")
     base, _ = entries(raw)
     with tempfile.TemporaryDirectory() as temp:
         original = fixture(Path(temp), args.reference, base["omarchy.uuid.sha256"].strip())
     payload = capture_bytes(original)
     helper = args.helper.read_bytes()
     timer = args.timer.read_bytes()
-    tool["check_tools"](timer, helper)
-    reject("Unexpected timer", tool["check_tools"], timer[:-1], helper)
-    reject("Unexpected timer", tool["check_tools"], timer, helper[:-1])
+    tool["check_tools"](timer, helper, args.development)
+    reject("Unexpected timer", tool["check_tools"], timer, helper, not args.development)
+    reject("Unexpected timer", tool["check_tools"], timer[:-1], helper, args.development)
+    reject("Unexpected timer", tool["check_tools"], timer, helper[:-1], args.development)
     reject("Capture digest", tool["unpack_capture"], payload[:-1], sha(payload))
     reject("Different Omarchy", tool["pack"], raw, dict(original, binding=b"a" * 64), helper)
     reject("Wrong Orchard", tool["check_original"], dict(original, Image=original["Image"].replace(b"16k", b"64k")))

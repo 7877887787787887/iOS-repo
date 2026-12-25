@@ -41,6 +41,13 @@ clean ext4 checks and damaged header controls. It reconstructs temporary
 data and metadata files in /dev/shm and runs read-only filesystem checks.
 No partition is mounted. It does not execute the PID 1 boot path.
 
+For the December 25 private development ZIP, add `--development` to
+`test-prepare-return.py` or to `prepare-return.py assemble`. Use the matching
+development timer. Both commands retain the original profile by default.
+The development test exercises a synthetic capture and discards its output.
+Actual assembly requires a separate verified capture of the installed entry.
+The development ZIP contains the ordinary kernel and no captured recovery files.
+
 For an already assembled two-argument trial, the desktop can do the final step
 without transferring the images to the Pi. Run the following with Python 3.11+
 from this directory. Use the independently recorded initrd SHA-256 from the

@@ -21,6 +21,9 @@ INITRD = "4f1aede4a689167d633cd312ce1ee4fb2ee5059e92d3911f68e642487b794775"
 LINUX = "3aa14d6bc30f8627a5fc8f890da43190d78f88f41919adb7eaaff0abef01fd96"
 STATIC_DTB = "432bb97972e1b954c9c48b58d402fa71aa7db01d7a8ed026e6463162b69d4a9f"
 PARTS = ("system.img", "vendor.img")
+DEV_KERNEL = "38633b2a9e311d441ca856f54622e7081e6b03c746d5dce747e3c8cbd7af99c1"
+DEV_INITRD = "6d206bb4ed7b8f48d725f4ef96509b679a0bbcd874d00e6c68f37684498f1f59"
+DEV_DTB = "e7a0a0c4d77849ea73e15e35b755aec563d57eaa8ba56d6138c898f351189358"
 HMB = "reserved-memory/nvme-hmb@0"
 
 
@@ -116,6 +119,10 @@ def verify_inputs(kernel, initrd, kernel_sha, initrd_sha):
 
 
 def check_archive(path, kernel_sha, initrd_sha):
+    tree_pin = STATIC_DTB
+    if kernel_sha == DEV_KERNEL or initrd_sha == DEV_INITRD:
+        require((kernel_sha, initrd_sha) == (DEV_KERNEL, DEV_INITRD), "Mixed development profile")
+        tree_pin = DEV_DTB
     with zipfile.ZipFile(path) as archive:
         names = archive.namelist()
         require(len(set(names)) == len(names), "Duplicate ZIP entry")
@@ -123,7 +130,7 @@ def check_archive(path, kernel_sha, initrd_sha):
         hashes, files, _ = verify_inputs(kernel, archive.read("bound/initrd"), kernel_sha, initrd_sha)
         require(kernel == archive.read("pair/kernel/Image.gz"), "Kernel differs across export")
         tree = archive.read("bound/s8003-j72t.dtb")
-        require(hashlib.sha256(tree).hexdigest() == STATIC_DTB and tree == archive.read("pair/kernel/s8003-j72t.dtb"),
+        require(hashlib.sha256(tree).hexdigest() == tree_pin and tree == archive.read("pair/kernel/s8003-j72t.dtb"),
                 "Unexpected J72t static device tree")
         print("Static tree matches the known template. Its zero-length RAM and NVMe ranges are unusable as-is.")
         require(files["images.sha256"] == archive.read("bound/images.sha256"), "Manifest differs across export")

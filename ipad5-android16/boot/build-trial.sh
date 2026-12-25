@@ -89,6 +89,8 @@ with (Path(sys.argv[1]) / "images.sha256").open("x") as out:
             print(digest, name, sep="  ", file=out)
 PY
       install -m755 init "$root/init"
+      chmod 400 "$root/images.sha256"
+      cp "$root/images.sha256" "$tmp/trial/images.sha256"
     )
 fi
 readelf -h "$root/init" | grep -q AArch64
