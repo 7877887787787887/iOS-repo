@@ -60,6 +60,15 @@ the Vulkan HAL were rejected. Counts cover regular files directly in ext4,
 excluding vendor firmware, relocatable modules and nested APK/APEX payloads.
 These checks cannot establish dynamic linking, GPU rendering or service startup.
 
+The nested scan additionally opened 36 APEX payloads (34 system, two
+vendor), including 23 inside CAPEX wrappers. All 392 executable and
+shared-library paths in the payloads passed ARM64 load checks. Across
+118 APKs, all 15 ARM64 native libraries passed both ELF alignment and
+uncompressed ZIP data offset checks. Three alternate ABI entries had
+same-named ARM64 counterparts and were excluded from the ARM64 count.
+The scanner rejected a deliberately misaligned APK library and a package
+missing its ARM64 counterpart. This does not test APEX activation.
+
 The previous startup archive still uses its original kernel. The static NVMe host
 memory buffer reservation is zero. Verify the live loader allocation and
 Orchard return image before any trial. The timer cannot recover an early hang.

@@ -7,6 +7,9 @@ from pathlib import Path
 import re
 import stat
 import struct
+import io
+import zipfile
+from collections import Counter
 
 
 MANIFEST = "a98f2548cd12abda03b355f4ff28dfb2f78c6afe57a4513c2a58d569cfd0249e"
@@ -86,10 +89,41 @@ def check_loads(stream, path):
     return True
 
 
-def check_userspace(fs, partition):
+def check_package(stream, path, counts, depth):
+    from dissect.extfs import ExtFS
+    require(depth < 5, "Unexpected package nesting " + path)
+    kind = path.rsplit(".", 1)[1]
+    counts[kind] += 1
+    with zipfile.ZipFile(stream) as archive:
+        require(len(set(archive.namelist())) == len(archive.filelist), "Duplicate ZIP member " + path)
+        if kind == "capex":
+            inner = io.BytesIO(archive.read("original_apex"))
+            check_package(inner, path + "!original.apex", counts, depth + 1)
+        elif kind == "apex":
+            payload = io.BytesIO(archive.read("apex_payload.img"))
+            walk_image(ExtFS(payload), path + "!", counts, depth + 1)
+        else:
+            for info in archive.infolist():
+                if not (info.filename.startswith("lib/") and info.filename.endswith(".so")):
+                    continue
+                name = path + "!" + info.filename
+                if not info.filename.startswith("lib/arm64-v8a/"):
+                    counterpart = "lib/arm64-v8a/" + info.filename.split("/")[-1]
+                    require(counterpart in archive.NameToInfo, "No ARM64 counterpart for " + name)
+                    counts["other_abi"] += 1
+                    continue
+                require(check_loads(io.BytesIO(archive.read(info)), name), "Missing ELF " + name)
+                counts["apk_lib"] += 1
+                if info.compress_type == zipfile.ZIP_STORED:
+                    stream.seek(info.header_offset + 26)
+                    offset = info.header_offset + 30 + sum(struct.unpack("<HH", stream.read(4)))
+                    require(offset % 16384 == 0, "Unaligned stored APK library " + name)
+                    counts["stored"] += 1
+
+
+def walk_image(fs, partition, counts, depth):
     pending = [("", fs.get("/"))]
     seen = set()
-    count = 0
     while pending:
         prefix, folder = pending.pop()
         require(folder.inum not in seen, "Duplicate directory " + prefix)
@@ -103,9 +137,17 @@ def check_userspace(fs, partition):
             if stat.S_ISDIR(item.inode.i_mode):
                 pending.append((path, item))
             elif stat.S_ISREG(item.inode.i_mode) and item.size >= 4:
-                count += check_loads(item.open(), partition + path)
-    require(count, "No userspace binaries in " + partition)
-    print("PASS", partition, count, "unpacked ARM64 ELF executables and libraries with 16 KiB alignment")
+                if path.endswith((".apex", ".capex", ".apk")):
+                    check_package(item.open(), partition + path, counts, depth)
+                else:
+                    counts["apex_elf" if depth else "elf"] += check_loads(item.open(), partition + path)
+
+
+def check_userspace(fs, partition):
+    counts = Counter()
+    walk_image(fs, partition, counts, 0)
+    require(counts["elf"] and counts["apex"], "Missing userspace or APEX files in " + partition)
+    print("PASS", partition, "16 KiB alignment", dict(counts))
 
 
 def check_elf(fs, path, label):

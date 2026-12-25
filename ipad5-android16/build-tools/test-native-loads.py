@@ -4,6 +4,8 @@ from pathlib import Path
 import runpy
 import struct
 import sys
+import zipfile
+from collections import Counter
 
 from dissect.extfs import ExtFS
 
@@ -35,3 +37,29 @@ for offset, fmt, value, expected in (
     else:
         raise AssertionError("Accepted invalid " + expected)
 print("PASS native Vulkan driver and six ELF rejection controls")
+
+
+def scan_apk(abi, padding):
+    buf = BytesIO()
+    entry = zipfile.ZipInfo(f"lib/{abi}/libtest.so")
+    if padding:
+        size = 16384 - 30 - len(entry.filename) - 4
+        entry.extra = struct.pack("<HH", 0xCAFE, size) + bytes(size)
+    with zipfile.ZipFile(buf, "w") as archive:
+        archive.writestr(entry, data)
+    counts = Counter()
+    audit["check_package"](buf, "test.apk", counts, 0)
+    return counts
+
+
+if scan_apk("arm64-v8a", True) != Counter(apk=1, apk_lib=1, stored=1):
+    raise AssertionError("Aligned APK library missed")
+for abi, expected in (("arm64-v8a", "Unaligned stored"), ("armeabi-v7a", "No ARM64 counterpart")):
+    try:
+        scan_apk(abi, False)
+    except ValueError as error:
+        if expected not in str(error):
+            raise
+    else:
+        raise AssertionError("Accepted invalid APK " + expected)
+print("PASS aligned APK and two APK rejection controls")
