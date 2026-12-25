@@ -2,6 +2,30 @@
 
 ## Native Android startup on emulated NVMe
 
+### VM display regression
+
+The old SwiftShader composer crashed in GetDisplayBoundsMm while HWC3
+enumerated the fallback display. The guest fault address was 0x8. The
+matching unstripped build (ba0b5302ce48d7787dbd0234d8d754fc) mapped
+PC 0x28238 to the inline GetEdid access and 0x359fc to
+getDisplayConfigurations. The staged VM source now returns unknown
+dimensions before accessing a missing pipeline. Replaying the earlier
+log with four starts and three exits failed the new composer check.
+
+The replacement VM-only vendor SHA-256 is
+`8074166ec9d00d29901ca3a686ed9c3b2c232a614039962205166c3eb18e73aa`.
+Two 125-second guest logs showed 38 activated APEX packages, bootanim
+startup and one start with zero observed exits for each of the allocator,
+composer, SurfaceFlinger and Zygote. The first harness encountered a shell
+error after saving its log during a script edit. That log passed replay,
+and the clean repeat exited 0. Guest memory on the repeat contained
+Zygote's end preload and SurfaceFlinger's Enter boot animation messages.
+BootAnimation also reported No animation file. No frame was captured.
+USB gadget binding failed without an available controller. Launcher,
+boot completion and physical GPU operation remain unverified here.
+
+### Earlier comparisons
+
 With an external VKMS module and the same reference pair, the allocator
 started once and had zero observed exits during 125 seconds. SurfaceFlinger
 and Zygote each started and exited eight times. The guest crash message

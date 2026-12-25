@@ -51,13 +51,19 @@ code = replace_once(code, '  client_layer.SetLayerProperties(properties.value())
   }
   client_layer.SetLayerProperties(properties.value());''')
 sources = [(manager, backend), (client, '#include <drm/drm_fourcc.h>\n' + code)]
+display = root / "hwc2_device/HwcDisplay.cpp"
+power = replace_once(display.read_text(), '  const auto bounds = GetEdid()->GetBoundsMm();', '''
+  // HWC3 may enumerate the fallback display before a pipeline is bound.
+  if (IsInHeadlessMode()) {
+    return {-1, -1};
+  }
+  const auto bounds = GetEdid()->GetBoundsMm();''')
 if os.environ.get("J72T_VM_ATOMIC_WAKE") == "1":
     # The VM has one opaque primary plane. Detach it on blank so a repeated
     # framebuffer also triggers SET_SCANOUT after wake. Keep the CRTC and
     # connector state under the atomic manager instead of mixing in DPMS.
-    display = root / "hwc2_device/HwcDisplay.cpp"
     marker = "  if (a_args.active && *a_args.active) {"
-    power = replace_once(display.read_text(), marker, '''
+    power = replace_once(power, marker, '''
   if (GetPipe().device->GetName() == "virtio_gpu" && a_args.active) {
     a_args.blocking = true;
     if (*a_args.active) {
@@ -76,7 +82,7 @@ if os.environ.get("J72T_VM_ATOMIC_WAKE") == "1":
   }
 
 ''' + marker)
-    sources.append((display, power))
+sources.append((display, power))
 
 rsp = Path(str(exe) + ".rsp").read_text()
 for path, contents in sources:

@@ -98,7 +98,7 @@ variables used by verify-vendor-drivers.sh and run build-reference-vendor.sh.
 Pass that pinned vendor.img as argument four. The VM overlay binds the
 selected pair's digests without changing the original export. Keep software
 KeyMint and Gatekeeper isolated from real credentials and persistent data.
-This test observes 125 seconds. A pass only covers second-stage entry
+This test observes 125 seconds. The base checks cover second-stage entry
 and mount modes. Check observed.log for APEX, Zygote and service crashes.
 
 Prepend `--vkms` to build and load an external virtual display module
@@ -107,6 +107,10 @@ The optional fourth image can then be the pinned VM-ONLY.txt build from
 build-reference-vendor.sh with both J72T_REFERENCE_MODULES and
 J72T_VM_SWIFTSHADER=1. Keep this software profile off the iPad.
 VKMS supplies a display controller and cannot emulate the Apple GPU.
+For this pinned SwiftShader profile the test also requires one start and
+zero observed exits for vendor.hwcomposer-3. The VM composer reports
+unknown physical dimensions when the display has no pipeline. A composer
+pass alone cannot establish that a frame was presented or the launcher ran.
 
 For an already assembled two-argument trial, the desktop can do the final step
 without transferring the images to the Pi. Run the following with Python 3.11+

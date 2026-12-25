@@ -10,6 +10,7 @@ timer=$(realpath "${2:?development timer kernel}")
 paired=
 [[ $# -le 4 ]] || exit 2
 reference=
+check_composer=0
 if [[ $# -ge 3 ]]; then
     paired=$(realpath "$3")
     [[ -f $paired && ${paired##*/} == system.img ]] || exit 2
@@ -21,7 +22,8 @@ if [[ $# == 4 ]]; then
     pin=8f7e7fc82543989e90bf8b1c3e17b498dd9bda9134dd2a6d73cd7e06de5676ff
     if [[ -f ${reference%/*}/VM-ONLY.txt ]]; then
         [[ $vkms == 1 ]] || exit 2
-        pin=f1d51ed49e4039e871a03eede50d41ca2a8b91e73cdc21fa5538c1374a36b932
+        check_composer=1
+        pin=8074166ec9d00d29901ca3a686ed9c3b2c232a614039962205166c3eb18e73aa
     fi
     echo "$pin  $reference" | sha256sum -c -
 fi
@@ -100,7 +102,7 @@ for n in {1..7}; do args+=(-drive file=disk$n,if=none,id=d$n,format=raw,snapshot
 status=0
 timeout -k 3 125 qemu-system-aarch64 -machine virt,gic-version=3,memory-backend=ram -object memory-backend-file,id=ram,size=2048M,mem-path="$memory",share=on -cpu max -smp 1 -m 2048 -nodefaults -display none -nic none -no-reboot -kernel Image -dtb virt.dtb -initrd test.gz -append 'arm64.nomops nokaslr log_buf_len=2M rdinit=/test-init nr_cpus=1 androidboot.hardware=j72t androidboot.fstab_suffix=j72t printk.devkmsg=on panic=1' "${args[@]}" >vm.log 2>&1 || status=$?
 if [[ $status != 0 && $status != 124 ]]; then cat vm.log; exit "$status"; fi
-python3 - "$memory" "$vkms" <<'PY'
+python3 - "$memory" "$vkms" "$check_composer" <<'PY'
 import mmap, re, sys
 with open(sys.argv[1], "rb") as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as ram:
     # The early static log can survive relocation. Select the live copy.
@@ -131,5 +133,11 @@ with open(sys.argv[1], "rb") as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_R
         starts = re.findall(rb"started service '" + pattern + rb"' has pid (\d+)", log)
         stops = re.findall(rb"Service '" + pattern + rb"' \(pid (\d+)\) (?:exited|received signal)", log)
         print(service.decode(), "starts", len(starts), "observed exits", len(stops))
+        if service == b"vendor.hwcomposer-3":
+            composer_ok = len(starts) == 1 and not stops
     print("Service counts cover the observation window only, not UI readiness.")
+    if sys.argv[3] == "1":
+        if not composer_ok:
+            raise SystemExit("VM composer must start once with no observed exits")
+        print("PASS VM composer stayed up during observation")
 PY
