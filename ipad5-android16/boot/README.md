@@ -101,6 +101,13 @@ KeyMint and Gatekeeper isolated from real credentials and persistent data.
 This test observes 125 seconds. A pass only covers second-stage entry
 and mount modes. Check observed.log for APEX, Zygote and service crashes.
 
+Prepend `--vkms` to build and load an external virtual display module
+from the matching kernel source. PCI and VKMS are only in the guest overlay.
+The optional fourth image can then be the pinned VM-ONLY.txt build from
+build-reference-vendor.sh with both J72T_REFERENCE_MODULES and
+J72T_VM_SWIFTSHADER=1. Keep this software profile off the iPad.
+VKMS supplies a display controller and cannot emulate the Apple GPU.
+
 For an already assembled two-argument trial, the desktop can do the final step
 without transferring the images to the Pi. Run the following with Python 3.11+
 from this directory. Use the independently recorded initrd SHA-256 from the

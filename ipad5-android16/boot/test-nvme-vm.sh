@@ -2,6 +2,8 @@
 # Desktop-only J72t first-stage test. Never pass a host device to QEMU.
 set -euo pipefail
 umask 077
+vkms=0
+if [[ ${1:-} == --vkms ]]; then vkms=1; shift; fi
 b=$(cd "$(dirname "$0")" && pwd)
 work=$(realpath "${1:?candidate workspace}")
 timer=$(realpath "${2:?development timer kernel}")
@@ -16,7 +18,12 @@ fi
 if [[ $# == 4 ]]; then
     reference=$(realpath "$4")
     [[ -f $reference && ${reference##*/} == vendor.img ]] || exit 2
-    echo "8f7e7fc82543989e90bf8b1c3e17b498dd9bda9134dd2a6d73cd7e06de5676ff  $reference" | sha256sum -c -
+    pin=8f7e7fc82543989e90bf8b1c3e17b498dd9bda9134dd2a6d73cd7e06de5676ff
+    if [[ -f ${reference%/*}/VM-ONLY.txt ]]; then
+        [[ $vkms == 1 ]] || exit 2
+        pin=f1d51ed49e4039e871a03eede50d41ca2a8b91e73cdc21fa5538c1374a36b932
+    fi
+    echo "$pin  $reference" | sha256sum -c -
 fi
 src=$work/candidate/src
 out=$work/candidate/build
@@ -44,6 +51,11 @@ printf 'obj-m := pci-host-generic.o\nccflags-y := -I%s/drivers/pci/controller\n'
 make -s -C "$src" O="$out" M="$PWD/pci" modules
 modinfo pci/pci-host-generic.ko | head
 mkdir -p fs/j72t-android extra
+if [[ $vkms == 1 ]]; then
+    cp -a "$src/drivers/gpu/drm/vkms" vkms
+    make -s -C "$src" O="$out" M="$PWD/vkms" CONFIG_DRM_VKMS=m -j8 modules
+    cp vkms/vkms.ko extra/vkms.ko
+fi
 ln "${reference:-$e/vendor.img}" "${paired:-$e/system.img}" fs/j72t-android/
 if [[ -n $paired ]]; then
     (cd fs/j72t-android && sha256sum system.img vendor.img) > extra/images.sha256
@@ -75,6 +87,9 @@ $bb mount -t devtmpfs devtmpfs /dev
 exec >/dev/kmsg 2>&1
 $bb umount -l /dev
 $bb insmod /pci-host-generic.ko
+if [ -f /vkms.ko ]; then
+    $bb insmod /vkms.ko create_default_dev=1
+fi
 exec /bin/sh /j72t-preinit
 EOF
 chmod 755 extra/test-init
@@ -85,7 +100,7 @@ for n in {1..7}; do args+=(-drive file=disk$n,if=none,id=d$n,format=raw,snapshot
 status=0
 timeout -k 3 125 qemu-system-aarch64 -machine virt,gic-version=3,memory-backend=ram -object memory-backend-file,id=ram,size=2048M,mem-path="$memory",share=on -cpu max -smp 1 -m 2048 -nodefaults -display none -nic none -no-reboot -kernel Image -dtb virt.dtb -initrd test.gz -append 'arm64.nomops nokaslr log_buf_len=2M rdinit=/test-init nr_cpus=1 androidboot.hardware=j72t androidboot.fstab_suffix=j72t printk.devkmsg=on panic=1' "${args[@]}" >vm.log 2>&1 || status=$?
 if [[ $status != 0 && $status != 124 ]]; then cat vm.log; exit "$status"; fi
-python3 - "$memory" <<'PY'
+python3 - "$memory" "$vkms" <<'PY'
 import mmap, re, sys
 with open(sys.argv[1], "rb") as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as ram:
     # The early static log can survive relocation. Select the live copy.
@@ -109,4 +124,12 @@ with open(sys.argv[1], "rb") as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_R
         if not re.search(rb'EXT4-fs \(loop%d\): mounted filesystem [0-9a-f-]+ ' % index + mode, log):
             raise SystemExit("Unexpected loop mount " + str(index))
     print("PASS loop mount modes. Later Android services unverified.")
+    if sys.argv[2] == "1" and b"Initialized vkms" not in log:
+        raise SystemExit("Virtual display driver did not initialize")
+    for service in (b"vendor.graphics.allocator", b"vendor.hwcomposer-3", b"surfaceflinger", b"zygote"):
+        pattern = re.escape(service)
+        starts = re.findall(rb"started service '" + pattern + rb"' has pid (\d+)", log)
+        stops = re.findall(rb"Service '" + pattern + rb"' \(pid (\d+)\) (?:exited|received signal)", log)
+        print(service.decode(), "starts", len(starts), "observed exits", len(stops))
+    print("Service counts cover the observation window only, not UI readiness.")
 PY

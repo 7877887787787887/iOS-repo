@@ -81,7 +81,6 @@ if [[ ${J72T_VM_SWIFTSHADER:-0} == 0 ]]; then
 fi
 cp "$info/file_list.txt" "$stage/files"
 if [[ -n ${J72T_REFERENCE_MODULES:-} ]]; then
-    [[ ${J72T_VM_SWIFTSHADER:-0} == 0 ]]
     : "${J72T_KERNEL_CANDIDATE:?}" "${J72T_KERNEL_BUILD:?}" "${J72T_VALIDATION_DIR:?}"
     mv "$stage/vendor/lib/modules" "$stage/previous-modules"
     mkdir "$stage/vendor/lib/modules"
@@ -275,6 +274,9 @@ PY
 )
 if [[ -n ${J72T_REFERENCE_MODULES:-} ]]; then
     bash "$here/build-tools/verify-vendor-drivers.sh" "$image"
+    if [[ ${J72T_VM_SWIFTSHADER:-0} == 1 ]]; then
+        echo "QEMU software rendering only. Never stage this image on the tablet." > "$stage/result/VM-ONLY.txt"
+    fi
 fi
 mv -T "$stage/result" "$J72T_WORK/j72t-reference-${stage##*-}"
 echo "Host-only candidate at $J72T_WORK/j72t-reference-${stage##*-}"

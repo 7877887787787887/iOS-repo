@@ -2,6 +2,20 @@
 
 ## Native Android startup on emulated NVMe
 
+With an external VKMS module and the same reference pair, the allocator
+started once and had zero observed exits during 125 seconds. SurfaceFlinger
+and Zygote each started and exited eight times. The guest crash message
+identified Vulkan RenderEngine initialization. The kernel display driver
+name adbe matches the backend in the packaged minigbm allocator.
+
+With VKMS and a separate SwiftShader VM image using the same 41 modules,
+the allocator again had one start and zero exits. Hardware composer
+vendor.hwcomposer-3 received SIGSEGV five times. Its restart action
+restarted SurfaceFlinger, which in turn restarted Zygote. Both had six
+starts and five exits. Neither comparison demonstrates PowerVR operation
+or stable UI. The VM-only vendor SHA-256 is
+`f1d51ed49e4039e871a03eede50d41ca2a8b91e73cdc21fa5538c1374a36b932`.
+
 The paired system passed the coldboot property wait under enforcing
 SELinux. With the base vendor image, keystore2 repeatedly received
 signal 6. A separate 125-second VM run used the paired system and a
