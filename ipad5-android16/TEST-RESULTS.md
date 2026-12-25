@@ -75,8 +75,8 @@ the wake request followed 14.803 seconds later. The host trace recorded
 28 recreated 2D resources and resumed nonzero scanout. A full frame
 showed Home again. A tap at (384, 1836) launched Calendar and its week
 grid appeared. System server PID 655 handled both sides of the transition.
-One successful power-button cycle leaves idle timeout and repeated
-suspend testing open. The virtual input test covers a single contact.
+The virtual input test covers a single contact. The next trial tested
+idle timeout and repeated wake.
 
 Gallery reported no external storage. MediaStore had observed a mounted
 primary volume. The log showed vold failing to set the Gallery directory
@@ -84,6 +84,46 @@ project ID and ContextImpl failing to create the external cache. The
 archived data template had quota support but lacked the ext4 project
 feature. The replacement requests project IDs, 256-byte inodes and all
 three quota inodes. This change only affects newly generated templates.
+
+### Gallery and idle wake retest on 25 December
+
+The fourth trial used the same VM kernel, composer and vendor image as
+the third trial. It booted via the updated launcher with fresh RAM-backed
+data and metadata, direct touch and a private QMP socket. The new data
+image had a project quota inode. System image timestamps can change
+during the SurfaceFlinger staging step.
+
+| Fourth trial component | SHA-256 |
+|---|---|
+| VM system | `b5d3ac2aa48bacac73b18395815bccd49a4ae9f2f0822fff4202670396831818` |
+| Initial empty data filesystem | `6df7bb9d63c665c0675808624090e05a0d960e7dedcab0d58d38bd8985f5fa6e` |
+
+SurfaceFlinger reported boot completion at 610.342 seconds. A saved frame
+showed the launcher with icons. The same tap at (560, 1836) opened the
+Gallery Albums page. Android logged its display at 24.067 seconds. The
+storage dialog was gone and the sampled logs no longer showed the earlier
+project-ID or Gallery cache failures. This validates app startup on the
+empty test volume. It leaves media persistence and physical NVMe untested.
+
+PowerManagerService logged an idle timeout with screenOffTimeout=240000.
+The virtual power key woke the guest 30.326 seconds after the sleep request.
+System server PID 657 remained active. The Albums screen returned and a
+touch on Home at (1208, 1992) brought back the launcher icons. Both frames
+were captured at full resolution. The sampled logs missed the launcher's
+display message on this boot, so the launcher result relies on those frames
+and the observed response to touch.
+
+A second cycle in the same boot used the power button for both sleep
+and wake. The wake request followed 18.233 seconds after the sleep
+request. PID 657 continued running. Home returned, and another touch
+opened Gallery with the Albums screen visible. Through the second wake
+the 15 periodic samples and two extra wake samples contained no fatal
+signal, system server executable-memory denial or recurrence of the
+Gallery cache error. Other SELinux denials, invalid present fences,
+launcher timeouts and skipped frames remain. The three successful
+cycles across two boots cover VM screen sleep, wake and interaction.
+They cannot establish physical suspend depth, battery drain, device
+security, native GPU performance or reliability on an iPad.
 
 ## Hardware profile
 
