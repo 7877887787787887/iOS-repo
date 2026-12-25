@@ -24,6 +24,29 @@ def table(name, apk, rid, reverse=True):
 
 
 class GuestTest(unittest.TestCase):
+    def test_home_profile_is_separate(self):
+        recovery = targets("startup-previews-off")
+        home = targets("home-trial")
+        self.assertEqual(set(home) - set(recovery), {"home"})
+        self.assertEqual(home["home"], (b"framework-res.apk", 0x0111013D))
+        entry = table("home", *home["home"])
+        self.assertEqual(scan(entry, home), {"home"})
+        self.assertFalse(scan(entry, recovery))
+        self.assertFalse(scan(entry, targets("previews-off")))
+
+    def test_request_and_lock_screen_are_not_home(self):
+        events = watch["milestones"]([
+            "00000011 12.111 650 715 I ActivityTaskManager: Displayed com.android.settings/.FallbackHome",
+            "00000012 13.110 650 715 I ActivityTaskManager: START u0 {cat=[android.intent.category.HOME] "
+            "cmp=com.android.launcher3/.uioverrides.QuickstepLauncher}",
+            "00000013 14.001 650 715 W ActivityTaskManager: Activity pause timeout for ActivityRecord{"
+            "u0 com.android.launcher3/.uioverrides.QuickstepLauncher}",
+            "00000014 15.002 1673 1673 I KeyguardTransitionRepository: FINISHED transition: "
+            "TransitionStep(from=OFF, to=LOCKSCREEN, value=1.0)",
+            "00000015 16.000 650 715 I ActivityTaskManager: Displayed com.android.launcher3/.SettingsActivity",
+        ], set())
+        self.assertEqual(set(events), {"home-request", "keyguard", "launcher-delay"})
+
     def test_tables(self):
         old = targets("previews-off")
         new = targets("startup-previews-off")

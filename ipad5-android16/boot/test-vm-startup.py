@@ -10,6 +10,26 @@ import zipfile
 
 HERE = Path(__file__).resolve().parent
 entries = runpy.run_path(str(HERE / "bind-export.py"))["entries"]
+VM_FILES = {
+    "Image": "8f4b35c13cb29a4141ba1360796276a85b874d7ca87959f0c865ea4d600b3313",
+    "vm-vendor.img": "d91efc793f3c301b54b7153c2cb744092a8783fe48d1076f1c43211ebfcdfae9",
+    "vm-surfaceflinger": "9d703d3846e8ec4f541b119265ae4f1c42fa6c814ddea78bb2381e0286079765",
+}
+
+
+def verify_vm_archive(path):
+    with zipfile.ZipFile(path) as archive:
+        names = archive.namelist()
+        if len(names) != len(set(names)) or set(names) != set(VM_FILES) | {"SHA256SUMS", "README.txt"}:
+            raise ValueError("Unexpected or duplicate VM inputs")
+        for name, expected in VM_FILES.items():
+            with archive.open(name) as stream:
+                if hashlib.file_digest(stream, "sha256").hexdigest() != expected:
+                    raise ValueError(f"VM input mismatch: {name}")
+        manifest = "".join(f"{digest}  {name}\n" for name, digest in VM_FILES.items())
+        if archive.read("SHA256SUMS") != manifest.encode("ascii"):
+            raise ValueError("Unexpected VM input manifest")
+    print("Verified VM kernel, vendor image, SurfaceFlinger and manifest")
 
 
 def verify_archive(path):
@@ -71,6 +91,9 @@ def test_init(shell, preinit):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--archive", type=Path, help="Private J72t startup ZIP for a full input check")
+    parser.add_argument("--vm-archive", type=Path, help="Private J72t VM inputs ZIP")
     parser.add_argument("--shell", default="bash", help="Bash executable")
     args = parser.parse_args()
+    if args.vm_archive:
+        verify_vm_archive(args.vm_archive)
     test_init(args.shell, verify_archive(args.archive) if args.archive else (HERE / "j72t-preinit").read_bytes())

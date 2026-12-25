@@ -306,6 +306,19 @@ digest in [the test report](../TEST-RESULTS.md) before extracting.
 
     python3 -B "$project/boot/test-vm-startup.py" --archive "$archive"
 
+The separate private `J72t-Android16-VM-Inputs-Private.zip` contains the
+matching guest kernel, SwiftShader vendor image and VM SurfaceFlinger.
+Set `vm_archive` to its absolute path to check the three files against
+the expected digests before extraction. The following commands only
+verify and extract inputs.
+
+    python3 -B "$project/boot/test-vm-startup.py" --archive "$archive" --vm-archive "$vm_archive"
+    inputs=$(mktemp -d)
+    unzip -q "$vm_archive" Image vm-vendor.img vm-surfaceflinger -d "$inputs"
+    vm_kernel="$inputs/Image"
+    vm_vendor="$inputs/vm-vendor.img"
+    vm_surfaceflinger="$inputs/vm-surfaceflinger"
+
 The test reads the system directly from the ZIP and generates temporary
 init scripts. It never launches a guest. To prepare a separate staging
 directory later, use the J72t AOSP root, the VM kernel, the original
@@ -325,6 +338,25 @@ the NVMe modules, local storage identifier and hardware preinit from the
 staged guest. It regenerates the system and vendor hashes after staging.
 The original ZIP and extracted inputs stay private. For a later boot use a
 new work directory and omit the stage-only flag.
+
+### Optional home screen trial
+
+Select `J72T_VM_PROFILE=home-trial` in the archive workflow to change one
+additional resource in the disposable VM vendor image. It requests
+`config_disableLockscreenByDefault=true` for a fresh Android user without a
+credential. The purpose is to distinguish a normal lock screen covering
+the launcher from a launcher that never draws. The standard Android
+[credential check](https://android.googlesource.com/platform/frameworks/base/+/refs/tags/android-16.0.0_r1/core/java/com/android/internal/widget/LockPatternUtils.java#750)
+remains in effect. This profile uses the pinned unpaired ramdisk with
+empty volatile user storage, the pinned QEMU kernel and no host disks.
+Never transfer this VM vendor image to a tablet.
+
+Compare with `startup-previews-off` in a different fresh directory using
+the same four other overlays. Record the keyguard transition, the
+QuickstepLauncher display event and frames with usable icons. A launcher
+request or a transition away from the lock screen alone is inconclusive.
+
+### VM vendor and rendering requirements
 
 For the VM only, the vendor builder uses the platform security patch date
 from the matching AOSP test build for both software KeyMint properties.

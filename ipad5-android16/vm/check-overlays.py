@@ -4,7 +4,7 @@ import mmap
 from pathlib import Path
 import tempfile
 
-from overlay_tables import OVERLAP, scan, targets
+from overlay_tables import OVERLAP, PROFILES, scan, targets
 
 
 def response(sock):
@@ -18,10 +18,16 @@ def response(sock):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--profile", choices=["previews-off", "startup-previews-off"])
+    parser.add_argument("--profile", choices=PROFILES)
     args = parser.parse_args()
-    startup = Path("stage/backing/j72t-android").is_dir()
-    profile = args.profile or ("startup-previews-off" if startup else "previews-off")
+    marker = Path("vm-profile")
+    if marker.exists():
+        profile = marker.read_text(encoding="ascii").strip()
+        if profile not in PROFILES or (args.profile and args.profile != profile):
+            parser.error("This guest profile does not match the requested overlay check")
+    else:
+        startup = Path("stage/backing/j72t-android").is_dir()
+        profile = args.profile or ("startup-previews-off" if startup else "previews-off")
     expected = targets(profile)
     print("Checking", profile, flush=True)
     from guest import private_monitor, connect

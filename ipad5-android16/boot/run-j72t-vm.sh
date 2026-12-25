@@ -15,12 +15,12 @@ profile=${J72T_VM_PROFILE:-baseline}
 folder=j72t-android-paired
 case "$profile" in
     baseline) ;;
-    previews-off|startup-previews-off)
+    previews-off|startup-previews-off|home-trial)
         [[ $# == 6 ]] || { echo 'Use the precompiled system with its own PSI library' >&2; exit 2; }
         [[ -f ${OUT_DIR:-out-j72t}/target/product/j72t-port/system/framework/framework-res.apk ]] ||
             { echo 'Run previews-off in the J72t AOSP root' >&2; exit 2; }
         aosp=$PWD
-        if [[ $profile == startup-previews-off ]]; then
+        if [[ $profile != previews-off ]]; then
             folder=j72t-android
         fi
         ;;
@@ -34,7 +34,8 @@ mkdir -m700 "$5"
 cd "$5"
 mkdir stage
 cd stage
-if [[ $profile == startup-previews-off ]]; then
+if [[ $folder == j72t-android ]]; then
+    echo "8f4b35c13cb29a4141ba1360796276a85b874d7ca87959f0c865ea4d600b3313  $kernel" | sha256sum -c -
     # Check the exact bound ramdisk before unpacking. Use this copy throughout.
     cp "$initrd" ../bound.initrd
     echo "4f1aede4a689167d633cd312ce1ee4fb2ee5059e92d3911f68e642487b794775  ../bound.initrd" | sha256sum -c -
@@ -44,7 +45,7 @@ gzip -dc "$initrd" | cpio --quiet -idm --no-absolute-filenames
 test -x init
 test -d debug_ramdisk && test -d second_stage_resources
 cmp fstab.j72t "$product/fstab.j72t"
-if [[ $profile == startup-previews-off ]]; then
+if [[ $folder == j72t-android ]]; then
     cmp j72t-preinit "$here/j72t-preinit"
     cmp restore-volatile "$here/restore-volatile"
     rm -- ../bound.initrd omarchy.uuid.sha256 storage/nvme-core.ko storage/nvme.ko
@@ -56,7 +57,7 @@ cp --reflink=auto "$system" "$pair/system.img"
 cp --reflink=auto "$vendor" "$pair/vendor.img"
 echo "d91efc793f3c301b54b7153c2cb744092a8783fe48d1076f1c43211ebfcdfae9  $pair/vendor.img" | sha256sum -c -
 if [[ $profile != baseline ]]; then
-    if [[ $profile == startup-previews-off ]]; then
+    if [[ $folder == j72t-android ]]; then
         bash "$here/stage-vm-surfaceflinger.sh" "$engine" --startup
     else
         # This version already includes the VM SurfaceFlinger and precompiled apps.
@@ -79,9 +80,10 @@ chmod 0400 "$manifest"
 mv -T "$manifest" images.sha256
 bash "$here/make-vm-init.sh" "$folder"
 chmod 755 vm-init
-if [[ $profile == startup-previews-off ]]; then
+if [[ $folder == j72t-android ]]; then
     rm -- j72t-preinit
 fi
+printf '%s\n' "$profile" > ../vm-profile
 if [[ ${J72T_VM_STAGE_ONLY:-0} == 1 ]]; then
     (cd "$pair"; sha256sum -c ../../images.sha256)
     echo "Verified VM staging directory at $PWD"

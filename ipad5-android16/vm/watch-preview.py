@@ -10,7 +10,11 @@ PROGRESS = re.compile(
     r"|Finished scanning system apps|Boot is finished|android.intent.action.BOOT_COMPLETED"
     r"|StartAppWidgetService|AppWidgetServiceImpl:|SystemUserUnlock took"
     r"|Start proc \d+:com\.android\.(?:systemui|launcher3)")
-DISPLAYED = re.compile(r"Displayed com\.android\.launcher3(?:/|:|\s)")
+DISPLAYED = re.compile(r"ActivityTaskManager: Displayed com\.android\.launcher3/[\w.]*QuickstepLauncher\b")
+REQUESTED = re.compile(r"ActivityTaskManager: START .*category\.HOME.*cmp=com\.android\.launcher3/")
+KEYGUARD = re.compile(r"KeyguardTransitionRepository: FINISHED transition: .*to=(LOCKSCREEN|GONE)\b")
+LAUNCH_DELAY = re.compile(
+    r"LauncherProxyService: .*timed out|ActivityTaskManager: Activity .*timeout .*com\.android\.launcher3/")
 FAULT = re.compile(
     r"WATCHDOG KILLING|FATAL EXCEPTION IN SYSTEM PROCESS|Exit zygote because|Fatal signal"
     r"|Failure starting|FATAL EXCEPTION: main Process: com\.android\.launcher3"
@@ -24,6 +28,8 @@ def milestones(lines, seen):
         if not re.match(r"^\d{8} ", line):
             continue
         for tag, pattern in (("fault", FAULT), ("launcher", DISPLAYED),
+                             ("home-request", REQUESTED), ("keyguard", KEYGUARD),
+                             ("launcher-delay", LAUNCH_DELAY),
                              ("power", POWER), ("progress", PROGRESS)):
             if pattern.search(line):
                 if line not in seen:

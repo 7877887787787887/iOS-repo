@@ -8,6 +8,7 @@ profile=${3:-previews-off}
 case "$profile" in
     previews-off) count=3 ;;
     startup-previews-off) count=4 ;;
+    home-trial) count=5 ;;
     *) echo "Unknown overlay profile" >&2; exit 2 ;;
 esac
 spec=$(realpath "$(dirname "$0")/vm-overlays.list")
@@ -86,8 +87,12 @@ XML
 built=0
 while read -r scope name target apk id kind entry value extra; do
     [[ -z $scope || $scope == \#* ]] && continue
-    [[ $scope == both || $scope == startup-previews-off ]]
-    [[ $scope == both || $scope == "$profile" ]] || continue
+    case "$scope" in
+        all) ;;
+        archive) [[ $profile != previews-off ]] || continue ;;
+        home-trial) [[ $profile == home-trial ]] || continue ;;
+        *) echo "Unknown overlay scope: $scope" >&2; exit 2 ;;
+    esac
     [[ -z $extra && -n $value ]]
     make_overlay "$name" "$target" "$apk" "$id" "$kind" "$entry" "$value" </dev/null
     built=$((built + 1))

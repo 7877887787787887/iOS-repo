@@ -62,7 +62,11 @@ The last run used the same VM kernel and system as the earlier widget tests. Thr
 
 The three overlay APK digests matched across the guest and normalized versions. The normalized filesystem still needs its own boot test. A separate diagnostic kernel with serial console support produced SHA-256 `387bc9f433f1d7825ba793180a13ad7de103736bd3d7973f9cebcd583588ce5c` in temporary storage. See the [build guide](BUILD-AND-TEST.md) to recreate it.
 
-Android scanned 159 packages in 136.3 seconds. Service startup took 658.2 seconds. Android displayed FallbackHome and requested QuickstepLauncher. SurfaceFlinger reported boot completion after 790.4 seconds. A timeout and black frames preceded the return of wallpaper and a status icon at about 21:04. The operator ended testing around 21:05. No captured frame confirmed usable launcher icons. This run did not establish successful wake or sustained stability.
+Android scanned 159 packages in 136.3 seconds. Service startup took 658.2 seconds. Android displayed FallbackHome and requested QuickstepLauncher. SurfaceFlinger reported boot completion after 790.4 seconds. The launcher had pause, stop and service connection timeouts. The last saved frame at 21:04:57 showed wallpaper and a status icon. The operator ended testing around 21:05.
+
+Offline replay found a completed transition from OFF to LOCKSCREEN about 55 seconds after the home request. No QuickstepLauncher display message appeared in the saved samples. No frame confirmed usable launcher icons. The logs do not establish whether the launcher would have drawn given more time. The 10-second window timeout and native renderer crash were recorded in the earlier wake run. Neither event was observed in the available samples of this run.
+
+The two log sets were independently reread in 4 KiB chunks after an initial offline reader crossed a virtual disk allocation boundary incorrectly. The corrected reads matched byte for byte. The wake run contained 21,278 distinct lines and the later run contained 11,961, with zero identical lines across runs. The updated monitor identified the home request, launch delays and lock screen in the later samples, and the server crash in the earlier samples.
 
 ## Earlier physical checks under Orchard Linux
 
@@ -108,6 +112,21 @@ to be built and checked in Android. Measure the interval between wake or
 last activity and timeout, inspect launcher icons and watch for a later
 system server restart. Longer display time cannot establish that the
 SwiftShader crash is fixed.
+
+## Home screen comparison prepared offline
+
+The [home screen trial](boot/README.md#optional-home-screen-trial) changes
+one more resource in a fresh VM. The archived framework table contains
+`config_disableLockscreenByDefault` at `0x0111013d` with a default of
+false. The shell profile selection and mapping tests limit its new value
+to that trial. All ten offline display tests passed. The five-overlay
+profile has not been built or booted.
+
+The private VM input ZIP was verified against the retained guest kernel,
+SwiftShader vendor image and SurfaceFlinger. Its SHA-256 is
+`e0a8a0ea10197dd9b558b85cb85d543f095fc6ecde8be66824977d10eddfe450`.
+It complements the startup ZIP. The source tree and host tools are still
+needed for staging.
 
 ## Resume checklist
 

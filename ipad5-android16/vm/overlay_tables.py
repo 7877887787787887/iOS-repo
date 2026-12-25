@@ -7,20 +7,25 @@ SIGNATURE = b"IDMP\x0b\x00\x00\x00"
 OVERLAY_ID = 0x7F010000
 # Four bounded strings, up to 128 constraints, one mapping and its reverse.
 OVERLAP = 18 * 1024
+PROFILES = {"previews-off": 3, "startup-previews-off": 4, "home-trial": 5}
 
 
 def targets(profile):
-    counts = {"previews-off": 3, "startup-previews-off": 4}
-    if profile not in counts:
+    if profile not in PROFILES:
         raise ValueError("Unknown guest profile")
+    scopes = {"all", profile}
+    if profile != "previews-off":
+        scopes.add("archive")
     expected = {}
     for row in SPEC.read_text(encoding="ascii").splitlines():
         if not row.strip() or row.lstrip().startswith("#"):
             continue
         scope, name, _, path, resource, _, _, _ = row.split()
-        if scope in ("both", profile):
+        if scope not in ("all", "archive", "home-trial"):
+            raise ValueError("Unknown overlay scope")
+        if scope in scopes:
             expected[name] = (Path(path).name.encode("ascii"), int(resource, 16))
-    if len(expected) != counts[profile]:
+    if len(expected) != PROFILES[profile]:
         raise ValueError("Unexpected overlay list")
     return expected
 
