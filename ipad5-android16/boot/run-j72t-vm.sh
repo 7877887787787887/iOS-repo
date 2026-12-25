@@ -51,9 +51,17 @@ grep -qx 'exec /init' vm-init
 chmod 755 vm-init
 find . -print0 | cpio --null -o -H newc --owner=0:0 >../android.cpio
 cd ..
-exec qemu-system-aarch64 -machine virt,gic-version=3 -cpu max -accel tcg,thread=multi,tb-size=512 -m 6144 -smp 4 \
-    -nodefaults -display none -nic none -kernel "$kernel" -initrd android.cpio \
-    -global virtio-mmio.force-legacy=false -device virtio-gpu-device,xres=1536,yres=2048 \
-    -device virtio-keyboard-device -device virtio-tablet-device \
+machine=virt,gic-version=3
+devices=(-cpu max -accel tcg,thread=multi,tb-size=512 -m 6144 -smp 4
+    -nodefaults -display none -nic none -kernel "$kernel"
+    -global virtio-mmio.force-legacy=false -device virtio-gpu-device,xres=1536,yres=2048
+    -device virtio-keyboard-device -device virtio-tablet-device)
+# Only the emulator's generated power key needs this property. Without it
+# the guest can enter suspend-to-idle with no source for a wake interrupt.
+qemu-system-aarch64 -machine "$machine,dumpdtb=guest.dtb" "${devices[@]}"
+test "$(fdtget -t u guest.dtb /gpio-keys/poweroff linux,code)" = 116
+fdtput guest.dtb /gpio-keys/poweroff wakeup-source
+fdtget -p guest.dtb /gpio-keys/poweroff | grep -Fx wakeup-source
+exec qemu-system-aarch64 -machine "$machine" "${devices[@]}" -dtb guest.dtb -initrd android.cpio \
     -append "arm64.nomops nokaslr rdinit=/vm-init androidboot.hardware=j72t androidboot.fstab_suffix=j72t printk.devkmsg=on panic=0" \
     -monitor unix:android.sock,server=on,wait=off -no-reboot -no-shutdown -daemonize -pidfile android.pid

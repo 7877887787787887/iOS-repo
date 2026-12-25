@@ -148,8 +148,9 @@ running, with an Orchard image already loaded. A failed return, failed
 image load, kernel panic, power loss or hardware lockup can require physical
 recovery. The timer is experimental and does not change any boot defaults.
 
-For local VM work, use a trusted paired ramdisk and images, GNU cpio and
-QEMU for AArch64. Run the following from this directory in Linux.
+For local VM work, use a trusted paired ramdisk and images, GNU cpio,
+device-tree-compiler and QEMU for AArch64. Run the following from this
+directory in Linux.
 
     bash run-j72t-vm.sh Image paired-initrd system.img vendor.img new-private-vm-dir vm-surfaceflinger
 
@@ -163,6 +164,12 @@ The VM kernel needs CONFIG_VIRTIO_INPUT=y and CONFIG_GPIO_PL061=y for the
 keyboard, absolute pointing device and GPIO power button. The launcher runs
 four emulated cores with a shared 512 MiB translation cache. These settings
 are specific to QEMU. Monitor input tests do not verify the iPad touchscreen.
+The launcher generates a fresh virtual device tree and marks the virtual
+GPIO power button as a wake source after checking its Linux key code.
+In this ARM virt guest, the private monitor command `system_powerdown`
+sends a short GPIO power key press. Use it once after confirming the guest
+is asleep. An isolated ARM64 test verified suspend-to-idle, wake and a
+subsequent keyboard event. This procedure applies only to this VM.
 The trial ramdisk and vendor image share j72t-ui-product/fstab.j72t.
 All four loop mounts are first-stage only. The vendor late-fs action runs
 mount_all with --late so Android init starts the main and late_start classes.
