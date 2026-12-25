@@ -206,6 +206,30 @@ compare the image hashes before changing the pinned VM image.
 The zram fstab uses LF endings and skips the removed max_comp_streams sysfs setting.
 Label only /dev/block/zram0 as swap_block_device for Android's mkswap.
 Check the guest's /proc/swaps before assuming compressed RAM is active.
+
+### Memory pressure detection
+
+For the dedicated J72t Android 16 source tree, apply `boot/j72t-psi.patch`
+in `frameworks/base` before rebuilding `libandroid_servers` and the system
+image. The Orchard kernel requires a two-second pressure window for readers
+without CAP_SYS_RESOURCE. The patch doubles the three stall thresholds along
+with the window to keep the same stall percentages. It also changes the
+pressure level expiry to two seconds. This may delay detection and recovery.
+It leaves the separate low-memory killer and kernel permissions unchanged.
+
+With the Android init permissions on `/proc/pressure/memory`, an isolated
+ARM64 test using UID 1000 reproduced EINVAL for the original one-second
+window. The patched LowMemDetector initializer registered all three
+listeners. Verify registration again in the rebuilt system server, then
+check event delivery and recovery under controlled memory pressure.
+
+### Disposable guest settings
+
+For the VM only, the vendor builder uses the platform security patch date
+from the matching AOSP test build for both software KeyMint properties.
+It rejects mismatched builds and existing patch metadata. This date does
+not certify the iPad firmware or the Orchard kernel.
+
 The VM sets `ro.hw_timeout_multiplier=4` for slow ARM64 emulation. Android
 applies this to the default system_server watchdog deadline. A longer
 deadline can mask a slow startup. Check service timings and the launcher

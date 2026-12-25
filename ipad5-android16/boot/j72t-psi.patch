@@ -1,0 +1,34 @@
+--- a/services/core/jni/com_android_server_am_LowMemDetector.cpp
++++ b/services/core/jni/com_android_server_am_LowMemDetector.cpp
+@@ -36,11 +36,12 @@
+ };
+ 
+-// amount of stall in us for each level
+-static constexpr int PSI_LOW_STALL_US = 15000;
+-static constexpr int PSI_MEDIUM_STALL_US = 30000;
+-static constexpr int PSI_HIGH_STALL_US = 50000;
++// Orchard requires 2 s windows for unprivileged PSI readers. Preserve
++// the original stall ratios without granting CAP_SYS_RESOURCE.
++static constexpr int PSI_LOW_STALL_US = 30000;
++static constexpr int PSI_MEDIUM_STALL_US = 60000;
++static constexpr int PSI_HIGH_STALL_US = 100000;
+ 
+ // stall tracking window size in us
+-static constexpr int PSI_WINDOW_SIZE_US = 1000000;
++static constexpr int PSI_WINDOW_SIZE_US = 2000000;
+ 
+ static int psi_epollfd = -1;
+@@ -107,9 +108,10 @@
+         } else {
+             // This is simpler than lmkd. Assume that the memory pressure
+-            // state will stay high for at least 1s. Within that 1s window,
++            // state will stay high for at least 2s. Within that 2s window,
+             // the memory pressure state can go up due to a different FD
+             // becoming available or it can go down when that window expires.
+-            // Accordingly, there's no polling: just epoll_wait with a 1s timeout.
+-            nevents = epoll_wait(psi_epollfd, events, PRESSURE_LEVEL_COUNT, 1000);
++            // Accordingly, there's no polling: just epoll_wait with a timeout equal to the PSI window.
++            nevents = epoll_wait(psi_epollfd, events, PRESSURE_LEVEL_COUNT,
++                                 PSI_WINDOW_SIZE_US / 1000);
+             if (nevents == 0) {
+                 pressure_level = PRESSURE_NONE;
