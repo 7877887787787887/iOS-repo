@@ -54,7 +54,7 @@ jobs:
           echo '2f4c537bbe415c4c44eb6a660ced546bab66e87c6b07a72a282996c0fb1512a7  source.tar.gz' | sha256sum -c -
           mkdir src bundle
           tar -xzf source.tar.gz -C src
-          for patchfile in j72t-android-storage.patch j72t-android-services.patch j72t-ashmem.patch; do
+          for patchfile in j72t-android-storage.patch j72t-android-services.patch j72t-ashmem.patch j72t-drm-fence-names.patch; do
             patch -d src --batch --forward --fuzz=0 -p1 < "$patchfile"
           done
           cp j72t-ci.config src/.config

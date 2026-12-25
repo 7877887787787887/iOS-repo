@@ -34,6 +34,12 @@ if $android; then
         patch --batch --forward --fuzz=0 -p1 -i "$here/j72t-ashmem.patch"
     fi
     patch --dry-run --force --fuzz=0 -R -p1 -i "$here/j72t-ashmem.patch"
+    fence_patch=$here/j72t-drm-fence-names.patch
+    if ! grep -q '^struct drm_crtc_named_fence {' drivers/gpu/drm/drm_crtc.c; then
+        patch --dry-run --batch --forward --fuzz=0 -p1 -i "$fence_patch"
+        patch --batch --forward --fuzz=0 -p1 -i "$fence_patch"
+    fi
+    patch --dry-run --force --fuzz=0 -R -p1 -i "$fence_patch"
     if [[ ! -e "$out/.config" ]]; then
         python3 -B "$here/android-kconfig.py" --prepare
     fi

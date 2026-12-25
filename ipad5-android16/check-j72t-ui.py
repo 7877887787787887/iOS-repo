@@ -24,6 +24,7 @@ ROOT_LINKS = {"/init": "/system/bin/init", "/product": "/system/product",
               "/system_ext": "/system/system_ext"}
 TOUCH_IDC = "/usr/idc/iPad6_11_Touchscreen.idc"
 HAL_LABELS = {
+    "/bin/hw/android.hardware.power-service.j72t": "hal_power_default_exec",
     "/bin/hw/android.hardware.health-service.j72s": "hal_health_default_exec",
     "/lib64/hw/vulkan.j72s.so": "same_process_hal_file",
     "/lib64/hw/mapper.minigbm.so": "same_process_hal_file",
@@ -34,12 +35,14 @@ HAL_LABELS = {
 }
 SYSTEM_PROPERTIES = {"debug.renderengine.backend": "skiavkthreaded"}
 HAL_MANIFESTS = {
+    "power-j72t.xml": ("aidl", "android.hardware.power", "6", "IPower", "default"),
     "android.hardware.health-service.j72s.xml": ("aidl", "android.hardware.health", "4", "IHealth", "default"),
     "allocator.xml": ("aidl", "android.hardware.graphics.allocator", "2", "IAllocator", "default"),
     "hwc3-drm.xml": ("aidl", "android.hardware.graphics.composer3", "4", "IComposer", "default"),
     "mapper.minigbm.xml": ("native", "mapper", "5.0", "", "minigbm"),
 }
 ARM64 = (
+    "vendor/lib64/android.hardware.power-V6-ndk.so",
     "system/bin/audioserver",
     "system/bin/init", "system/bin/vold", "system/bin/vdc", "system/bin/apexd", "system/bin/keystore2",
     *("vendor" + path for path in HAL_LABELS),
@@ -161,6 +164,8 @@ def staged_inputs(device):
     external = device.parents[2] / "external"
     supplicant = external / "wpa_supplicant_8/wpa_supplicant"
     inputs.update({
+        "vendor/etc/init/power-j72t.rc":
+            (device / "android-stage/power/power-j72t.rc").read_bytes(),
         "vendor" + TOUCH_IDC:
             (device / "android-hal/input/iPad6_11_Touchscreen.idc").read_bytes(),
         "vendor/etc/permissions/android.hardware.touchscreen.multitouch.distinct.xml":
@@ -218,13 +223,15 @@ def hal_errors(system, vendor):
     if mapper != [[b"u:object_r:hal_graphics_mapper_service:s0"]]:
         errors.append("Missing, duplicate or incorrect mapper/minigbm service context")
     for name, expected in {**HAL_LABELS, TOUCH_IDC: "vendor_idc_file"}.items():
+        if name in HAL_LABELS and not read_fs(vendor, "stat " + name, allow_missing=True):
+            continue  # The required-file inventory reports absent binaries.
         label = read_fs(vendor, f"ea_get -f /dev/stdout {name} security.selinux").rstrip(b"\0")
         if label != f"u:object_r:{expected}:s0".encode():
             errors.append(f"Wrong SELinux label for /vendor{name}")
     for filename, (kind, name, version, interface, instance) in HAL_MANIFESTS.items():
         try:
             manifest = ET.fromstring(read_fs(vendor, "cat /etc/vintf/manifest/" + filename))
-        except ET.ParseError:
+        except (ET.ParseError, ValueError):
             errors.append(f"Invalid HAL manifest {filename}")
             continue
         def matches(hal):
@@ -300,6 +307,16 @@ def verify_images(folder, inputs):
     errors.extend(root_errors(system))
     errors.extend(firmware_errors(system, vendor, inputs))
     errors.extend(hal_errors(system, vendor))
+    path = "/etc/selinux/vendor_file_contexts"
+    info = read_fs(vendor, "stat " + path, allow_missing=True)
+    swap_rules = []
+    if b"Type: regular" in info and re.search(rb"\bSize:\s+[1-9]\d*", info):
+        for line in read_fs(vendor, "cat " + path).splitlines():
+            rule = line.partition(b"#")[0].split()
+            if rule and rule[0] == b"/dev/block/zram0":
+                swap_rules.append(rule[1:])
+    if swap_rules != [[b"u:object_r:swap_block_device:s0"]]:
+        errors.append("Expected a single swap_block_device label for /dev/block/zram0")
     # Android's system-as-root filesystem places system files below /system.
     for path in sorted(set(FILES).union(inputs)):
         part, _, tail = path.partition("/")

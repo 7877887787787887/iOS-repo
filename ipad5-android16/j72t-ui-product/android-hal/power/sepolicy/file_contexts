@@ -1,3 +1,4 @@
+/(vendor|system/vendor)/bin/hw/android\.hardware\.power-service\.j72t u:object_r:hal_power_default_exec:s0
 /(vendor|system/vendor)/bin/hw/android\.hardware\.health-service\.j72s u:object_r:hal_health_default_exec:s0
 
 # The J72s HDQ driver registers a root W1 master. The gauge uses family 01.

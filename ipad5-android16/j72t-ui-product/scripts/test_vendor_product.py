@@ -246,6 +246,7 @@ class VendorProductTest(unittest.TestCase):
             "android-hal/graphics/sepolicy",
             "android-stage/sensors/sepolicy",
             "android-stage/firmware/sepolicy",
+            "android-stage/memory/sepolicy",
         )])
         self.assertTrue({
             "selinux_policy_vendor", "android.hardware.light-service.j72s",
@@ -335,6 +336,8 @@ class VendorProductTest(unittest.TestCase):
         self.assertEqual((device, mount_point, fs_type, mount_flags),
                          ("/dev/block/zram0", "none", "swap", "defaults"))
         self.assertNotIn(b"\r", (REPO / memory / fstab).read_bytes())
+        self.assertEqual((REPO / memory / "sepolicy/file_contexts").read_text().split(),
+                         [device, "u:object_r:swap_block_device:s0"])
         self.assertEqual(set(fs_mgr_flags.split(",")),
                          {"wait", "zramsize=805306368", "max_comp_streams=-1", "swapprio=100"})
         self.assertIn(f"on post-fs-data\n    swapon_all /vendor/etc/{fstab}",
@@ -397,6 +400,22 @@ class VendorProductTest(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn(file, result.stderr)
                 j72s.rename(j72t)
+
+    def test_power_service_registers_board_capabilities(self):
+        result = self.read_target()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        packages = result.stdout.splitlines()[1].split()
+        service = "android.hardware.power-service.j72t"
+        self.assertIn(service, packages)
+        self.assertNotIn("android.hardware.power-service.example", packages)
+        power = REPO / "android-stage/power"
+        hal = ElementTree.parse(power / "power-j72t.xml").getroot().find("hal")
+        self.assertEqual(hal.get("format"), "aidl")
+        self.assertEqual(hal.findtext("name"), "android.hardware.power")
+        self.assertEqual(hal.findtext("version"), "6")
+        self.assertEqual(hal.findtext("fqname"), "IPower/default")
+        self.assertIn(f"/vendor/bin/hw/{service}", (power / "power-j72t.rc").read_text())
+        self.assertIn(f'name: "{service}"', (power / "Android.bp").read_text())
 
     def test_health_service_packages_one_battery_and_charger_registration(self):
         result = self.read_target()

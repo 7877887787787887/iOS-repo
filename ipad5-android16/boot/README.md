@@ -164,8 +164,11 @@ mount_all with --late so Android init starts the main and late_start classes.
 Check the init log for the nonencrypted event and the installd process.
 Neither confirms that a launcher frame was drawn.
 
-The VM kernel needs CONFIG_VIRTIO_MENU,
-CONFIG_VIRTIO_MMIO and CONFIG_DRM_VIRTIO_GPU built in. Keep this separate
+Apply `kernel/j72t-drm-fence-names.patch` to the Orchard Android source
+before compiling. The patch stores the display driver and timeline names
+on the fence so SurfaceFlinger can query them during completion.
+The VM kernel needs CONFIG_VIRTIO_MENU, CONFIG_VIRTIO_MMIO,
+CONFIG_DRM_VIRTIO_GPU and CONFIG_RTC_DRV_PL031 built in. Keep this separate
 from the tablet kernel. Use a QEMU installation with virtio-gpu-device support.
 The VM uses a 6 GiB ARM64 virt machine, a 1536 × 2048 portrait VirtIO
 display and a temporary backing directory. The guest needs room for both
@@ -178,9 +181,14 @@ the service from the AOSP root with
     prebuilts/build-tools/linux-x86/bin/ninja -f out-j72t/combined-j72t_ui.ninja -d keeprsp out-j72t/soong/.intermediates/hardware/interfaces/power/aidl/default/android.hardware.power-service.example/android_vendor_arm64_armv8-a/android.hardware.power-service.example
 
 Run `build-reference-vendor.sh` with `J72T_VM_SWIFTSHADER=1`.
-The example service supplies IPower/default to Android 16 HintManagerService
-in the VM only. It cannot control iPad clocks, charging or sleep. The zram
+The host builder uses the AOSP example's library list to cross-link the
+J72t service. It excludes all example objects. A full product build uses
+the board's Android.bp. Both profiles now supply IPower/default to Android
+16 HintManagerService. The service advertises no optional boosts, modes
+or headroom measurements. Clock and charging policies stay in the kernel.
+The zram
 fstab uses LF endings and skips the removed max_comp_streams sysfs setting.
+Label only /dev/block/zram0 as swap_block_device for Android's mkswap.
 Check the guest's /proc/swaps before assuming compressed RAM is active.
 The VM sets `ro.hw_timeout_multiplier=4` for slow ARM64 emulation. Android
 applies this to the default system_server watchdog deadline. A longer

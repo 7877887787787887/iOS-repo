@@ -40,6 +40,7 @@ PRODUCT_BUILD_USERDATA_IMAGE := false
 PRODUCT_BUILD_VBMETA_IMAGE := false
 
 PRODUCT_PACKAGES += \
+    android.hardware.power-service.j72t \
     android.hardware.sensors-service.j72s \
     com.android.hardware.audio \
     toolbox_vendor

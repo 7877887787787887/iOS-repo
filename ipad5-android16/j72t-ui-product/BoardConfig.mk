@@ -81,3 +81,4 @@ endif
 endif
 BOARD_VENDOR_SEPOLICY_DIRS += $(J72T_DEVICE_PATH)/android-stage/sensors/sepolicy
 BOARD_VENDOR_SEPOLICY_DIRS += $(J72T_DEVICE_PATH)/android-stage/firmware/sepolicy
+BOARD_VENDOR_SEPOLICY_DIRS += $(J72T_DEVICE_PATH)/android-stage/memory/sepolicy

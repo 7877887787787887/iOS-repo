@@ -1,0 +1,15 @@
+cc_binary {
+    name: "android.hardware.power-service.j72t",
+    vendor: true,
+    relative_install_path: "hw",
+    defaults: ["android.hardware.power-ndk_shared"],
+    shared_libs: [
+        "android.hardware.common-V2-ndk",
+        "android.hardware.common.fmq-V1-ndk",
+        "libbinder_ndk",
+    ],
+    srcs: ["service.cpp"],
+    init_rc: ["power-j72t.rc"],
+    vintf_fragments: ["power-j72t.xml"],
+    cflags: ["-Wall", "-Wextra", "-Werror"],
+}

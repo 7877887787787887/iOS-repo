@@ -1,0 +1,67 @@
+--- a/drivers/gpu/drm/drm_crtc.c
++++ b/drivers/gpu/drm/drm_crtc.c
+@@ -154,26 +154,26 @@
+ #endif
+ }
+ 
+-static const struct dma_fence_ops drm_crtc_fence_ops;
+-
+-static struct drm_crtc *fence_to_crtc(struct dma_fence *fence)
+-{
+-	BUG_ON(rcu_access_pointer(fence->ops) != &drm_crtc_fence_ops);
+-	return container_of(fence->extern_lock, struct drm_crtc, fence_lock);
+-}
++/*
++ * A name callback already selected under RCU can run during fence
++ * detachment. Keep both names with the fence for the entire read-side
++ * critical section. The base must be first for dma_fence_free().
++ */
++struct drm_crtc_named_fence {
++	struct dma_fence base;
++	char timeline[sizeof_field(struct drm_crtc, timeline_name)];
++	char driver[];
++};
++static_assert(offsetof(struct drm_crtc_named_fence, base) == 0);
+ 
+ static const char *drm_crtc_fence_get_driver_name(struct dma_fence *fence)
+ {
+-	struct drm_crtc *crtc = fence_to_crtc(fence);
+-
+-	return crtc->dev->driver->name;
++	return container_of(fence, struct drm_crtc_named_fence, base)->driver;
+ }
+ 
+ static const char *drm_crtc_fence_get_timeline_name(struct dma_fence *fence)
+ {
+-	struct drm_crtc *crtc = fence_to_crtc(fence);
+-
+-	return crtc->timeline_name;
++	return container_of(fence, struct drm_crtc_named_fence, base)->timeline;
+ }
+ 
+ static const struct dma_fence_ops drm_crtc_fence_ops = {
+@@ -183,16 +183,20 @@
+ 
+ struct dma_fence *drm_crtc_create_fence(struct drm_crtc *crtc)
+ {
+-	struct dma_fence *fence;
++	const char *driver = crtc->dev->driver->name;
++	size_t len = strlen(driver) + 1;
++	struct drm_crtc_named_fence *fence;
+ 
+-	fence = kzalloc_obj(*fence);
++	fence = kzalloc(struct_size(fence, driver, len), GFP_KERNEL);
+ 	if (!fence)
+ 		return NULL;
+ 
+-	dma_fence_init(fence, &drm_crtc_fence_ops, &crtc->fence_lock,
++	memcpy(fence->driver, driver, len);
++	strscpy(fence->timeline, crtc->timeline_name);
++	dma_fence_init(&fence->base, &drm_crtc_fence_ops, &crtc->fence_lock,
+ 		       crtc->fence_context, ++crtc->fence_seqno);
+ 
+-	return fence;
++	return &fence->base;
+ }
+ 
+ /**

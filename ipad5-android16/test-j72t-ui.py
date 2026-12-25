@@ -88,7 +88,11 @@ fixture:
     contexts = root / "vendor/etc/selinux/vendor_service_contexts"
     contexts.parent.mkdir(parents=True, exist_ok=True)
     contexts.write_bytes((device / "android-hal/graphics/sepolicy/service_contexts").read_bytes())
+    file_contexts = contexts.with_name("vendor_file_contexts")
+    file_contexts.write_bytes((device / "android-stage/memory/sepolicy/file_contexts").read_bytes())
     manifests = root / "vendor/etc/vintf/manifest"
+    (manifests / "power-j72t.xml").write_bytes(
+        (device / "android-stage/power/power-j72t.xml").read_bytes())
     health = manifests / "android.hardware.health-service.j72s.xml"
     health.write_bytes((device / "android-hal/power" / health.name).read_bytes())
     external = device.parents[2] / "external"
@@ -121,6 +125,7 @@ fixture:
                     str(root / "vendor.img")], capture_output=True, check=True)
     assert check["verify_images"](root, inputs) == [f"Wrong SELinux label for /vendor{touch}"]
     contexts.write_bytes(b"")
+    file_contexts.write_text("/dev/block/zram0 u:object_r:ram_device:s0\n")
     props.write_text(props.read_text().replace("zygote64", "zygote32").replace(
         "default_composition_pixel_format=5", "default_composition_pixel_format=1"))
     (root / check["FIRMWARE"]).write_bytes(b"wrong firmware")
@@ -176,7 +181,8 @@ fixture:
     assert "Different from staged file: system/etc/init/hw/init.zygote64.rc" in errors
     assert any(e.startswith("Expected ro.vendor.product.cpu.abilist=") for e in errors)
     assert "Missing, duplicate or incorrect mapper/minigbm service context" in errors
-    assert len(errors) == 30 and all(any(key in e for e in errors) for key in
+    assert "Expected a single swap_block_device label for /dev/block/zram0" in errors
+    assert len(errors) == 31 and all(any(key in e for e in errors) for key in
                                     ("zygote", "gfx-s8003", "/lib/firmware", "j72t-fwstart",
                                      "j72t-audio-features.xml", "primary_audio_policy_configuration.xml",
                                      "com.android.hardware.audio.apex",
