@@ -282,6 +282,13 @@ on the fence so SurfaceFlinger can query them during completion.
 The VM kernel needs CONFIG_VIRTIO_MENU, CONFIG_VIRTIO_MMIO,
 CONFIG_DRM_VIRTIO_GPU and CONFIG_RTC_DRV_PL031 built in. Keep this separate
 from the tablet kernel. Use a QEMU installation with virtio-gpu-device support.
+For an unpacked Ubuntu x86-64 QEMU installation, put its `usr/bin` on
+`PATH` and its `usr/lib/x86_64-linux-gnu` on `LD_LIBRARY_PATH` for the
+launcher process. The launcher detects the display module alongside this
+binary in `usr/lib/x86_64-linux-gnu/qemu`. It respects an explicit
+`QEMU_MODULE_DIR` and checks the device before staging a boot. A stage-only
+run skips the QEMU check.
+
 The VM uses a 6 GiB ARM64 virt machine, a 1536 × 2048 portrait VirtIO
 display and a temporary backing directory. The guest needs room for both
 the initial archive and the unpacked images. For software Vulkan, build the

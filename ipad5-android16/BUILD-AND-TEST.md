@@ -155,10 +155,17 @@ private directory of a single VM run. Keep different boots separate.
 
     python3 -B "$tools/watch-preview.py" --replay logcat.preview*
 
-The watcher orders events by log sequence, removes duplicate events
-across samples and uses the system server PID named by Zygote when it
-reports an exit. The time offsets are measured from each sleep request,
-not from a confirmed hardware suspend. Missing events can reflect gaps
+The watcher orders events by log sequence and removes duplicates across
+samples. The home timeline measures offsets from the latest home request.
+`keyguard-setup=true` means SystemUI requested the lock screen during
+initialization. A keyguard sleep token can change the foreground process
+state while the screen remains on. A taskbar creation request alone cannot
+confirm the launcher drew a frame. Compare the launcher display event,
+screen captures and response to input.
+
+The separate system server timeline uses the PID named by Zygote when it
+reports an exit. Its time offsets are measured from each power manager
+sleep request. Hardware suspend requires separate evidence. Missing events can reflect gaps
 in the samples. Verify the launcher frame and responsiveness again after
 wake before treating sleep as working.
 

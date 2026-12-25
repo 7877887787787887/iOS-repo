@@ -27,6 +27,17 @@ AUDIO_ROUTE = re.compile(
 AUDIO_PORTS = re.compile(r"listAudioPorts.*(?:[Ff]ailed|error -\d+)")
 RECORD = re.compile(r"^(\d{8}) (\d+)\.(\d{3}) (\d+) \d+ [VDIWEF] (.*)$")
 SERVER_EXIT = re.compile(r"Zygote: Exit zygote because system server \(pid (\d+)\) has terminated")
+HOME_EVENTS = (
+    ("home-request", REQUESTED),
+    ("keyguard-setup", re.compile(r"KeyguardViewMediator: updateActivityLockScreenState\("
+                                  r"(true|false), (?:true|false), setupLocked - keyguard service enabled\)")),
+    ("keyguard-token", re.compile(r"WindowManager: Create SleepToken: tag=keyguard, displayId=0\b")),
+    ("top-state", re.compile(r"ActivityTaskManager: Top Process State changed to PROCESS_STATE_(TOP(?:_SLEEPING)?)\b")),
+    ("keyguard-transition", KEYGUARD),
+    ("taskbar-create", re.compile(r"TaskbarManager: recreateTaskbarForDisplay: creating taskbar displayId=0\b")),
+    ("launcher-delay", LAUNCH_DELAY),
+    ("launcher-displayed", DISPLAYED),
+)
 SERVER_EVENTS = (
     ("sleep-request", re.compile(r"PowerManagerService: Going to sleep")),
     ("wake-request", re.compile(r"PowerManagerService: Waking up")),
@@ -37,7 +48,7 @@ SERVER_EVENTS = (
 )
 
 
-def server_records(lines):
+def collect_events(lines, records, home):
     """Keep only event metadata. Samples can overlap or arrive out of order."""
     for line in lines:
         match = RECORD.match(line)
@@ -45,15 +56,21 @@ def server_records(lines):
             continue
         seq, seconds, millis, pid, message = match.groups()
         stamp = int(seconds) * 1000 + int(millis)
+        for event, pattern in HOME_EVENTS:
+            found = pattern.match(message)
+            if found:
+                detail = "=" + found[1] if found.groups() else ""
+                home.add((seq, stamp, pid, event + detail))
+                break
         # The exit message is emitted by Zygote, which has a different PID.
         exit_message = SERVER_EXIT.match(message)
         if exit_message:
-            yield seq, stamp, exit_message[1], "server-exit"
+            records.add((seq, stamp, exit_message[1], "server-exit"))
             continue
         for event, pattern in SERVER_EVENTS:
             found = pattern.match(message)
             if found and (event != "server-crash" or found[1] == pid):
-                yield seq, stamp, pid, event
+                records.add((seq, stamp, pid, event))
                 break
 
 
@@ -74,7 +91,23 @@ def server_timeline(records):
             sleeps.pop(pid, None)
 
 
-def report_server(records):
+def home_timeline(events):
+    # These messages span SystemUI, ActivityTaskManager and Launcher3.
+    # Time proximity alone cannot establish which window held focus.
+    start = None
+    for seq, stamp, pid, event in sorted(events):
+        if event == "home-request":
+            start = stamp
+        delta = f" +{stamp-start}ms since home request" if start is not None and stamp >= start else ""
+        yield f"{seq} pid={pid} {event}{delta}"
+
+
+def report_events(records, home):
+    print("Home and keyguard event sequence", flush=True)
+    for row in home_timeline(home):
+        print(row, flush=True)
+    if not any(event == "launcher-displayed" for _, _, _, event in home):
+        print("No QuickstepLauncher display recorded.", flush=True)
     print("System server event sequence", flush=True)
     for row in server_timeline(records):
         print(row, flush=True)
@@ -106,12 +139,13 @@ def milestones(lines, seen):
 def observe(valid, sample, delay):
     seen = set()
     records = set()
+    home = set()
     for n in range(1, 23):
         if not valid():
             break
         try:
             lines = list(sample(n))
-            records.update(server_records(lines))
+            collect_events(lines, records, home)
             events = milestones(lines, seen)
             print(time.strftime("%H:%M:%S"), "sample", n, flush=True)
             for tag, line in events.items():
@@ -121,7 +155,7 @@ def observe(valid, sample, delay):
         # A displayed window can still be followed by a native crash or sleep.
         if n < 22 and valid():
             delay(77)
-    report_server(records)
+    report_events(records, home)
     print("Observation ended", time.strftime("%H:%M:%S"), flush=True)
 
 
@@ -151,10 +185,11 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if args.replay:
         records = set()
+        home = set()
         for file in args.replay:
             with file.open(errors="replace") as stream:
-                records.update(server_records(stream))
-        report_server(records)
+                collect_events(stream, records, home)
+        report_events(records, home)
         raise SystemExit(0)
     from guest import valid
     if not valid():

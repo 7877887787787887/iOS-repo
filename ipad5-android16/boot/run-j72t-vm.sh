@@ -10,6 +10,19 @@ if [[ $# == 7 ]]; then
     services+=("$library")
 fi
 here=$(realpath "$(dirname "$0")")
+if [[ ${J72T_VM_STAGE_ONLY:-0} != 1 ]]; then
+    # A locally unpacked Ubuntu QEMU may find its shared libraries but
+    # miss the display module. Some versions exit 0 for unknown -device help.
+    qemu=$(realpath -e "$(command -v qemu-system-aarch64)")
+    modules=$(dirname "$qemu")/../lib/x86_64-linux-gnu/qemu
+    if [[ -z ${QEMU_MODULE_DIR:-} && -f $modules/hw-display-virtio-gpu.so ]]; then
+        export QEMU_MODULE_DIR="$(realpath -e "$modules")"
+    fi
+    if ! "$qemu" -device virtio-gpu-device,help | grep -Fx 'virtio-gpu-device options:' >/dev/null; then
+        echo 'Missing VirtIO GPU. Check QEMU_MODULE_DIR and the matching qemu-system-common package.' >&2
+        exit 1
+    fi
+fi
 kernel=$(realpath "$1")
 profile=${J72T_VM_PROFILE:-baseline}
 folder=j72t-android-paired
@@ -103,10 +116,10 @@ devices=(-cpu max -accel tcg,thread=multi,tb-size=512 -m 6144 -smp 4
     -device virtio-keyboard-device -device virtio-tablet-device)
 # Only the emulator's generated power key needs this property. Without it
 # the guest can enter suspend-to-idle with no source for a wake interrupt.
-qemu-system-aarch64 -machine "$machine,dumpdtb=guest.dtb" "${devices[@]}"
+"$qemu" -machine "$machine,dumpdtb=guest.dtb" "${devices[@]}"
 test "$(fdtget -t u guest.dtb /gpio-keys/poweroff linux,code)" = 116
 fdtput guest.dtb /gpio-keys/poweroff wakeup-source
 fdtget -p guest.dtb /gpio-keys/poweroff | grep -Fx wakeup-source
-exec qemu-system-aarch64 -machine "$machine" "${devices[@]}" -dtb guest.dtb -initrd android.cpio \
+exec "$qemu" -machine "$machine" "${devices[@]}" -dtb guest.dtb -initrd android.cpio \
     -append "$args" \
     -monitor unix:android.sock,server=on,wait=off -no-reboot -no-shutdown -daemonize -pidfile android.pid

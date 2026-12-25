@@ -35,8 +35,9 @@ class GuestTest(unittest.TestCase):
         exit_line = "00000027 20.100 300 300 E Zygote: Exit zygote because system server (pid 677) has terminated"
         first = [renderer, snapshot, sleep, renderer.replace(" 677 ", " 123 ")]
         second = [denied, fatal, exit_line, fatal.replace(" 677 800 ", " 999 800 "), snapshot]
-        records = set(watch["server_records"](second))
-        records.update(watch["server_records"](first))
+        records, home = set(), set()
+        watch["collect_events"](second, records, home)
+        watch["collect_events"](first, records, home)
         timeline = list(watch["server_timeline"](records))
         self.assertEqual([row.split()[3] for row in timeline], [
             "sleep-request", "snapshot-contention", "swiftshader", "execmem-denied", "server-crash", "server-exit"])
@@ -49,7 +50,9 @@ class GuestTest(unittest.TestCase):
         noise = "00000001 1.000 121 123 I ANGLE: Renderer (Vulkan (SwiftShader Device))"
         output = io.StringIO()
         with contextlib.redirect_stdout(output):
-            watch["report_server"](set(watch["server_records"]([noise])))
+            records, home = set(), set()
+            watch["collect_events"]([noise], records, home)
+            watch["report_events"](records, home)
         self.assertIn("Sleep regression untested", output.getvalue())
         self.assertNotIn("swiftshader", output.getvalue())
 
@@ -90,6 +93,41 @@ class GuestTest(unittest.TestCase):
             "00000015 16.000 650 715 I ActivityTaskManager: Displayed com.android.launcher3/.SettingsActivity",
         ], set())
         self.assertEqual(set(events), {"home-request", "keyguard", "launcher-delay"})
+
+    def test_keyguard_during_launch_is_separate_from_power_sleep(self):
+        start = ("00000010 12.990 650 715 I ActivityTaskManager: START u0 {cat=[android.intent.category.HOME] "
+                 "cmp=com.android.launcher3/.uioverrides.QuickstepLauncher}")
+        setup = ("00000011 13.335 901 902 D KeyguardViewMediator: updateActivityLockScreenState("
+                 "true, false, setupLocked - keyguard service enabled)")
+        token = "00000012 13.435 650 715 D WindowManager: Create SleepToken: tag=keyguard, displayId=0"
+        state = ("00000013 13.436 650 715 D ActivityTaskManager: Top Process State changed to "
+                 "PROCESS_STATE_TOP_SLEEPING")
+        taskbar = ("00000014 44.231 2029 2029 D TaskbarManager: recreateTaskbarForDisplay: "
+                   "creating taskbar displayId=0 isDefaultDisplay=true")
+        records, home = set(), set()
+        watch["collect_events"]([taskbar, state, token, token.replace("displayId=0", "displayId=01")],
+                                records, home)
+        watch["collect_events"]([start, setup, token], records, home)
+        self.assertFalse(records)
+        rows = list(watch["home_timeline"](home))
+        self.assertEqual([row.split()[2] for row in rows], [
+            "home-request", "keyguard-setup=true", "keyguard-token", "top-state=TOP_SLEEPING", "taskbar-create"])
+        self.assertIn("+446ms", rows[3])
+        self.assertIn("+31241ms", rows[4])
+
+    def test_keyguard_hidden_still_requires_launcher_display(self):
+        setup = ("00000011 13.335 901 902 D KeyguardViewMediator: updateActivityLockScreenState("
+                 "false, false, setupLocked - keyguard service enabled)")
+        displayed = "00000012 14.100 650 715 I ActivityTaskManager: Displayed com.android.launcher3/.QuickstepLauncher"
+        records, home = set(), set()
+        watch["collect_events"]([setup, displayed.replace("QuickstepLauncher", "SettingsActivity")], records, home)
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            watch["report_events"](records, home)
+        self.assertIn("keyguard-setup=false", output.getvalue())
+        self.assertIn("No QuickstepLauncher display recorded", output.getvalue())
+        watch["collect_events"]([displayed], records, home)
+        self.assertIn("launcher-displayed", list(watch["home_timeline"](home))[-1])
 
     def test_tables(self):
         old = targets("previews-off")
