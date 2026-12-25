@@ -2,6 +2,33 @@
 
 25 December 2026 · iPad6,12 · J72tAP · S8003 · hardware image snapshot 201ffe9
 
+## Native development kernel · 25 December
+
+Built `7.3.0-rc1-j72t-android-dev16k` from Orchard e136b3f with the
+Android patches and ten Netfilter files restored from v0.3.8. The J72t
+DTB matched the development reference byte for byte. The compiler warned
+about the simple-bus unit address and a missing prototype for
+`pvr_apple_g10p_ring_index`. PowerVR compiled into the kernel and has
+no hardware test result here.
+
+The build produced 108 modules. The host verified 41 selected vendor
+modules, two early NVMe modules and 3,638 symbol imports. The first-stage
+overlay check passed after adding the missing directory entries. The
+earlier 40-driver regression and rejection tests also passed. The timed
+copy retained the configuration, release and exported symbol versions.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| Image.gz | `38633b2a9e311d441ca856f54622e7081e6b03c746d5dce747e3c8cbd7af99c1` |
+| Timed Image.gz | `e21cf190272ce7b0cb9ad52da907882ad44f633aa7273a4429525151f28fe92c` |
+| s8003-j72t.dtb | `e7a0a0c4d77849ea73e15e35b755aec563d57eaa8ba56d6138c898f351189358` |
+
+These results cover a separate kernel package. The previous startup
+archive still uses its original kernel. A matching vendor image, first-stage
+ramdisk and on-device validation remain outstanding. The static NVMe host
+memory buffer reservation is zero. Verify the live loader allocation and
+Orchard return image before any trial. The timer cannot recover an early hang.
+
 **The iPad has not booted Android.** The local images are for private, offline development. They use software-only KeyMint and Gatekeeper, with no demonstrated hardware isolation, reliable fallback or verified boot. Preserve the existing iPadOS and Omarchy installations. Keep the archive private because it contains locally supplied firmware. Do not flash these files or use personal accounts with them.
 
 ## Current results

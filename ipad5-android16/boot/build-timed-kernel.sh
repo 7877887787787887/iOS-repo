@@ -7,11 +7,29 @@ old=$base/kernel-android-v2
 here=$(cd "$(dirname "$0")" && pwd)
 export PATH="$base/aosp/prebuilts/clang/host/linux-x86/clang-r547379/bin:/usr/bin:/usr/sbin:/bin"
 export ARCH=arm64 LLVM=1
+if [[ $# == 2 ]]; then
+candidate=$(realpath "$2")
+src=$candidate/src
+old=$candidate/build
+export LOCALVERSION=-j72t-android-dev16k
+test "$(cat "$candidate/REVISION")" = e136b3fde9b50e4cb8b4f097bf4ecd7edf89c6df
+test "$(cat "$old/include/config/kernel.release")" = "7.3.0-rc1$LOCALVERSION"
+python3 -B "$here/prepare-orchard-drivers.py" --check-config "$old/.config"
+(cd "$candidate"; sha256sum -c - <<'HASH'
+89cc837bfe61a690ea84920c9ca489a462dc28d97191d31212208f9365f2461d  src/kernel/reboot.c
+1e8f4b4cbad4610b71424bab4c47eac4edcd675f6efc13afd0e4d74474a6f96a  build/.config
+e7a0a0c4d77849ea73e15e35b755aec563d57eaa8ba56d6138c898f351189358  build/arch/arm64/boot/dts/apple/s8003-j72t.dtb
+HASH
+)
+elif [[ $# == 1 ]]; then
 (cd "$old"; sha256sum -c - <<'HASH'
 3aa14d6bc30f8627a5fc8f890da43190d78f88f41919adb7eaaff0abef01fd96  arch/arm64/boot/Image.gz
 fd71826ff8046ac14305d9d23ec6cf8eabd4e8394f672068dab34f21ea7b03d5  .config
 HASH
 )
+else
+    exit 2
+fi
 work=$(mktemp -d "$base/return-kernel-XXXXXXXX")
 echo "$work"
 cp -a --reflink=auto "$old" "$work/build"

@@ -37,6 +37,9 @@ def exercise(build, installed, output, vendor, early):
         raise AssertionError("Baseline drivers changed")
     overlay = output / "early"
     with tarfile.open(kernel / tools["OVERLAY"]) as tar:
+        expected_paths = {"./" + p.relative_to(overlay).as_posix() for p in overlay.rglob("*")}
+        if sorted(tar.getnames()) != sorted(expected_paths):
+            raise AssertionError("NVMe overlay must include each directory and file once")
         files = {m.name: tar.extractfile(m).read() for m in tar if m.isfile()}
     if files != {"./" + p.relative_to(overlay).as_posix(): p.read_bytes()
                  for p in overlay.rglob("*") if p.is_file()}:

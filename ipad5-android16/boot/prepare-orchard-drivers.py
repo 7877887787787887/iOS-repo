@@ -113,7 +113,29 @@ def patch_source(root):
             raise ValueError("Missing source marker in " + path)
 
 
-def prepare(archive, output):
+def restore_netfilter(root, reference):
+    """Restore lowercase match files duplicated from uppercase targets in e136b3f."""
+    verify(reference, "2f4c537bbe415c4c44eb6a660ced546bab66e87c6b07a72a282996c0fb1512a7")
+    paths = ["include/uapi/linux/netfilter_ipv6/ip6t_hl.h",
+             "include/uapi/linux/netfilter_ipv4/ipt_ecn.h",
+             "include/uapi/linux/netfilter_ipv4/ipt_ttl.h"]
+    paths += ["include/uapi/linux/netfilter/xt_" + n + ".h" for n in ("dscp", "tcpmss", "rateest")]
+    paths += ["net/netfilter/xt_" + n + ".c" for n in ("hl", "tcpmss", "rateest", "dscp")]
+    with tempfile.TemporaryDirectory(dir=root.parent) as tmp:
+        subprocess.run(["tar", "-xzf", reference, "-C", tmp, "--no-same-owner",
+                        *("./" + name for name in paths)], check=True)
+        for name in paths:
+            lower = root / name
+            prefix, suffix = lower.stem.split("_")
+            upper = lower.with_name(prefix + "_" + suffix.upper() + lower.suffix)
+            if (lower.samefile(upper) or lower.read_bytes() != upper.read_bytes()
+                    or lower.read_bytes() == (Path(tmp) / name).read_bytes()):
+                raise ValueError("Unexpected Netfilter source pair " + name)
+        for name in paths:
+            (root / name).write_bytes((Path(tmp) / name).read_bytes())
+
+
+def prepare(archive, output, reference):
     if output.exists() or output.is_symlink():
         raise ValueError("Choose a new output directory")
     verify(archive, ARCHIVE)
@@ -124,6 +146,7 @@ def prepare(archive, output):
         root.mkdir(parents=True)
         subprocess.run(["tar", "-xzf", archive, "-C", root, "--strip-components=1",
                         "--no-same-owner", "linux-" + REVISION], check=True)
+        restore_netfilter(root, reference)
         patch_source(root)
         (stage / "build").mkdir()
         (stage / "build/.config").write_text(seed)
@@ -136,12 +159,13 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check-config", type=Path)
     parser.add_argument("--archive", type=Path)
+    parser.add_argument("--netfilter-reference", type=Path)
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
-    if args.check_config and not (args.archive or args.output):
+    if args.check_config and not (args.archive or args.output or args.netfilter_reference):
         check_config(args.check_config.read_text())
         print("Required J72t options present")
-    elif args.archive and args.output and not args.check_config:
-        prepare(args.archive.absolute(), args.output.absolute())
+    elif args.archive and args.output and args.netfilter_reference and not args.check_config:
+        prepare(args.archive.absolute(), args.output.absolute(), args.netfilter_reference.absolute())
     else:
-        parser.error("Use --archive and --output together, or --check-config alone")
+        parser.error("Use --archive, --netfilter-reference and --output together, or --check-config alone")

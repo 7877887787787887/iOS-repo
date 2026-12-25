@@ -37,7 +37,8 @@ def archive(source, output, prefix):
                 continue
             if path.is_symlink() or not (path.is_file() or path.is_dir()):
                 raise ValueError("Unexpected module archive member " + str(relative))
-            if path.is_file():
+            # First-stage verification requires explicit parent directories in the overlay.
+            if path.is_file() or not prefix:
                 tar.add(path, arcname="./" + prefix + relative.as_posix(), recursive=False)
 
 

@@ -45,8 +45,14 @@ source takes about 259 MiB. Allow several GiB for extraction.
 revision=e136b3fde9b50e4cb8b4f097bf4ecd7edf89c6df
 work=$(mktemp -d)
 curl -fL "https://codeload.github.com/OrchardLinux/linux/tar.gz/$revision" -o "$work/source.tar.gz"
-python3 -B boot/prepare-orchard-drivers.py --archive "$work/source.tar.gz" --output "$work/candidate"
+python3 -B boot/prepare-orchard-drivers.py --archive "$work/source.tar.gz" \
+    --netfilter-reference "$J72T_WORK/orchard-v038-apple-16k.tar.gz" --output "$work/candidate"
 ```
+
+Use the original v0.3.8 archive linked in README.md as the Netfilter reference.
+The development archive duplicates ten uppercase target files into their
+lowercase match paths. Preparation verifies both archives and restores only
+these six headers and four C sources on a case-sensitive filesystem.
 
 This creates a patched source tree in `candidate/src`, an initial
 `candidate/build/.config` and a revision record. It checks the archive,
@@ -100,6 +106,12 @@ python3 -B build-tools/package-native-kernel.py --build "$out" \
 python3 -B build-tools/check-j72t-storage.py --validation "$J72T_VALIDATION_DIR" \
     --candidate "$J72T_KERNEL_CANDIDATE" --kernel-build "$out"
 ```
+
+For a separate trial kernel after packaging, run
+`bash boot/build-timed-kernel.sh "$J72T_WORK" "$work/candidate"`.
+This checks the tested configuration, reboot source and board DTB and
+builds in a private mount namespace. It leaves the base kernel untouched.
+The timer requires a functioning kernel and a preloaded return image.
 
 The new package path requires release `7.3.0-rc1-j72t-android-dev16k`.
 It creates `kernel/`, `early/`, `vendor-modules/` and `driver-check.json`.
