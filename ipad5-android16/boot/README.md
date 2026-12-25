@@ -267,6 +267,22 @@ The modified system is a development artifact without verified boot.
 
 ### Disposable guest settings
 
+The optional `J72T_VM_PROFILE=previews-off` experiment uses the retained
+precompiled VM system, the original SwiftShader vendor image, and the
+matching SurfaceFlinger. Run from the AOSP root with the same six arguments
+as the baseline. Omit the optional PSI library since it is already embedded.
+Set `J72T_VM_STAGE_ONLY=1` to verify both final image hashes and stop before
+packaging or starting QEMU. The generated VM init checks the new manifest
+before setting up read-only loop devices.
+
+The experiment installs three static resource overlays in a separate
+VM vendor copy. It requests that Android skip task and activity preview
+snapshots, gives the lock screen 180 seconds and sets a 240-second
+default idle timeout. This tests a suspected SwiftShader crash during
+screen-off rendering. It preserves SELinux enforcement. Verify overlay
+activation, screen contents and suspend and resume in the running guest.
+The overlay builder rejects the tablet vendor image.
+
 For the VM only, the vendor builder uses the platform security patch date
 from the matching AOSP test build for both software KeyMint properties.
 It rejects mismatched builds and existing patch metadata. This date does

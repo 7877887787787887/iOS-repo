@@ -11,6 +11,17 @@ if [[ $# == 7 ]]; then
 fi
 here=$(realpath "$(dirname "$0")")
 kernel=$(realpath "$1")
+profile=${J72T_VM_PROFILE:-baseline}
+case "$profile" in
+    baseline) ;;
+    previews-off)
+        [[ $# == 6 ]] || { echo 'Use the precompiled system with its own PSI library' >&2; exit 2; }
+        [[ -f ${OUT_DIR:-out-j72t}/target/product/j72t-port/system/framework/framework-res.apk ]] ||
+            { echo 'Run previews-off in the J72t AOSP root' >&2; exit 2; }
+        aosp=$PWD
+        ;;
+    *) echo "Unrecognized VM profile: $profile" >&2; exit 2 ;;
+esac
 product=$(realpath "$(dirname "$0")/../j72t-ui-product")
 initrd=$(realpath "$2")
 system=$(realpath "$3")
@@ -26,13 +37,26 @@ cmp fstab.j72t "$product/fstab.j72t"
 mkdir -p backing/j72t-android-paired
 cp --reflink=auto "$system" backing/j72t-android-paired/system.img
 cp --reflink=auto "$vendor" backing/j72t-android-paired/vendor.img
-# Pin both external files independently. This fixture uses the seeder-adjusted test system.
-(cd backing/j72t-android-paired; sha256sum -c - <<'HASH'
-7f9a55db5cbb79161a214e838f017563b03ceeba8fe8aeecf6ebafe5b67cce4f  system.img
-d91efc793f3c301b54b7153c2cb744092a8783fe48d1076f1c43211ebfcdfae9  vendor.img
-HASH
-)
-bash "$here/stage-vm-surfaceflinger.sh" "$engine" "${services[@]}"
+pair=$PWD/backing/j72t-android-paired
+echo "d91efc793f3c301b54b7153c2cb744092a8783fe48d1076f1c43211ebfcdfae9  $pair/vendor.img" | sha256sum -c -
+if [[ $profile == previews-off ]]; then
+    # This version already includes the VM SurfaceFlinger and precompiled apps.
+    echo "1708fe15a5b45795ecb2ada3fcacf809a7668b86e93d27bf054e40630d431c08  $pair/system.img" | sha256sum -c -
+    echo "9d703d3846e8ec4f541b119265ae4f1c42fa6c814ddea78bb2381e0286079765  $engine" | sha256sum -c -
+    debugfs -R 'cat /system/bin/surfaceflinger' "$pair/system.img" | cmp - "$engine"
+    overlay_dir=$(realpath ..)/vm-overlays
+    (cd "$aosp"; bash "$here/build-vm-overlays.sh" "$pair/vendor.img" "$overlay_dir")
+    mv "$overlay_dir/vendor.img" "$pair/vendor.img"
+    [[ ! -L SwiftShader.ini ]]
+    printf '[Processor]\nThreadCount=1\n' > SwiftShader.ini
+else
+    bash "$here/stage-vm-surfaceflinger.sh" "$engine" "${services[@]}"
+fi
+[[ ! -L images.sha256 && ! -d images.sha256 ]]
+manifest=$(mktemp ./vm-images-XXXXXXXX)
+(cd "$pair"; sha256sum system.img vendor.img) > "$manifest"
+chmod 0400 "$manifest"
+mv -T "$manifest" images.sha256
 cat >vm-init <<'END'
 #!/bin/sh
 set -eu
@@ -45,10 +69,16 @@ exec >/dev/kmsg 2>&1
 "$bb" mount -o bind /backing /backing
 END
 # The open diagnostic log descriptor holds /dev. Detach that mount lazily.
-sed -n '/^cd \/backing$/,$p' j72t-preinit | sed -e '/sha256sum -c \/images.sha256/d' -e 's|umount /dev|umount -l /dev|' >> vm-init
+sed -n '/^cd \/backing$/,$p' j72t-preinit | sed 's|umount /dev|umount -l /dev|' >> vm-init
+grep -Fx '"$bb" sha256sum -c /images.sha256' vm-init
 grep -qx 'cd j72t-android-paired' vm-init
 grep -qx 'exec /init' vm-init
 chmod 755 vm-init
+if [[ ${J72T_VM_STAGE_ONLY:-0} == 1 ]]; then
+    (cd "$pair"; sha256sum -c ../../images.sha256)
+    echo "Verified VM staging directory at $PWD"
+    exit 0
+fi
 find . -print0 | cpio --null -o -H newc --owner=0:0 >../android.cpio
 cd ..
 machine=virt,gic-version=3
