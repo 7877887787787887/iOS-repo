@@ -83,6 +83,16 @@ def increased(samples):
             and max(start, android_start) <= min(end, android_end))
 
 
+def check_board(read):
+    if read("getprop", "ro.product.vendor.device") != "j72t-port":
+        raise ValueError("Expected the J72t Android product")
+    raw = read("cat", "/sys/firmware/devicetree/base/compatible")
+    if "Permission denied" in raw:
+        raise ValueError("Device tree access denied. Check the J72t userdebug board policy")
+    if raw.split("\0")[:2] != ["apple,j72t", "apple,s8003"]:
+        raise ValueError("Cannot verify J72t/S8003 from the device tree")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--serial", required=True, help="Authorized Android ADB serial")
@@ -100,11 +110,7 @@ def main():
     for i in range(args.samples):
         if i:
             time.sleep(args.interval)
-        if read("getprop", "ro.product.vendor.device") != "j72t-port":
-            raise ValueError("Expected the J72t Android product")
-        board = read("cat", "/sys/firmware/devicetree/base/compatible").split("\0")
-        if board[:2] != ["apple,j72t", "apple,s8003"]:
-            raise ValueError("Cannot verify J72t/S8003 from the device tree")
+        check_board(read)
         row = compare(supply_report(read, "battery"), supply_report(read, "lightning"),
                       read("dumpsys", "battery"))
         rows.append(row)

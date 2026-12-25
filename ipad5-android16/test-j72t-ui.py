@@ -91,6 +91,8 @@ fixture:
     file_contexts = contexts.with_name("vendor_file_contexts")
     file_contexts.write_bytes((device / "android-stage/memory/sepolicy/file_contexts").read_bytes())
     manifests = root / "vendor/etc/vintf/manifest"
+    light = manifests / "android.hardware.light-service.j72s.xml"
+    light.write_bytes((device / "android-hal/lights" / light.name).read_bytes())
     (manifests / "power-j72t.xml").write_bytes(
         (device / "android-stage/power/power-j72t.xml").read_bytes())
     health = manifests / "android.hardware.health-service.j72s.xml"
@@ -103,8 +105,16 @@ fixture:
 
     def ext4(part):
         tree = root / ("root" if part == "system" else "vendor")
+        # Each HAL label needs its own inode. Count each backing file once
+        # and leave space for ext4 metadata, the journal and test mutations.
+        inodes = {}
+        for file in tree.rglob("*"):
+            if not file.is_symlink() and file.is_file():
+                info = file.stat()
+                inodes[(info.st_dev, info.st_ino)] = info.st_size
+        size_mib = (sum(inodes.values()) + (1 << 20) - 1) // (1 << 20) + 32
         subprocess.run(["mke2fs", "-q", "-t", "ext4", "-d", tree, str(root / (part + ".img")),
-                        "104M" if part == "vendor" else "48M"], check=True)
+                        f"{size_mib}M"], check=True)
         if part == "vendor":
             names = [p.removeprefix("vendor") for p in inputs if p.startswith("vendor/firmware/")]
             commands = "".join(f"ea_set {p} security.selinux {check['FW_LABEL']}\n"

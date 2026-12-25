@@ -1,0 +1,5 @@
+# The read-only charging check verifies the board and SoC before sampling.
+type vendor_sysfs_j72t_compatible, fs_type, sysfs_type;
+userdebug_or_eng(`
+    allow shell vendor_sysfs_j72t_compatible:file { getattr open read };
+')

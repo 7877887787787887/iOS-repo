@@ -30,6 +30,34 @@ status: 2"""
 
 
 class Power(unittest.TestCase):
+    def test_board_policy_is_scoped_to_read_only_identity(self):
+        policy = Path(__file__).parent / "j72t-ui-product/android-hal/power/sepolicy"
+        label = "vendor_sysfs_j72t_compatible"
+        self.assertEqual((policy / "genfs_contexts").read_text().split(), [
+            "genfscon", "sysfs", "/firmware/devicetree/base/compatible",
+            f"u:object_r:{label}:s0"])
+        rules = (policy / "board_identity.te").read_text()
+        self.assertIn(f"userdebug_or_eng(`\n    allow shell {label}:file {{ getattr open read }};\n')",
+                      rules)
+
+    def test_board_identity_is_required_even_with_matching_product(self):
+        def verify(identity, product="j72t-port"):
+            def read(command, arg):
+                return {("getprop", "ro.product.vendor.device"): product,
+                        ("cat", "/sys/firmware/devicetree/base/compatible"): identity}[command, arg]
+            script["check_board"](read)
+
+        board = "apple,j72t\0apple,s8003\0"
+        verify(board)
+        with self.assertRaisesRegex(ValueError, "Expected the J72t"):
+            verify(board, product="other")
+        with self.assertRaisesRegex(ValueError, "access denied"):
+            verify("cat: compatible: Permission denied")
+        for other in ("", "linux,dummy-virt\0", "apple,j72s\0apple,s8000\0",
+                      "apple,j72t\0apple,s8000\0", "apple,j72t\0"):
+            with self.subTest(identity=other), self.assertRaisesRegex(ValueError, "Cannot verify"):
+                verify(other)
+
     def test_scalar_reports(self):
         def read(command, *paths):
             self.assertEqual(command, "cat")

@@ -40,6 +40,19 @@ e=$product/system/system_ext/etc/selinux
 r=$product/system/product/etc/selinux
 test "$(cat "$v/plat_sepolicy_vers.txt")" = 202504
 test "$(cat "$v/genfs_labels_version.txt")" = 202504
+# Match the userdebug board identification rule in older retained outputs.
+# The emulated profile has a QEMU device tree and cannot pass this board check.
+if [[ ${J72T_VM_SWIFTSHADER:-0} == 0 ]] &&
+        ! grep -Fq '(type vendor_sysfs_j72t_compatible)' "$v/vendor_sepolicy.cil"; then
+    cat >> "$v/vendor_sepolicy.cil" <<'CIL'
+(type vendor_sysfs_j72t_compatible)
+(roletype object_r vendor_sysfs_j72t_compatible)
+(typeattributeset fs_type (vendor_sysfs_j72t_compatible))
+(typeattributeset sysfs_type (vendor_sysfs_j72t_compatible))
+(genfscon sysfs "/firmware/devicetree/base/compatible" (u object_r vendor_sysfs_j72t_compatible ((s0) (s0))))
+(allow shell_202504 vendor_sysfs_j72t_compatible (file (getattr open read)))
+CIL
+fi
 echo '(typeattributeset hal_gatekeeper_client (keystore_202504))' >> "$v/vendor_sepolicy.cil"
 # Apply the product's DRM composer policy to older staged vendor builds.
 cat >> "$v/vendor_sepolicy.cil" <<'CIL'
@@ -60,6 +73,12 @@ secilc -m -M true -G -c 30 -o "$v/precompiled_sepolicy" -f /dev/null \
     "$e/system_ext_sepolicy.cil" "$e/mapping/202504.cil" \
     "$r/product_sepolicy.cil" "$r/mapping/202504.cil" \
     "$v/plat_pub_versioned.cil" "$v/vendor_sepolicy.cil"
+if [[ ${J72T_VM_SWIFTSHADER:-0} == 0 ]]; then
+    sepolicy-analyze "$v/precompiled_sepolicy" neverallow -n \
+        'neverallow shell vendor_sysfs_j72t_compatible:file { write append create unlink setattr };'
+    sepolicy-analyze "$v/precompiled_sepolicy" neverallow -n \
+        'neverallow shell sysfs:file { open read };'
+fi
 cp "$info/file_list.txt" "$stage/files"
 memory=$here/j72t-ui-product/android-stage/memory/fstab.j72s.zram
 install -m 0644 "$memory" "$stage/vendor/etc/fstab.j72s.zram"
@@ -76,6 +95,9 @@ defaults=$here/j72t-ui-product/android-stage/power
 host_init_verifier "$defaults/power-j72t.rc"
 OUT_DIR=$out bash "$here/build-j72t-power.sh" "$stage/$service"
 install -m 0755 "$stage/$service" "$stage/vendor/bin/hw/$service"
+light=bin/hw/android.hardware.light-service.j72s
+OUT_DIR=$out bash "$here/build-j72t-power.sh" --lights "$stage/lights"
+install -m 0755 "$stage/lights" "$stage/vendor/$light"
 install -m 0644 "$power/$aidl/android_vendor_arm64_armv8-a_shared/$aidl.so" "$stage/vendor/lib64/$aidl.so"
 install -m 0644 "$defaults/power-j72t.rc" "$stage/vendor/etc/init/power-j72t.rc"
 fragment=$stage/vendor/etc/vintf/manifest/power-j72t.xml
@@ -149,8 +171,15 @@ for name in com.android.hardware.gatekeeper.nonsecure com.android.hardware.keymi
     printf '%s\n' "apex/$name.apex" >> "$stage/files"
 done
 image=$stage/result/vendor.img
+# Pin ext4 creation, file metadata and debugfs label updates to the same
+# vendor build. Otherwise the launcher digest changes on each repack.
+epoch=$(sed -n 's/^ro\.vendor\.build\.date\.utc=//p' "$product/vendor/build.prop")
+[[ $epoch =~ ^[1-9][0-9]{8,9}$ ]] || { echo "Invalid vendor build timestamp" >&2; exit 1; }
+export E2FSPROGS_FAKE_TIME=$epoch
+sed '/^timestamp=/d' "$info/vendor_image_info.txt" > "$stage/image_info.txt"
+printf '\ntimestamp=%s\n' "$epoch" >> "$stage/image_info.txt"
 build_image --input-directory-filter-file "$stage/files" "$stage/vendor" \
-    "$info/vendor_image_info.txt" "$image" "$product/system"
+    "$stage/image_info.txt" "$image" "$product/system"
 debugfs -R 'cat /etc/fstab.j72s.zram' "$image" | cmp - "$memory"
 debugfs -R 'cat /etc/selinux/vendor_file_contexts' "$image" |
     awk '$1 == "/dev/block/zram0" { count++; if (NF != 2 || $2 != "u:object_r:swap_block_device:s0") bad=1 }
@@ -158,9 +187,11 @@ debugfs -R 'cat /etc/selinux/vendor_file_contexts' "$image" |
 for rel in etc/init/init.j72t.fs.rc etc/fstab.j72t; do
     debugfs -R "cat /$rel" "$image" | cmp - "$stage/vendor/$rel"
 done
-for rel in "${power_files[@]}"; do
+for rel in "${power_files[@]}" "$light"; do
     debugfs -R "cat /$rel" "$image" | cmp - "$stage/vendor/$rel"
 done
+printf 'u:object_r:hal_light_j72s_exec:s0\0' > "$stage/light.label"
+debugfs -R "ea_get -f /dev/stdout /$light security.selinux" "$image" | cmp - "$stage/light.label"
 # The retained product's compiled contexts predate the J72t service.
 printf 'u:object_r:hal_power_default_exec:s0\0' > "$stage/power.label"
 debugfs -w -R "ea_set -f $stage/power.label /bin/hw/$service security.selinux" "$image"

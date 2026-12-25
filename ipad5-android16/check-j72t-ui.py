@@ -24,6 +24,7 @@ ROOT_LINKS = {"/init": "/system/bin/init", "/product": "/system/product",
               "/system_ext": "/system/system_ext"}
 TOUCH_IDC = "/usr/idc/iPad6_11_Touchscreen.idc"
 HAL_LABELS = {
+    "/bin/hw/android.hardware.light-service.j72s": "hal_light_j72s_exec",
     "/bin/hw/android.hardware.power-service.j72t": "hal_power_default_exec",
     "/bin/hw/android.hardware.health-service.j72s": "hal_health_default_exec",
     "/lib64/hw/vulkan.j72s.so": "same_process_hal_file",
@@ -35,6 +36,7 @@ HAL_LABELS = {
 }
 SYSTEM_PROPERTIES = {"debug.renderengine.backend": "skiavkthreaded"}
 HAL_MANIFESTS = {
+    "android.hardware.light-service.j72s.xml": ("aidl", "android.hardware.light", "2", "ILights", "default"),
     "power-j72t.xml": ("aidl", "android.hardware.power", "6", "IPower", "default"),
     "android.hardware.health-service.j72s.xml": ("aidl", "android.hardware.health", "4", "IHealth", "default"),
     "allocator.xml": ("aidl", "android.hardware.graphics.allocator", "2", "IAllocator", "default"),
@@ -42,6 +44,7 @@ HAL_MANIFESTS = {
     "mapper.minigbm.xml": ("native", "mapper", "5.0", "", "minigbm"),
 }
 ARM64 = (
+    "vendor/lib64/android.hardware.light-V2-ndk.so",
     "vendor/lib64/android.hardware.power-V6-ndk.so",
     "system/bin/audioserver",
     "system/bin/init", "system/bin/vold", "system/bin/vdc", "system/bin/apexd", "system/bin/keystore2",
@@ -164,6 +167,8 @@ def staged_inputs(device):
     external = device.parents[2] / "external"
     supplicant = external / "wpa_supplicant_8/wpa_supplicant"
     inputs.update({
+        "vendor/etc/init/android.hardware.light-service.j72s.rc":
+            (device / "android-hal/lights/android.hardware.light-service.j72s.rc").read_bytes(),
         "vendor/etc/init/power-j72t.rc":
             (device / "android-stage/power/power-j72t.rc").read_bytes(),
         "vendor" + TOUCH_IDC:

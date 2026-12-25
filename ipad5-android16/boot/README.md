@@ -186,8 +186,24 @@ J72t service. It excludes all example objects. A full product build uses
 the board's Android.bp. Both profiles now supply IPower/default to Android
 16 HintManagerService. The service advertises no optional boosts, modes
 or headroom measurements. Clock and charging policies stay in the kernel.
-The zram
-fstab uses LF endings and skips the removed max_comp_streams sysfs setting.
+For an isolated test of the service, run
+`bash "$project/build-j72t-power.sh" --test /path/to/new-probe` in the AOSP
+root. Run the resulting ARM64 test inside a disposable guest with the matching
+Android runtime, vendor power AIDL and common AIDL libraries. It checks the
+local Binder interface and a SupportInfo parcel round trip. It cannot verify
+registration in the system service manager or control charging.
+
+Use `bash "$project/build-j72t-power.sh" --lights --test /path/to/new-probe`
+to exercise the lights interface in a QEMU guest with the light V2 AIDL library.
+The test refuses physical hardware. Missing backlight support and invalid IDs
+must return the exception handled by Android's LightsService. Physical panel
+brightness still requires a tablet test.
+
+The vendor image builder uses the retained vendor build date for ext4
+timestamps, including the label updates. Repack the same inputs twice and
+compare the image hashes before changing the pinned VM image.
+
+The zram fstab uses LF endings and skips the removed max_comp_streams sysfs setting.
 Label only /dev/block/zram0 as swap_block_device for Android's mkswap.
 Check the guest's /proc/swaps before assuming compressed RAM is active.
 The VM sets `ro.hw_timeout_multiplier=4` for slow ARM64 emulation. Android
