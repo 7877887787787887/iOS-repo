@@ -165,8 +165,10 @@ fi
 if [[ $product != j72t_vendor ]]; then
     apply_patch "$minigbm" minigbm-adbe-layers.patch
 fi
+apply_patch "$minigbm" minigbm-adbe-master.patch
 apply_patch "$composer" drm-hwc-adbe-client-backend.patch
 apply_patch "$composer" drm-hwc-adbe-client-target.patch
+apply_patch "$composer" drm-hwc-headless-edid.patch
 python3 -B "$device/scripts/prepare-j72t-routes.py" "$device" "$interfaces"
 bash "$device/scripts/stage-j72s-audio.sh" "$interfaces"
 bash "$device/scripts/stage-j72s-bluetooth.sh" "$interfaces"

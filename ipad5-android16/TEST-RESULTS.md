@@ -2,6 +2,72 @@
 
 ## Native Android startup on emulated NVMe
 
+### J72t tablet home and display checks
+
+The [tablet layout](j72t-ui-product/tablet-home/README.md) uses Android 16
+API 36, AOSP android-16.0.0_r1. The retained platform reports a 2025-06-05
+security patch. This is a development image for disconnected tests.
+
+The four-core Orchard VM uses synthetic PSCI, 2 GiB of guest RAM and
+ARM64 TCG. A one-core run had reported boot completion by 335 seconds.
+A four-core trial observed the corresponding init action after 196.8
+seconds but entered suspend. A trial with precompiled Launcher3,
+SystemUI and Settings observed it at 197.1 seconds. The first full
+Settings list appeared by 32.1 seconds and a second list by 8.1 seconds.
+That experiment later lost System Server, so the extra 115 MiB of
+precompiled app code is omitted from the tablet images. Neither test
+demonstrates a one-minute boot or phone-class launch times.
+
+An intermediate trial at the hardware density of 320 dpi selected a
+phone layout on the half-resolution virtual panel. It reached the
+launcher but restarted Zygote during the Settings test. The kernel
+logged denied execmem requests by the System Server render thread.
+The crash had the same two SwiftShader frames seen in the precompiled
+trial. The VM tablet profile disables recent-task snapshots to avoid
+that rendering path. The security policy is unchanged by this setting.
+
+At 160 dpi the virtual panel selected the 6 × 5 tablet layout. Android
+reported boot completion after 173.3 seconds. The dock, clock and date,
+app drawer and Settings appeared in captured frames. The list was
+visible by 26.1 seconds after Meta+I. The screen was off during the
+repeat measurement. The allocator, composer, SurfaceFlinger and Zygote
+started once each without an observed exit in the ten-minute trial.
+The virtual data volume showed a storage warning. The tablet renderer
+chose a legacy extra-large search widget and only five dock slots were
+visible. The subsequent image supplies an sw600dp search layout and
+places Settings beside Calendar.
+
+The final tablet image below reached init's boot-complete action by
+184.5 seconds. A complete launcher frame was captured 327 seconds
+after starting QEMU, following wake input and dismissal of the storage
+screen. The clock advanced, the tablet search pill replaced the old
+extra-large widget and all five favorites were visible. Ctrl+A opened
+the nine-entry app drawer. Settings showed a readable list by 26.053
+seconds on the first launch and by 8.067 seconds after returning home
+and reopening it. A later frame showed the home screen again. These
+times bound when content was visible in the sampled VM frames.
+The final 600-second harness passed. Each of the four monitored
+services started once with zero observed exits. The captured kernel
+log showed no execmem denial or system suspend in that window.
+
+The native allocator and display tests passed five mocked DRM ownership
+cases and three headless display dimension cases. A minimal repack of
+the retained vendor tree lacked the widget feature and power service.
+The rebuilt host-only reference pair passed the UI file, firmware, GPU
+input, module, policy and 16 KiB alignment checks. It uses the PowerVR
+HAL and software test credentials. These checks do not establish native
+startup, physical graphics acceleration or hardware input.
+
+| Private test artifact | SHA-256 |
+| --- | --- |
+| Tablet system for host checks | `05e027f497de46c5026981fc812a34e1b9450ed864da3a067bdccfdccf30cbf2` |
+| Reference PowerVR vendor | `0768fd8af3745f3cc61ccafb6ee3db2aa2f4d38028a5164d03aa22f202b78638` |
+| Tablet system for QEMU | `1918dd36aaefca22bd4c1305b5fdb45a2749aec02d1b1c1a321be7d73213af94` |
+| 160 dpi VirtIO vendor | `d45990f2208d12a1163da4760fbaa877887e41a77ec541a61419d7ac0766e02a` |
+
+Do not mix the two pairs. Keep all images, test credentials, firmware
+and captures out of version control. Neither pair is a flashable release.
+
 ### Visible Orchard VM home screen and Settings
 
 An ARM64 QEMU trial used the Orchard timer kernel, 2 GiB RAM, one

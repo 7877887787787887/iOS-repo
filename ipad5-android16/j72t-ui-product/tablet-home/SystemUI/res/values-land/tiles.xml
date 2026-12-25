@@ -1,0 +1,5 @@
+<resources>
+    <!-- Give narrow landscape displays room for two lines of text.
+         SystemUI's sw600dp and sw720dp overrides still handle tablets. -->
+    <integer name="quick_settings_num_columns">2</integer>
+</resources>

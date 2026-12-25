@@ -13,6 +13,21 @@ PRODUCT_CHARACTERISTICS := tablet
 PRODUCT_AAPT_PREF_CONFIG := xhdpi
 PRODUCT_BUILD_SYSTEM_IMAGE := true
 
+# Product resource overlays shared with j72t_desktop. No additional service.
+PRODUCT_PACKAGES += \
+    J72tTabHomeFramework \
+    J72tTabHomeSystemUI \
+    J72tTabHomeLauncher \
+    J72tTabHomeWeb \
+    J72tTabHomeGallery \
+    J72tTabHomeCamera \
+    J72tTabHomeContacts \
+    J72tTabHomeFiles \
+    J72tTabHomeSettings \
+    J72tTabHomeClock \
+    J72tTabHomeCalendar \
+    J72tTabHomeSearch
+
 # The J72t vendor supplies PowerVR Vulkan. Use the system ANGLE libraries
 # installed by base_system.mk for clients that start through EGL/OpenGL ES.
 PRODUCT_VENDOR_PROPERTIES += ro.hardware.egl=angle

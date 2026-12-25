@@ -1,0 +1,6 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="dev.orchard.tablethome.search" android:versionCode="1">
+    <uses-sdk android:minSdkVersion="35" android:targetSdkVersion="36" />
+    <overlay android:targetPackage="com.android.quicksearchbox" android:isStatic="true" android:priority="80" />
+    <application android:hasCode="false" />
+</manifest>

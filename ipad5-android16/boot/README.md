@@ -123,6 +123,44 @@ diagnostic and do not determine the boot check.
 
 ### Orchard kernel with a virtual screen
 
+For the Galaxy Tab style desktop use `--virtio-tablet`. The
+[tablet home guide](../j72t-ui-product/tablet-home/README.md) covers the
+matching system and vendor copies. The 1024 × 768 virtual panel uses
+160 dpi to match the J72t's 2048 × 1536 panel at 320 dpi. Passing the
+hardware density to this smaller virtual screen selects the phone layout.
+
+The four-core profiles exercise the virtual board's PSCI implementation.
+They use multi-threaded TCG with SVE off, a 512 MiB translation cache,
+2 GiB of guest RAM and a ten-minute observation period. Keep at least
+4 GiB of shared memory free before starting. The VM holds a temporary
+kernel wake lock because this virtual board cannot wake from system
+suspend. Android can still turn its screen off. The harness checks for
+four online CPUs, unexpected suspend and service restarts. This does
+not change the physical board's CPU or power configuration.
+
+* `--virtio-smp` uses the original paired system with the static vendor.
+* `--virtio-aot` selects the experimental system from
+  `python3 build-fast-ui.py PAIRED_SYSTEM NEW_PRIVATE_DIRECTORY` run from
+  the AOSP root using the full path to the script. It precompiles
+  Launcher3QuickStep, Settings and SystemUI. This trial restarted
+  Android during a Settings test and remains experimental.
+* `--virtio-tablet` uses the separate paired tablet images. Its framework
+  overlay disables task previews only in this VM. The native build
+  retains its normal snapshot and GPU configuration.
+
+To time startup, run `python3 /path/to/boot/observe-vm-boot.py QEMU_PID`
+in the same Linux environment as soon as the J72t NVMe VM starts.
+The observer only prints milestones. It reads the local virtual board's
+boot log and reports seconds from the start of QEMU. Attaching after
+an event gives an upper bound for that event.
+
+From the private QEMU run directory, with the launcher visible, run
+`python3 /path/to/boot/benchmark-settings.py NEW_PRIVATE_DIRECTORY`.
+It sends Meta+I through the QEMU monitor and captures successive frames.
+Use the first frame showing a readable Settings list as an upper bound.
+Do not count the splash as an open app or count a blank display as a
+successful launch. Keep captures and logs private.
+
 For the first visible home screen test, use `--virtio-static` in place of
 `--extended --virtio` below. This 780-second guest uses the vendor built
 with J72T_VM_SKIP_ANIMATION=1 alongside J72T_VM_SWIFTSHADER=1. It checks

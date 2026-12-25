@@ -52,7 +52,9 @@ code = replace_once(code, '  client_layer.SetLayerProperties(properties.value())
   client_layer.SetLayerProperties(properties.value());''')
 sources = [(manager, backend), (client, '#include <drm/drm_fourcc.h>\n' + code)]
 display = root / "hwc2_device/HwcDisplay.cpp"
-power = replace_once(display.read_text(), '  const auto bounds = GetEdid()->GetBoundsMm();', '''
+power = display.read_text()
+if "HWC3 may enumerate the fallback display before a pipeline is bound." not in power:
+    power = replace_once(power, '  const auto bounds = GetEdid()->GetBoundsMm();', '''
   // HWC3 may enumerate the fallback display before a pipeline is bound.
   if (IsInHeadlessMode()) {
     return {-1, -1};

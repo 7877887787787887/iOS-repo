@@ -1,0 +1,6 @@
+<resources>
+    <color name="tablet_label">#19314A</color>
+    <color name="tablet_surface">#F2EFF7FF</color>
+    <color name="tablet_outline">#7FF0FFFF</color>
+    <color name="tablet_accent">#006979</color>
+</resources>

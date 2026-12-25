@@ -16,6 +16,14 @@ release=$(cat "$candidate/kernel/kernel-release.txt")
 test "$release" = 7.3.0-rc1-j72t-android-dev16k
 mkdir "$dest"
 cp -a "$p/vendor" "$dest/vendor"
+if [[ ${J72T_REBUILD_DISPLAY:-0} == 1 ]]; then
+    grep -qx 'ro.hardware.vulkan=j72s' "$dest/vendor/build.prop"
+    OUT_DIR=out-j72t python3 -B "$here/build-native-display.py" "$dest/display"
+    composer=bin/hw/android.hardware.composer.hwc3-service.drm
+    allocator=lib64/libminigbm_gralloc.so
+    install -m 0755 "$dest/display/$composer" "$dest/vendor/$composer"
+    install -m 0644 "$dest/display/$allocator" "$dest/vendor/$allocator"
+fi
 mods=$dest/vendor/lib/modules
 test -d "$mods" && test ! -L "$mods" || exit 1
 mv "$mods" "$dest/previous-modules"
@@ -37,6 +45,15 @@ find "$mods" -type f -printf 'lib/modules/%f\n' | sort >> "$dest/files"
 PATH="$host:$PATH" "$host/build_image" --input-directory-filter-file "$dest/files" \
     "$dest/vendor" "$info/vendor_image_info.txt" "$dest/vendor.img" "$p/system"
 e2fsck -fn "$dest/vendor.img"
+if [[ ${J72T_REBUILD_DISPLAY:-0} == 1 ]]; then
+    for rel in "$composer" "$allocator" lib64/hw/vulkan.j72s.so; do
+        debugfs -R "cat /$rel" "$dest/vendor.img" | cmp - "$dest/vendor/$rel"
+    done
+    readelf --dyn-syms --wide "$dest/vendor/$allocator" > "$dest/display/gbm.symbols"
+    for name in drmIsMaster drmDropMaster; do
+        grep -Eq "UND +$name$" "$dest/display/gbm.symbols"
+    done
+fi
 bash "$here/verify-vendor-drivers.sh" "$dest/vendor.img"
 (cd "$dest" && sha256sum vendor.img | tee SHA256SUMS)
 kernel=$candidate/kernel

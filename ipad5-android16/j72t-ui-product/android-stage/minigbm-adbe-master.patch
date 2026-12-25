@@ -1,0 +1,17 @@
+diff --git a/cros_gralloc/cros_gralloc_driver.cc b/cros_gralloc/cros_gralloc_driver.cc
+--- a/cros_gralloc/cros_gralloc_driver.cc
++++ b/cros_gralloc/cros_gralloc_driver.cc
+@@ -110,6 +110,13 @@
+ 		return NULL;
+ 
+ 	drv = drv_create(fd);
++	// ADBE has a primary node only. The first opener may own modesetting,
++	// which must be available to the display composer before it connects.
++	if (drv && !strcmp(drv_get_name(drv), "adbe") && drmIsMaster(fd) &&
++	    drmDropMaster(fd) != 0) {
++		drv_destroy(drv);
++		drv = nullptr;
++	}
+ 	if (!drv)
+ 		close(fd);
+ 

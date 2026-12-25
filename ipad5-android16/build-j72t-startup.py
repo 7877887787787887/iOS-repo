@@ -91,7 +91,7 @@ def install_startup(image, init, work):
     replace(image, contexts, mapping, "service_contexts_file", work)
 
 
-def compile_app(out, work, image, name):
+def compile_app(out, work, image, name, jobs=4):
     folder = ("/system/" if name == "TeleService" else "/system/system_ext/") + "priv-app/" + name
     path = out / "soong/.intermediates" / APPS[name] / name / "android_common"
     old = path / "dexpreopt" / name / "oat/arm64"
@@ -109,7 +109,7 @@ def compile_app(out, work, image, name):
     if dex_hashes(jar) != dex_hashes(embedded):
         raise ValueError(f"Stale DEX inputs for {name}")
     args = [s.replace(str(old), str(local)).replace("--compiler-filter=quicken",
-            "--compiler-filter=speed") for s in args] + ["-j4"]
+            "--compiler-filter=speed") for s in args] + [f"-j{jobs}"]
     for option in ("--write-invocation-to=", "--oat-file=", "--oat-symbols="):
         target, = [Path(s[len(option):]) for s in args if s.startswith(option)]
         if target.parent != local:

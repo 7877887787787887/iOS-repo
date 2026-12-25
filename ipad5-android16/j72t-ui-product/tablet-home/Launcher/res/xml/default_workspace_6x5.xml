@@ -1,0 +1,20 @@
+<favorites xmlns:launcher="http://schemas.android.com/apk/res-auto/com.android.launcher3">
+    <!-- Launcher3 reserves the first three cells for search on its tablet grid. -->
+    <appwidget launcher:screen="0" launcher:x="3" launcher:y="0" launcher:spanX="3" launcher:spanY="2"
+        launcher:packageName="com.android.deskclock" launcher:className="com.android.alarmclock.DigitalAppWidgetProvider" />
+    <favorite launcher:container="-101" launcher:screen="0" launcher:x="0" launcher:y="0"
+        launcher:packageName="com.android.contacts" launcher:className="com.android.contacts.activities.PeopleActivity" />
+    <favorite launcher:container="-101" launcher:screen="1" launcher:x="1" launcher:y="0"
+        launcher:packageName="org.chromium.webview_shell" launcher:className="org.chromium.webview_shell.WebViewBrowserActivity" />
+    <favorite launcher:container="-101" launcher:screen="2" launcher:x="2" launcher:y="0"
+        launcher:packageName="com.android.documentsui" launcher:className="com.android.documentsui.LauncherActivity" />
+    <favorite launcher:container="-101" launcher:screen="3" launcher:x="3" launcher:y="0"
+        launcher:packageName="com.android.gallery3d" launcher:className="com.android.gallery3d.app.GalleryActivity" />
+    <favorite launcher:container="-101" launcher:screen="4" launcher:x="4" launcher:y="0"
+        launcher:packageName="com.android.camera2" launcher:className="com.android.camera.CameraLauncher" />
+    <!-- Three-button navigation reduces the visible favorites to five in landscape. -->
+    <favorite launcher:screen="0" launcher:x="2" launcher:y="-1"
+        launcher:packageName="com.android.calendar" launcher:className="com.android.calendar.AllInOneActivity" />
+    <favorite launcher:screen="0" launcher:x="3" launcher:y="-1"
+        launcher:packageName="com.android.settings" launcher:className="com.android.settings.Settings" />
+</favorites>

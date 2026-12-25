@@ -6,12 +6,31 @@ duration=125
 if [[ ${1:-} == --extended ]]; then duration=360; shift; fi
 display=none
 skip_animation=0
+cpus=1
+tablet=0
+cpu_args=(-cpu max)
+system_pin=ca1bb8e04a178e67cac789bc23d33adb0d2cfe9d101ec13eef1c2f6a2b40ec7f
 if [[ ${1:-} == --vkms ]]; then
     display=vkms
     shift
 elif [[ ${1:-} == --virtio ]]; then
     display=virtio
     if [[ $duration == 360 ]]; then duration=480; fi
+    shift
+elif [[ ${1:-} == --virtio-smp || ${1:-} == --virtio-aot || ${1:-} == --virtio-tablet ]]; then
+    # Only the synthetic QEMU board provides PSCI here. The physical
+    # spin-table and its recovery command line are unchanged.
+    display=virtio
+    skip_animation=1
+    cpus=4
+    cpu_args=(-cpu max,sve=off -accel tcg,thread=multi,tb-size=512)
+    duration=600
+    if [[ $1 == --virtio-aot ]]; then
+        system_pin=541cb818823a5c419df2347f2ce168e317dbb0b1664b7ca445cebfb1102d61cb
+    elif [[ $1 == --virtio-tablet ]]; then
+        tablet=1
+        system_pin=1918dd36aaefca22bd4c1305b5fdb45a2749aec02d1b1c1a321be7d73213af94
+    fi
     shift
 elif [[ ${1:-} == --virtio-static ]]; then
     display=virtio
@@ -29,7 +48,7 @@ check_composer=0
 if [[ $# -ge 3 ]]; then
     paired=$(realpath "$3")
     [[ -f $paired && ${paired##*/} == system.img ]] || exit 2
-    echo "ca1bb8e04a178e67cac789bc23d33adb0d2cfe9d101ec13eef1c2f6a2b40ec7f  $paired" | sha256sum -c -
+    echo "$system_pin  $paired" | sha256sum -c -
 fi
 if [[ $# == 4 ]]; then
     reference=$(realpath "$4")
@@ -43,6 +62,9 @@ if [[ $# == 4 ]]; then
             pin=33087fa4b4f00e248a38c9c9c0a6557be9cf01b8e423ef69a60d64ff595226bb
             if [[ $skip_animation == 1 ]]; then
                 pin=d8115f9c66dc4010a268be1a7516d5005fdc74de0e65fa0210cb3c90d3a19459
+                if [[ $tablet == 1 ]]; then
+                    pin=d45990f2208d12a1163da4760fbaa877887e41a77ec541a61419d7ac0766e02a
+                fi
             fi
         fi
     fi
@@ -70,7 +92,15 @@ e04ab87d32fdd6acb734d4a824899c460cddaa9085973ca579de16034b7dd9f8  $timer
 b00be207923112ef891210ee88986092c7e94b3241b5084bdebfc3b30b925aac  $e/system.img
 e2f7e9b6103d11d489d94bb997e3f0954edea4d3cea939b1433c85ad96b2ffa7  $e/vendor.img
 SUMS
-tmp=$(mktemp -d "$work/nvme-vm-XXXXXXXX")
+scratch=$work
+if [[ $cpus == 4 ]]; then
+    scratch=/dev/shm
+    [[ $(df -B1 --output=avail "$scratch" | tail -1) -ge 4294967296 ]] || {
+        echo "Need 4 GiB free in /dev/shm for guest RAM and synthetic NVMe" >&2
+        exit 1
+    }
+fi
+tmp=$(mktemp -d "$scratch/nvme-vm-XXXXXXXX")
 echo "$tmp"
 cd "$tmp"
 memory=$(mktemp /dev/shm/j72-ram-XXXXXXXX)
@@ -96,7 +126,14 @@ elif [[ $display == virtio ]]; then
     make -s -C "$src" O="$out" M="$PWD/vio" CONFIG_VIRTIO_ANCHOR=m CONFIG_VIRTIO=m CONFIG_VIRTIO_PCI=m CONFIG_VIRTIO_PCI_LIB=m CONFIG_VIRTIO_INPUT=m CONFIG_VIRTIO_DMA_SHARED_BUFFER=m CONFIG_DRM_VIRTIO_GPU=m -j8 modules
     cp vio/*/*.ko extra/
 fi
-ln "${reference:-$e/vendor.img}" "${paired:-$e/system.img}" fs/j72t-android/
+for image in "${reference:-$e/vendor.img}" "${paired:-$e/system.img}"; do
+    if [[ $(stat -c %d "$image") == $(stat -c %d "$tmp") ]]; then
+        ln "$image" fs/j72t-android/
+    else
+        cp "$image" fs/j72t-android/
+        cmp "$image" "fs/j72t-android/${image##*/}"
+    fi
+done
 if [[ -n $paired ]]; then
     (cd fs/j72t-android && sha256sum system.img vendor.img) > extra/images.sha256
     chmod 400 extra/images.sha256
@@ -114,11 +151,12 @@ for n in {2..7}; do truncate -s 8M disk$n; done
 du -h disk1; sgdisk -p disk1 | tail -4
 cp pci/pci-host-generic.ko extra/
 gzip -dc "$timer" >Image
-qemu-system-aarch64 -machine virt,gic-version=3,dumpdtb=virt.dtb -cpu max -smp 1 -m 2048 -nodefaults -display none -nic none
+qemu-system-aarch64 -machine virt,gic-version=3,dumpdtb=virt.dtb "${cpu_args[@]}" -smp "$cpus" -m 2048 -nodefaults -display none -nic none
 fdtput -t s virt.dtb / compatible apple,j72t apple,s8003 linux,dummy-virt
 node=/reserved-memory/nvme-hmb@0
 fdtput -p -t x virt.dtb "$node" reg 0 c0000000 0 1200000
 fdtput virt.dtb "$node" no-map
+if [[ $cpus == 4 ]]; then touch extra/qemu-benchmark; fi
 cat >extra/test-init <<'EOF'
 #!/bin/sh
 set -eu
@@ -133,6 +171,13 @@ elif [ -f /virtio-gpu.ko ]; then
     for m in virtio_anchor virtio_ring virtio virtio_dma_buf virtio_pci_modern_dev virtio_pci virtio_input virtio-gpu; do
         $bb insmod /$m.ko
     done
+fi
+if [ -f /qemu-benchmark ]; then
+    # QEMU virt has no supported system wake event on this host. Keep
+    # user space running even if Android blanks the virtual screen.
+    $bb mount -t sysfs sysfs /sys
+    echo j72t-qemu > /sys/power/wake_lock
+    $bb umount /sys
 fi
 exec /bin/sh /j72t-preinit
 EOF
@@ -160,7 +205,7 @@ if [[ $duration != 125 ]]; then
     ) &
     monitor=$!
 fi
-timeout -k 3 "$duration" qemu-system-aarch64 -machine virt,gic-version=3,memory-backend=ram -object memory-backend-file,id=ram,size=2048M,mem-path="$memory",share=on -cpu max -smp 1 -m 2048 -nodefaults -display none -nic none -no-reboot -kernel Image -dtb virt.dtb -initrd test.gz -append 'arm64.nomops nokaslr log_buf_len=2M rdinit=/test-init nr_cpus=1 androidboot.hardware=j72t androidboot.fstab_suffix=j72t printk.devkmsg=on panic=1' "${args[@]}" >vm.log 2>&1 || status=$?
+timeout -k 3 "$duration" qemu-system-aarch64 -machine virt,gic-version=3,memory-backend=ram -object memory-backend-file,id=ram,size=2048M,mem-path="$memory",share=on "${cpu_args[@]}" -smp "$cpus" -m 2048 -nodefaults -display none -nic none -no-reboot -kernel Image -dtb virt.dtb -initrd test.gz -append "arm64.nomops nokaslr log_buf_len=2M rdinit=/test-init nr_cpus=$cpus androidboot.hardware=j72t androidboot.fstab_suffix=j72t printk.devkmsg=on panic=1" "${args[@]}" >vm.log 2>&1 || status=$?
 if [[ $duration != 125 ]]; then
     touch guest-ended
     wait "$monitor"
@@ -171,7 +216,7 @@ if [[ $duration != 125 ]]; then
     LC_ALL=C sort -u logd.samples | sort -n > observed-logd.txt
     echo "Recovered $(wc -l < observed-logd.txt) selected log records. Coverage is partial."
 fi
-python3 - "$memory" "$display" "$check_composer" "$duration" "$skip_animation" <<'PY'
+python3 - "$memory" "$display" "$check_composer" "$duration" "$skip_animation" "$cpus" <<'PY'
 import mmap, re, sys
 with open(sys.argv[1], "rb") as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as ram:
     # The early static log can survive relocation. Select the live copy.
@@ -203,6 +248,9 @@ with open(sys.argv[1], "rb") as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_R
         for mark in (b"Initialized virtio_gpu", b"QEMU Virtio Tablet", b"QEMU Virtio Keyboard"):
             if mark not in log:
                 raise SystemExit("Missing " + mark.decode())
+    if sys.argv[6] == "4":
+        if b"SMP: Total of 4 processors activated" not in log or b"PM: suspend entry" in log:
+            raise SystemExit("Expected four active vCPUs and no VM system suspend")
     stable = True
     for service in (b"vendor.graphics.allocator", b"vendor.hwcomposer-3", b"surfaceflinger", b"zygote"):
         pattern = re.escape(service)

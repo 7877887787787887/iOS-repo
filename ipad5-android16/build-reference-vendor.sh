@@ -19,6 +19,15 @@ trap 'rm -rf -- "$stage"' EXIT
 mkdir "$stage/result"
 python3 -B "$here/check-j72t-reference.py" "$out" > "$stage/result/services.json"
 cp -a "$product/vendor" "$stage/vendor"
+if [[ ${J72T_REBUILD_DISPLAY:-0} == 1 ]]; then
+    [[ ${J72T_VM_SWIFTSHADER:-0} == 0 ]] || { echo "Use native display only with PowerVR" >&2; exit 1; }
+    grep -qx 'ro.hardware.vulkan=j72s' "$stage/vendor/build.prop"
+    OUT_DIR=$out python3 -B "$here/build-tools/build-native-display.py" "$stage/display"
+    native_hwc=bin/hw/android.hardware.composer.hwc3-service.drm
+    native_gbm=lib64/libminigbm_gralloc.so
+    install -m 0755 "$stage/display/$native_hwc" "$stage/vendor/$native_hwc"
+    install -m 0644 "$stage/display/$native_gbm" "$stage/vendor/$native_gbm"
+fi
 # The reference Gatekeeper exposes ISharedSecret/gatekeeper. Apply the
 # hal_gatekeeper_client membership used by the matching AOSP reference HAL.
 v=$stage/vendor/etc/selinux
@@ -213,6 +222,11 @@ printf '\ntimestamp=%s\n' "$epoch" >> "$stage/image_info.txt"
 build_image --input-directory-filter-file "$stage/files" "$stage/vendor" \
     "$stage/image_info.txt" "$image" "$product/system"
 debugfs -R 'cat /etc/fstab.j72s.zram' "$image" | cmp - "$memory"
+if [[ ${J72T_REBUILD_DISPLAY:-0} == 1 ]]; then
+    for rel in "$native_hwc" "$native_gbm" lib64/hw/vulkan.j72s.so; do
+        debugfs -R "cat /$rel" "$image" | cmp - "$stage/vendor/$rel"
+    done
+fi
 debugfs -R "cat /$widget" "$image" | cmp - "$stage/vendor/$widget"
 printf 'u:object_r:vendor_configs_file:s0\0' > "$stage/widget.label"
 debugfs -R "ea_get -f /dev/stdout /$widget security.selinux" "$image" | cmp - "$stage/widget.label"

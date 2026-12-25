@@ -1,0 +1,107 @@
+runtime_resource_overlay {
+    name: "J72tTabHomeSystemUI",
+    manifest: "SystemUI/AndroidManifest.xml",
+    resource_dirs: ["SystemUI/res"],
+    product_specific: true,
+    certificate: "platform",
+    sdk_version: "current",
+}
+
+runtime_resource_overlay {
+    name: "J72tTabHomeFramework",
+    manifest: "Framework/AndroidManifest.xml",
+    resource_dirs: ["Framework/res"],
+    product_specific: true,
+    certificate: "platform",
+    sdk_version: "current",
+}
+
+runtime_resource_overlay {
+    name: "J72tTabHomeLauncher",
+    manifest: "Launcher/AndroidManifest.xml",
+    resource_dirs: ["Launcher/res"],
+    product_specific: true,
+    certificate: "platform",
+    sdk_version: "current",
+}
+
+runtime_resource_overlay {
+    name: "J72tTabHomeWeb",
+    manifest: "Web/AndroidManifest.xml",
+    resource_dirs: ["Web/res"],
+    product_specific: true,
+    certificate: "platform",
+    sdk_version: "current",
+}
+
+runtime_resource_overlay {
+    name: "J72tTabHomeGallery",
+    manifest: "Gallery/AndroidManifest.xml",
+    resource_dirs: ["Gallery/res"],
+    product_specific: true,
+    certificate: "platform",
+    sdk_version: "current",
+}
+
+runtime_resource_overlay {
+    name: "J72tTabHomeCamera",
+    manifest: "Camera/AndroidManifest.xml",
+    resource_dirs: ["Camera/res"],
+    product_specific: true,
+    certificate: "platform",
+    sdk_version: "current",
+}
+
+runtime_resource_overlay {
+    name: "J72tTabHomeContacts",
+    manifest: "Contacts/AndroidManifest.xml",
+    resource_dirs: ["Contacts/res"],
+    product_specific: true,
+    certificate: "platform",
+    sdk_version: "current",
+}
+
+runtime_resource_overlay {
+    name: "J72tTabHomeFiles",
+    manifest: "Files/AndroidManifest.xml",
+    resource_dirs: ["Files/res"],
+    product_specific: true,
+    certificate: "platform",
+    sdk_version: "current",
+}
+
+runtime_resource_overlay {
+    name: "J72tTabHomeSettings",
+    manifest: "Settings/AndroidManifest.xml",
+    resource_dirs: ["Settings/res"],
+    product_specific: true,
+    certificate: "platform",
+    sdk_version: "current",
+}
+
+runtime_resource_overlay {
+    name: "J72tTabHomeClock",
+    manifest: "Clock/AndroidManifest.xml",
+    resource_dirs: ["Clock/res"],
+    product_specific: true,
+    certificate: "platform",
+    sdk_version: "current",
+}
+
+runtime_resource_overlay {
+    name: "J72tTabHomeCalendar",
+    manifest: "Calendar/AndroidManifest.xml",
+    resource_dirs: ["Calendar/res"],
+    product_specific: true,
+    certificate: "platform",
+    sdk_version: "current",
+}
+
+runtime_resource_overlay {
+    name: "J72tTabHomeSearch",
+    manifest: "Search/AndroidManifest.xml",
+    resource_dirs: ["Search/res"],
+    product_specific: true,
+    certificate: "platform",
+    sdk_version: "current",
+}
