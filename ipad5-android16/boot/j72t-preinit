@@ -59,9 +59,11 @@ if [ "${1:-}" = --check-ext4 ]; then
     exit $?
 fi
 if [ "${1:-}" = --inspect ]; then
+    inspect=1
     bb=$2
     binding=$3
 else
+    inspect=0
     [ "$$" = 1 ] || exit 2
     binding=/omarchy.uuid.sha256
     early_failure() {
@@ -95,10 +97,18 @@ if [ "${1:-}" != --inspect ]; then
     "$bb" insmod /storage/nvme-core.ko
     "$bb" insmod /storage/nvme.ko
 fi
-disk=/dev/nvme0n1p3
-sys=/sys/class/block/nvme0n1p3
+# Asynchronous namespace discovery can give NSID 1 a different Linux index.
 i=0
-while [ ! -b "$disk" ] && [ "$i" -lt 20 ]; do
+while :; do
+    set -- /sys/class/block/nvme0n[1-7]p3
+    if [ "$#" = 1 ] && [ -b "/dev/${1##*/}" ]; then
+        sys=$1
+        disk=/dev/${sys##*/}
+        parent=${sys%p3}
+        [ "$("$bb" cat "$parent/nsid")" = 1 ]
+        break
+    fi
+    [ "$i" -lt 20 ]
     "$bb" sleep 1
     i=$((i + 1))
 done
@@ -109,12 +119,15 @@ done
 uuid=$("$bb" dd if="$disk" bs=1 skip=1128 count=16 2>/dev/null | "$bb" sha256sum)
 [ "${uuid%% *}" = "$("$bb" cat "$binding")" ]
 echo 'J72t board, nonzero HMB and Omarchy partition identity matched'
-if [ "${1:-}" = --inspect ]; then exit 0; fi
+if [ "$inspect" = 1 ]; then exit 0; fi
 # Require the full layout observed on this tablet before touching any flags.
 set -- /sys/class/block/nvme*
 [ "$#" = 10 ]
-for suffix in 1 1p1 1p2 1p3 2 3 4 5 6 7; do
+for suffix in 1 2 3 4 5 6 7; do
     [ -b "/dev/nvme0n$suffix" ]
+done
+for suffix in 1 2 3; do
+    [ -b "/dev/${parent##*/}p$suffix" ]
 done
 for node in "$@"; do
     dev=/dev/${node##*/}

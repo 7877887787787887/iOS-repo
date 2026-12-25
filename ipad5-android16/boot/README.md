@@ -76,6 +76,19 @@ synthetic 18 MiB reservation just beyond guest RAM and checks that the
 guest runs for at least the partition wait interval. Elapsed host time
 alone cannot verify successful NVMe module loading.
 
+For a desktop NVMe startup test run
+`bash test-nvme-vm.sh WORKSPACE TIMER.gz`. WORKSPACE contains candidate/src,
+candidate/build, export/{system,vendor}.img and ramdisk-v3/initrd. Its
+parent contains aosp. Put qemu-system-aarch64 and cpio on PATH and install
+sgdisk, e2fsprogs, dtc tools and kmod. The private workspace must support
+sparse files and hard links. Allow several GiB of free space and 2 GiB
+of tmpfs for guest RAM. The test creates a synthetic GPT with a smaller
+ext4 filesystem inside the matching partition boundaries. It uses seven
+QEMU namespaces with snapshot writes, a VM-only PCI module and a fresh
+UUID. The current preinit is overlaid on the guarded initrd. No real
+disk or physical Apple controller is used. Inspect the private observed.log
+for failures after second-stage init. This test does not exercise recovery.
+
 For an already assembled two-argument trial, the desktop can do the final step
 without transferring the images to the Pi. Run the following with Python 3.11+
 from this directory. Use the independently recorded initrd SHA-256 from the

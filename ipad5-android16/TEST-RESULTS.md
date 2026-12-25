@@ -1,5 +1,23 @@
 # J72t iPad Android 16 build and runtime audit
 
+## Native Android startup on emulated NVMe
+
+Two runs reached first-stage init, SELinux policy loading and second-stage
+init with the development kernel and real system and vendor images. QEMU
+assigned the synthetic partitioned namespace different Linux indices.
+The revised preinit selects the unique third partition on NSID 1 and
+retains the geometry, partition name, UUID and layout checks. This change
+is staged as a VM overlay and is absent from the earlier guarded ZIP.
+
+The isolated run verified read-only system and vendor mounts without
+journal replay and writable temporary data and metadata. Coldboot took
+0.555 seconds. Both apexd-bootstrap and boringssl_self_test64_vendor
+exited with status 0. The guest reported SELinux property and loop device
+denials and prng_seeder failed reading hwrng with ENODEV. The observation
+ended after 80 seconds. No Zygote, SystemUI or launcher success is claimed.
+An earlier diagnostic VM encountered a bus error when its RAM backing
+file was reused. The committed harness isolates memory per run.
+
 ## ARM64 recovery handoff in QEMU
 
 Two clean runs of `boot/test-return-vm.sh` reached first-stage test init
