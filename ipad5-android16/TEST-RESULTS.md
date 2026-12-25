@@ -51,6 +51,15 @@ with a synthetic Orchard capture. The tests rejected cross-profile timers,
 incorrect bindings and altered helper bytes. The test discarded its
 synthetic recovery ramdisk. No real Orchard return has been attempted.
 
+The development pair passed the 19-file Orchard firmware comparison,
+graphics input checks, 15 module startup checks, three policy mapping
+comparisons and 16 static SELinux rule checks. The unpacked ELF scan found
+1,005 system and 106 vendor executable or shared-library paths. All passed
+the ARM64 and 16 KiB load segment checks. Six in-memory alterations of
+the Vulkan HAL were rejected. Counts cover regular files directly in ext4,
+excluding vendor firmware, relocatable modules and nested APK/APEX payloads.
+These checks cannot establish dynamic linking, GPU rendering or service startup.
+
 The previous startup archive still uses its original kernel. The static NVMe host
 memory buffer reservation is zero. Verify the live loader allocation and
 Orchard return image before any trial. The timer cannot recover an early hang.

@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import re
 import stat
+import struct
 
 
 MANIFEST = "a98f2548cd12abda03b355f4ff28dfb2f78c6afe57a4513c2a58d569cfd0249e"
@@ -55,6 +56,56 @@ def read(fs, path, label=None):
 
 def link(fs, path, target, label=None):
     require(node(fs, path, stat.S_IFLNK, label).link == target, "Wrong symlink " + path)
+
+
+def check_loads(stream, path):
+    header = stream.read(64)
+    if not header.startswith(b"\x7fELF"):
+        return False
+    require(len(header) >= 20 and header[5] == 1, "Invalid ELF header " + path)
+    if header[16:18] not in (b"\x02\0", b"\x03\0"):
+        return False
+    require(len(header) == 64 and header[4:7] == b"\x02\x01\x01" and header[18:20] == b"\xb7\0",
+            "Expected little-endian ARM64 ELF " + path)
+    table, = struct.unpack_from("<Q", header, 32)
+    stride, count = struct.unpack_from("<HH", header, 54)
+    require(stride == 56 and 0 < count < 4096, "Invalid ELF table " + path)
+    stream.seek(0, 2)
+    size = stream.tell()
+    require(table + stride * count <= size, "Truncated ELF table " + path)
+    stream.seek(table)
+    loads = 0
+    for _ in range(count):
+        kind, _, offset, addr, _, length, mem, alignment = struct.unpack("<IIQQQQQQ", stream.read(stride))
+        if kind == 1:
+            require(length <= mem and offset + length <= size, "Invalid ELF load range " + path)
+            require(alignment >= 16384 and alignment & (alignment - 1) == 0 and
+                    (addr - offset) % alignment == 0, "Invalid 16 KiB ELF alignment " + path)
+            loads += 1
+    require(loads, "No loadable segments " + path)
+    return True
+
+
+def check_userspace(fs, partition):
+    pending = [("", fs.get("/"))]
+    seen = set()
+    count = 0
+    while pending:
+        prefix, folder = pending.pop()
+        require(folder.inum not in seen, "Duplicate directory " + prefix)
+        seen.add(folder.inum)
+        for item in folder.iterdir():
+            if item.filename in (".", ".."):
+                continue
+            path = prefix + "/" + item.filename
+            if partition == "vendor" and path == "/firmware":
+                continue
+            if stat.S_ISDIR(item.inode.i_mode):
+                pending.append((path, item))
+            elif stat.S_ISREG(item.inode.i_mode) and item.size >= 4:
+                count += check_loads(item.open(), partition + path)
+    require(count, "No userspace binaries in " + partition)
+    print("PASS", partition, count, "unpacked ARM64 ELF executables and libraries with 16 KiB alignment")
 
 
 def check_elf(fs, path, label):
@@ -165,6 +216,8 @@ def main():
         s, v = ExtFS(system), ExtFS(vendor)
         check_firmware(s, v, args.recipe.read_bytes())
         check_graphics(s, v)
+        check_userspace(v, "vendor")
+        check_userspace(s, "system")
         policy = check_startup(s, v)
     with args.policy_out.open("xb") as output:
         output.write(policy)

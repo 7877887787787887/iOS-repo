@@ -150,6 +150,7 @@ private=$(mktemp -d)
 python3 -B build-tools/check-native-firmware.py images \
     --system "$pair/system.img" --vendor "$pair/vendor.img" \
     --recipe "$orchard/devices/j72t/firmware.json" --policy-out "$private/vendor.policy"
+python3 -B build-tools/test-native-loads.py "$pair/vendor.img"
 ```
 
 Use the printed policy SHA-256 as `policy_digest`. The second command
