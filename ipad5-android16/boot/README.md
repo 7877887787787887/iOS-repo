@@ -19,6 +19,28 @@ these against the manifest and the pinned kernel inputs before embedding image
 digests. Android image files would need to reside in the j72t-android directory
 at the root of the Linux filesystem. The builder does not put them there.
 
+The desktop builder also accepts the tested e136b3f development kernel,
+matching DTB and NVMe overlay. It pins the specific December 25 system,
+vendor and init bytes. A fresh vendor repack can have a different digest.
+Revalidate before changing any pins. This profile always writes INCOMPLETE
+while live storage checks and recovery are outstanding. The marker is
+host metadata and does not prevent a manual launch. Keep this trial offline.
+
+On x86-64 Linux put qemu-aarch64 from qemu-user on PATH. To test the
+trusted local output, use absolute paths for BOOT, TRIAL and EXPORT.
+
+```sh
+readback=$(mktemp -d)
+(cd "$TRIAL" && sha256sum -c SHA256SUMS)
+(cd "$readback" && gzip -dc "$TRIAL/initrd" | cpio -id --no-absolute-filenames &&
+    bash "$BOOT/test-native-ramdisk.sh" "$EXPORT")
+```
+
+The test uses the packaged ARM64 BusyBox for both real image checksums,
+clean ext4 checks and damaged header controls. It reconstructs temporary
+data and metadata files in /dev/shm and runs read-only filesystem checks.
+No partition is mounted. It does not execute the PID 1 boot path.
+
 For an already assembled two-argument trial, the desktop can do the final step
 without transferring the images to the Pi. Run the following with Python 3.11+
 from this directory. Use the independently recorded initrd SHA-256 from the

@@ -10,16 +10,29 @@ out=$(realpath -m "$2")
 export_dir=
 if [[ $# == 3 ]]; then export_dir=$(realpath "$3"); fi
 cd "$inputs"
+release=7.3.0-rc1
+echo '61781806ad3650b0b9d2b3fc6971e2bffdca967af1a95375abd0578bafff14fb  pkg/bin/busybox' | sha256sum -c -
+if [[ $(sha256sum Image.gz | cut -d' ' -f1) == 38633b2a9e311d441ca856f54622e7081e6b03c746d5dce747e3c8cbd7af99c1 ]]; then
+release=7.3.0-rc1-j72t-android-dev16k
 sha256sum -c <<'HASHES'
-61781806ad3650b0b9d2b3fc6971e2bffdca967af1a95375abd0578bafff14fb  pkg/bin/busybox
+e7a0a0c4d77849ea73e15e35b755aec563d57eaa8ba56d6138c898f351189358  s8003-j72t.dtb
+03b58a71498a0c13b70e83d89208b16080ee35fcfc9eae2e9421d83ca64885ff  j72t-internal-nvme-overlay.tar.gz
+HASHES
+else
+sha256sum -c <<'HASHES'
 3aa14d6bc30f8627a5fc8f890da43190d78f88f41919adb7eaaff0abef01fd96  Image.gz
 432bb97972e1b954c9c48b58d402fa71aa7db01d7a8ed026e6463162b69d4a9f  s8003-j72t.dtb
 54dc165c1956811f4e3067ced9024e97b24dfb25e027195cc9d0cb12128d3b44  j72t-internal-nvme-overlay.tar.gz
 HASHES
+fi
 [[ $(fdtget s8003-j72t.dtb / compatible) == 'apple,j72t apple,s8003'* ]]
 grep -Exq '[0-9a-f]{64}' omarchy.uuid.sha256
 gzip -t Image.gz
-pkg/bin/busybox sh -n "$here/j72t-preinit"
+runner=()
+if [[ $(uname -m) != aarch64 ]]; then runner=(qemu-aarch64); fi
+for script in j72t-preinit restore-volatile; do
+    "${runner[@]}" pkg/bin/busybox sh -n "$here/$script"
+done
 tmp=$(mktemp -d "$(dirname "$out")/.trial-XXXXXXXX")
 trap 'rm -rf -- "$tmp"' EXIT
 root=$tmp/root
@@ -34,7 +47,7 @@ mkdir "$root/debug_ramdisk" "$root/second_stage_resources"
 python3 "$here/pack-volatile.py" "$root/templates"
 install -m400 omarchy.uuid.sha256 "$root/"
 for name in nvme-core nvme; do
-    tar -xOzf j72t-internal-nvme-overlay.tar.gz "./lib/modules/7.3.0-rc1_16k/kernel/drivers/nvme/host/$name.ko" > "$root/storage/$name.ko"
+    tar -xOzf j72t-internal-nvme-overlay.tar.gz "./lib/modules/${release}_16k/kernel/drivers/nvme/host/$name.ko" > "$root/storage/$name.ko"
     readelf -h "$root/storage/$name.ko" | grep -q AArch64
 done
 if [[ -z $export_dir ]]; then
@@ -46,6 +59,17 @@ else
       cd "$export_dir"
       sha256sum --strict -c SHA256SUMS
       (cd first-stage-inputs && sha256sum --strict -c SHA256SUMS)
+      if [[ $release == 7.3.0-rc1-j72t-android-dev16k ]]; then
+          sha256sum -c <<'HASHES'
+b00be207923112ef891210ee88986092c7e94b3241b5084bdebfc3b30b925aac  system.img
+e2f7e9b6103d11d489d94bb997e3f0954edea4d3cea939b1433c85ad96b2ffa7  vendor.img
+237cae5c35278a282cda8732b4693d55c4627d09c95578674c9d8f52fc67c896  init
+HASHES
+          for name in nvme-core nvme; do
+              cmp "$root/storage/$name.ko" "first-stage-inputs/early-storage/lib/modules/${release}_16k/kernel/drivers/nvme/host/$name.ko"
+          done
+          echo 'Host only. Live DTB, storage and recovery unverified.' > "$tmp/trial/INCOMPLETE"
+      fi
       for item in Image.gz s8003-j72t.dtb j72t-internal-nvme-overlay.tar.gz; do
           cmp "kernel/$item" "$inputs/$item"
       done

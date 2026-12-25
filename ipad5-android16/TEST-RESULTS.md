@@ -33,8 +33,16 @@ symlink targets. The unprivileged extraction did not reproduce ownership.
 The first-stage tool accepted the system image, vendor image, init and
 storage overlay and marked the staged inputs non-launchable.
 
-The previous startup archive still uses its original kernel. The new
-ramdisk and on-device validation remain outstanding. The static NVMe host
+Built a separate offline trial initrd with SHA-256
+`59fcc32b2ef76a5cb5c183c9d3347e0813eda00079911f1e91cbce986bb6a1ce`.
+The extracted tree matched the staging tree. Under QEMU user emulation,
+ARM64 BusyBox verified both image hashes and accepted their ext4 headers.
+It rejected invalid magic, dirty state and journal recovery for each image.
+The volatile 384 MiB data and 32 MiB metadata templates reconstructed in
+tmpfs and passed digest checks and e2fsck. This trial uses the ordinary
+development kernel and has no installed Orchard return image.
+
+The previous startup archive still uses its original kernel. The static NVMe host
 memory buffer reservation is zero. Verify the live loader allocation and
 Orchard return image before any trial. The timer cannot recover an early hang.
 
