@@ -145,6 +145,26 @@ Reading it with `fdtget` confirmed zero-length RAM and NVMe regions.
 The runtime check rejected those values in a simulated device tree.
 The iPad's actual bootloader fixups and partition state remain unverified.
 
+## Orchard return preparation
+
+The retained five-minute timer kernel matched the Android kernel
+configuration, release and 11,834 exported kernel symbol records. The
+return helper is a static ARM64 ELF with two 16 KiB-aligned load
+segments. The private return tools ZIP has SHA-256
+`521ebcbbfa7461332a2c5f86470301db1c5500a33166c6ba353aa5ba4ed90af9`.
+
+The [packaging test](boot/README.md#preparing-a-return-trial-offline)
+used the real Android startup ZIP, timer kernel and return helper with
+an inert substitute for the Orchard installation. It verified that the
+original ramdisk contents were preserved, checked the new recovery
+manifest and read seven files back with an independent CPIO reader.
+Ten rejection cases passed. The temporary output was discarded.
+
+The startup ZIP itself contains no original Orchard recovery payload.
+Capture of the installed kernel, initrd and boot arguments, verification
+of the boot entry and a physical round trip remain outstanding. Neither
+automatic return nor a safe native boot is established.
+
 ## Resume checklist
 
 1. Preserve iPadOS and Orchard. Keep using disposable guest storage for software tests. Treat the last VM shutdown as potentially unclean.

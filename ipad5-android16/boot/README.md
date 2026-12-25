@@ -169,6 +169,55 @@ can request a return only after arming and before exec of Android init.
 It cannot handle early kernel failures, hangs or later Android failures.
 Loading and unloading the images does not prove a successful round trip.
 
+### Preparing a return trial offline
+
+The private `J72t-Android16-Return-Tools-Private.zip` holds the previously
+compiled `timed-v2.gz` and `orchard-return`. It does not contain the
+installed Orchard kernel or initrd. Keep the tool archive, the captured
+system files and the resulting trial private. These tools never change a
+boot menu, issue a reboot or load a kernel.
+
+Use Python 3.11 or later and GNU cpio or libarchive tar for the packaging
+test. From the boot source directory, set `archive` to the private
+startup ZIP and `tools` to the extracted return tools directory.
+
+    python3 -B test-prepare-return.py --archive "$archive" \
+        --timer "$tools/timed-v2.gz" --helper "$tools/orchard-return"
+
+The test uses an inert Orchard fixture, checks all Android files in the
+new ramdisk and discards the result. It never reads the tablet.
+
+The `capture` mode of `prepare-return.py` reads the running J72t Orchard
+installation. It needs `check-ram-boot.py` and `bind-export.py` alongside
+it and read access to the root partition superblock. It checks the board,
+kernel release, version banner, 16 KiB pages, partition layout and root
+device. It expects the corresponding `vmlinuz` and `initrd` under the
+running kernel's module directory. It reads the actual kernel command
+line and requires a matching partition UUID. It cannot establish that
+the installed initrd is identical to the one the bootloader previously
+used. Confirm the boot entry and its files independently before any
+hardware experiment.
+
+The capture emits a private ZIP on binary stdout and a digest on stderr.
+Keep these streams separate and use a fresh private destination on the
+host. A missing file or mismatch requires investigation. Do not substitute
+the Pi's diagnostic ramdisk or the QEMU kernel.
+
+After capture, the following host command assembles a separate offline
+directory. Set `capture` to the ZIP, `pin` to the recorded capture digest
+and `trial` to a new path.
+
+    python3 -B prepare-return.py assemble --archive "$archive" \
+        --timer "$tools/timed-v2.gz" --helper "$tools/orchard-return" \
+        --capture "$capture" --capture-sha256 "$pin" --output "$trial"
+
+The assembler checks the archived Android pair and compares the partition
+binding before adding the four recovery files and a checksum list. It
+leaves the armed marker absent. The running first stage must successfully
+load the return image before it can arm the fallback. This output has
+no boot entry or static device tree. A failed or hung handoff can still
+require physical recovery.
+
 ### Timed kernel and VM fixture
 
 `bash build-timed-kernel.sh /path/to/android16` uses the matching

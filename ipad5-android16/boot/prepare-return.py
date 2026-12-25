@@ -1,0 +1,190 @@
+#!/usr/bin/env python3
+"""Capture a running J72t Orchard entry or assemble a separate offline return trial."""
+import argparse
+import gzip
+import hashlib
+import io
+import os
+from pathlib import Path
+import re
+import runpy
+import struct
+import sys
+import tempfile
+import zipfile
+
+HERE = Path(__file__).resolve().parent
+checks = runpy.run_path(str(HERE / "check-ram-boot.py"))
+require = checks["require"]
+entries = checks["binder"]["entries"]
+TIMER = "f0faffe10baa1865639b337f002f8358292b27e6615227db8dc306f9c0ac2923"
+HELPER = "053fe24869189888f1128f33fa15f981339c0f2fd890c3016c4148f425dfa3a2"
+RELEASE = b"7.3.0-rc1-orchard-apple-16k"
+FILES = ("Image", "initrd", "cmdline", "binding")
+
+
+def sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def check_tools(linux, helper):
+    require(sha(linux) == TIMER and sha(helper) == HELPER, "Unexpected timer kernel or return helper")
+    image = gzip.decompress(linux)
+    require(b"j72t_return=" in image and b"J72t timed trial enabled" in image, "Missing timer")
+    require(helper[:6] == b"\x7fELF\x02\x01" and struct.unpack_from("<HH", helper, 16) == (2, 183),
+            "Expected ARM64 static executable")
+    start, = struct.unpack_from("<Q", helper, 32)
+    step, count = struct.unpack_from("<HH", helper, 54)
+    loads = 0
+    for index in range(count):
+        kind, _, offset, address, _, _, _, align = struct.unpack_from("<IIQQQQQQ", helper, start + index * step)
+        require(kind != 3, "Return helper requires a dynamic loader")
+        if kind == 1:
+            require(align >= 16384 and (address - offset) % 16384 == 0, "Incompatible ELF alignment")
+            loads += 1
+    require(loads > 0, "Missing return helper segments")
+
+
+def check_original(original):
+    image = original["Image"]
+    require(len(image) >= 64 and image[56:60] == b"ARMd", "Not an uncompressed ARM64 Image")
+    _, size, flags = struct.unpack_from("<QQQ", image, 8)
+    require(flags & 7 == 4 and size >= len(image) and b"Linux version " + RELEASE + b" " in image,
+            "Wrong Orchard kernel release or page size")
+    initrd = original["initrd"]
+    require(initrd.startswith((b"070701", b"070702", b"\x1f\x8b", b"\xfd7zXZ\0",
+                               b"\x28\xb5\x2f\xfd", b"\x04\x22\x4d\x18", b"\x02\x21\x4c\x18")),
+            "Missing or unrecognized Orchard initrd")
+    require(re.fullmatch(rb"[a-f0-9]{64}\n?", original["binding"]), "Invalid partition binding")
+    cmd = original["cmdline"]
+    require(len(cmd) < 2048 and re.fullmatch(rb"[ -~]+\n", cmd), "Invalid original command line")
+    words = cmd.split()
+    roots = [word for word in words if word.startswith(b"root=")]
+    require(len(roots) == 1 and re.fullmatch(rb"root=PARTUUID=[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}",
+                                           roots[0], re.IGNORECASE)
+            and b"rootwait" in words and b"rw" in words, "Expected one Orchard root and rootwait")
+    require(not any(w.startswith((b"rdinit=", b"init=", b"j72t_return=", b"androidboot.")) for w in words)
+            and b"ro" not in words and b"--" not in words and b" rootwait" in cmd,
+            "Unexpected init override or trial arguments")
+    return roots[0].split(b"=", 2)[2].decode("ascii")
+
+
+def capture():
+    # Only read the installed Linux system. The private archive goes to the SSH caller.
+    require(not sys.stdout.isatty(), "Redirect the private archive to a new local file")
+    require(Path("/proc/device-tree/compatible").read_bytes().split(b"\0")[:2]
+            == [b"apple,j72t", b"apple,s8003"], "Wrong board")
+    require(os.uname().release.encode() == RELEASE and os.sysconf("SC_PAGE_SIZE") == 16384,
+            "Unexpected running Orchard kernel")
+    root = Path("/usr/lib/modules") / RELEASE.decode()
+    require(all((root / name).is_file() for name in ("vmlinuz", "initrd")), "Missing installed Orchard files")
+    kernel = (root / "vmlinuz").read_bytes()
+    if kernel.startswith(b"\x1f\x8b"):
+        kernel = gzip.decompress(kernel)
+    require(Path("/proc/version").read_bytes().strip() in kernel, "Kernel does not match running build")
+    major, minor = checks["check_layout"](Path("/sys/class/block"))
+    device = os.makedev(major, minor)
+    require(Path("/").stat().st_dev == device and Path("/dev/nvme0n1p3").stat().st_rdev == device,
+            "Root is not the expected Omarchy partition")
+    with open("/dev/nvme0n1p3", "rb", buffering=0) as disk:
+        disk.seek(1024)
+        sb = disk.read(1024)
+    binding = sha(sb[104:120]).encode()
+    checks["check_binding"](sb, binding)
+    original = {"Image": kernel, "initrd": (root / "initrd").read_bytes(),
+                "cmdline": Path("/proc/cmdline").read_bytes(), "binding": binding}
+    partuuid = check_original(original)
+    require((Path("/dev/disk/by-partuuid") / partuuid.lower()).stat().st_rdev == device,
+            "Command line points to another partition")
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_STORED) as archive:
+        for name in FILES:
+            archive.writestr(name, original[name])
+    data = buffer.getvalue()
+    print("Private capture SHA-256", sha(data), file=sys.stderr)
+    sys.stdout.buffer.write(data)
+
+
+def unpack_capture(data, pin):
+    require(sha(data) == pin, "Capture digest mismatch")
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        require(archive.namelist() == list(FILES), "Unexpected capture contents")
+        original = {name: archive.read(name) for name in FILES}
+    check_original(original)
+    return original
+
+
+def record(inode, path, mode, payload):
+    name = path.encode("ascii") + b"\0"
+    fields = (inode, mode, 0, 0, 2 if mode == 0o40700 else 1, 0, len(payload), 0, 0, 0, 0, len(name), 0)
+    head = b"070701" + "".join(f"{v:08x}" for v in fields).encode() + name
+    return head + bytes(-len(head) % 4) + payload + bytes(-len(payload) % 4)
+
+
+def pack(raw, original, helper):
+    before, trailer = entries(raw)
+    require(not any(n == "orchard" or n.startswith("orchard/") for n in before), "Already has recovery files")
+    require(before["omarchy.uuid.sha256"].strip() == original["binding"].strip(), "Different Omarchy partition")
+    check_original(original)
+    contents = {"return": helper, **{key: original[key] for key in ("Image", "initrd", "cmdline")}}
+    contents["SHA256SUMS"] = "".join(f"{sha(data)}  {name}\n" for name, data in contents.items()).encode()
+    extra = [record(0x70000100, "orchard", 0o40700, b"")]
+    for i, (name, data) in enumerate(contents.items(), 1):
+        extra.append(record(0x70000100 + i, "orchard/" + name, 0o100700 if name == "return" else 0o100400, data))
+    rebuilt = raw[:trailer] + b"".join(extra) + raw[trailer:]
+    rebuilt += bytes(-len(rebuilt) % 512)
+    modes = {}
+    after, _ = entries(rebuilt, modes)
+    expected = {**before, "orchard": b"", **{"orchard/" + name: data for name, data in contents.items()}}
+    require(after == expected and modes["orchard/return"] == 0o100700, "Ramdisk readback failed")
+    return gzip.compress(rebuilt, mtime=0)
+
+
+def assemble(args):
+    linux = args.timer.read_bytes()
+    helper = args.helper.read_bytes()
+    check_tools(linux, helper)
+    original = unpack_capture(args.capture.read_bytes(), args.capture_sha256)
+    require(not args.output.exists() and not args.output.is_symlink(), "Choose a new private directory")
+    checks["check_archive"](args.archive, checks["LINUX"], checks["INITRD"])
+    with zipfile.ZipFile(args.archive) as archive:
+        raw = checks["verified_bytes"](archive.read("bound/initrd"), checks["INITRD"], "initrd")
+    initrd = pack(raw, original, helper)
+    _, files, _ = checks["verify_inputs"](linux, initrd, TIMER, sha(initrd))
+    # This describes an experiment, never a default boot entry.
+    cmd = b"rdinit=/j72t-preinit androidboot.hardware=j72t androidboot.fstab_suffix=j72t nr_cpus=1 j72t_return=300\n"
+    artifacts = {"linux": linux, "initrd": initrd, "images.sha256": files["images.sha256"],
+                 "required-args.txt": cmd,
+                 "HOST-ONLY.txt": b"Private offline experiment. No recovery handoff verified. Do not install.\n"}
+    with tempfile.TemporaryDirectory(dir=args.output.parent) as temp:
+        stage = Path(temp) / "trial"
+        stage.mkdir(mode=0o700)
+        for name, data in artifacts.items():
+            (stage / name).write_bytes(data)
+        sums = "".join(f"{sha(data)}  {name}\n" for name, data in artifacts.items())
+        (stage / "SHA256SUMS").write_bytes(sums.encode())
+        checks["binder"]["checked"](stage, artifacts.keys())
+        stage.rename(args.output)
+    print("Private host-only trial prepared. No bootloader changes. Return unverified.")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    sub = parser.add_subparsers(dest="command", required=True)
+    sub.add_parser("capture", help="Read installed Orchard files on the running J72t and emit a private ZIP")
+    build = sub.add_parser("assemble", help="Prepare a new private host directory from verified inputs")
+    for name in ("archive", "timer", "helper", "capture", "output"):
+        build.add_argument("--" + name, type=Path, required=True)
+    build.add_argument("--capture-sha256", required=True)
+    args = parser.parse_args()
+    if args.command == "capture":
+        capture()
+    else:
+        assemble(args)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (ValueError, OSError, EOFError, KeyError, zipfile.BadZipFile) as exc:
+        raise SystemExit(f"BLOCK {exc}") from exc
