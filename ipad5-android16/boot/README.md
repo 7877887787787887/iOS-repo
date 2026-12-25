@@ -89,6 +89,18 @@ UUID. The startup script comes directly from the pinned v4 initrd. No real
 disk or physical Apple controller is used. Inspect the private observed.log
 for failures after second-stage init. This test does not exercise recovery.
 
+To compare the retained paired system, append its absolute system.img path
+as argument three. Its second-stage init sets up mount namespaces before
+property workers start. It also selects /dev/random for the seeder.
+For a disposable reference VM, set J72T_REFERENCE_MODULES to the verified
+native staging directory vendor/lib/modules, set the kernel and validation
+variables used by verify-vendor-drivers.sh and run build-reference-vendor.sh.
+Pass that pinned vendor.img as argument four. The VM overlay binds the
+selected pair's digests without changing the original export. Keep software
+KeyMint and Gatekeeper isolated from real credentials and persistent data.
+This test observes 125 seconds. A pass only covers second-stage entry
+and mount modes. Check observed.log for APEX, Zygote and service crashes.
+
 For an already assembled two-argument trial, the desktop can do the final step
 without transferring the images to the Pi. Run the following with Python 3.11+
 from this directory. Use the independently recorded initrd SHA-256 from the

@@ -5,6 +5,19 @@ umask 077
 b=$(cd "$(dirname "$0")" && pwd)
 work=$(realpath "${1:?candidate workspace}")
 timer=$(realpath "${2:?development timer kernel}")
+paired=
+[[ $# -le 4 ]] || exit 2
+reference=
+if [[ $# -ge 3 ]]; then
+    paired=$(realpath "$3")
+    [[ -f $paired && ${paired##*/} == system.img ]] || exit 2
+    echo "ca1bb8e04a178e67cac789bc23d33adb0d2cfe9d101ec13eef1c2f6a2b40ec7f  $paired" | sha256sum -c -
+fi
+if [[ $# == 4 ]]; then
+    reference=$(realpath "$4")
+    [[ -f $reference && ${reference##*/} == vendor.img ]] || exit 2
+    echo "8f7e7fc82543989e90bf8b1c3e17b498dd9bda9134dd2a6d73cd7e06de5676ff  $reference" | sha256sum -c -
+fi
 src=$work/candidate/src
 out=$work/candidate/build
 e=$work/export
@@ -31,7 +44,11 @@ printf 'obj-m := pci-host-generic.o\nccflags-y := -I%s/drivers/pci/controller\n'
 make -s -C "$src" O="$out" M="$PWD/pci" modules
 modinfo pci/pci-host-generic.ko | head
 mkdir -p fs/j72t-android extra
-ln "$e"/{vendor,system}.img fs/j72t-android/
+ln "${reference:-$e/vendor.img}" "${paired:-$e/system.img}" fs/j72t-android/
+if [[ -n $paired ]]; then
+    (cd fs/j72t-android && sha256sum system.img vendor.img) > extra/images.sha256
+    chmod 400 extra/images.sha256
+fi
 truncate -s 120G disk1
 sgdisk -n 1:2048:4095 -n 2:4096:8191 -n 3:94799872:249999359 -c 3:omarchy-a disk1
 python3 - <<'PY'
@@ -66,15 +83,21 @@ cp "$work/ramdisk-v4/initrd" test.gz
 args=(-device nvme,id=ctrl,serial=trial)
 for n in {1..7}; do args+=(-drive file=disk$n,if=none,id=d$n,format=raw,snapshot=on -device nvme-ns,drive=d$n,bus=ctrl,nsid=$n); done
 status=0
-timeout -k 3 80 qemu-system-aarch64 -machine virt,gic-version=3,memory-backend=ram -object memory-backend-file,id=ram,size=2048M,mem-path="$memory",share=on -cpu max -smp 1 -m 2048 -nodefaults -display none -nic none -no-reboot -kernel Image -dtb virt.dtb -initrd test.gz -append 'arm64.nomops nokaslr rdinit=/test-init nr_cpus=1 androidboot.hardware=j72t androidboot.fstab_suffix=j72t printk.devkmsg=on panic=1' "${args[@]}" >vm.log 2>&1 || status=$?
+timeout -k 3 125 qemu-system-aarch64 -machine virt,gic-version=3,memory-backend=ram -object memory-backend-file,id=ram,size=2048M,mem-path="$memory",share=on -cpu max -smp 1 -m 2048 -nodefaults -display none -nic none -no-reboot -kernel Image -dtb virt.dtb -initrd test.gz -append 'arm64.nomops nokaslr log_buf_len=2M rdinit=/test-init nr_cpus=1 androidboot.hardware=j72t androidboot.fstab_suffix=j72t printk.devkmsg=on panic=1' "${args[@]}" >vm.log 2>&1 || status=$?
 if [[ $status != 0 && $status != 124 ]]; then cat vm.log; exit "$status"; fi
 python3 - "$memory" <<'PY'
 import mmap, re, sys
 with open(sys.argv[1], "rb") as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as ram:
-    start = ram.find(b'Booting Linux on physical CPU 0x0')
-    if start < 0:
-        raise SystemExit("Missing kernel log")
-    log = ram[start:start+131064]
+    # The early static log can survive relocation. Select the live copy.
+    cursor = 0
+    while True:
+        start = ram.find(b'Booting Linux on physical CPU 0x0', cursor)
+        if start < 0:
+            raise SystemExit("Missing kernel log with startup records")
+        log = ram[start:start+(2 << 20)-8]
+        if b'Omarchy partition identity matched' in log and b'init first stage started!' in log:
+            break
+        cursor = start + 1
     with open("observed.log","wb") as out:
         out.write(b"\n".join(re.findall(rb"[ -~]{6,}", log)))
     for mark in (b'Omarchy partition identity matched', b'system.img: OK', b'vendor.img: OK',

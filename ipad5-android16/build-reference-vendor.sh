@@ -80,6 +80,15 @@ if [[ ${J72T_VM_SWIFTSHADER:-0} == 0 ]]; then
         'neverallow shell sysfs:file { open read };'
 fi
 cp "$info/file_list.txt" "$stage/files"
+if [[ -n ${J72T_REFERENCE_MODULES:-} ]]; then
+    [[ ${J72T_VM_SWIFTSHADER:-0} == 0 ]]
+    : "${J72T_KERNEL_CANDIDATE:?}" "${J72T_KERNEL_BUILD:?}" "${J72T_VALIDATION_DIR:?}"
+    mv "$stage/vendor/lib/modules" "$stage/previous-modules"
+    mkdir "$stage/vendor/lib/modules"
+    cp "$J72T_REFERENCE_MODULES"/*.ko "$J72T_REFERENCE_MODULES"/modules.{dep,load,alias,softdep} "$stage/vendor/lib/modules/"
+    sed -i '/^lib\/modules\//d' "$stage/files"
+    find "$stage/vendor/lib/modules" -type f -printf 'lib/modules/%f\n' | sort >> "$stage/files"
+fi
 # Match the UI product when repacking a retained vendor tree. Without this
 # feature SystemServer skips AppWidgetService and QuickstepLauncher crashes.
 widget=etc/permissions/android.software.app_widgets.xml
@@ -264,5 +273,8 @@ PY
     sha256sum vendor.img services.json HOST-ONLY.txt > SHA256SUMS
     sha256sum --strict -c SHA256SUMS
 )
+if [[ -n ${J72T_REFERENCE_MODULES:-} ]]; then
+    bash "$here/build-tools/verify-vendor-drivers.sh" "$image"
+fi
 mv -T "$stage/result" "$J72T_WORK/j72t-reference-${stage##*-}"
 echo "Host-only candidate at $J72T_WORK/j72t-reference-${stage##*-}"

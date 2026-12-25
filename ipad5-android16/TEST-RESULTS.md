@@ -2,6 +2,17 @@
 
 ## Native Android startup on emulated NVMe
 
+The paired system passed the coldboot property wait under enforcing
+SELinux. With the base vendor image, keystore2 repeatedly received
+signal 6. A separate 125-second VM run used the paired system and a
+reference vendor rebuilt with all 41 verified drivers and software
+KeyMint and Gatekeeper. It activated 38 APEX packages. The log contained
+no repeat of the seeder hang or keystore2 signal, but loop relabel
+denials remained. The graphics allocator exited with status 1 thirteen
+times and Zygote started thirteen times. No stable Android UI was reached.
+The guest had no PowerVR device. This test does not change the base
+archive or demonstrate hardware-backed security.
+
 Two runs reached first-stage init, SELinux policy loading and second-stage
 init with the development kernel and real system and vendor images. QEMU
 assigned the synthetic partitioned namespace different Linux indices.
