@@ -38,6 +38,12 @@ These diagnostics assume the isolated 6 GiB QEMU guest with no network or host d
 
 Use a dedicated private `J72T_PROBE_DIR` for probe outputs. The native probes require the matching base port sources and an ARM64 cross compiler. Review each experiment before use on hardware. Some temporarily switch services or radio state, the Wi-Fi performance script changes a saved connection, and the isolated sleep probe requests suspend. None is needed to build Android. Tests under Orchard cannot establish the corresponding Android HAL works.
 
+## Windows log monitor
+
+Use `build-tools/watch-build.ps1 -Once -LogRoot <private-directory> -LogPrefix <run-name> -Mode full` to read existing logs. The script looks for the prefix with `.stdout.log` and `.stderr.log` suffixes and writes a local status JSON next to the logs. Keep that file private. The `direct` and `resume` modes recognize incremental builds. Set `-Baseline` to the original Ninja task count for the same graph. The default of 171284 belongs to one historical build. The estimate becomes unreliable after a graph change. The process check looks for a matching Windows WSL launcher and can miss jobs started inside Linux. The monitor never starts a build or a VM.
+
+See [test results](TEST-RESULTS.md) for the exact distinction between the private hardware image pair and the modified guest images.
+
 ## Publishing changes
 
 The working PC uses a repository-local post-commit hook on `codex/j72t-android16`. It checks the outgoing commit history using `build-tools/sync-commits.py` and pushes only fast-forward updates to this project's GitHub branch. It never stages files. Only reviewed source belongs in a public commit. Automatic screening is a backstop and cannot catch every secret. Review failures, network issues or a diverged remote leave commits local. To retry, run `python3 -I ipad5-android16/build-tools/sync-commits.py` from the repository root. The hook is local to this checkout and can be disabled by renaming its post-commit file. No credentials are stored in the hook.

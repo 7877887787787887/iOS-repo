@@ -1,0 +1,90 @@
+# J72t iPad Android 16 build and runtime audit
+
+24 December 2026 · iPad6,12 · J72tAP · S8003 · source snapshot 201ffe9
+
+**The iPad has not booted Android.** The local images are for private, offline development. They use software-only KeyMint and Gatekeeper, with no demonstrated hardware isolation, reliable fallback or verified boot. Preserve the existing iPadOS and Omarchy installations. Keep the archive private because it contains locally supplied firmware. Do not flash these files or use personal accounts with them.
+
+## Current results
+
+The J72t images and ramdisk passed offline checks. The last virtual machine showed wallpaper and a status icon after Android requested QuickstepLauncher. A usable home screen remains unverified. An earlier VM run crashed in the software renderer. No Android installation or native Android boot was attempted in these tests.
+
+## Hardware profile
+
+`J72t-Android16-Startup-HostOnly.zip` contains the Android 16 system and vendor files, SHA-256 manifest, image preflight results, test security service inventory and scope notes. All 35 build files were verified after reading them back from the ZIP. The previous Widgets archive lacks the startup corrections. Use only this newer archive for offline testing. Hardware-specific graphics, Bluetooth declarations and normal framework timeout settings were retained. The emulated graphics library and VM-only patch metadata were excluded from this pair.
+
+| File | Bytes | SHA-256 |
+|---|---:|---|
+| system.img | 1,409,286,144 | `5a8935f7c48250e65c362e7b33e062870f3a35d2e1ef2145f644b4015259bfae` |
+| vendor.img | 91,463,680 | `c9700ebe1593d5c888fbe0347a6203b5174db5d8af4a951a53c6ba63f201a439` |
+| ZIP | 753,569,667 | `697d0fb997e288b045c734b43b6ad783d63c1e5c685286f91ee3be24d564a442` |
+
+The latest pair passed ext4 checks and all 120 required paths and related validations. The preflight now checks the widget feature file against AOSP and rejects an empty feature declaration. Before compiling, DEX contents were checked against the APKs in the image. VDEX files were unchanged. Compiled ARM64 code for SystemUI, Launcher3QuickStep, Settings and TeleService matched across the two test profiles. The binaries support 16 KiB pages. No measurements of real tablet launch time, temperature, battery use or memory pressure are available.
+
+The low-RAM tablet profile now contains the patched second-stage init, seeder configuration and Gatekeeper service mapping. Their digests, SELinux labels, owners and modes were checked in the finished filesystem. There is no paired ADB key. The separate desktop profile is excluded. The loose manifest scan in service-check.json does not inspect the packaged services. The combined services.json report covers the 12 loose manifests and both embedded test APEXes. The checked packages match the Android build and have their expected labels. The combined check found both service declarations and all expected clients. Native service activation remains untested.
+
+The Pi assembled a new first-stage ramdisk with both missing mount directories. Six synthetic filesystem tests passed. The 40 packaged vendor modules and 15 load entries matched the candidate kernel inputs. The kernel, tree, first-stage init and both NVMe modules were checked. The independent archive reader confirmed the two new image hashes inside the bound ramdisk. This is a host-only artifact for offline inspection. The separate timed return kernel is outside this archive. The selected kernel does not provide a tested automatic return path. A bootloader handoff, the live memory and NVMe reservations, a working return to Orchard after failure and native boot remain unproven. The archive deliberately omits an installer and bootloader.
+
+## Previous VM with the backlight fix
+
+- Android handled an absent backlight, completed system service startup, registered input and started the SystemUI process. The first system server timed out and Android restarted its services. A new server unlocked Android user 0. The framework sent BOOT_COMPLETED broadcasts and the display showed the tablet startup message and wallpaper.
+- QuickstepLauncher failed during search-widget creation. The stack trace reported a null AppWidgetManager. The vendor image omitted android.software.app_widgets. The new images supply the AOSP declaration that allows SystemServer to start AppWidgetService.
+- Other observations included a Bluetooth process abort without a controller, an emulated media volume session timeout, unavailable audio endpoints and an inactivity timeout after 60 seconds. The display turned off. This was a software-rendered VM with no physical iPad devices. No stable home screen was verified in that run.
+
+## VM trials with the widget fix
+
+The isolated QEMU build uses SwiftShader through ANGLE, four virtual CPUs, 6 GiB guest memory, a virtual keyboard and tablet pointer. The virtual keyboard produced a Linux key event in a separate verification guest. The screen monitor uses a brief Shift press in the disposable VM to test input and tries one virtual power button wake only after the Android sleep log and two black frames. The launcher retains the framework watchdog and scales only VM timeouts by 12 to allow for ARM emulation. A successful VM run does not establish native performance. The emulator has no Bluetooth controller and omits those feature declarations.
+
+The booted kernel digest is `8f4b35c13cb29a4141ba1360796276a85b874d7ca87959f0c865ea4d600b3313`. The test system digest is `1708fe15a5b45795ecb2ada3fcacf809a7668b86e93d27bf054e40630d431c08`. The VM vendor digest is `d91efc793f3c301b54b7153c2cb744092a8783fe48d1076f1c43211ebfcdfae9`. Two independent VM vendor repacks matched byte for byte.
+
+The software KeyMint service accepted the matching AOSP test build's metadata and registered. This does not certify the kernel, firmware or device security patch level. The guest remains unverified and has no real accounts. The updated memory detector uses a two-second window with the same stall percentages as before. Separate tests verified all three registrations as UID 1000. Pressure event delivery and recovery under load still need testing.
+
+### Boot and display evidence
+
+The first trial with the widget fix ran system_server PID 677 through Android boot phase 1000. Android started SystemUI, unlocked user 0, delivered BOOT_COMPLETED and allocated Launcher3 widget ID 2. The launcher created the search bar and three shortcut views. The frame capture showed the wallpaper. A 10-second window-manager inactivity timeout then put the display to sleep before the icons could be confirmed. The boot marker alone does not prove a usable, stable home screen.
+
+Android entered sleep with no wake interrupt configured on the emulated GPIO power key. The kernel stayed idle after the power event. A separate test of this same kernel with wakeup-source in the virtual tree confirmed entry into suspend-to-idle, wake after one GPIO power press and an evdev keyboard event. The VM launcher now generates this property for the QEMU power switch only. A further Android trial uses this tree with unchanged image hashes.
+
+### Wake trial on 24 December at 20:18 Eastern
+
+Android finished package updates in 271.6 seconds, displayed FallbackHome, unlocked user 0 and requested QuickstepLauncher. The first wake restored the wallpaper and a status icon. Later virtual power presses produced ON events, but the compositor frames stayed black. Android logged a 10-second window timeout, a delayed NotificationShade and pointer dispatch times over 12 seconds. Keeping the virtual pointer active did not recover the home screen. The private first-wake capture shows no launcher icons.
+
+The trial subsequently recorded three SELinux denials of executable memory for the system server's render thread under enforcing policy. Within 26 ms of the last denial, a system server worker took SIGSEGV with an access error in an anonymous code region. The next five frames were inside vulkan.pastel.so. Zygote exited and a new Zygote began initialization. The evidence points to an incompatibility between the VM software renderer's code generation and the system server's memory policy. Investigate a rendering path that works under enforcing SELinux. No native PowerVR result can be inferred. The Android lock-screen timeout and the renderer fault are separate findings.
+
+### VM trial on 24 December at 20:48 Eastern
+
+The last run used the same VM kernel and system as the earlier widget tests. Three resource overlays disabled task snapshots, set a 180,000 ms lock timeout and set a 240,000 ms display timeout. Android initially logged a SystemUI idmap header warning. Later inspection confirmed all three target and overlay mappings. A mapping alone cannot verify the effective timer or show that the renderer fault is fixed.
+
+| VM vendor version | SHA-256 |
+|---|---|
+| Input | `d91efc793f3c301b54b7153c2cb744092a8783fe48d1076f1c43211ebfcdfae9` |
+| Repack used in this guest | `f5b983b07d448aa8e97b231158565e83df112b196d65a9fc51b07fcaa2709d6b` |
+| Normalized repack, built twice with matching bytes | `03a83a23179486d090ff9f37705d224fa0ca79d8ae0e1f47b8e6ec024a9ecdde` |
+
+The three overlay APK digests matched across the guest and normalized versions. The normalized filesystem still needs its own boot test. A separate diagnostic kernel with serial console support produced SHA-256 `387bc9f433f1d7825ba793180a13ad7de103736bd3d7973f9cebcd583588ce5c` in temporary storage. See the [build guide](BUILD-AND-TEST.md) to recreate it.
+
+Android scanned 159 packages in 136.3 seconds. Service startup took 658.2 seconds. Android displayed FallbackHome and requested QuickstepLauncher. SurfaceFlinger reported boot completion after 790.4 seconds. A timeout and black frames preceded the return of wallpaper and a status icon at about 21:04. The operator ended testing around 21:05. No captured frame confirmed usable launcher icons. This run did not establish successful wake or sustained stability.
+
+## Earlier physical checks under Orchard Linux
+
+| Component | Observed on the tablet | Still open |
+|---|---|---|
+| PowerVR | Zink on Mesa PowerVR cleared a surface and read back RGBA 64, 128, 191, 255 without a GL error. Mesa marked the driver experimental. | Android acceleration, compatibility and performance |
+| Display and touch | ADBE reported 1536 × 2048. The touch interface opened and exposed the matching axis ranges. | Physical tracking and Android input |
+| Wi-Fi | Association and gateway replies succeeded, with packet loss and firmware warnings. | Reliability and Android service integration |
+| Audio | The PCM playback request completed. | Audibility, recording and routing |
+| Battery and sleep | Linux reported battery telemetry and a discharge sample. Suspend-to-idle entered and exited early. | Positive charging, sustained sleep and reliable wake |
+| Bluetooth and sensors | Linux enumerated the controller and several sensors. | Pairing and calibrated readings |
+| NVMe | Orchard mounted its existing ext4 root. | Android runtime reservations, partition protection and recovery |
+
+## Resume checklist
+
+1. Preserve iPadOS and Orchard. Keep using disposable guest storage for software tests. Treat the last VM shutdown as potentially unclean.
+2. Recheck overlay application and inspect the launcher and system server under enforcing SELinux. Confirm stable icons, touch or pointer input and wake across multiple trials. Keep the renderer fix specific to the VM.
+3. Before any hardware trial, verify the effective device tree, NVMe reservations and write protections on the tablet. Demonstrate a recoverable return path first. Validate the native graphics stack independently of the VM.
+
+
+## Validation and limitations
+
+The source checks at 201ffe9 covered 50 Python sources, 44 shell scripts, three XML and three YAML files. Storage checks rejected a mismatched driver and an altered load order. The VM log decoder compiled. All 42 device tests passed. Host checks covered audio, charging, graphics, service inventory, touch parsing, storage, USB detection, module versions, simulated DFU and image validation. GitHub independent validation on 3c379a4 passed. The earlier display and ARM64 Orchard kernel jobs passed on 00dcc2e.
+
+The earlier private j72t-package-scan.json covers the 12 previous image pairs through the panelvm build. It is historical evidence. The ZIP includes the current preflight report and current hashes. Eight service inventory tests passed, including rejection of changed APEX bytes and incorrect labels. Hardware driver tests, physical charging, sleep and recovery remain open.
