@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Report J72t keystore and credential HAL prerequisites without starting Android."""
 import argparse
+import hashlib
 import json
 from pathlib import Path
 import re
@@ -52,7 +53,22 @@ def plan(paths):
                 possible_providers=candidates, runtime_verified=False)
 
 
-def images(folder):
+def verified_packages(read, vendor, out):
+    reference = runpy.run_path(str(Path(__file__).with_name("check-j72t-reference.py")))
+    results = []
+    for name in reference["targets"]:
+        item = reference["audit"](out, name)
+        path = "/apex/" + item["module"] + ".apex"
+        if hashlib.sha256(read(vendor, "cat " + path)).hexdigest() != item["sha256"]:
+            raise ValueError(f"Different embedded APEX {path}")
+        label = read(vendor, f"ea_get -f /dev/stdout {path} security.selinux")
+        if label.rstrip(b"\0") != b"u:object_r:vendor_apex_file:s0":
+            raise ValueError(f"Wrong vendor APEX label {path}")
+        results.append(item)
+    return results
+
+
+def images(folder, reference_out=None):
     read = runpy.run_path(str(Path(__file__).with_name("check-j72t-ui.py")))["read_fs"]
     vendor = folder / "vendor.img"
     system = folder / "system.img"
@@ -72,7 +88,12 @@ def images(folder):
     found = set()
     for file in files:
         found.update(declarations(read(vendor, "cat " + file)))
-    return dict(scope="system clients and vendor VINTF declarations only",
+    packages = [] if reference_out is None else verified_packages(read, vendor, reference_out)
+    for item in packages:
+        found.update(item["interfaces"])
+    return dict(scope="system clients and vendor VINTF declarations" +
+                (" including checked reference APEXes" if packages else " in loose files only"),
+                reference_packages=packages,
                 missing_clients=missing, vendor_manifests_checked=len(files),
                 declared_default_instances=sorted(found),
                 missing_modern_declarations=sorted(set(SERVICES) - found - {"android.hardware.keymaster"}),
@@ -84,11 +105,14 @@ if __name__ == "__main__":
     options = parser.add_mutually_exclusive_group(required=True)
     options.add_argument("--plan", type=Path, help="J72t product output directory")
     options.add_argument("--images", type=Path, help="Directory containing the raw image pair")
+    parser.add_argument("--reference-out", type=Path, help="AOSP OUT_DIR for software APEX verification")
     args = parser.parse_args()
+    if args.plan and args.reference_out:
+        parser.error("--reference-out requires --images")
     if args.plan:
         report = plan(set((args.plan / ".installable_files").read_text().split()))
     else:
-        report = images(args.images)
+        report = images(args.images, args.reference_out)
     print(json.dumps(report, indent=2))
     if args.plan:
         # A filename match is only a lead. Never clear a device for boot from the plan.

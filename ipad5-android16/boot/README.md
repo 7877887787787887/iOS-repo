@@ -57,8 +57,13 @@ directory and J72T_WORK set to the AOSP parent directory, run
 The builder copies the vendor staging directory and uses AOSP build_image
 with the existing file list plus the two packages. It verifies the embedded
 APEX digests, SELinux labels and filesystem. The reference checker also reads
-the service manifests inside those packages. The older static services checker
-only examines loose VINTF fragments and cannot confirm services inside APEXes.
+the service manifests inside those packages. For a reference image pair, run
+
+    python3 -B "$project/check-j72t-services.py" --images "$pair" --reference-out "$OUT_DIR"
+
+This checks each embedded package against the audited APEX and requires
+the vendor SELinux label before counting its interfaces. Without the
+reference output directory the checker only examines loose VINTF files.
 Repeat the image checks and first-stage preparation on this new pair before
 binding a separate host-only candidate. Runtime APEX activation, service
 registration and Android boot remain unverified.
@@ -241,10 +246,16 @@ with `project` pointing to this repository's `ipad5-android16` directory.
 Choose a new output directory for each command.
 
     python3 -B "$project/build-j72t-psi.py" "$J72T_WORK/new-psi"
-    python3 -B "$project/build-j72t-startup.py" "$J72T_WORK/new-psi/libandroid_servers.so" "$J72T_WORK/new-system"
+    python3 -B "$project/build-j72t-startup.py" "$J72T_WORK/new-psi/libandroid_servers.so" "$J72T_WORK/new-system" --second-stage /path/to/patched/init
 
 The second command creates a separate device-profile system image. It
-matches the retained input by SHA-256, compares the DEX files in each
+requires the retained second-stage executable built with `j72t-init.patch`.
+It verifies the executable digest, preserves its init_exec label and
+executable mode, and checks the seeder and software Gatekeeper service
+mapping against the files exercised in QEMU. The device profile keeps
+its own graphics stack and does not add an ADB key. The first-stage
+ramdisk still needs separate validation and binding to the new hashes.
+The builder matches the retained input by SHA-256, compares the DEX files in each
 installed APK with the compiler inputs and checks that the VDEX is unchanged.
 It rebuilds just SystemUI, Launcher3QuickStep, TeleService and Settings with
 the ART speed filter. Fresh product builds select the same four apps through

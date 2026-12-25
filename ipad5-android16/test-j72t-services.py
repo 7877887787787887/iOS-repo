@@ -1,4 +1,5 @@
 """Offline service inventory tests. These use synthetic metadata only."""
+import hashlib
 from pathlib import Path
 import runpy
 import unittest
@@ -15,6 +16,23 @@ fragment = '<manifest type="device"><hal format="aidl"><name>' + gatekeeper + (
 
 
 class Inventory(unittest.TestCase):
+    def test_reference_package_must_match_image_and_label(self):
+        item = {"module": "example", "sha256": hashlib.sha256(b"checked").hexdigest(),
+                "interfaces": [gatekeeper]}
+        reference = {"targets": ["gatekeeper"], "audit": lambda out, name: item}
+        files = {"cat /apex/example.apex": b"checked",
+                 "ea_get -f /dev/stdout /apex/example.apex security.selinux":
+                     b"u:object_r:vendor_apex_file:s0\0"}
+        def verify():
+            with patch("runpy.run_path", return_value=reference):
+                return check["verified_packages"](lambda image, cmd: files[cmd],
+                                                  Path("vendor.img"), Path("out"))
+        self.assertEqual(verify(), [item])
+        for command in files:
+            with self.subTest(command=command), patch.dict(files, {command: b"changed"}):
+                with self.assertRaises(ValueError):
+                    verify()
+
     def test_library_is_not_service(self):
         paths = set(check["CLIENTS"]) | {"vendor/lib64/android.hardware.security.keymint-V1-ndk.so"}
         self.assertFalse(check["plan"](paths)["possible_providers"])
@@ -52,6 +70,11 @@ class Inventory(unittest.TestCase):
             self.assertFalse(report["runtime_verified"])
             files["cat /etc/vintf/manifest.xml"] = b'<manifest type="device"/>'
             self.assertEqual(check["images"](Path("fixture"))["missing_modern_declarations"], [keymint])
+            packages = [{"interfaces": [keymint], "runtime_verified": False}]
+            with patch.dict(check["images"].__globals__, {"verified_packages": lambda *args: packages}):
+                combined = check["images"](Path("fixture"), Path("out"))
+                self.assertEqual(combined["missing_modern_declarations"], [])
+                self.assertFalse(combined["runtime_verified"])
 
 
 class VMPropertyTests(unittest.TestCase):

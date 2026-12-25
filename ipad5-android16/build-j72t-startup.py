@@ -21,6 +21,9 @@ APPS = {
 SYSTEM = "b00be207923112ef891210ee88986092c7e94b3241b5084bdebfc3b30b925aac"
 FRAMEWORK = "ef9e354fc4c83dc5bda1b28395da617c601cfcd0887e817916976aa253045591"
 PATCHED = "e3e43b12d17a3e067a887b932feefdbb59e09b1afaf469d9518bbb4230fa7273"
+SECOND_STAGE = "8ed8af6fe770c0055a9371b3d922848e211ce6209050482e1c021ebb25bbbe74"
+SEEDER = "9aadec3bf3428b55a1c65a71858f6e37deee3ab96e8aa11d57fe18af2924c9fb"
+CONTEXTS = "414c42d502b75062337e20b9e5e515baf1be2a83561d3a1c90cd058fadc5a516"
 
 
 def digest(p):
@@ -46,18 +49,46 @@ def replace(image, name, src, label, work):
     wanted = f"u:object_r:{label}:s0\0".encode()
     if read(image, attr) != wanted:
         raise ValueError(f"Unexpected SELinux label for {name}")
+    fields = read(image, "stat " + name).split()
+    mode = fields[fields.index(b"Mode:") + 1]
+    group = fields[fields.index(b"Group:") + 1]
+    expected = (b"0755", b"2000") if name == "/system/bin/init" else (b"0644", b"0")
+    if ((mode, group) != expected or fields[fields.index(b"User:") + 1] != b"0"
+            or fields[fields.index(b"Links:") + 1] != b"1"):
+        raise ValueError(f"Unexpected file metadata for {name}")
     local = work / "payload"
     shutil.copyfile(src, local)
     (work / "label").write_bytes(wanted)
-    commands = [f"rm {name}", f"write payload {name}", f"sif {name} mode 0100644",
-                f"sif {name} uid 0", f"sif {name} gid 0", f"ea_set -f label {name} security.selinux"]
+    commands = [f"rm {name}", f"write payload {name}", f"sif {name} mode 010{mode.decode()}",
+                f"sif {name} uid 0", f"sif {name} gid {group.decode()}", f"ea_set -f label {name} security.selinux"]
     subprocess.run(["debugfs", "-w", "-f", "-", image], cwd=work, check=True,
                    input="\n".join(commands) + "\n", text=True, stdout=subprocess.DEVNULL)
     stat = read(image, "stat " + name).split()
     if (read(image, attr) != wanted or read(image, "cat " + name) != local.read_bytes()
             or any(stat[stat.index(field) + 1] != expected
-                   for field, expected in [(b"Mode:", b"0644"), (b"User:", b"0"), (b"Group:", b"0")])):
+                   for field, expected in [(b"Type:", b"regular"), (b"Mode:", mode),
+                                           (b"User:", b"0"), (b"Group:", group)])):
         raise ValueError(f"Failed to verify replacement of {name}")
+
+
+def install_startup(image, init, work):
+    # Keep this profile independent of any Pi pairing or emulator configuration.
+    seeder = "/system/etc/init/prng_seeder.rc"
+    contexts = "/system/system_ext/etc/selinux/system_ext_service_contexts"
+    service = b"service prng_seeder /system/bin/prng_seeder\n"
+    rc = read(image, "cat " + seeder)
+    if rc.count(service) != 1 or read(image, "cat " + contexts):
+        raise ValueError("Unrecognized seeder or existing system_ext service contexts")
+    config = work / "prng_seeder.rc"
+    config.write_bytes(rc.replace(service, service.rstrip() + b" --source /dev/random\n"))
+    mapping = work / "system_ext_service_contexts"
+    mapping.write_bytes(b"android.hardware.security.sharedsecret.ISharedSecret/gatekeeper "
+                        b"u:object_r:hal_gatekeeper_service:s0\n")
+    if (digest(init), digest(config), digest(mapping)) != (SECOND_STAGE, SEEDER, CONTEXTS):
+        raise ValueError("Startup files differ from the tested J72t inputs")
+    replace(image, "/system/bin/init", init, "init_exec", work)
+    replace(image, seeder, config, "system_file", work)
+    replace(image, contexts, mapping, "service_contexts_file", work)
 
 
 def compile_app(out, work, image, name):
@@ -105,11 +136,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("library", type=Path, help="Output of build-j72t-psi.py")
     parser.add_argument("destination", type=Path, help="New private directory")
+    parser.add_argument("--second-stage", type=Path, required=True,
+                        help="J72t system/bin/init rebuilt with boot/j72t-init.patch")
     args = parser.parse_args()
     out = Path(os.environ.get("OUT_DIR", "out-j72t"))
     source = out / "target/product/j72t-port/system.img"
-    if digest(source) != SYSTEM or digest(args.library) != PATCHED:
-        raise ValueError("Unexpected system image or framework library")
+    if digest(args.second_stage) != SECOND_STAGE or digest(args.library) != PATCHED or digest(source) != SYSTEM:
+        raise ValueError("Unexpected second-stage init, framework library or system image")
     result = args.destination.resolve()
     result.mkdir(mode=0o700, exist_ok=False)
     with tempfile.TemporaryDirectory(dir=result) as tmp:
@@ -120,6 +153,7 @@ def main():
             raise ValueError("Staged system image mismatch")
         subprocess.run(["e2fsck", "-fn", image], check=True)
         subprocess.run(["resize2fs", image, "1344M"], check=True)
+        install_startup(image, args.second_stage, work)
         dest = "/system/lib64/libandroid_servers.so"
         if hashlib.sha256(read(image, "cat " + dest)).hexdigest() != FRAMEWORK:
             raise ValueError("Unexpected framework library")
