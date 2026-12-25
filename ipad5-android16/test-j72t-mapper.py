@@ -15,8 +15,14 @@ class MapperTest(unittest.TestCase):
                f'{body}</hal></manifest>').encode()
         expected = check.__globals__["HAL_MANIFESTS"]["mapper.minigbm.xml"]
 
-        def read(image, command):
+        def read(image, command, *, allow_missing=False):
+            if command == "stat /etc/selinux/vendor_service_contexts":
+                self.assertTrue(allow_missing)
+                if contexts is None:
+                    return b""
+                return f"Type: regular  Size: {len(contexts)}".encode()
             if command.endswith("vendor_service_contexts"):
+                self.assertTrue(contexts)
                 return contexts
             if command.startswith("ea_get"):
                 return b"u:object_r:vendor_idc_file:s0"
@@ -32,7 +38,7 @@ class MapperTest(unittest.TestCase):
         self.assertEqual(self.evaluate("<fqname>@5.0/minigbm</fqname>"), [])
 
     def test_mapper_lookup(self):
-        for contexts in (b"", b"# " + self.context, self.context * 2,
+        for contexts in (None, b"", b"# " + self.context, self.context * 2,
                          self.context.replace(b"mapper_service", b"allocator_service")):
             with self.subTest(contexts=contexts):
                 self.assertIn("Missing, duplicate or incorrect mapper/minigbm service context",

@@ -334,7 +334,9 @@ class VendorProductTest(unittest.TestCase):
         device, mount_point, fs_type, mount_flags, fs_mgr_flags = entries[0]
         self.assertEqual((device, mount_point, fs_type, mount_flags),
                          ("/dev/block/zram0", "none", "swap", "defaults"))
-        self.assertEqual(set(fs_mgr_flags.split(",")), {"wait", "zramsize=805306368", "swapprio=100"})
+        self.assertNotIn(b"\r", (REPO / memory / fstab).read_bytes())
+        self.assertEqual(set(fs_mgr_flags.split(",")),
+                         {"wait", "zramsize=805306368", "max_comp_streams=-1", "swapprio=100"})
         self.assertIn(f"on post-fs-data\n    swapon_all /vendor/etc/{fstab}",
                       (REPO / memory / rc).read_text())
 

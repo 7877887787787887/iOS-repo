@@ -120,6 +120,7 @@ fixture:
                     f"ea_set {touch} security.selinux u:object_r:vendor_file:s0",
                     str(root / "vendor.img")], capture_output=True, check=True)
     assert check["verify_images"](root, inputs) == [f"Wrong SELinux label for /vendor{touch}"]
+    contexts.write_bytes(b"")
     props.write_text(props.read_text().replace("zygote64", "zygote32").replace(
         "default_composition_pixel_format=5", "default_composition_pixel_format=1"))
     (root / check["FIRMWARE"]).write_bytes(b"wrong firmware")
@@ -174,7 +175,8 @@ fixture:
         assert any(error.startswith(expected) for error in errors), errors
     assert "Different from staged file: system/etc/init/hw/init.zygote64.rc" in errors
     assert any(e.startswith("Expected ro.vendor.product.cpu.abilist=") for e in errors)
-    assert len(errors) == 29 and all(any(key in e for e in errors) for key in
+    assert "Missing, duplicate or incorrect mapper/minigbm service context" in errors
+    assert len(errors) == 30 and all(any(key in e for e in errors) for key in
                                     ("zygote", "gfx-s8003", "/lib/firmware", "j72t-fwstart",
                                      "j72t-audio-features.xml", "primary_audio_policy_configuration.xml",
                                      "com.android.hardware.audio.apex",

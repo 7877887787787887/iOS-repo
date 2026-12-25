@@ -179,6 +179,7 @@ def staged_inputs(device):
         "vendor/etc/init/init.j72s.modules.rc": (device / "init.j72s.modules.rc").read_bytes(),
         "vendor/etc/init/init.j72t.fs.rc": (device / "init.j72t.fs.rc").read_bytes(),
         "vendor/etc/fstab.j72t": (device / "fstab.j72t").read_bytes(),
+        "vendor/etc/fstab.j72s.zram": (device / "android-stage/memory/fstab.j72s.zram").read_bytes(),
         "vendor/etc/init/allocator.rc": (external / "minigbm/cros_gralloc/aidl/allocator.rc").read_bytes(),
         "vendor/etc/init/hwc3-drm.rc": (external / "drm_hwcomposer/hwc3/hwc3-drm.rc").read_bytes(),
         "vendor/etc/ueventd.rc": (device / "ueventd.rc").read_bytes(),
@@ -205,7 +206,13 @@ def firmware_errors(system, vendor, inputs):
 def hal_errors(system, vendor):
     errors = property_errors(read_fs(system, "cat /system/build.prop").decode().splitlines(),
                              SYSTEM_PROPERTIES)
-    contexts = read_fs(vendor, "cat /etc/selinux/vendor_service_contexts").splitlines()
+    # Empty service contexts still need a mapper diagnostic, and must not
+    # prevent the rest of the package and firmware checks from running.
+    path = "/etc/selinux/vendor_service_contexts"
+    info = read_fs(vendor, "stat " + path, allow_missing=True)
+    contexts = []
+    if b"Type: regular" in info and re.search(rb"\bSize:\s+[1-9]\d*", info):
+        contexts = read_fs(vendor, "cat " + path).splitlines()
     bindings = [row.partition(b"#")[0].split() for row in contexts]
     mapper = [row[1:] for row in bindings if row and row[0] == b"mapper/minigbm"]
     if mapper != [[b"u:object_r:hal_graphics_mapper_service:s0"]]:

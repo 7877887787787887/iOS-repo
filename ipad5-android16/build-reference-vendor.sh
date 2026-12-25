@@ -53,6 +53,8 @@ secilc -m -M true -G -c 30 -o "$v/precompiled_sepolicy" -f /dev/null \
     "$r/product_sepolicy.cil" "$r/mapping/202504.cil" \
     "$v/plat_pub_versioned.cil" "$v/vendor_sepolicy.cil"
 cp "$info/file_list.txt" "$stage/files"
+memory=$here/j72t-ui-product/android-stage/memory/fstab.j72s.zram
+install -m 0644 "$memory" "$stage/vendor/etc/fstab.j72s.zram"
 # The retained product tree may predate the late-fs action.
 for rel in etc/init/init.j72t.fs.rc etc/fstab.j72t; do
     install -m 0644 "$here/j72t-ui-product/${rel##*/}" "$stage/vendor/$rel"
@@ -61,6 +63,27 @@ done
 case ${J72T_VM_SWIFTSHADER:-0} in
     0) ;;
     1)
+        # Android 16 HintManagerService expects IPower/default during boot.
+        # Use the AOSP example only in the disposable VM. It cannot change clocks.
+        power=$out/soong/.intermediates/hardware/interfaces/power/aidl
+        service=android.hardware.power-service.example
+        aidl=android.hardware.power-V6-ndk
+        defaults=hardware/interfaces/power/aidl/default
+        host_init_verifier "$defaults/power-default.rc"
+        install -m 0755 "$power/default/$service/android_vendor_arm64_armv8-a/$service" "$stage/vendor/bin/hw/$service"
+        install -m 0644 "$power/$aidl/android_vendor_arm64_armv8-a_shared/$aidl.so" "$stage/vendor/lib64/$aidl.so"
+        install -m 0644 "$defaults/power-default.rc" "$stage/vendor/etc/init/power-default.rc"
+        fragment=$stage/vendor/etc/vintf/manifest/power-default.xml
+        VINTF_IGNORE_TARGET_FCM_VERSION=true assemble_vintf -i "$defaults/power-default.xml" -o "$fragment"
+        if grep -q 'target-level=' "$fragment"; then
+            echo "Power fragment conflicts with the board compatibility level" >&2
+            exit 1
+        fi
+        grep -q '<fqname>IPower/default</fqname>' "$fragment"
+        power_files=("bin/hw/$service" "lib64/$aidl.so" etc/init/power-default.rc etc/vintf/manifest/power-default.xml)
+        for rel in "${power_files[@]}"; do
+            grep -Fxq "$rel" "$stage/files" || echo "$rel" >> "$stage/files"
+        done
         hal=lib64/hw/vulkan.pastel.so
         src=${J72T_VM_PASTEL:-}
         if [[ -z $src ]]; then
@@ -111,11 +134,17 @@ done
 image=$stage/result/vendor.img
 build_image --input-directory-filter-file "$stage/files" "$stage/vendor" \
     "$info/vendor_image_info.txt" "$image" "$product/system"
+debugfs -R 'cat /etc/fstab.j72s.zram' "$image" | cmp - "$memory"
 for rel in etc/init/init.j72t.fs.rc etc/fstab.j72t; do
     debugfs -R "cat /$rel" "$image" | cmp - "$stage/vendor/$rel"
 done
 if [[ ${J72T_VM_SWIFTSHADER:-0} == 1 ]]; then
     # The product's compiled file contexts predate this VM-only HAL.
+    for rel in "${power_files[@]}"; do
+        debugfs -R "cat /$rel" "$image" | cmp - "$stage/vendor/$rel"
+    done
+    printf 'u:object_r:hal_power_default_exec:s0\0' > "$stage/power.label"
+    debugfs -R "ea_get -f /dev/stdout /bin/hw/$service security.selinux" "$image" | cmp - "$stage/power.label"
     printf 'u:object_r:same_process_hal_file:s0\0' > "$stage/hal.label"
     debugfs -w -R "ea_set -f $stage/hal.label /$hal security.selinux" "$image"
     debugfs -R "ea_get -f /dev/stdout /$hal security.selinux" "$image" | cmp - "$stage/hal.label"

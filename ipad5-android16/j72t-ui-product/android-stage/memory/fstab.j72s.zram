@@ -1,0 +1,3 @@
+# Orchard 7.3 has no max_comp_streams sysfs node. A negative value tells
+# Android 16 fs_mgr to skip that legacy knob and configure disksize directly.
+/dev/block/zram0 none swap defaults wait,zramsize=805306368,max_comp_streams=-1,swapprio=100

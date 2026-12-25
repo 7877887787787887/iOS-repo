@@ -170,8 +170,19 @@ from the tablet kernel. Use a QEMU installation with virtio-gpu-device support.
 The VM uses a 6 GiB ARM64 virt machine, a 1536 × 2048 portrait VirtIO
 display and a temporary backing directory. The guest needs room for both
 the initial archive and the unpacked images. For software Vulkan, build the
-ARM64 vendor variant of vulkan.pastel in AOSP, then run
-build-reference-vendor.sh with J72T_VM_SWIFTSHADER=1. Keep the original
+ARM64 vendor variants of `vulkan.pastel` and
+`android.hardware.power-service.example` in AOSP. The latter pulls in
+`android.hardware.power-V6-ndk`. The retained J72t Ninja graph can build
+the service from the AOSP root with
+
+    prebuilts/build-tools/linux-x86/bin/ninja -f out-j72t/combined-j72t_ui.ninja -d keeprsp out-j72t/soong/.intermediates/hardware/interfaces/power/aidl/default/android.hardware.power-service.example/android_vendor_arm64_armv8-a/android.hardware.power-service.example
+
+Run `build-reference-vendor.sh` with `J72T_VM_SWIFTSHADER=1`.
+The example service supplies IPower/default to Android 16 HintManagerService
+in the VM only. It cannot control iPad clocks, charging or sleep. The zram
+fstab uses LF endings and skips the removed max_comp_streams sysfs setting.
+Check the guest's /proc/swaps before assuming compressed RAM is active.
+Keep the original
 SwiftShader, minigbm and DRM composer linker response files from Ninja
 (-d keeprsp). The VM build compiles private copies of these components. The
 2D VirtIO driver needs a primary DRM node to create dumb buffers. The
