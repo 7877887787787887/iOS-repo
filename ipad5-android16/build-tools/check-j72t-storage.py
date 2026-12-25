@@ -127,15 +127,31 @@ def image_modules(image, root, directory, expected, roots, source_tree):
                 stripped_module_sha256=hashes)
 
 
+def check_build(build, kernel, overlay, inputs):
+    """Bind the symbol table check to the actual output tree used for this candidate."""
+    for relative, name in ((".config", "candidate.config"),
+                           ("include/config/kernel.release", "kernel-release.txt"),
+                           ("arch/arm64/boot/Image.gz", "Image.gz"),
+                           ("arch/arm64/boot/dts/apple/s8003-j72t.dtb", "s8003-j72t.dtb")):
+        if (build / relative).read_bytes() != (kernel / name).read_bytes():
+            raise ValueError(f"Kernel build mismatch for {name}")
+    checker = Path(__file__).resolve().parents[1] / "kernel/check-module-versions.py"
+    return runpy.run_path(str(checker))["check"](build, overlay, inputs)
+
+
+def vendor_roots(vendor, include_clock):
+    return (vendor.DRIVERS + vendor.COPROCESSOR_DRIVERS
+            + (("clk-apple-nco",) if include_clock else ())
+            + vendor.AUDIO_DRIVERS + vendor.WIRELESS_DRIVERS)
+
+
 def verify_vendor_modules(kernel, inputs, release, directory, args):
     import vendor_modules as vendor
     from stage_j72s_early_storage import extract_module_inputs, verify_module
 
     source = directory / "kernel-modules"
     extract_module_inputs(kernel / "modules.tar.gz", release, source)
-    roots = (vendor.DRIVERS + vendor.COPROCESSOR_DRIVERS
-             + (("clk-apple-nco",) if args.candidate else ())
-             + vendor.AUDIO_DRIVERS + vendor.WIRELESS_DRIVERS)
+    roots = vendor_roots(vendor, bool(args.candidate))
     expected = vendor.select_modules(source, roots)
     if {item.name for item in inputs.glob("*.ko")} != {item.name for item in expected}:
         raise ValueError("Staged vendor module list differs from kernel dependency closure")
@@ -156,9 +172,12 @@ def main():
     parser.add_argument("--root", type=Path, default=os.environ.get("J72T_WORK"), required="J72T_WORK" not in os.environ)
     parser.add_argument("--candidate", type=Path,
                         help="Isolated bundle containing kernel/ and vendor-modules/")
+    parser.add_argument("--kernel-build", type=Path, help="Matching kernel O= directory for --candidate")
     parser.add_argument("--vendor-image", type=Path, help="Verify the packaged drivers in raw vendor.img")
     parser.add_argument("--live", action="store_true", help="Check the Linux iPad via the Pi")
     args = parser.parse_args()
+    if args.kernel_build and not args.candidate:
+        parser.error("--kernel-build requires --candidate")
     sys.path.insert(0, str(args.validation.resolve()))
     sys.path.insert(0, str(args.root / "aosp/device/apple/j72t-port/scripts"))
     import package_j72s_first_stage as pack
@@ -182,9 +201,8 @@ def main():
         vendor_count, packaged = verify_vendor_modules(kernel, inputs, release, Path(directory), args)
         versions = None
         if args.candidate:
-            checker = Path(__file__).resolve().parents[1] / "kernel/check-module-versions.py"
-            versions = runpy.run_path(str(checker))["check"](
-                args.root / "kernel-android-v2", overlay, inputs)
+            versions = check_build(args.kernel_build or args.root / "kernel-android-v2",
+                                   kernel, overlay, inputs)
         with pack.regular_file(kernel / pack.INTERNAL_DTB) as source:
             tree = dt.DeviceTree(source)
             if tree.strings("/", "compatible")[:2] != ["apple,j72t", "apple,s8003"]:

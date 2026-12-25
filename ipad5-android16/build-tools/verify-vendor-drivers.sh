@@ -8,6 +8,9 @@ options=()
 if [[ -n ${J72T_KERNEL_CANDIDATE:-} ]]; then
     options+=(--candidate "$J72T_KERNEL_CANDIDATE")
 fi
+if [[ -n ${J72T_KERNEL_BUILD:-} ]]; then
+    options+=(--kernel-build "$J72T_KERNEL_BUILD")
+fi
 report=$(mktemp "$(dirname "$image")/.vendor-check.XXXXXXXX")
 trap 'rm -f -- "$report"' EXIT
 python3 -B "$here/check-j72t-storage.py" --validation "$validation" \

@@ -78,6 +78,43 @@ vendor image and initrd, and a new recovery validation. Existing archive
 pins, timer and module checks remain bound to their earlier inputs.
 Keep the candidate separate from all installed boot entries.
 
+### Package the matching native drivers
+
+After validating the new device tree and compiling `Image.gz` and
+`modules` with the same settings, stage the modules in a new private
+directory on the Linux build host. This requires kmod (including depmod
+and modinfo), fdtget and the trusted base device scripts. The packager
+compares module bytes before Android strips debug data. Keep the
+module install unstripped and the output directory separate from the
+installed module tree.
+
+```sh
+device="$J72T_WORK/aosp/device/apple/j72t-port"
+installed=$(mktemp -d "$work/installed-XXXXXXXX")
+make -C "$src" O="$out" DTC_FLAGS=-@ INSTALL_MOD_PATH="$installed" INSTALL_MOD_STRIP= modules_install
+depmod -b "$installed" "$(cat "$out/include/config/kernel.release")"
+export J72T_KERNEL_BUILD="$out"
+export J72T_KERNEL_CANDIDATE="$work/native-package"
+python3 -B build-tools/package-native-kernel.py --build "$out" \
+    --installed "$installed" --scripts "$device/scripts" --output "$J72T_KERNEL_CANDIDATE"
+python3 -B build-tools/check-j72t-storage.py --validation "$J72T_VALIDATION_DIR" \
+    --candidate "$J72T_KERNEL_CANDIDATE" --kernel-build "$out"
+```
+
+The new package path requires release `7.3.0-rc1-j72t-android-dev16k`.
+It creates `kernel/`, `early/`, `vendor-modules/` and `driver-check.json`.
+Use the product guide's separate module staging with
+`J72T_SEPARATE_MODULES=1` and this package's `kernel/` as the input.
+Keep both exported paths set for `build-tools/verify-vendor-drivers.sh`
+when checking the rebuilt vendor image. The older CI bundle targets a
+different release and retains its original fixed module inventory.
+
+To repeat the packaging regression test on the previous Android build,
+run `build-tools/test-native-kernel.py` with Python 3.11+, the same
+`--scripts` option, and `--build` and `--installed` pointing to the
+previous 7.3.0-rc1 build and its unstripped module installation. The test
+uses a temporary directory and never runs make or loads any driver.
+
 ## VM diagnostics
 
 Run the VM launcher from the AOSP root following the startup notes. Use a new private VM directory per trial. In that directory set `tools` to the absolute path of the vm source folder and build the log parser with `g++ -O2 "$tools/decode.cc" -lzstd -o decode`. It needs the zstd development headers.

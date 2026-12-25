@@ -200,6 +200,26 @@ for this candidate. The current startup images and timed kernel are
 unchanged. An existing configuration or module from the earlier tree
 cannot prove compatibility with the newer driver source.
 
+## Native driver packaging
+
+The Pi tested the [native packaging path](BUILD-AND-TEST.md#package-the-matching-native-drivers)
+using the earlier Android kernel, its 106 original unstripped modules,
+and the installation indexes from the matching private archive. The
+image, tree, configuration, release and symbol table matched the retained
+desktop build. The vendor selector read back 40 modules. Together with
+the two NVMe modules they passed 3,437 symbol import checks. The test
+read every file in the early archive back and rejected the old release
+as a new candidate, a changed board tree, a deleted PowerVR dependency
+and a modified module. The temporary test package was removed.
+
+The same 15 vendor startup drivers selected 43 modules in the Pi's
+published Orchard reference. That build also loads `snd.ko`,
+`soundcore.ko` and `videobuf2-dma-sg.ko`. The Android seed builds the
+core sound support into the kernel. Use the resolved build's dependency
+index for the new Android count. No Orchard reference module was copied
+into an Android image. The candidate's configuration, module set and
+on-device loading are still unverified.
+
 ## Resume checklist
 
 1. Preserve iPadOS and Orchard. Keep using disposable guest storage for software tests. Treat the last VM shutdown as potentially unclean.
