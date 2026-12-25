@@ -470,6 +470,78 @@ remains in effect. This profile uses the pinned unpaired ramdisk with
 empty volatile user storage, the pinned QEMU kernel and no host disks.
 Never transfer this VM vendor image to a tablet.
 
+By default `home-trial` also installs `QEMU_Virtio_Tablet.idc` in the VM's
+vendor copy to request absolute single-touch input. Android otherwise
+interprets the emulated tablet as a relative pointer. Use
+`J72T_VM_TABLET=0` to repeat the first keyboard trial or to compare the
+lock screen with `startup-previews-off` under the same pointer mapping.
+The physical touchscreen has a separate configuration file. Check the
+InputReader log for the mode of the QEMU device after display activation.
+Verify the target app actually opens after a tap. For keyboard testing,
+Meta+I should launch Settings and Meta+H should return to Home.
+
+### Experimental VirtIO display wake
+
+The initial Home trial lost the QEMU display after a screen timeout
+despite an Android wake event. To try atomic display power transitions
+with a fresh guest, use a trusted local AOSP tree with the retained
+composer link response file. Set `project` and the input paths as for the
+archive trial. Run from the AOSP root.
+
+```sh
+work=$(mktemp -d)
+J72T_VM_ATOMIC_WAKE=1 python3 -B "$project/build-vm-composer.py" "$work/atomic"
+J72T_VM_PROFILE=home-trial \
+J72T_VM_WAKE_BINARY="$work/atomic/android.hardware.composer.hwc3-service.drm" \
+  bash "$project/boot/run-j72t-vm.sh" "$vm_kernel" "$private/bound/initrd" \
+  "$private/pair/system.img" "$vm_vendor" "$work/guest" "$vm_surfaceflinger"
+```
+
+This uses private copies of three composer source files. On the
+`virtio_gpu` path it clears the primary plane on blank and submits the
+current mode with the active state on wake. The change is opt-in.
+Omit `J72T_VM_WAKE_BINARY` for the archived composer. Verify both the
+Android power events and a responsive screen after wake. A successful
+atomic commit alone cannot prove the guest is displaying frames.
+
+### VirtIO resource restore and absolute touch tests
+
+Use a copy of the VM kernel build directory, the same Android-patched
+Orchard 7.3.0-rc1 source, and Clang r547379. Keep the original VM
+`Image` and its private archive. The script checks the exact configuration
+from the archived kernel and the original VirtIO KMS source. It uses
+Clang's virtual filesystem overlay for one object. The source file on disk
+stays unchanged. The test uses the driver's 2D object restore path on
+normal suspend with the MMIO transport. No tablet GPU code uses this path.
+
+```sh
+"$src/scripts/extract-ikconfig" "$vm_kernel" > "$vm_build/.config"
+bash "$project/boot/build-vm-resume.sh" "$src" "$vm_build"
+J72T_VM_PROFILE=home-trial J72T_VM_QMP=1 \
+J72T_VM_FRESH_DATA=1 \
+J72T_VM_RESUME_IMAGE="$vm_build/arch/arm64/boot/Image" \
+J72T_VM_WAKE_BINARY="$work/atomic/android.hardware.composer.hwc3-service.drm" \
+  bash "$project/boot/run-j72t-vm.sh" "$vm_kernel" "$private/bound/initrd" \
+  "$private/pair/system.img" "$vm_vendor" "$work/resume" "$vm_surfaceflinger"
+```
+
+Only select a locally built, trusted kernel. The launcher checks the
+original archive kernel, then checks the candidate's ARM64 header,
+marker and embedded configuration. These checks cannot authenticate code.
+The optional QMP socket stays inside the private guest directory. Run
+`python3 -B "$project/vm/tablet.py"` there between monitor samples to
+check the active input device. After inspecting the current screen,
+add `--tap X Y` using full-resolution pixels. Multiply both coordinates
+by four for a 384 × 512 preview. The command sends absolute positions
+and a touch press and release. Confirm the app launch separately.
+
+`J72T_VM_FRESH_DATA=1` generates empty RAM-backed templates for the
+disposable guest after verifying its archived ramdisk. The original
+templates are retained outside the boot archive in the new trial folder.
+The generated data filesystem has 256-byte inodes and ext4 user, group
+and project quotas. The launcher never reformats an existing volume.
+Omit this flag to reproduce the earlier Gallery storage error.
+
 Compare with `startup-previews-off` in a different fresh directory using
 the same four other overlays. Record the keyguard transition, the
 QuickstepLauncher display event and frames with usable icons. A launcher

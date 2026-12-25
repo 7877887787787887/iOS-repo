@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Encode clean ext4 templates as nonzero 16 KiB chunks for a private tmpfs."""
 import hashlib
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -15,10 +16,25 @@ with tempfile.TemporaryDirectory(dir=out.parent) as tmp:
         image = Path(tmp) / name
         with image.open("xb") as stream:
             stream.truncate(mib * 1024**2)
-        options = ["-O", "encrypt,verity,quota"] if name == "data" else []
+        options = []
+        extended = "lazy_itable_init=0,lazy_journal_init=0"
+        if name == "data":
+            # vold assigns project IDs to application directories on /data/media.
+            options = ["-I", "256", "-O", "encrypt,verity,quota,project"]
+            extended += ",quotatype=usrquota:grpquota:prjquota"
         subprocess.run(["/usr/sbin/mkfs.ext4", "-q", "-b", "4096", "-m", "0",
-                        "-E", "lazy_itable_init=0,lazy_journal_init=0", "-L", name,
+                        "-E", extended, "-L", name,
                         *options, str(image)], check=True)
+        if name == "data":
+            header = subprocess.check_output(["/usr/sbin/dumpe2fs", "-h", str(image)],
+                                             text=True, env={**os.environ, "LC_ALL": "C"})
+            fields = dict(row.split(":", 1) for row in header.splitlines() if ":" in row)
+            if (not {"project", "quota", "encrypt", "verity"} <=
+                    set(fields["Filesystem features"].split()) or
+                    int(fields["Inode size"]) < 256 or
+                    any(int(fields.get(k + " quota inode", "0")) <= 0
+                        for k in ("User", "Group", "Project"))):
+                raise RuntimeError("Missing Android /data project quota support")
         subprocess.run(["/usr/sbin/e2fsck", "-fn", str(image)], check=True)
         directory = out / name
         directory.mkdir()

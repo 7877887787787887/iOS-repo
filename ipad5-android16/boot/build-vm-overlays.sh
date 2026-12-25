@@ -11,6 +11,20 @@ case "$profile" in
     home-trial) count=5 ;;
     *) echo "Unknown overlay profile" >&2; exit 2 ;;
 esac
+tablet=${J72T_VM_TABLET:-0}
+[[ $profile != home-trial ]] || tablet=${J72T_VM_TABLET:-1}
+case "$profile:$tablet" in
+    *:0|home-trial:1) ;;
+    *) echo 'Virtual touchscreen requires home-trial and J72T_VM_TABLET=1' >&2; exit 2 ;;
+esac
+wake=
+if [[ -n ${J72T_VM_WAKE_BINARY:-} ]]; then
+    [[ $profile == home-trial && -f $J72T_VM_WAKE_BINARY ]]
+    wake=$(realpath -e "$J72T_VM_WAKE_BINARY")
+    readelf -h "$wake" | grep -F AArch64
+    readelf -lW "$wake" | awk '/ LOAD / {if ($NF!="0x4000" && $NF!="0x10000") exit 1; n++} END {if(!n)exit 1}'
+    strings "$wake" | grep -Fx 'VirtIO atomic display power %d result %d'
+fi
 here=$(realpath "$(dirname "$0")")
 spec=$here/vm-overlays.list
 image=$(realpath "$1")
@@ -103,6 +117,43 @@ while read -r scope name target apk id kind entry value extra; do
     built=$((built + 1))
 done < "$spec"
 [[ $built == "$count" ]]
+if [[ $tablet == 1 ]]; then
+    # EventHub identifies this single-touch ABS device, but defaults to
+    # relative pointer gestures without a device-specific configuration.
+    idc=/usr/idc/QEMU_Virtio_Tablet.idc
+    printf '%s\n' 'device.internal = 1' 'touch.deviceType = touchScreen' \
+        'touch.orientationAware = 1' > tablet.idc
+    touch -d "@$epoch" tablet.idc
+    debugfs -w -R "write tablet.idc $idc" vendor.img
+    for field in atime mtime ctime crtime; do
+        debugfs -w -R "sif $idc $field @$epoch" vendor.img
+    done
+    debugfs -w -R "sif $idc mode 0100644" vendor.img
+    printf 'u:object_r:vendor_idc_file:s0\0' > label
+    set_label "$idc"
+    debugfs -R "stat $idc" vendor.img | grep -E 'Type: regular +Mode: +0644'
+    debugfs -R "cat $idc" vendor.img | cmp - tablet.idc
+fi
+if [[ -n $wake ]]; then
+    composer=/bin/hw/android.hardware.composer.hwc3-service.drm
+    debugfs -R "cat $composer" vendor.img > original
+    echo '366c0e0b226cef3f729f311464c013675729bbc07fe2a4f80f9c96be97c7ee53  original' | sha256sum -c -
+    printf 'u:object_r:hal_graphics_composer_default_exec:s0\0' > label
+    debugfs -R "ea_get -f /dev/stdout $composer security.selinux" vendor.img | cmp - label
+    install -m 0755 "$wake" composer
+    touch -d "@$epoch" composer
+    debugfs -w -R "rm $composer" vendor.img
+    debugfs -w -R "write composer $composer" vendor.img
+    for field in atime mtime ctime crtime; do
+        debugfs -w -R "sif $composer $field @$epoch" vendor.img
+    done
+    debugfs -w -R "sif $composer mode 0100755" vendor.img
+    debugfs -w -R "sif $composer gid 2000" vendor.img
+    set_label "$composer"
+    debugfs -R "stat $composer" vendor.img | grep -E 'Type: regular +Mode: +0755'
+    debugfs -R "stat $composer" vendor.img | grep -E 'User: +0 +Group: +2000 '
+    debugfs -R "cat $composer" vendor.img | cmp - "$wake"
+fi
 e2fsck -fn vendor.img
 sha256sum vendor.img
 mv vendor.img "$dest/vendor.img"

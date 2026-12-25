@@ -50,8 +50,36 @@ code = replace_once(code, '  client_layer.SetLayerProperties(properties.value())
     }
   }
   client_layer.SetLayerProperties(properties.value());''')
+sources = [(manager, backend), (client, '#include <drm/drm_fourcc.h>\n' + code)]
+if os.environ.get("J72T_VM_ATOMIC_WAKE") == "1":
+    # The VM has one opaque primary plane. Detach it on blank so a repeated
+    # framebuffer also triggers SET_SCANOUT after wake. Keep the CRTC and
+    # connector state under the atomic manager instead of mixing in DPMS.
+    display = root / "hwc2_device/HwcDisplay.cpp"
+    marker = "  if (a_args.active && *a_args.active) {"
+    power = replace_once(display.read_text(), marker, '''
+  if (GetPipe().device->GetName() == "virtio_gpu" && a_args.active) {
+    a_args.blocking = true;
+    if (*a_args.active) {
+      const auto *config = GetCurrentConfig();
+      if (config == nullptr) {
+        return HWC2::Error::BadConfig;
+      }
+      a_args.display_mode = config->mode;
+    } else {
+      a_args.composition = std::make_shared<DrmKmsPlan>();
+    }
+    const bool enable = *a_args.active;
+    const int result = GetPipe().atomic_state_manager->ExecuteAtomicCommit(a_args);
+    ALOGI("VirtIO atomic display power %d result %d", enable, result);
+    return result == 0 ? HWC2::Error::None : HWC2::Error::BadParameter;
+  }
+
+''' + marker)
+    sources.append((display, power))
+
 rsp = Path(str(exe) + ".rsp").read_text()
-for path, contents in [(manager, backend), (client, '#include <drm/drm_fourcc.h>\n' + code)]:
+for path, contents in sources:
     obj = target / "obj" / path.with_suffix(".o")
     src = stage / path.name
     output = src.with_suffix(".o")

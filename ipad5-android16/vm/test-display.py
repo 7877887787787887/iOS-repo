@@ -5,10 +5,11 @@ from pathlib import Path
 import runpy
 import struct
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from capture import Input, encode, latest_power
 from overlay_tables import OVERLAY_ID, SIGNATURE, scan, targets
+from tablet import point, request, tap
 
 watch = runpy.run_path(str(Path(__file__).with_name("watch-preview.py")))
 SLEEP = b"00000022 12.000 677 680 I PowerManagerService: Going to sleep due to timeout (uid 1000)"
@@ -24,6 +25,33 @@ def table(name, apk, rid, reverse=True):
 
 
 class GuestTest(unittest.TestCase):
+    def test_tablet_bounds_and_release(self):
+        for x, y in [(-1, 0), (1536, 0), (0, -1), (0, 2048)]:
+            send = Mock()
+            with self.assertRaises(ValueError):
+                tap(send, x, y)
+            send.assert_not_called()
+        for x, y in [(0, 0), (560, 1836), (1535, 2047)]:
+            events = point(x, y)
+            self.assertEqual([e["data"]["axis"] for e in events], ["x", "y"])
+            self.assertEqual([e["data"]["value"] * size // 32768
+                              for e, size in zip(events, (1536, 2048))], [x, y])
+        packets = []
+        with patch("tablet.time.sleep", side_effect=KeyboardInterrupt):
+            with self.assertRaises(KeyboardInterrupt):
+                tap(packets.append, 560, 1836)
+        self.assertEqual(packets[0][:-1], point(560, 1836))
+        self.assertEqual(packets[0][-1], {"type": "btn", "data": {"button": "touch", "down": True}})
+        self.assertEqual(packets[1], [{"type": "btn", "data": {"button": "touch", "down": False}}])
+
+    def test_qmp_ignores_async_events_and_reports_command_failure(self):
+        stream = Mock()
+        stream.readline.side_effect = [b'{"event":"STOP"}', b'{"return":{"running":false}}',
+                                       b'{"error":{"desc":"invalid input"}}']
+        self.assertFalse(request(stream, "query-status")["running"])
+        with self.assertRaisesRegex(RuntimeError, "invalid input"):
+            request(stream, "input-send-event", events=[])
+
     def test_sleep_fault_same_pid_and_multiple_samples(self):
         sleep = SLEEP.decode()
         snapshot = ("00000023 12.480 677 789 W system_server: Long monitor contention with owner "

@@ -42,10 +42,16 @@ def private_monitor():
     return guard
 
 
-def connect():
+def connect(*, qmp=False):
+    if qmp:
+        args = (proc / "cmdline").read_bytes().split(b"\0")
+        if (args.count(b"-qmp") != 1 or args[args.index(b"-qmp") + 1] !=
+                b"unix:input.sock,server=on,wait=off" or
+                Path("vm-profile").read_text().strip() != "home-trial"):
+            raise RuntimeError("Expected a local home-trial input monitor")
     s = socket.socket(socket.AF_UNIX)
     s.settimeout(20)
-    s.connect("android.sock")
+    s.connect("input.sock" if qmp else "android.sock")
     peer = struct.unpack("3i", s.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))
     if peer[:2] != (pid, os.getuid()) or not valid():
         s.close()

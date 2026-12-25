@@ -1,12 +1,89 @@
 # J72t iPad Android 16 build and runtime audit
 
-24 December 2026 · iPad6,12 · J72tAP · S8003 · source snapshot 201ffe9
+25 December 2026 · iPad6,12 · J72tAP · S8003 · hardware image snapshot 201ffe9
 
 **The iPad has not booted Android.** The local images are for private, offline development. They use software-only KeyMint and Gatekeeper, with no demonstrated hardware isolation, reliable fallback or verified boot. Preserve the existing iPadOS and Omarchy installations. Keep the archive private because it contains locally supplied firmware. Do not flash these files or use personal accounts with them.
 
 ## Current results
 
-The J72t images and ramdisk passed offline checks. The last virtual machine showed wallpaper and a status icon after Android requested QuickstepLauncher. A usable home screen remains unverified. An earlier VM run crashed in the software renderer. No Android installation or native Android boot was attempted in these tests.
+The J72t images and ramdisk passed offline checks. The Android 16 guest
+displayed QuickstepLauncher with icons, opened Settings from the keyboard
+and returned to Home. App transitions were slow. The VM uses software
+graphics and emulated input. No tablet partitions were changed.
+
+### Home screen and keyboard trial on 25 December
+
+The fresh `home-trial` guest used the archived startup system and unpaired
+ramdisk, the QEMU kernel and SwiftShader vendor input, five overlays and
+simulated audio. It ran with 6 GiB, four emulated CPUs, no host disks and
+no guest network. The first run used the default pointer mapping
+(`J72T_VM_TABLET=0` in the updated launcher).
+
+| Captured VM image | SHA-256 |
+|---|---|
+| System after staging SurfaceFlinger | `e0d07ab026bd36ba1ace0379892f54d69277d55461c86e3a3bfaa074b56f247a` |
+| Vendor with five overlays | `4836ea05be0dc198726de926368aebfe52c38e9c717b3b857d3c1ddbb63d8927` |
+
+All five resource mappings were present after SystemUI started. The
+software KeyMint service registered. Android reported APEX activation,
+started Zygote and SystemUI, and delivered BOOT_COMPLETED. The system
+server logged 99.762 seconds for 161 packages and 504.360 seconds for
+service startup. SurfaceFlinger reported boot completion at 611.580
+seconds. These are guest measurements. Host conditions and the guest
+configuration changed between runs.
+
+The keyguard transition ended at GONE 31.362 seconds after the Home
+request. Taskbar creation followed at 33.790 seconds and the launcher
+display event at 57.828 seconds. The saved 1536 × 2048 frame shows the
+search widget, icons, status bar and navigation controls. A virtual tap
+aimed at Gallery produced a pointer near the center of the screen. Android
+reported POINTER mode. Gallery did not open. Meta+I launched Settings,
+which reported a 28.485 second display time. Meta+H returned to the
+launcher. Full frames confirmed both transitions. Pause and top-resumed
+timeouts occurred during the switch to Settings. This run still had
+SELinux denials, volume configuration errors and early service lookup
+failures. Keep raw logs and frames private.
+
+### Display wake and direct touch on 25 December
+
+The first trial logged a 240,000 ms timeout, then a power-button wake
+32.188 seconds after the sleep request. The same system server processed
+the wake. Android accepted another Settings shortcut, but the QEMU
+display stayed inactive. The second trial added a virtual tablet input
+configuration and an atomic display power change in the composer. Both
+power commits returned zero and the screen still failed to return.
+
+The MMIO transport uses virtio_device_restore after suspend, which resets
+the device. The 2D graphics driver normally restores object backing on
+hibernation. The third trial used the same guest ramdisk as the second
+with an experimental kernel that also requests this restoration during
+normal suspend. It added a local QMP input socket and graphics tracing.
+
+| Third trial component | SHA-256 |
+|---|---|
+| VM-only kernel | `ac47e38bff5d6a7f8580a6836c622ce3a2d8f34456252de51f64b87b02a38beb` |
+| Boot archive | `40cd85d9a803bb4ca965d484614b778b37aa8147a8a5fdb91d3dfa4f117ca16d` |
+| System | `8dbf14a048090f39f38fc10cf92e41a5a2dcdf32d8e7b95463276a0b15169b8e` |
+| Vendor | `6d3bb4a7b4804a7abd82e880eee6190c71bdcc21bc535a9cabdd1b79ec6f15c6` |
+| Composer | `fe165d6980904165ed194e02c13bf771c8da94c14eae3b8c2a99c4d1a086f346` |
+
+InputReader selected DIRECT mode at 1536 × 2048. A QMP touch at (560,
+1836) launched Gallery. Android logged its display at 22.735 seconds.
+The taskbar tutorial appeared and the guest returned to Home after
+dismissing the dialogs. The power key then turned the display off and
+the wake request followed 14.803 seconds later. The host trace recorded
+28 recreated 2D resources and resumed nonzero scanout. A full frame
+showed Home again. A tap at (384, 1836) launched Calendar and its week
+grid appeared. System server PID 655 handled both sides of the transition.
+One successful power-button cycle leaves idle timeout and repeated
+suspend testing open. The virtual input test covers a single contact.
+
+Gallery reported no external storage. MediaStore had observed a mounted
+primary volume. The log showed vold failing to set the Gallery directory
+project ID and ContextImpl failing to create the external cache. The
+archived data template had quota support but lacked the ext4 project
+feature. The replacement requests project IDs, 256-byte inodes and all
+three quota inodes. This change only affects newly generated templates.
 
 ## Hardware profile
 
@@ -135,14 +212,14 @@ last activity and timeout, inspect launcher icons and watch for a later
 system server restart. Longer display time cannot establish that the
 SwiftShader crash is fixed.
 
-## Home screen comparison prepared offline
+## Home screen comparison inputs
 
 The [home screen trial](boot/README.md#optional-home-screen-trial) changes
 one more resource in a fresh VM. The archived framework table contains
 `config_disableLockscreenByDefault` at `0x0111013d` with a default of
 false. The shell profile selection and mapping tests limit its new value
-to that trial. All ten offline display tests passed. The five-overlay
-profile has not been built or booted.
+to that trial. All 17 offline display and input tests passed. See the 25 December
+trial above for the first live results.
 
 The private VM input ZIP was verified against the retained guest kernel,
 SwiftShader vendor image and SurfaceFlinger. Its SHA-256 is

@@ -54,6 +54,23 @@ if [[ $folder == j72t-android ]]; then
     echo "4f1aede4a689167d633cd312ce1ee4fb2ee5059e92d3911f68e642487b794775  ../bound.initrd" | sha256sum -c -
     initrd=../bound.initrd
 fi
+if [[ -n ${J72T_VM_RESUME_IMAGE:-} ]]; then
+    [[ $profile == home-trial ]]
+    kernel=$(realpath -e "$J72T_VM_RESUME_IMAGE")
+    grep -aFq 'J72t VM preserving VirtIO 2D resources' "$kernel"
+    python3 - "$kernel" <<'PY'
+import hashlib, sys, zlib
+from pathlib import Path
+data = Path(sys.argv[1]).read_bytes()
+if data[56:60] != b"ARM\x64":
+    raise SystemExit("Expected ARM64 VM Image")
+start = data.index(b'IKCFG_ST\x1f\x8b') + 8
+config = zlib.decompress(data[start:], 31)
+if hashlib.sha256(config).hexdigest() != '35f9209d3153cee3ab1a1909515db9d392d3383ef1905de99f1bd5abaaa5e2de':
+    raise SystemExit("Unexpected resume kernel configuration")
+print("Local VM resume kernel", hashlib.sha256(data).hexdigest())
+PY
+fi
 gzip -dc "$initrd" | cpio --quiet -idm --no-absolute-filenames
 test -x init
 test -d debug_ramdisk && test -d second_stage_resources
@@ -63,6 +80,12 @@ if [[ $folder == j72t-android ]]; then
     cmp restore-volatile "$here/restore-volatile"
     rm -- ../bound.initrd omarchy.uuid.sha256 storage/nvme-core.ko storage/nvme.ko
     rmdir storage
+fi
+if [[ ${J72T_VM_FRESH_DATA:-0} == 1 ]]; then
+    [[ $profile == home-trial && -d templates && ! -L templates ]]
+    python3 -B "$here/pack-volatile.py" fresh-templates
+    mv -T templates ../archived-templates
+    mv -T fresh-templates templates
 fi
 pair=$PWD/backing/$folder
 mkdir -p "$pair"
@@ -120,6 +143,10 @@ devices=(-cpu max -accel tcg,thread=multi,tb-size=512 -m 6144 -smp 4
 test "$(fdtget -t u guest.dtb /gpio-keys/poweroff linux,code)" = 116
 fdtput guest.dtb /gpio-keys/poweroff wakeup-source
 fdtget -p guest.dtb /gpio-keys/poweroff | grep -Fx wakeup-source
+monitors=(-monitor unix:android.sock,server=on,wait=off)
+if [[ ${J72T_VM_QMP:-0} == 1 ]]; then
+    [[ $profile == home-trial ]]
+    monitors+=(-qmp unix:input.sock,server=on,wait=off)
+fi
 exec "$qemu" -machine "$machine" "${devices[@]}" -dtb guest.dtb -initrd android.cpio \
-    -append "$args" \
-    -monitor unix:android.sock,server=on,wait=off -no-reboot -no-shutdown -daemonize -pidfile android.pid
+    -append "$args" "${monitors[@]}" -no-reboot -no-shutdown -daemonize -pidfile android.pid
