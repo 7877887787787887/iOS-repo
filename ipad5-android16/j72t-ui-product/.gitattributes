@@ -1,4 +1,5 @@
 scripts/*.sh text eol=lf
+tablet-home/**/*.png binary
 fstab.j72t text eol=lf
 android-stage/memory/fstab.j72s.zram text eol=lf
 android-stage/power/* text eol=lf
