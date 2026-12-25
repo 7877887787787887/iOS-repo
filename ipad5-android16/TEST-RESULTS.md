@@ -220,6 +220,29 @@ index for the new Android count. No Orchard reference module was copied
 into an Android image. The candidate's configuration, module set and
 on-device loading are still unverified.
 
+## Native firmware and policy checks
+
+The [offline image check](BUILD-AND-TEST.md#check-native-firmware-graphics-and-selinux)
+read the retained native startup pair. All 19 firmware files (2,024,722
+bytes) matched the December 18 Orchard J72t recipe. These cover the
+touchscreen, PowerVR, Wi-Fi, Bluetooth, SmartIO, AOP and video decoder.
+The system firmware link resolves to the vendor directory. The two
+regulatory database files were present and labeled. Their signature
+was not independently verified.
+
+The images contained the ARM64 PowerVR HAL, three system ANGLE
+libraries, DRM composer, allocator, modprobe service and 15 startup
+entries. Platform, system extension and product policy digests matched
+the vendor copies. SETools on the Pi found all 16 selected allow-rule
+groups in the archived version 30 binary policy with SHA-256
+`7567fd9b9e5514c7ef33ad08bb0ce5c7779f5c268da45db23d462efbd6323cce`.
+
+Negative controls rejected a changed recipe, modified PowerVR, touch
+and Wi-Fi firmware, a damaged Vulkan ELF header, an altered platform
+policy digest and a different binary policy digest. The rule query
+also rejected a requirement for kernel write access to the firmware type.
+No policy was installed, and no driver was loaded on the iPad.
+
 ## Resume checklist
 
 1. Preserve iPadOS and Orchard. Keep using disposable guest storage for software tests. Treat the last VM shutdown as potentially unclean.

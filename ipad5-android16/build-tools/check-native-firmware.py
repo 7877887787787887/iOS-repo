@@ -1,0 +1,175 @@
+#!/usr/bin/env python3
+"""Check raw J72t ext4 images and inspect the packaged SELinux policy offline."""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import re
+import stat
+
+
+MANIFEST = "a98f2548cd12abda03b355f4ff28dfb2f78c6afe57a4513c2a58d569cfd0249e"
+PRECOMPILED = "/etc/selinux/precompiled_sepolicy"
+FW_LABEL = "vendor_j72t_firmware_file"
+RULES = (
+    ("kernel", "rootfs", "dir", "search"),
+    ("kernel", "rootfs", "lnk_file", "read"),
+    ("kernel", "vendor_file", "dir", "search"),
+    ("kernel", FW_LABEL, "dir", "search"),
+    ("kernel", FW_LABEL, "file", "getattr open read"),
+    ("init", "vendor_modprobe", "process", "transition"),
+    ("vendor_modprobe", "vendor_toolbox_exec", "file", "entrypoint execute map open read"),
+    ("vendor_modprobe", "vendor_modprobe", "capability", "sys_module"),
+    ("vendor_modprobe", "vendor_file", "system", "module_load"),
+    ("vendor_modprobe", "vendor_file", "file", "getattr open read"),
+    ("surfaceflinger", "same_process_hal_file", "file", "open read map execute"),
+    *((domain, "gpu_device", "chr_file", "open read write ioctl map") for domain in (
+        "surfaceflinger", "hal_graphics_composer_default", "hal_graphics_allocator_default",
+        "system_server", "untrusted_app")),
+)
+
+
+def require(ok, message):
+    if not ok:
+        raise ValueError(message)
+
+
+def sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def node(fs, path, mode, label=None):
+    item = fs.get(path)
+    require(stat.S_IFMT(item.inode.i_mode) == mode, "Wrong inode type " + path)
+    if label:
+        contexts = [attr.value.rstrip(b"\0") for attr in item.xattr if attr.name == "security.selinux"]
+        require(contexts == [f"u:object_r:{label}:s0".encode()], "Wrong SELinux context " + path)
+    return item
+
+
+def read(fs, path, label=None):
+    item = node(fs, path, stat.S_IFREG, label)
+    require(item.size > 0, "Empty file " + path)
+    return item.open().read()
+
+
+def link(fs, path, target, label=None):
+    require(node(fs, path, stat.S_IFLNK, label).link == target, "Wrong symlink " + path)
+
+
+def check_elf(fs, path, label):
+    data = read(fs, path, label)
+    require(data[:6] == b"\x7fELF\x02\x01" and data[16:20] == b"\x03\0\xb7\0",
+            "Expected ARM64 dynamic ELF " + path)
+
+
+def check_firmware(system, vendor, manifest):
+    require(sha(manifest) == MANIFEST, "Wrong Orchard firmware manifest")
+    recipe = json.loads(manifest)
+    require(recipe["device"] == "iPad6,12" and recipe["schema"] == 2, "Unexpected tablet recipe")
+    node(system, "/lib", stat.S_IFDIR, "rootfs")
+    link(system, "/lib/firmware", "/vendor/firmware", "rootfs")
+    node(system, "/vendor", stat.S_IFDIR, "vendor_file")
+    node(vendor, "/", stat.S_IFDIR, "vendor_file")
+    for path in ("/firmware", "/firmware/apple", "/firmware/brcm"):
+        node(vendor, path, stat.S_IFDIR, FW_LABEL)
+    total = 0
+    for output in recipe["outputs"]:
+        path = output["destination"].removeprefix("lib")
+        data = read(vendor, path, FW_LABEL)
+        require(sha(data) == output["sha256"], "Wrong firmware content " + path)
+        total += len(data)
+    for path in ("/firmware/regulatory.db", "/firmware/regulatory.db.p7s"):
+        read(vendor, path, FW_LABEL)
+    print("PASS", len(recipe["outputs"]), "Orchard firmware files,", total, "bytes and labeled search path")
+
+
+def check_graphics(system, vendor):
+    props = read(vendor, "/build.prop").decode().splitlines()
+    for key, value in (("ro.product.vendor.device", "j72t-port"), ("ro.board.platform", "s8003"),
+                       ("ro.hardware.vulkan", "j72s"), ("ro.hardware.egl", "angle")):
+        require([row for row in props if row.startswith(key + "=")] == [key + "=" + value],
+                "Unexpected property " + key)
+    check_elf(vendor, "/lib64/hw/vulkan.j72s.so", "same_process_hal_file")
+    for lib in ("libEGL", "libGLESv1_CM", "libGLESv2"):
+        check_elf(system, "/system/lib64/" + lib + "_angle.so", "system_lib_file")
+    for name, service, label in (
+        ("hwc3-drm", "android.hardware.composer.hwc3-service.drm", "hal_graphics_composer_default_exec"),
+        ("allocator", "android.hardware.graphics.allocator-service.minigbm", "hal_graphics_allocator_default_exec"),
+    ):
+        path = "/bin/hw/" + service
+        check_elf(vendor, path, label)
+        rc = read(vendor, "/etc/init/" + name + ".rc").decode()
+        require(re.search(r"^service \S+ /vendor" + re.escape(path) + r"$", rc, re.M),
+                "Missing service " + service)
+    print("PASS native Vulkan, system ANGLE, DRM composer and allocator inputs")
+
+
+def check_startup(system, vendor):
+    link(vendor, "/bin/modprobe", "toolbox", "vendor_file")
+    check_elf(vendor, "/bin/toolbox", "vendor_toolbox_exec")
+    rc = read(vendor, "/etc/init/init.j72s.modules.rc").decode()
+    require("on init\n    exec_start vendor.j72s-modules\n" in rc and
+            "service vendor.j72s-modules /vendor/bin/modprobe -b -s --all=/vendor/lib/modules/modules.load\n" in rc
+            and "    seclabel u:r:vendor_modprobe:s0\n" in rc, "Unexpected driver startup service")
+    names = read(vendor, "/lib/modules/modules.load", "vendor_file").decode().split()
+    require({"powervr.ko", "apple_z2.ko", "brcmfmac.ko", "hci_uart.ko", "clk-apple-nco.ko",
+             "snd-soc-apple-s8000-mca.ko"} <= set(names), "Missing tablet startup drivers")
+    require(names.index("clk-apple-nco.ko") < names.index("snd-soc-apple-s8000-mca.ko"),
+            "Audio clock must precede MCA")
+    for name in names:
+        require(re.fullmatch(r"[\w-]+\.ko", name), "Invalid startup driver name")
+        read(vendor, "/lib/modules/" + name, "vendor_file")
+    for part in ("system_ext", "product"):
+        link(system, "/" + part, "/system/" + part)
+    for prefix, folder in (("plat", "/system"), ("system_ext", "/system/system_ext"),
+                           ("product", "/system/product")):
+        name = prefix + "_sepolicy_and_mapping.sha256"
+        value = read(system, folder + "/etc/selinux/" + name)
+        require(re.fullmatch(rb"[a-f0-9]{64}\n?", value) and value == read(vendor, PRECOMPILED + "." + name),
+                "Policy mapping mismatch " + prefix)
+    print("PASS", len(names), "startup entries, modprobe path and three policy digest pairs")
+    return read(vendor, PRECOMPILED, "vendor_configs_file")
+
+
+def check_rules(path, expected):
+    from setools import SELinuxPolicy, TERuleQuery
+    require(sha(path.read_bytes()) == expected, "Different binary policy")
+    policy = SELinuxPolicy(str(path))
+    for source, target, kind, wanted in RULES:
+        grants = set()
+        for rule in TERuleQuery(policy, ruletype=["allow"], source=source, target=target, tclass=[kind]).results():
+            if rule.enabled():
+                grants.update(rule.perms)
+        missing = set(wanted.split()) - grants
+        require(not missing, f"Missing allow rule for {source} {target} {kind} {sorted(missing)}")
+    print("PASS", len(RULES), "allow-rule checks in SELinux policy version", policy.version)
+    print("Static checks only. Actual boot, permission decisions and GPU operations remain untested.")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    modes = parser.add_subparsers(dest="mode", required=True)
+    images = modes.add_parser("images")
+    for name in ("system", "vendor", "recipe", "policy-out"):
+        images.add_argument("--" + name, type=Path, required=True)
+    rules = modes.add_parser("policy")
+    rules.add_argument("file", type=Path)
+    rules.add_argument("--sha256", required=True)
+    args = parser.parse_args()
+    if args.mode == "policy":
+        check_rules(args.file, args.sha256)
+        return
+    from dissect.extfs import ExtFS
+    with args.system.open("rb") as system, args.vendor.open("rb") as vendor:
+        s, v = ExtFS(system), ExtFS(vendor)
+        check_firmware(s, v, args.recipe.read_bytes())
+        check_graphics(s, v)
+        policy = check_startup(s, v)
+    with args.policy_out.open("xb") as output:
+        output.write(policy)
+    print("Private binary policy SHA-256", sha(policy))
+
+
+if __name__ == "__main__":
+    main()

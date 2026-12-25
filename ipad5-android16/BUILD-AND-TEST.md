@@ -115,6 +115,39 @@ run `build-tools/test-native-kernel.py` with Python 3.11+, the same
 previous 7.3.0-rc1 build and its unstripped module installation. The test
 uses a temporary directory and never runs make or loads any driver.
 
+### Check native firmware, graphics and SELinux
+
+Run on raw ext4 images with Python 3.11+ and `dissect.extfs` (tested
+with 3.15). Use the `devices/j72t/firmware.json` file from the
+`dev-20261218.1608` Orchard recipe. The check pins that manifest by
+digest. It reads both images without mounting them. Keep the images,
+recipe and extracted policy private.
+
+```sh
+private=$(mktemp -d)
+python3 -B build-tools/check-native-firmware.py images \
+    --system "$pair/system.img" --vendor "$pair/vendor.img" \
+    --recipe "$orchard/devices/j72t/firmware.json" --policy-out "$private/vendor.policy"
+```
+
+Use the printed policy SHA-256 as `policy_digest`. The second command
+needs the SETools Python bindings (tested with Debian python3-setools
+4.4.1). It queries the binary policy offline and leaves the host policy
+untouched.
+
+```sh
+python3 -B build-tools/check-native-firmware.py policy "$private/vendor.policy" \
+    --sha256 "$policy_digest"
+```
+
+The first command checks packaged inputs including the firmware
+symlink, device-specific files and labels, graphics libraries, module
+startup service and Android policy mapping digest pairs. The second
+checks selected SELinux allow rules. Neither command validates actual
+driver initialization, hardware-specific ioctl behavior, Android's choice
+of policy at startup or a rendered frame. Continue to run the kernel and
+module checks separately.
+
 ## VM diagnostics
 
 Run the VM launcher from the AOSP root following the startup notes. Use a new private VM directory per trial. In that directory set `tools` to the absolute path of the vm source folder and build the log parser with `g++ -O2 "$tools/decode.cc" -lzstd -o decode`. It needs the zstd development headers.
