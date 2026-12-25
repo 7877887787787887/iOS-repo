@@ -30,7 +30,13 @@ For the separate diagnostic kernel build, retain the ARM64 16 KiB QEMU configura
 
 ## VM diagnostics
 
-Run the VM launcher from the AOSP root following the startup notes. Use a new private VM directory per trial. In that directory set `tools` to the absolute path of the vm source folder and build the log parser with `g++ -O2 "$tools/decode.cc" -lzstd -o decode`. It needs the zstd development headers. Run `python3 -B "$tools/watch-preview.py"` and `python3 -B "$tools/capture.py"` during the test. The recorder sends Shift and may send one virtual wake press after a logged sleep and two black frames. It expects a 1536 × 2048 framebuffer. Use `python3 -B "$tools/check-overlays.py"` between samples to check the three Android 16 resource IDs. A valid mapping does not prove visible behavior.
+Run the VM launcher from the AOSP root following the startup notes. Use a new private VM directory per trial. In that directory set `tools` to the absolute path of the vm source folder and build the log parser with `g++ -O2 "$tools/decode.cc" -lzstd -o decode`. It needs the zstd development headers.
+
+1. Run `python3 -B "$tools/watch-preview.py"` and `python3 -B "$tools/capture.py"` in separate terminals. Capture is passive by default and expects a 1536 × 2048 framebuffer. The log watcher continues for up to 22 samples even when Android reports a displayed launcher window. Check for a later server or renderer crash.
+2. Run `python3 -B "$tools/check-overlays.py"` between samples. It checks three mappings in the original experiment and four in the archive recovery guest. If the stage directory was moved, specify `--profile startup-previews-off` for the recovery guest. A missing mapping makes the command exit unsuccessfully. Guest memory can contain stale records. Confirm actual timing with the logs and captured frames.
+3. For a separate input trial, `capture.py --keep-awake` sends a Shift tap while Android appears awake. The lock screen can ignore these events. With `--wake-once`, the recorder can attempt one virtual power press after a logged timeout and two black frames. Use neither flag for the passive timing test.
+
+Run `python3 -B "$tools/test-display.py"` to exercise the parser and observation logic offline. It uses synthetic data and never connects to QEMU.
 
 These diagnostics assume the isolated 6 GiB QEMU guest with no network or host disks. They use its private monitor socket and short-lived local scratch files in RAM. Logs and frames are sensitive. Do not commit them. Keep the diagnostic directory out of the checkout.
 

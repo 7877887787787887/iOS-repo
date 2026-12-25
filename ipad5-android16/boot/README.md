@@ -291,6 +291,14 @@ and PSI library from the low-RAM tablet system. It has no paired ADB key.
 It stages the VM SurfaceFlinger in a separate copy. The resulting system
 will have a different digest from the historical paired guest.
 
+This recovery profile also requests a 180-second minimum idle interval
+through a fourth VM-only overlay. Android 16 applies the framework
+minimum after the window timeout in
+[PowerManagerService](https://android.googlesource.com/platform/frameworks/base/+/refs/tags/android-16.0.0_r1/services/core/java/com/android/server/power/PowerManagerService.java#3314).
+Other policies or explicit sleep requests can still turn off the display.
+The timeout printed for a window is an input to the calculation. Measure
+actual elapsed time in a passive trial before drawing conclusions.
+
 Use Python 3.11+ and Bash for the offline input test. Set `project` to the
 absolute path of this source directory's parent and `archive` to the private
 `J72t-Android16-Startup-HostOnly.zip`. Check the archive against the ZIP

@@ -65,7 +65,7 @@ if [[ $profile != baseline ]]; then
         debugfs -R 'cat /system/bin/surfaceflinger' "$pair/system.img" | cmp - "$engine"
     fi
     overlay_dir=$(realpath ..)/vm-overlays
-    (cd "$aosp"; bash "$here/build-vm-overlays.sh" "$pair/vendor.img" "$overlay_dir")
+    (cd "$aosp"; bash "$here/build-vm-overlays.sh" "$pair/vendor.img" "$overlay_dir" "$profile")
     mv "$overlay_dir/vendor.img" "$pair/vendor.img"
     [[ ! -L SwiftShader.ini ]]
     printf '[Processor]\nThreadCount=1\n' > SwiftShader.ini

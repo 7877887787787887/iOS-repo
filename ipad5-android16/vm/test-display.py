@@ -1,0 +1,97 @@
+"""Offline checks for VM overlays and screen observation. No guest required."""
+import contextlib
+import io
+from pathlib import Path
+import runpy
+import struct
+import unittest
+from unittest.mock import Mock
+
+from capture import Input, encode, latest_power
+from overlay_tables import OVERLAY_ID, SIGNATURE, scan, targets
+
+watch = runpy.run_path(str(Path(__file__).with_name("watch-preview.py")))
+SLEEP = b"00000022 12.000 677 680 I PowerManagerService: Going to sleep due to timeout (uid 1000)"
+WAKE = b"00000023 15.000 677 680 I PowerManagerService: Waking up from Asleep"
+
+
+def table(name, apk, rid, reverse=True):
+    data = SIGNATURE + bytes(16)
+    for field in (b"/system/" + apk, b"/vendor/overlay/J72tVm" + name.encode() + b".apk", b"", b""):
+        data += struct.pack("<I", len(field)) + field + bytes(-len(field) % 4)
+    data += struct.pack("<9I", 0, 1, 0, 0, 0, int(reverse), 0, rid, OVERLAY_ID)
+    return data + (struct.pack("<II", OVERLAY_ID, rid) if reverse else b"")
+
+
+class GuestTest(unittest.TestCase):
+    def test_tables(self):
+        old = targets("previews-off")
+        new = targets("startup-previews-off")
+        self.assertEqual(set(new) - set(old), {"minimum"})
+        self.assertEqual(new["minimum"], (b"framework-res.apk", 0x010E00D8))
+        for name, pair in new.items():
+            with self.subTest(name=name):
+                self.assertEqual(scan(table(name, *pair), new), {name})
+                self.assertEqual(scan(table(name, *pair, False), new), {name})
+        original = b"".join(table(name, *pair) for name, pair in old.items())
+        self.assertEqual(scan(original, new), set(old))
+        self.assertEqual(scan(original + table("minimum", *new["minimum"]), new), set(new))
+
+    def test_bad_map(self):
+        expected = targets("startup-previews-off")
+        apk, rid = expected["minimum"]
+        valid = table("minimum", apk, rid)
+        for data in [valid[:-1], valid[:-4] + bytes(4), table("minimum", apk, rid + 1),
+                     table("minimum", b"SystemUI.apk", rid), SIGNATURE + bytes(16) + b"\xff" * 4]:
+            self.assertFalse(scan(data, expected))
+
+    def test_passive_by_default(self):
+        sock = Mock()
+        for black in (0, 3):
+            Input().send(sock, True, black, bool(black))
+        sock.sendall.assert_not_called()
+
+    def test_wake_once_even_after_lost_reply(self):
+        sock = Mock()
+        sock.recv.return_value = b""
+        action = Input(wake_once=True)
+        for args in ((False, 2, True), (True, 1, True), (True, 2, None), (True, 2, False)):
+            action.send(sock, *args)
+        sock.sendall.assert_not_called()
+        with self.assertRaises(IOError):
+            action.send(sock, True, 2, True)
+        action.send(sock, True, 3, True)
+        sock.sendall.assert_called_once_with(b"system_powerdown\n")
+
+    def test_ordered_sleep(self):
+        self.assertTrue(latest_power([SLEEP]))
+        self.assertFalse(latest_power([WAKE, SLEEP, SLEEP]))
+        self.assertIsNone(latest_power([b"Going to sleep due to timeout"]))
+        self.assertFalse(latest_power([SLEEP.replace(b"timeout", b"power_button")]))
+        self.assertTrue(latest_power([b"00000026 20.000 677 680 I PowerGroup: Sleeping power group "
+                                      b"(groupId=0, uid=1000, reason=timeout)..."]))
+
+    def test_truncated_frame(self):
+        with self.assertRaises(ValueError):
+            encode(b"P6\n1536 2048\n255\nabc")
+
+    def test_black_frame(self):
+        count = 1536 * 2048 * 3
+        png, zeroes = encode(b"P6\n1536 2048\n255\n" + bytes(count))
+        self.assertEqual(zeroes, count)
+        self.assertEqual(struct.unpack_from(">II", png, 16), (384, 512))
+
+    def test_fault_after_display(self):
+        display = "00000012 20.100 123 456 I ActivityTaskManager: Displayed com.android.launcher3/.QuickstepLauncher"
+        fatal = "00000030 45.878 123 789 F libc: Fatal signal 11 (SIGSEGV)"
+        samples = [[display], [display, SLEEP.decode()], [display, fatal]]
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            watch["observe"](lambda: bool(samples), lambda n: samples.pop(0), lambda _: None)
+        self.assertEqual(output.getvalue().count("launcher 00000012"), 1)
+        self.assertIn("power 00000022", output.getvalue())
+        self.assertIn("fault 00000030", output.getvalue())
+
+
+if __name__ == "__main__":
+    unittest.main()

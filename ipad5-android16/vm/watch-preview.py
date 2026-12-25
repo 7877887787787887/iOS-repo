@@ -1,25 +1,78 @@
-"""Bounded diagnostics for the private, networkless ARM64 bring-up guest."""
-import os,subprocess,sys,re,time,datetime
+"""Observe the isolated Android guest through startup and the first idle period."""
 from pathlib import Path
-from guest import valid
-assert valid()
-pattern=re.compile(r'SystemServerTiming: (?:OnBootPhase_[0-9]+(?: took|$)|Start[A-Za-z0-9]+|Make[A-Za-z0-9]+|UpdatePackagesIfNeeded|ActivityManagerReady)|Finished scanning system apps|WATCHDOG KILLING|FATAL EXCEPTION IN SYSTEM PROCESS|Exit zygote because|Fatal signal|Failure starting|Boot is finished|android.intent.action.BOOT_COMPLETED|StartAppWidgetService|AppWidgetServiceImpl:|SystemUserUnlock took|Displayed com.android.launcher3|Start proc [0-9]+:com.android.(?:systemui|launcher3)')
-fail=re.compile(r'WATCHDOG KILLING|FATAL EXCEPTION IN SYSTEM PROCESS|Exit zygote because')
-for n in range(1,23):
- if not valid():break
- target=Path('logcat.preview'+str(n))
- if target.exists():break
- try:
-  with target.open('xb') as fout:
-   result=subprocess.run([sys.executable,str(Path(__file__).with_name('readlogs.py'))],stdout=fout,stderr=subprocess.PIPE,timeout=100)
-  if result.returncode:raise RuntimeError('monitor busy')
-  logs=sorted(set(target.read_text(errors='replace').splitlines()))
-  latest=next((x for x in reversed(logs) if pattern.search(x)),None)
-  errors=[x for x in logs if fail.search(x) or 'FATAL EXCEPTION: main Process: com.android.launcher3' in x]
-  if not valid():break
-  print(time.strftime('%H:%M:%S'),target.name,'max sequence',logs[-1][:8] if logs else '?', (errors[-1] if errors else latest or 'no milestone')[:166],flush=True)
-  if any('Displayed com.android.launcher3' in x for x in logs):break
- except (subprocess.TimeoutExpired,RuntimeError) as e:
-  print('Transient read issue',type(e).__name__,flush=True)
- time.sleep(77)
-print('Observation ended',time.strftime('%H:%M:%S'),flush=True)
+import re
+import subprocess
+import sys
+import time
+
+PROGRESS = re.compile(
+    r"SystemServerTiming: (?:OnBootPhase_|Start|Make|UpdatePackagesIfNeeded|ActivityManagerReady)"
+    r"|Finished scanning system apps|Boot is finished|android.intent.action.BOOT_COMPLETED"
+    r"|StartAppWidgetService|AppWidgetServiceImpl:|SystemUserUnlock took"
+    r"|Start proc \d+:com\.android\.(?:systemui|launcher3)")
+DISPLAYED = re.compile(r"Displayed com\.android\.launcher3(?:/|:|\s)")
+FAULT = re.compile(
+    r"WATCHDOG KILLING|FATAL EXCEPTION IN SYSTEM PROCESS|Exit zygote because|Fatal signal"
+    r"|Failure starting|FATAL EXCEPTION: main Process: com\.android\.launcher3"
+    r"|avc:\s+denied.*execmem.*system_server|vulkan\.pastel\.so.*\(BuildId:")
+POWER = re.compile(r"Power(?:ManagerService|Group): (?:Going to sleep|Sleeping power group|Waking up)")
+
+
+def milestones(lines, seen):
+    latest = {}
+    for line in sorted(set(lines)):
+        if not re.match(r"^\d{8} ", line):
+            continue
+        for tag, pattern in (("fault", FAULT), ("launcher", DISPLAYED),
+                             ("power", POWER), ("progress", PROGRESS)):
+            if pattern.search(line):
+                if line not in seen:
+                    seen.add(line)
+                    latest[tag] = line
+                break
+    return latest
+
+
+def observe(valid, sample, delay):
+    seen = set()
+    for n in range(1, 23):
+        if not valid():
+            break
+        try:
+            events = milestones(sample(n), seen)
+            print(time.strftime("%H:%M:%S"), "sample", n, flush=True)
+            for tag, line in events.items():
+                print(tag, line[:256], flush=True)
+        except (subprocess.TimeoutExpired, RuntimeError) as error:
+            print("Transient read issue", type(error).__name__, flush=True)
+        # A displayed window can still be followed by a native crash or sleep.
+        if n < 22 and valid():
+            delay(77)
+    print("Observation ended", time.strftime("%H:%M:%S"), flush=True)
+
+
+def read_sample(n):
+    target = Path(f"logcat.preview{n}")
+    if target.exists():
+        raise FileExistsError(f"Use a fresh guest directory. Found {target}")
+    tmp = Path(f".sampling-{n}")
+    with tmp.open("xb") as out:
+        try:
+            result = subprocess.run([sys.executable, "-B", str(Path(__file__).with_name("readlogs.py"))],
+                                    stdout=out, stderr=subprocess.PIPE, timeout=100)
+            if result.returncode:
+                raise RuntimeError("Guest sample unavailable")
+        except BaseException:
+            out.close()
+            tmp.unlink()
+            raise
+    # Keep partial log samples out of the recorder's power-state checks.
+    tmp.rename(target)
+    return target.read_text(errors="replace").splitlines()
+
+
+if __name__ == "__main__":
+    from guest import valid
+    if not valid():
+        raise SystemExit("Expected the isolated J72t guest")
+    observe(valid, read_sample, time.sleep)

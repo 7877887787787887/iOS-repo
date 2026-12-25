@@ -3,7 +3,14 @@
 # Run from the J72t AOSP tree. Never use this output in a hardware export.
 set -euo pipefail
 umask 077
-[[ $# == 2 ]] || { echo 'Usage: build-vm-overlays.sh VM_VENDOR_IMG NEW_DIR' >&2; exit 2; }
+[[ $# == 2 || $# == 3 ]] || { echo 'Usage: build-vm-overlays.sh VM_VENDOR_IMG NEW_DIR [PROFILE]' >&2; exit 2; }
+profile=${3:-previews-off}
+case "$profile" in
+    previews-off) count=3 ;;
+    startup-previews-off) count=4 ;;
+    *) echo "Unknown overlay profile" >&2; exit 2 ;;
+esac
+spec=$(realpath "$(dirname "$0")/vm-overlays.list")
 image=$(realpath "$1")
 dest=$(realpath -m "$2")
 [[ ! -e "$dest" && ! -L "$dest" ]]
@@ -41,12 +48,12 @@ debugfs -w -R 'mkdir /overlay' vendor.img
 debugfs -w -R 'sif /overlay mode 040755' vendor.img
 set_label /overlay
 make_overlay() {
-    local name=$1 target=$2 apk=$3 kind=$4 entry=$5 value=$6
+    local name=$1 target=$2 apk=$3 id=$4 kind=$5 entry=$6 value=$7
     local file="J72tVm$name.apk"
     local path="/overlay/$file"
     aapt2 dump resources "$system/$apk" > target.txt
     grep -F "Package name=$target " target.txt
-    grep -F " $kind/$entry" target.txt
+    grep -Fw "$id" target.txt | grep -E " $kind/$entry([[:space:]]|$)"
     mkdir -p res/values
     cat > AndroidManifest.xml <<XML
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
@@ -61,8 +68,9 @@ XML
     aapt2 link --manifest AndroidManifest.xml -I "$system/framework/framework-res.apk" \
         --no-resource-deduping --no-resource-removal -o "$name-unsigned.apk" "$name.zip"
     signapk -J-Djava.library.path="$host/lib64" "$key.x509.pem" "$key.pk8" "$name-unsigned.apk" "$file"
-    aapt2 dump resources "$file" |grep -A1 -F " $kind/$entry"
-    aapt2 dump resources "$file" |grep -Fx "      () $value"
+    aapt2 dump resources "$file" > overlay.txt
+    grep -A1 -E "resource 0x7f010000 $kind/$entry([[:space:]]|$)" overlay.txt |
+        grep -Fx "      () $value"
     touch -d "@$epoch" "$file"
     debugfs -w -R "write $file $path" vendor.img
     for field in atime mtime ctime crtime; do
@@ -73,12 +81,18 @@ XML
     debugfs -R "stat $path" vendor.img |grep -E 'Type: regular +Mode: +0644'
     debugfs -R "cat $path" vendor.img | cmp - "$file"
 }
-# Disable app preview capture in this guest. The system server cannot run
-# SwiftShader's dynamically generated code under enforcing SELinux.
-make_overlay previews android framework/framework-res.apk bool config_disableTaskSnapshots true
-# Allow the emulated lock screen to draw before the screen idles.
-make_overlay display com.android.systemui system_ext/priv-app/SystemUI/SystemUI.apk integer config_lockScreenDisplayTimeout 180000
-make_overlay idle com.android.providers.settings priv-app/SettingsProvider/SettingsProvider.apk integer def_screen_off_timeout 240000
+# The recovery guest also sets the framework minimum applied after window
+# timeouts. Preserve the original three overlays for comparison.
+built=0
+while read -r scope name target apk id kind entry value extra; do
+    [[ -z $scope || $scope == \#* ]] && continue
+    [[ $scope == both || $scope == startup-previews-off ]]
+    [[ $scope == both || $scope == "$profile" ]] || continue
+    [[ -z $extra && -n $value ]]
+    make_overlay "$name" "$target" "$apk" "$id" "$kind" "$entry" "$value" </dev/null
+    built=$((built + 1))
+done < "$spec"
+[[ $built == "$count" ]]
 e2fsck -fn vendor.img
 sha256sum vendor.img
 mv vendor.img "$dest/vendor.img"

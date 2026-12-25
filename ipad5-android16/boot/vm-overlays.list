@@ -1,0 +1,5 @@
+# Scope, name, target package, target APK under system, target ID, type, entry, value
+both previews android framework/framework-res.apk 0x01110140 bool config_disableTaskSnapshots true
+both display com.android.systemui system_ext/priv-app/SystemUI/SystemUI.apk 0x7f0b002d integer config_lockScreenDisplayTimeout 180000
+both idle com.android.providers.settings priv-app/SettingsProvider/SettingsProvider.apk 0x7f06001a integer def_screen_off_timeout 240000
+startup-previews-off minimum android framework/framework-res.apk 0x010e00d8 integer config_minimumScreenOffTimeout 180000

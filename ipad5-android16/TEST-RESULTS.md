@@ -92,6 +92,23 @@ The recovery profile still needs a Linux staging run with the VM graphics
 executable and vendor image, followed by a guest boot. This offline test
 does not resolve the renderer crash.
 
+## VM screen timeout investigation
+
+The archived APK resource tables matched all four target IDs in the
+[overlay list](boot/vm-overlays.list). The framework minimum and SystemUI
+lock-screen timeout both default to 10 seconds. The settings provider
+defaults to 60 seconds. Task snapshot suppression defaults to false.
+[Android 16 SystemUI](https://android.googlesource.com/platform/frameworks/base/+/refs/tags/android-16.0.0_r1/packages/SystemUI/src/com/android/systemui/shade/NotificationShadeWindowControllerImpl.java#525)
+can prevent input from refreshing user activity while the lock screen is
+showing. The original Shift taps could obscure the timing experiment.
+
+The archived recovery profile now requests a 180-second framework minimum.
+The earlier three-overlay profile is unchanged. The fourth overlay has yet
+to be built and checked in Android. Measure the interval between wake or
+last activity and timeout, inspect launcher icons and watch for a later
+system server restart. Longer display time cannot establish that the
+SwiftShader crash is fixed.
+
 ## Resume checklist
 
 1. Preserve iPadOS and Orchard. Keep using disposable guest storage for software tests. Treat the last VM shutdown as potentially unclean.
