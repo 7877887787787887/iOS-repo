@@ -28,6 +28,56 @@ Use Linux or WSL with a case-sensitive filesystem, Python 3.11+, Git, repo, cpio
 
 For the separate diagnostic kernel build, retain the ARM64 16 KiB QEMU configuration, set SERIAL_AMBA_PL011 and SERIAL_AMBA_PL011_CONSOLE, and use the r547379 Clang toolchain with `make ARCH=arm64 LLVM=1 O="$out" olddefconfig` followed by `make ARCH=arm64 LLVM=1 O="$out" -j5 Image`. Use a dedicated output directory. This serial kernel is for isolated loader tests only.
 
+## J72t driver update for the next native kernel
+
+The current startup ZIP and the existing CI job use the earlier kernel.
+The Pi's cached apple-16k component is associated with the December 18
+Orchard development recipe. Its kernel lock names
+[e136b3f](https://github.com/OrchardLinux/linux/commit/e136b3fde9b50e4cb8b4f097bf4ecd7edf89c6df).
+The recipe establishes a source candidate. The installed tablet kernel
+and its live device tree still need comparison.
+
+On Linux with Python 3.11+, Git and GNU tar, run from this directory.
+Use a private working directory outside this repository. The compressed
+source takes about 259 MiB. Allow several GiB for extraction.
+
+```sh
+revision=e136b3fde9b50e4cb8b4f097bf4ecd7edf89c6df
+work=$(mktemp -d)
+curl -fL "https://codeload.github.com/OrchardLinux/linux/tar.gz/$revision" -o "$work/source.tar.gz"
+python3 -B boot/prepare-orchard-drivers.py --archive "$work/source.tar.gz" --output "$work/candidate"
+```
+
+This creates a patched source tree in `candidate/src`, an initial
+`candidate/build/.config` and a revision record. It checks the archive,
+four patch digests, baseline configuration and original display source.
+The display change is specific to the J72t A9 non-full-layer primary
+plane. It retains the overlay formats and the other boards' paths.
+The seed enables the A9 memory cache, PMIC ADC, hardware monitoring and
+CPU and GPU cooling. The GPU operating points and temperature thresholds
+come from Orchard's board sources. No fixed clock or voltage is requested.
+
+When resuming compilation, first resolve the configuration with the Android
+LLVM toolchain. From the same directory and shell, use a unique release
+suffix for this experimental kernel and all of its modules.
+
+```sh
+src="$work/candidate/src"
+out="$work/candidate/build"
+export ARCH=arm64 LLVM=1 LOCALVERSION=-j72t-android-dev16k
+make -C "$src" O="$out" olddefconfig
+python3 -B boot/prepare-orchard-drivers.py --check-config "$out/.config"
+make -C "$src" O="$out" DTC_FLAGS=-@ apple/s8003-j72t.dtb
+```
+
+Compare the generated J72t tree with the published board tree before
+building a full kernel. Confirm PCIe mappings, the NVMe reservation,
+thermal zones, charger properties and GPU operating points. Preserve
+the loader's runtime fixups. A new kernel requires a matching module set,
+vendor image and initrd, and a new recovery validation. Existing archive
+pins, timer and module checks remain bound to their earlier inputs.
+Keep the candidate separate from all installed boot entries.
+
 ## VM diagnostics
 
 Run the VM launcher from the AOSP root following the startup notes. Use a new private VM directory per trial. In that directory set `tools` to the absolute path of the vm source folder and build the log parser with `g++ -O2 "$tools/decode.cc" -lzstd -o decode`. It needs the zstd development headers.

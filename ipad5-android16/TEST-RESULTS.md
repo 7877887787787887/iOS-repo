@@ -175,6 +175,31 @@ Capture of the installed kernel, initrd and boot arguments, verification
 of the boot entry and a physical round trip remain outstanding. Neither
 automatic return nor a safe native boot is established.
 
+## Orchard driver source candidate
+
+The static tree in the Android archive and the Pi's published J72t
+reference both identify S8003. Decoding them with the Pi's `dtc` showed
+that only the newer reference contains the GPU operating-point table,
+GPU cooling link, passive CPU and GPU trips, D2365 ADC, charger current
+table and A9 memory-controller node. The PCIe register description and
+ASPM properties also differ. This comparison gives no live clock,
+charging, thermal or storage measurements.
+
+The original v0.3.8 primary-plane patch failed on the newer ADBE driver.
+The [updated source preparation](BUILD-AND-TEST.md#j72t-driver-update-for-the-next-native-kernel)
+applied the storage, services, ashmem and DRM fence changes and a replacement
+J72t primary-plane edit to the full pinned December 18 source archive
+in a temporary RAM directory on the Pi. A separate comparison confirmed
+the existing primary and overlay format lists were unchanged. All 33
+required settings were present in the configuration seed. The test rejected
+an existing output directory, mismatched archive digest and missing
+GPU cooling setting, then removed the workspace.
+
+No configuration resolution, kernel compilation or device test was run
+for this candidate. The current startup images and timed kernel are
+unchanged. An existing configuration or module from the earlier tree
+cannot prove compatibility with the newer driver source.
+
 ## Resume checklist
 
 1. Preserve iPadOS and Orchard. Keep using disposable guest storage for software tests. Treat the last VM shutdown as potentially unclean.
