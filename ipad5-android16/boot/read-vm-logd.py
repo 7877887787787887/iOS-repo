@@ -1,0 +1,58 @@
+"""Summarize selected Android logd messages in a disposable J72t VM."""
+import mmap
+import os
+from pathlib import Path
+import re
+import struct
+import sys
+
+HEADER = struct.Struct("<IIIQIIH")
+TAGS = (b"ArtService", b"SystemServer", b"AndroidRuntime", b"ActivityManager", b"ActivityTaskManager",
+        b"SurfaceFlinger", b"Zygote", b"BootAnimation", b"PackageManager", b"WindowManager",
+        b"Watchdog", b"SystemUI", b"Launcher", b"SystemServerTiming", b"SystemServiceManager", b"PackageManagerService")
+FILTER = re.compile(rb"boot|fatal|exception|failure|crash|launcher|systemui|system server|preload|system_server|watchdog|displayed|start services|animation file|startingsystem|ready|StartSystem", re.I)
+
+
+def records(mem):
+    # logd/SerializedLogEntry.h in the paired AOSP tree. Records can disappear
+    # or cross non-contiguous guest pages. Absence cannot rule out an event.
+    seen = set()
+    for tag in TAGS:
+        key = tag + b"\0"
+        pos = 0
+        while True:
+            pos = mem.find(key, pos + 1)
+            if pos < 0:
+                break
+            start = pos - 1
+            if start < HEADER.size or not 2 <= mem[start] <= 7:
+                continue
+            fields = HEADER.unpack_from(mem, start - HEADER.size)
+            uid, pid, tid, seq, sec, nsec, length = fields
+            if not (0 < pid < 4194304 and 0 < tid < 4194304 and 0 < seq < 1 << 48 and nsec < 10**9
+                    and len(key) + 2 <= length <= 4068 and start + length <= len(mem)):
+                continue
+            payload = mem[start:start + length]
+            if (HEADER.unpack_from(mem, start - HEADER.size) != fields or
+                    payload[1:1 + len(key)] != key or not payload.endswith(b"\0")):
+                continue
+            msg = payload[1 + len(key):-1]
+            if (seq, pid) in seen:
+                continue
+            if tag == b"ArtService" and b"Dexopt result" in msg:
+                msg = b" ".join(re.findall(rb"(?:packageName|actualCompilerFilter|status|dex2oatWallTimeMillis)\s*=\s*[\w.]+", msg))
+            elif not FILTER.search(msg) and b"dexopt" not in msg.lower() and b"UpdatePackagesIfNeeded" not in msg:
+                continue
+            seen.add((seq, pid))
+            yield seq, pid, tag.decode(), ascii(msg.decode(errors="replace")[:180])
+
+
+if __name__ == "__main__":
+    path = Path(sys.argv[1]).resolve()
+    if (path.parent != Path("/dev/shm") or not path.name.startswith("j72-ram-")
+            or not path.is_file() or path.stat().st_uid != os.getuid()
+            or path.stat().st_size != 2 << 30):
+        sys.exit("Expected the current user's 2 GiB J72t VM memory file")
+    with path.open("rb") as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as mem:
+        for entry in sorted(records(mem)):
+            print(*entry)

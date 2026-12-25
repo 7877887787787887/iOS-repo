@@ -2,6 +2,22 @@
 
 ## Native Android startup on emulated NVMe
 
+### Android boot completion in the 360-second guest trial
+
+The same paired system and patched SwiftShader vendor reached Android
+boot completion. Init processed sys.boot_completed=1 and bootanim exited
+with status 0. The allocator, composer, SurfaceFlinger and Zygote each
+started once with zero observed exits. The new extended check passed
+on the saved log and rejected the earlier 125-second log.
+
+Live logd samples identified Zygote creating system_server (711), phase
+600, and Activity Manager launching SystemUI (1146, wallpaper service)
+and Launcher3 (1425, Quickstep TouchInteractionService). Both app PIDs
+requested graphics services. This does not establish a resumed home
+activity, a displayed frame, touch input or a physical iPad boot.
+The run used a temporary duration override and separate live sampling.
+The integrated sampler was smoke-tested separately on empty guest memory.
+
 ### VM display regression
 
 The old SwiftShader composer crashed in GetDisplayBoundsMm while HWC3

@@ -2,6 +2,8 @@
 # Desktop-only J72t first-stage test. Never pass a host device to QEMU.
 set -euo pipefail
 umask 077
+duration=125
+if [[ ${1:-} == --extended ]]; then duration=360; shift; fi
 vkms=0
 if [[ ${1:-} == --vkms ]]; then vkms=1; shift; fi
 b=$(cd "$(dirname "$0")" && pwd)
@@ -100,9 +102,31 @@ cp "$work/ramdisk-v4/initrd" test.gz
 args=(-device nvme,id=ctrl,serial=trial)
 for n in {1..7}; do args+=(-drive file=disk$n,if=none,id=d$n,format=raw,snapshot=on -device nvme-ns,drive=d$n,bus=ctrl,nsid=$n); done
 status=0
-timeout -k 3 125 qemu-system-aarch64 -machine virt,gic-version=3,memory-backend=ram -object memory-backend-file,id=ram,size=2048M,mem-path="$memory",share=on -cpu max -smp 1 -m 2048 -nodefaults -display none -nic none -no-reboot -kernel Image -dtb virt.dtb -initrd test.gz -append 'arm64.nomops nokaslr log_buf_len=2M rdinit=/test-init nr_cpus=1 androidboot.hardware=j72t androidboot.fstab_suffix=j72t printk.devkmsg=on panic=1' "${args[@]}" >vm.log 2>&1 || status=$?
+if [[ $duration == 360 ]]; then
+    # Capture startup messages before logd rotates its in-memory chunks.
+    (
+        for ((i=0; i<360; i++)); do
+            [[ -e $memory && ! -e guest-ended ]] || break
+            if (( i >= 75 && (i-75)%15 == 0 )); then
+                python3 "$b/read-vm-logd.py" "$memory" >> logd.samples || exit 1
+            fi
+            sleep 1
+        done
+    ) &
+    monitor=$!
+fi
+timeout -k 3 "$duration" qemu-system-aarch64 -machine virt,gic-version=3,memory-backend=ram -object memory-backend-file,id=ram,size=2048M,mem-path="$memory",share=on -cpu max -smp 1 -m 2048 -nodefaults -display none -nic none -no-reboot -kernel Image -dtb virt.dtb -initrd test.gz -append 'arm64.nomops nokaslr log_buf_len=2M rdinit=/test-init nr_cpus=1 androidboot.hardware=j72t androidboot.fstab_suffix=j72t printk.devkmsg=on panic=1' "${args[@]}" >vm.log 2>&1 || status=$?
+if [[ $duration == 360 ]]; then
+    touch guest-ended
+    wait "$monitor"
+fi
 if [[ $status != 0 && $status != 124 ]]; then cat vm.log; exit "$status"; fi
-python3 - "$memory" "$vkms" "$check_composer" <<'PY'
+if [[ $duration == 360 ]]; then
+    python3 "$b/read-vm-logd.py" "$memory" >> logd.samples
+    LC_ALL=C sort -u logd.samples | sort -n > observed-logd.txt
+    echo "Recovered $(wc -l < observed-logd.txt) selected log records. Coverage is partial."
+fi
+python3 - "$memory" "$vkms" "$check_composer" "$duration" <<'PY'
 import mmap, re, sys
 with open(sys.argv[1], "rb") as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as ram:
     # The early static log can survive relocation. Select the live copy.
@@ -128,11 +152,13 @@ with open(sys.argv[1], "rb") as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_R
     print("PASS loop mount modes. Later Android services unverified.")
     if sys.argv[2] == "1" and b"Initialized vkms" not in log:
         raise SystemExit("Virtual display driver did not initialize")
+    stable = True
     for service in (b"vendor.graphics.allocator", b"vendor.hwcomposer-3", b"surfaceflinger", b"zygote"):
         pattern = re.escape(service)
         starts = re.findall(rb"started service '" + pattern + rb"' has pid (\d+)", log)
         stops = re.findall(rb"Service '" + pattern + rb"' \(pid (\d+)\) (?:exited|received signal)", log)
         print(service.decode(), "starts", len(starts), "observed exits", len(stops))
+        stable &= len(starts) == 1 and not stops
         if service == b"vendor.hwcomposer-3":
             composer_ok = len(starts) == 1 and not stops
     print("Service counts cover the observation window only, not UI readiness.")
@@ -140,4 +166,10 @@ with open(sys.argv[1], "rb") as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_R
         if not composer_ok:
             raise SystemExit("VM composer must start once with no observed exits")
         print("PASS VM composer stayed up during observation")
+    if sys.argv[4] == "360":
+        if not stable or not re.search(rb"Service 'bootanim' \(pid \d+\) exited with status 0 ", log):
+            raise SystemExit("Missing stable services or clean boot animation exit")
+        if b"processing action (sys.boot_completed=1)" not in log:
+            raise SystemExit("No init action confirming sys.boot_completed=1")
+        print("PASS Android boot completion. Visible home screen unverified.")
 PY

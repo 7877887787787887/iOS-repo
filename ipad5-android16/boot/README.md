@@ -112,6 +112,15 @@ zero observed exits for vendor.hwcomposer-3. The VM composer reports
 unknown physical dimensions when the display has no pipeline. A composer
 pass alone cannot establish that a frame was presented or the launcher ran.
 
+Use `--extended --vkms` before the same four arguments for a 360-second
+trial. The extended check requires one start and zero observed exits for
+all four tracked services, clean bootanim exit and an init action for
+sys.boot_completed=1. Slower hosts may exceed this window. The reader
+samples selected logd records from the temporary guest RAM file. Keep
+logd.samples and observed-logd.txt private. Records can rotate or cross
+guest pages, so missing entries are inconclusive. The logd samples are
+diagnostic and do not determine the boot check.
+
 For an already assembled two-argument trial, the desktop can do the final step
 without transferring the images to the Pi. Run the following with Python 3.11+
 from this directory. Use the independently recorded initrd SHA-256 from the
