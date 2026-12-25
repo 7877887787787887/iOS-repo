@@ -1,0 +1,43 @@
+# Building and checking the J72t Android 16 port
+
+This is the source and test record for the experimental iPad6,12 target, J72tAP on S8003. The primary product is the low-memory tablet. No successful Android boot on this iPad has been demonstrated. Keep iPadOS and the existing Orchard installation intact.
+
+## Source map
+
+| Directory | Purpose |
+|---|---|
+| build-tools | Android source sync, local compilation, product verification and build timing |
+| j72t-ui-product | AOSP overlay for the base device port, fstab, memory, audio, services, tablet and desktop profiles |
+| kernel | Android kernel configuration, storage and service patches, pinned source retrieval, module and object checks |
+| boot | First-stage init preparation, image and ramdisk binding, RAM-backed data, return experiments and QEMU launch |
+| vm | Local ARM64 guest console and screen diagnostics, Android log decoding and resource mapping tests |
+| gpu-probes and orchard-probes | GPU, battery, charging, sensor, audio, network, camera and sleep experiments |
+| Repository workflows | Independent checks, kernel build and graphics jobs |
+
+The Android tree is selected by `android-16.0.0_r1` and manifest revision `2e764235335a27ee8cc8efc16baef4c0f6a5b3fe`. Keep AOSP, Orchard sources and your local firmware outside this checkout. The scripts use the real product build outputs. A clean checkout alone cannot manufacture the private inputs. See the [product guide](README.md) and [startup and VM notes](boot/README.md) for the underlying port, package requirements and test commands.
+
+## Host workflow
+
+Use Linux or WSL with a case-sensitive filesystem, Python 3.11+, Git, repo, cpio, e2fsprogs, device-tree-compiler and the AOSP build dependencies. QEMU experiments use an ARM64 system emulator with VirtIO GPU, the matching 16 KiB-page guest kernel and software rendering. Prefer separate fresh output directories. The normal working tree contains no generated firmware or images.
+
+1. Set `J72T_WORK` to an absolute Linux build directory. Set `J72T_VALIDATION_DIR` to the base port's validation directory. Run `bash build-tools/sync-android16.sh` from this directory. This populates the large external AOSP checkout and checks its manifest.
+2. For a fresh workspace use `prepare-android16.sh` with the trusted base device source tar, absolute product overlay directory, kernel ZIP and private inputs ZIP. Provide their trusted archive digests through `J72T_KERNEL_SHA256` and `J72T_INPUTS_SHA256`. Preparation writes the device staging tree. Keep uncommitted device changes elsewhere.
+3. Use the kernel and product instructions in the product guide. For the retained WSL layout, `build-tools/build-android16-local.sh` takes a private output directory and the absolute path to the product vendor builder. Use `J72T_BUILD_JOBS` to control worker count. Timing scripts sample Ninja logs. These estimates depend on the current build graph.
+4. For a separate storage kernel, set `J72T_KERNEL_CANDIDATE` to its directory with kernel and vendor-modules subdirectories. Run `python3 -B build-tools/check-j72t-storage.py --validation "$J72T_VALIDATION_DIR" --candidate "$J72T_KERNEL_CANDIDATE" --vendor-image "$pair/vendor.img"`. Omit live mode for host-only validation. This checks the packaged modules, embedded configuration and storage inputs. Only a real running device can confirm the effective tree, memory allocations and disk protection.
+5. Run the UI, service-package and ext4 checks described in the startup notes. Rebuild and bind the trial with fresh image digests after any image change. A manifest validates file consistency. It does not establish a trusted boot chain.
+
+For the separate diagnostic kernel build, retain the ARM64 16 KiB QEMU configuration, set SERIAL_AMBA_PL011 and SERIAL_AMBA_PL011_CONSOLE, and use the r547379 Clang toolchain with `make ARCH=arm64 LLVM=1 O="$out" olddefconfig` followed by `make ARCH=arm64 LLVM=1 O="$out" -j5 Image`. Use a dedicated output directory. This serial kernel is for isolated loader tests only.
+
+## VM diagnostics
+
+Run the VM launcher from the AOSP root following the startup notes. Use a new private VM directory per trial. In that directory set `tools` to the absolute path of the vm source folder and build the log parser with `g++ -O2 "$tools/decode.cc" -lzstd -o decode`. It needs the zstd development headers. Run `python3 -B "$tools/watch-preview.py"` and `python3 -B "$tools/capture.py"` during the test. The recorder sends Shift and may send one virtual wake press after a logged sleep and two black frames. It expects a 1536 × 2048 framebuffer. Use `python3 -B "$tools/check-overlays.py"` between samples to check the three Android 16 resource IDs. A valid mapping does not prove visible behavior.
+
+These diagnostics assume the isolated 6 GiB QEMU guest with no network or host disks. They use its private monitor socket and short-lived local scratch files in RAM. Logs and frames are sensitive. Do not commit them. Keep the diagnostic directory out of the checkout.
+
+## Orchard probes
+
+Use a dedicated private `J72T_PROBE_DIR` for probe outputs. The native probes require the matching base port sources and an ARM64 cross compiler. Review each experiment before use on hardware. Some temporarily switch services or radio state, the Wi-Fi performance script changes a saved connection, and the isolated sleep probe requests suspend. None is needed to build Android. Tests under Orchard cannot establish the corresponding Android HAL works.
+
+## Publishing changes
+
+The working PC uses a repository-local post-commit hook on `codex/j72t-android16`. It checks the outgoing commit history using `build-tools/sync-commits.py` and pushes only fast-forward updates to this project's GitHub branch. It never stages files. Only reviewed source belongs in a public commit. Automatic screening is a backstop and cannot catch every secret. Review failures, network issues or a diverged remote leave commits local. To retry, run `python3 -I ipad5-android16/build-tools/sync-commits.py` from the repository root. The hook is local to this checkout and can be disabled by renaming its post-commit file. No credentials are stored in the hook.

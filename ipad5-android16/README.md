@@ -1,5 +1,7 @@
 # Android 16 for the fifth-generation iPad J72t
 
+[Build, NVMe and VM test guide](BUILD-AND-TEST.md) · [Boot and recovery experiments](boot/README.md)
+
 This is a development overlay for the cellular iPad6,12 with the TSMC A9. The UI build checks for `apple,j72t` and `apple,s8003` in the device tree. Shared driver filenames containing `j72s` and the kernel's `iPad6,11 Touchscreen` input name are intentional. Do not use this build for J72s.
 
 **Android boot and the home screen remain unverified on the iPad.** This directory contains source and host checks. It includes no installable images, device firmware, user data, bootloader or installation procedure. The iPhone project in the parent directory is independent.
