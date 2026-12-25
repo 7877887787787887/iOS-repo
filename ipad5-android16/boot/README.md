@@ -67,6 +67,15 @@ Allow 390 seconds. This tests kernel control flow without tablet devices,
 installed startup files or a real suspend cycle. A monotonic deadline
 cannot guarantee recovery if the kernel hangs or enters suspend.
 
+To exercise the packaged PID 1 failure handler, prepend one of
+`--wrong-board INITRD`, `--empty-hmb INITRD` or `--missing-disk INITRD`
+to the four paths. Use the pinned guarded development initrd. These modes
+append a test-only recovery archive, run the original /j72t-preinit and
+omit the automatic timer. No disk is attached. The third mode supplies a
+synthetic 18 MiB reservation just beyond guest RAM and checks that the
+guest runs for at least the partition wait interval. Elapsed host time
+alone cannot verify successful NVMe module loading.
+
 For an already assembled two-argument trial, the desktop can do the final step
 without transferring the images to the Pi. Run the following with Python 3.11+
 from this directory. Use the independently recorded initrd SHA-256 from the

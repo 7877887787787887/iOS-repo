@@ -24,6 +24,15 @@ handoff instant. The replacement also passed immediate return and the
 synthetic capture assembly test. An earlier accelerated-clock experiment
 stalled at five guest seconds and was discarded.
 
+Three diskless failure trials used the guarded Android initrd with a
+test recovery archive appended. All three recorded /j72t-preinit as PID 1,
+a kernel transition and the Orchard reference init marker without enabling
+the five-minute timer. Cases covered QEMU's incompatible board, synthetic
+J72t compatibility with a zero HMB and synthetic J72t compatibility with
+an 18 MiB HMB but no disk. The last guest ran for 23 seconds including
+both boots, consistent with the 20-second partition wait. These observations
+do not identify the exact failing command or verify physical storage.
+
 25 December 2026 · iPad6,12 · J72tAP · S8003 · hardware image snapshot 201ffe9
 
 ## Native development kernel · 25 December
