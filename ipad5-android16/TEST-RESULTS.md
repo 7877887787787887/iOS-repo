@@ -34,7 +34,7 @@ The first-stage tool accepted the system image, vendor image, init and
 storage overlay and marked the staged inputs non-launchable.
 
 Built a separate offline trial initrd with SHA-256
-`6d206bb4ed7b8f48d725f4ef96509b679a0bbcd874d00e6c68f37684498f1f59`.
+`911e36c5ca35cb6f5a64cd49de3c3c93b0402137d958af0a236e29ec74bff760`.
 The extracted tree matched the staging tree. Under QEMU user emulation,
 ARM64 BusyBox verified both image hashes and accepted their ext4 headers.
 It rejected invalid magic, dirty state and journal recovery for each image.
@@ -45,7 +45,13 @@ development kernel and has no installed Orchard return image.
 The first development ramdisk used mode 0600 for images.sha256.
 The revised archive uses 0400 and passed the strict verifier and repeated
 ARM64 checks. The private development ZIP SHA-256 is
-`72394198312461f6c26e8576d121fa28931fe5de02bdfbfa0f5d9e04b126bdb6`.
+`531e5078ca349f5da3465d15ce45cea8f7a7b84e0ae7392278dd084b9dcf5a73`
+for Startup-Dev-Guarded-HostOnly.zip. This revision supersedes the earlier
+development ZIP. Before NVMe module loading, the preinit script now checks
+the 18 MiB HMB reservation, empty no-map property and absence of overlap
+between the reservation and RAM or between RAM banks. ARM64 BusyBox
+accepted two synthetic layouts and rejected 13 malformed ones. The actual
+loader allocation still needs verification on the tablet.
 Both the original and development profiles passed offline recovery assembly
 with a synthetic Orchard capture. The tests rejected cross-profile timers,
 incorrect bindings and altered helper bytes. The test discarded its

@@ -12,6 +12,47 @@ clean_ext4() {
     [ "${#flags}" = 2 ] || return 1
     [ "$((0x$flags & 4))" = 0 ]
 }
+check_memory() {
+    # Reject malformed loader fixups before loading either NVMe module.
+    hmb=$1/reserved-memory/nvme-hmb@0
+    [ -f "$hmb/no-map" ]
+    [ "$("$bb" wc -c < "$hmb/no-map")" -eq 0 ]
+    reg=$("$bb" hexdump -v -e '1/1 "%02x"' "$hmb/reg")
+    [ "${#reg}" = 32 ]
+    [ "${reg#????????????????}" = 0000000001200000 ]
+    case "$reg" in 0000*) ;; *) return 1 ;; esac
+    start=$((0x${reg%????????????????}))
+    [ "$start" -gt 0 ]
+    end=$((start + 0x1200000))
+    spans=
+    for bank in "$1"/memory@*/reg; do
+        data=$("$bb" hexdump -v -e '1/1 "%02x"' "$bank")
+        [ -n "$data" ]
+        while [ -n "$data" ]; do
+            [ "${#data}" -ge 32 ]
+            rest=${data#????????????????}
+            base=${data%"$rest"}
+            data=${rest#????????????????}
+            length=${rest%"$data"}
+            # Restrict operands before signed arithmetic in ash.
+            case "$base:$length" in 0000*:0000*) ;; *) return 1 ;; esac
+            lo=$((0x$base))
+            hi=$((lo + 0x$length))
+            [ "$hi" -gt "$lo" ]
+            [ "$hi" -le "$start" ] || [ "$lo" -ge "$end" ]
+            for span in $spans; do
+                [ "$hi" -le "${span%:*}" ] || [ "$lo" -ge "${span#*:}" ]
+            done
+            spans="$spans $lo:$hi"
+        done
+    done
+    [ -n "$spans" ]
+}
+if [ "${1:-}" = --check-memory ]; then
+    bb=$2
+    check_memory "$3"
+    exit $?
+fi
 if [ "${1:-}" = --check-ext4 ]; then
     bb=$2
     clean_ext4 "$3"
@@ -49,12 +90,7 @@ dt=/sys/firmware/devicetree/base
 board=$("$bb" tr '\000' '\n' < "$dt/compatible" | "$bb" head -n 2)
 [ "$board" = "apple,j72t
 apple,s8003" ]
-hmb="$dt/reserved-memory/nvme-hmb@0"
-[ -e "$hmb/no-map" ]
-[ "$("$bb" wc -c < "$hmb/reg")" -eq 16 ]
-reg=$("$bb" hexdump -v -e '1/1 "%02x"' "$hmb/reg")
-[ "${reg%????????????????}" != 0000000000000000 ]
-[ "${reg#????????????????}" != 0000000000000000 ]
+check_memory "$dt"
 if [ "${1:-}" != --inspect ]; then
     "$bb" insmod /storage/nvme-core.ko
     "$bb" insmod /storage/nvme.ko
