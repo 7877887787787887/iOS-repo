@@ -121,6 +121,36 @@ logd.samples and observed-logd.txt private. Records can rotate or cross
 guest pages, so missing entries are inconclusive. The logd samples are
 diagnostic and do not determine the boot check.
 
+### Orchard kernel with a virtual screen
+
+For the first visible home screen test, use `--virtio-static` in place of
+`--extended --virtio` below. This 780-second guest uses the vendor built
+with J72T_VM_SKIP_ANIMATION=1 alongside J72T_VM_SWIFTSHADER=1. It checks
+the vendor hash and debug.sf.nobootanimation property and rejects an
+unexpected animation start. The display remains interactive. The boot
+completion and service stability requirements still apply.
+
+Use `bash test-nvme-vm.sh --extended --virtio WORKSPACE TIMER.gz SYSTEM/system.img VENDOR/vendor.img`
+for a 480-second comparison with boot animation enabled. This comparison
+showed a logo but timed out before system_server on the first run.
+The harness builds eight guest modules in its scratch tree.
+It exposes a 1024 by 768 virtual screen, tablet and keyboard. Firmware
+and modules for the physical iPad stay unchanged. Keep this software
+renderer and the nonsecure reference services off real devices.
+
+During the trial, change to the printed private nvme-vm directory and run
+`python3 /absolute/path/to/boot/capture-vm-frame.py screen.png`.
+The script connects to control.sock in the working directory and asks
+QEMU for the current pixels. Choose a new output name for each frame.
+The socket is local and the guest has no network adapter. Keep frames
+and guest logs private. Inspect each frame because a Linux console or
+inactive display can also produce a valid PNG.
+
+The VirtIO allocator must release primary-node ownership so the composer
+can control the display. Rebuild it with build-vm-minigbm.py when reusing
+older VM inputs. The vendor builder checks both DRM imports. A successful
+boot check does not imply ownership was transferred or a frame was drawn.
+
 For an already assembled two-argument trial, the desktop can do the final step
 without transferring the images to the Pi. Run the following with Python 3.11+
 from this directory. Use the independently recorded initrd SHA-256 from the

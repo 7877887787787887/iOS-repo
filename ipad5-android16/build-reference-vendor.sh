@@ -150,6 +150,9 @@ case ${J72T_VM_SWIFTSHADER:-0} in
             exit 1
         fi
         printf '\nro.hw_timeout_multiplier=12\n' >> "$prop"
+        if [[ ${J72T_VM_SKIP_ANIMATION:-0} == 1 ]]; then
+            printf 'debug.sf.nobootanimation=1\n' >> "$prop"
+        fi
         test "$(grep -c '^ro.hardware.vulkan=' "$prop")" = 1
         grep -qxF ro.hardware.vulkan=j72s "$prop"
         # This SwiftShader build lacks the external SYNC_FD semaphore
@@ -174,6 +177,13 @@ case ${J72T_VM_SWIFTSHADER:-0} in
             python3 -B "$here/build-vm-minigbm.py" "$stage/allocator"
             gbm=$stage/allocator/libminigbm_gralloc.so
         fi
+        readelf --dyn-syms --wide "$gbm" > "$stage/gbm.symbols"
+        for symbol in drmIsMaster drmDropMaster; do
+            grep -Eq "UND +$symbol$" "$stage/gbm.symbols" || {
+                echo "Rebuild VM minigbm with display ownership handoff ($symbol missing)" >&2
+                exit 1
+            }
+        done
         install -m 0644 "$gbm" "$stage/vendor/lib64/libminigbm_gralloc.so"
         composer=bin/hw/android.hardware.composer.hwc3-service.drm
         hwc=${J72T_VM_COMPOSER:-}
@@ -244,6 +254,9 @@ if [[ ${J72T_VM_SWIFTSHADER:-0} == 1 ]]; then
     debugfs -R 'ea_get -f /dev/stdout /lib64/libminigbm_gralloc.so security.selinux' "$image" | cmp - "$stage/hal.label"
     debugfs -R 'cat /build.prop' "$image" | grep -Fx ro.hardware.vulkan=pastel
     debugfs -R 'cat /build.prop' "$image" | grep -Fx ro.hw_timeout_multiplier=12
+    if [[ ${J72T_VM_SKIP_ANIMATION:-0} == 1 ]]; then
+        debugfs -R 'cat /build.prop' "$image" | grep -Fx debug.sf.nobootanimation=1
+    fi
     debugfs -R 'cat /build.prop' "$image" | grep -Fx debug.renderengine.backend=skiaglthreaded
     debugfs -R 'cat /build.prop' "$image" | cmp - "$stage/vendor/build.prop"
     echo "VM only. SwiftShader software Vulkan." > "$stage/result/VM-ONLY.txt"

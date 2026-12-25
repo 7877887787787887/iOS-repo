@@ -4,8 +4,21 @@ set -euo pipefail
 umask 077
 duration=125
 if [[ ${1:-} == --extended ]]; then duration=360; shift; fi
-vkms=0
-if [[ ${1:-} == --vkms ]]; then vkms=1; shift; fi
+display=none
+skip_animation=0
+if [[ ${1:-} == --vkms ]]; then
+    display=vkms
+    shift
+elif [[ ${1:-} == --virtio ]]; then
+    display=virtio
+    if [[ $duration == 360 ]]; then duration=480; fi
+    shift
+elif [[ ${1:-} == --virtio-static ]]; then
+    display=virtio
+    skip_animation=1
+    duration=780
+    shift
+fi
 b=$(cd "$(dirname "$0")" && pwd)
 work=$(realpath "${1:?candidate workspace}")
 timer=$(realpath "${2:?development timer kernel}")
@@ -23,11 +36,24 @@ if [[ $# == 4 ]]; then
     [[ -f $reference && ${reference##*/} == vendor.img ]] || exit 2
     pin=8f7e7fc82543989e90bf8b1c3e17b498dd9bda9134dd2a6d73cd7e06de5676ff
     if [[ -f ${reference%/*}/VM-ONLY.txt ]]; then
-        [[ $vkms == 1 ]] || exit 2
+        [[ $display != none ]] || exit 2
         check_composer=1
         pin=8074166ec9d00d29901ca3a686ed9c3b2c232a614039962205166c3eb18e73aa
+        if [[ $display == virtio ]]; then
+            pin=33087fa4b4f00e248a38c9c9c0a6557be9cf01b8e423ef69a60d64ff595226bb
+            if [[ $skip_animation == 1 ]]; then
+                pin=d8115f9c66dc4010a268be1a7516d5005fdc74de0e65fa0210cb3c90d3a19459
+            fi
+        fi
     fi
     echo "$pin  $reference" | sha256sum -c -
+fi
+if [[ $display == virtio && $check_composer != 1 ]]; then
+    echo "VirtIO requires paired system and VM-only vendor images" >&2
+    exit 2
+fi
+if [[ $skip_animation == 1 ]]; then
+    debugfs -R 'cat /build.prop' "$reference" | grep -Fx debug.sf.nobootanimation=1
 fi
 src=$work/candidate/src
 out=$work/candidate/build
@@ -55,10 +81,20 @@ printf 'obj-m := pci-host-generic.o\nccflags-y := -I%s/drivers/pci/controller\n'
 make -s -C "$src" O="$out" M="$PWD/pci" modules
 modinfo pci/pci-host-generic.ko | head
 mkdir -p fs/j72t-android extra
-if [[ $vkms == 1 ]]; then
+if [[ $display == vkms ]]; then
     cp -a "$src/drivers/gpu/drm/vkms" vkms
     make -s -C "$src" O="$out" M="$PWD/vkms" CONFIG_DRM_VKMS=m -j8 modules
     cp vkms/vkms.ko extra/vkms.ko
+elif [[ $display == virtio ]]; then
+    # The anchor is normally built in. Add the original GPL metadata
+    # to the private module copy only.
+    mkdir -p vio
+    cp -a "$src/drivers/virtio" vio/core
+    cp -a "$src/drivers/gpu/drm/virtio" vio/gpu
+    printf '\n#include <linux/module.h>\nMODULE_LICENSE("GPL");\nMODULE_DESCRIPTION("Guest VirtIO memory access callbacks");\n' >> vio/core/virtio_anchor.c
+    printf 'obj-m += core/ gpu/\nsubdir-ccflags-y += -DCONFIG_DRM_VIRTIO_GPU_KMS=1 -DCONFIG_VIRTIO_ANCHOR=1 -DCONFIG_VIRTIO_MODULE=1 -DCONFIG_VIRTIO_DMA_SHARED_BUFFER_MODULE=1 -DCONFIG_VIRTIO_PCI_LIB_MODULE=1\n' > vio/Makefile
+    make -s -C "$src" O="$out" M="$PWD/vio" CONFIG_VIRTIO_ANCHOR=m CONFIG_VIRTIO=m CONFIG_VIRTIO_PCI=m CONFIG_VIRTIO_PCI_LIB=m CONFIG_VIRTIO_INPUT=m CONFIG_VIRTIO_DMA_SHARED_BUFFER=m CONFIG_DRM_VIRTIO_GPU=m -j8 modules
+    cp vio/*/*.ko extra/
 fi
 ln "${reference:-$e/vendor.img}" "${paired:-$e/system.img}" fs/j72t-android/
 if [[ -n $paired ]]; then
@@ -93,6 +129,10 @@ $bb umount -l /dev
 $bb insmod /pci-host-generic.ko
 if [ -f /vkms.ko ]; then
     $bb insmod /vkms.ko create_default_dev=1
+elif [ -f /virtio-gpu.ko ]; then
+    for m in virtio_anchor virtio_ring virtio virtio_dma_buf virtio_pci_modern_dev virtio_pci virtio_input virtio-gpu; do
+        $bb insmod /$m.ko
+    done
 fi
 exec /bin/sh /j72t-preinit
 EOF
@@ -101,11 +141,16 @@ cp "$work/ramdisk-v4/initrd" test.gz
 (cd extra; find . | cpio -o -H newc --owner=0:0 | gzip -1 >>../test.gz)
 args=(-device nvme,id=ctrl,serial=trial)
 for n in {1..7}; do args+=(-drive file=disk$n,if=none,id=d$n,format=raw,snapshot=on -device nvme-ns,drive=d$n,bus=ctrl,nsid=$n); done
+if [[ $display == virtio ]]; then
+    args=(-qmp unix:control.sock,server=on,wait=off
+          -device virtio-gpu-pci,xres=1024,yres=768
+          -device virtio-tablet-pci -device virtio-keyboard-pci "${args[@]}")
+fi
 status=0
-if [[ $duration == 360 ]]; then
+if [[ $duration != 125 ]]; then
     # Capture startup messages before logd rotates its in-memory chunks.
     (
-        for ((i=0; i<360; i++)); do
+        for ((i=0; i<duration; i++)); do
             [[ -e $memory && ! -e guest-ended ]] || break
             if (( i >= 75 && (i-75)%15 == 0 )); then
                 python3 "$b/read-vm-logd.py" "$memory" >> logd.samples || exit 1
@@ -116,17 +161,17 @@ if [[ $duration == 360 ]]; then
     monitor=$!
 fi
 timeout -k 3 "$duration" qemu-system-aarch64 -machine virt,gic-version=3,memory-backend=ram -object memory-backend-file,id=ram,size=2048M,mem-path="$memory",share=on -cpu max -smp 1 -m 2048 -nodefaults -display none -nic none -no-reboot -kernel Image -dtb virt.dtb -initrd test.gz -append 'arm64.nomops nokaslr log_buf_len=2M rdinit=/test-init nr_cpus=1 androidboot.hardware=j72t androidboot.fstab_suffix=j72t printk.devkmsg=on panic=1' "${args[@]}" >vm.log 2>&1 || status=$?
-if [[ $duration == 360 ]]; then
+if [[ $duration != 125 ]]; then
     touch guest-ended
     wait "$monitor"
 fi
 if [[ $status != 0 && $status != 124 ]]; then cat vm.log; exit "$status"; fi
-if [[ $duration == 360 ]]; then
+if [[ $duration != 125 ]]; then
     python3 "$b/read-vm-logd.py" "$memory" >> logd.samples
     LC_ALL=C sort -u logd.samples | sort -n > observed-logd.txt
     echo "Recovered $(wc -l < observed-logd.txt) selected log records. Coverage is partial."
 fi
-python3 - "$memory" "$vkms" "$check_composer" "$duration" <<'PY'
+python3 - "$memory" "$display" "$check_composer" "$duration" "$skip_animation" <<'PY'
 import mmap, re, sys
 with open(sys.argv[1], "rb") as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as ram:
     # The early static log can survive relocation. Select the live copy.
@@ -150,8 +195,14 @@ with open(sys.argv[1], "rb") as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_R
         if not re.search(rb'EXT4-fs \(loop%d\): mounted filesystem [0-9a-f-]+ ' % index + mode, log):
             raise SystemExit("Unexpected loop mount " + str(index))
     print("PASS loop mount modes. Later Android services unverified.")
-    if sys.argv[2] == "1" and b"Initialized vkms" not in log:
+    if sys.argv[2] == "vkms" and b"Initialized vkms" not in log:
         raise SystemExit("Virtual display driver did not initialize")
+    if sys.argv[2] == "virtio":
+        if b"KMS disabled" in log:
+            raise SystemExit("VirtIO display mode setting disabled")
+        for mark in (b"Initialized virtio_gpu", b"QEMU Virtio Tablet", b"QEMU Virtio Keyboard"):
+            if mark not in log:
+                raise SystemExit("Missing " + mark.decode())
     stable = True
     for service in (b"vendor.graphics.allocator", b"vendor.hwcomposer-3", b"surfaceflinger", b"zygote"):
         pattern = re.escape(service)
@@ -166,9 +217,14 @@ with open(sys.argv[1], "rb") as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_R
         if not composer_ok:
             raise SystemExit("VM composer must start once with no observed exits")
         print("PASS VM composer stayed up during observation")
-    if sys.argv[4] == "360":
-        if not stable or not re.search(rb"Service 'bootanim' \(pid \d+\) exited with status 0 ", log):
-            raise SystemExit("Missing stable services or clean boot animation exit")
+    if sys.argv[4] != "125":
+        if not stable:
+            raise SystemExit("Missing stable services")
+        if sys.argv[5] == "1":
+            if b"started service 'bootanim' has pid" in log:
+                raise SystemExit("Unexpected boot animation in static trial")
+        elif not re.search(rb"Service 'bootanim' \(pid \d+\) exited with status 0 ", log):
+            raise SystemExit("Missing clean boot animation exit")
         if b"processing action (sys.boot_completed=1)" not in log:
             raise SystemExit("No init action confirming sys.boot_completed=1")
         print("PASS Android boot completion. Visible home screen unverified.")

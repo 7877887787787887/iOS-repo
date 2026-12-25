@@ -2,6 +2,41 @@
 
 ## Native Android startup on emulated NVMe
 
+### Visible Orchard VM home screen and Settings
+
+An ARM64 QEMU trial used the Orchard timer kernel, 2 GiB RAM, one
+virtual CPU, the paired system image and external VirtIO modules.
+The display required CONFIG_DRM_VIRTIO_GPU_KMS and an allocator that
+releases DRM master. Without those fixes QEMU showed an inactive output
+or the Linux console, respectively. The corrected composer attached
+Virtual-1 as primary. SwiftShader provided software rendering.
+
+The animated VM vendor showed the Android logo but did not reach System
+Server in 480 seconds. With J72T_VM_SKIP_ANIMATION=1, vendor SHA-256
+`d8115f9c66dc4010a268be1a7516d5005fdc74de0e65fa0210cb3c90d3a19459`,
+init processed sys.boot_completed=1. The guest displayed the startup
+progress bar. Power and wake keys blanked and restored output. After
+keyboard and pointer input, ActivityTaskManager reported QuickstepLauncher
+RESUMED. A 1024 by 768 QMP capture at about ten minutes showed the search
+widget, status bar and launcher icons. Meta+I opened the Settings list.
+ActivityTaskManager reported 32.485 seconds to display Settings.
+
+The temporary 780-second harness returned failure because it expected
+bootanim to run. The new static profile passed on replay of the full log
+and verified the vendor property and both image hashes separately. It
+rejected the animated vendor and animated guest log. The integrated
+static command has not yet been rerun end to end. Allocator, composer,
+SurfaceFlinger and Zygote each started once with zero observed exits.
+
+Private PNG hashes for the home and Settings captures are respectively
+`c0919ced948b21e4b6f06a5e50da480574f4204261566e1d36925e93c0d0cd44`
+and `759453f00434629b74b22d110aca2438628958fb5587f89eabb16f17d8992afc`.
+The trial was slow. Logs showed 35 RCU stall reports, a LatinIME process
+death followed by restart, an Android notification assistant restart
+request, and launcher pause timeouts. The Gallery tap did
+not produce a verified launch. This does not verify native PowerVR,
+physical touch, battery reporting, connectivity or iPad startup.
+
 ### Android boot completion in the 360-second guest trial
 
 The same paired system and patched SwiftShader vendor reached Android
