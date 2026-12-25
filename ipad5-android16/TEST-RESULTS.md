@@ -76,6 +76,22 @@ Android scanned 159 packages in 136.3 seconds. Service startup took 658.2 second
 | Bluetooth and sensors | Linux enumerated the controller and several sensors. | Pairing and calibrated readings |
 | NVMe | Orchard mounted its existing ext4 root. | Android runtime reservations, partition protection and recovery |
 
+## Offline recovery check after shutdown
+
+The private startup archive passed the [guest input test](boot/test-vm-startup.py).
+Its unpaired ramdisk enters `j72t-android`. The previous launcher expected
+`j72t-android-paired`. The new [recovery profile](boot/README.md#recover-the-guest-from-the-private-startup-archive)
+uses the archived folder directly. Both the archived script and a synthetic
+paired variant produced valid shell scripts. Five negative cases rejected
+the two mismatched folder combinations, writable loop setup, missing hash
+verification and an NVMe module load.
+
+Read-only inspection of the system image confirmed the patched init, PSI
+library, seeder and service mapping digests and the four compiled app files.
+The recovery profile still needs a Linux staging run with the VM graphics
+executable and vendor image, followed by a guest boot. This offline test
+does not resolve the renderer crash.
+
 ## Resume checklist
 
 1. Preserve iPadOS and Orchard. Keep using disposable guest storage for software tests. Treat the last VM shutdown as potentially unclean.

@@ -3,8 +3,16 @@
 set -euo pipefail
 [[ ( $# == 1 || $# == 2 ) && -f $1 && ! -L $1 ]]
 image=backing/j72t-android-paired/system.img
+source_sha=7f9a55db5cbb79161a214e838f017563b03ceeba8fe8aeecf6ebafe5b67cce4f
+startup_sha=5a8935f7c48250e65c362e7b33e062870f3a35d2e1ef2145f644b4015259bfae
+if [[ ${2:-} == --startup ]]; then
+    # The archived low-RAM image already contains the patched PSI library.
+    image=backing/j72t-android/system.img
+    source_sha=$startup_sha
+    set -- "$1"
+fi
 [[ -f $image && ! -L $image && $(stat -c %h "$image") == 1 ]]
-echo "7f9a55db5cbb79161a214e838f017563b03ceeba8fe8aeecf6ebafe5b67cce4f  $image" | sha256sum -c -
+echo "$source_sha  $image" | sha256sum -c -
 temp=$(mktemp -d)
 trap 'rm -rf -- "$temp"' EXIT
 install -m 755 "$1" "$temp/engine"

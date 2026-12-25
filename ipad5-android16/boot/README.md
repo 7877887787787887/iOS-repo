@@ -283,6 +283,41 @@ screen-off rendering. It preserves SELinux enforcement. Verify overlay
 activation, screen contents and suspend and resume in the running guest.
 The overlay builder rejects the tablet vendor image.
 
+### Recover the guest from the private startup archive
+
+If the earlier precompiled guest system is unavailable, the
+`startup-previews-off` profile reuses the compiled apps, second-stage init
+and PSI library from the low-RAM tablet system. It has no paired ADB key.
+It stages the VM SurfaceFlinger in a separate copy. The resulting system
+will have a different digest from the historical paired guest.
+
+Use Python 3.11+ and Bash for the offline input test. Set `project` to the
+absolute path of this source directory's parent and `archive` to the private
+`J72t-Android16-Startup-HostOnly.zip`. Check the archive against the ZIP
+digest in [the test report](../TEST-RESULTS.md) before extracting.
+
+    python3 -B "$project/boot/test-vm-startup.py" --archive "$archive"
+
+The test reads the system directly from the ZIP and generates temporary
+init scripts. It never launches a guest. To prepare a separate staging
+directory later, use the J72t AOSP root, the VM kernel, the original
+SwiftShader vendor image and the VM display executable described above.
+Use absolute paths for those three inputs. The hardware kernel and vendor
+image inside the ZIP are unsuitable for the VM. Staging builds resource
+overlays and requires the Android host tools.
+
+    private=$(mktemp -d)
+    unzip -q "$archive" bound/initrd pair/system.img -d "$private"
+    J72T_VM_PROFILE=startup-previews-off J72T_VM_STAGE_ONLY=1 \
+      bash "$project/boot/run-j72t-vm.sh" "$vm_kernel" "$private/bound/initrd" \
+      "$private/pair/system.img" "$vm_vendor" "$private/guest" "$vm_surfaceflinger"
+
+The launcher checks the archived ramdisk before extraction and removes
+the NVMe modules, local storage identifier and hardware preinit from the
+staged guest. It regenerates the system and vendor hashes after staging.
+The original ZIP and extracted inputs stay private. For a later boot use a
+new work directory and omit the stage-only flag.
+
 For the VM only, the vendor builder uses the platform security patch date
 from the matching AOSP test build for both software KeyMint properties.
 It rejects mismatched builds and existing patch metadata. This date does
