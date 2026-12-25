@@ -24,6 +24,35 @@ def table(name, apk, rid, reverse=True):
 
 
 class GuestTest(unittest.TestCase):
+    def test_sleep_fault_same_pid_and_multiple_samples(self):
+        sleep = SLEEP.decode()
+        snapshot = ("00000023 12.480 677 789 W system_server: Long monitor contention with owner "
+                    "android.display at com.android.server.wm.AbsAppSnapshotController.lambda")
+        renderer = "00000024 13.000 677 799 I ANGLE: Version 2, Renderer (Vulkan (SwiftShader Device))"
+        denied = ("00000025 13.250 677 677 W RenderThread: type=1400 avc: denied { execmem } "
+                  "scontext=u:r:system_server:s0 permissive=0")
+        fatal = "00000026 13.276 677 800 F libc: Fatal signal 11 (SIGSEGV) in tid 800, pid 677 (system_server)"
+        exit_line = "00000027 20.100 300 300 E Zygote: Exit zygote because system server (pid 677) has terminated"
+        first = [renderer, snapshot, sleep, renderer.replace(" 677 ", " 123 ")]
+        second = [denied, fatal, exit_line, fatal.replace(" 677 800 ", " 999 800 "), snapshot]
+        records = set(watch["server_records"](second))
+        records.update(watch["server_records"](first))
+        timeline = list(watch["server_timeline"](records))
+        self.assertEqual([row.split()[3] for row in timeline], [
+            "sleep-request", "snapshot-contention", "swiftshader", "execmem-denied", "server-crash", "server-exit"])
+        self.assertTrue(all("pid=677 " in row for row in timeline))
+        self.assertIn("+1276ms", timeline[4])
+        faults = watch["milestones"]([denied, fatal, exit_line, fatal], set())
+        self.assertEqual(list(faults.values()), [denied, fatal, exit_line])
+
+    def test_no_sleep_or_unrelated_renderer_is_inconclusive(self):
+        noise = "00000001 1.000 121 123 I ANGLE: Renderer (Vulkan (SwiftShader Device))"
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            watch["report_server"](set(watch["server_records"]([noise])))
+        self.assertIn("Sleep regression untested", output.getvalue())
+        self.assertNotIn("swiftshader", output.getvalue())
+
     def test_audio_errors_are_separate_from_launcher_and_crash_events(self):
         records = [
             "00001288 1.0 450 479 E AHAL_StreamPrimary: setConnectedDevices: J72s endpoint discovery failed: -19",

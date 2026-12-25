@@ -1,4 +1,5 @@
 """Observe the isolated Android guest through startup and the first idle period."""
+import argparse
 from pathlib import Path
 import re
 import subprocess
@@ -24,6 +25,61 @@ AUDIO_ROUTE = re.compile(
     r"J72s endpoint discovery failed|Default device AUDIO_DEVICE_OUT_SPEAKER.*unreachable"
     r"|Cannot open output stream for devices AUDIO_DEVICE_OUT_SPEAKER")
 AUDIO_PORTS = re.compile(r"listAudioPorts.*(?:[Ff]ailed|error -\d+)")
+RECORD = re.compile(r"^(\d{8}) (\d+)\.(\d{3}) (\d+) \d+ [VDIWEF] (.*)$")
+SERVER_EXIT = re.compile(r"Zygote: Exit zygote because system server \(pid (\d+)\) has terminated")
+SERVER_EVENTS = (
+    ("sleep-request", re.compile(r"PowerManagerService: Going to sleep")),
+    ("wake-request", re.compile(r"PowerManagerService: Waking up")),
+    ("snapshot-contention", re.compile(r"system_server: Long monitor contention .*AbsAppSnapshotController\.")),
+    ("swiftshader", re.compile(r"ANGLE: .*Renderer .*SwiftShader Device")),
+    ("execmem-denied", re.compile(r"RenderThread: .*avc:\s+denied.*execmem.*scontext=u:r:system_server:s0.*permissive=0")),
+    ("server-crash", re.compile(r"libc: Fatal signal .*pid (\d+) \(system_server\)")),
+)
+
+
+def server_records(lines):
+    """Keep only event metadata. Samples can overlap or arrive out of order."""
+    for line in lines:
+        match = RECORD.match(line)
+        if not match:
+            continue
+        seq, seconds, millis, pid, message = match.groups()
+        stamp = int(seconds) * 1000 + int(millis)
+        # The exit message is emitted by Zygote, which has a different PID.
+        exit_message = SERVER_EXIT.match(message)
+        if exit_message:
+            yield seq, stamp, exit_message[1], "server-exit"
+            continue
+        for event, pattern in SERVER_EVENTS:
+            found = pattern.match(message)
+            if found and (event != "server-crash" or found[1] == pid):
+                yield seq, stamp, pid, event
+                break
+
+
+def server_timeline(records):
+    # ANGLE also runs in many unrelated applications. Require independent
+    # system-server evidence before reporting graphics events from a PID.
+    servers = {pid for _, _, pid, event in records if event != "swiftshader"}
+    sleeps = {}
+    for seq, stamp, pid, event in sorted(records):
+        if pid not in servers:
+            continue
+        if event == "sleep-request":
+            sleeps[pid] = stamp
+        since = stamp - sleeps[pid] if pid in sleeps else None
+        delta = f" +{since}ms since sleep request" if since is not None and since >= 0 else ""
+        yield f"{seq} system_server pid={pid} {event}{delta}"
+        if event in ("wake-request", "server-exit"):
+            sleeps.pop(pid, None)
+
+
+def report_server(records):
+    print("System server event sequence", flush=True)
+    for row in server_timeline(records):
+        print(row, flush=True)
+    if not any(event == "sleep-request" for _, _, _, event in records):
+        print("No sleep request observed. Sleep regression untested.", flush=True)
 
 
 def milestones(lines, seen):
@@ -39,18 +95,24 @@ def milestones(lines, seen):
             if pattern.search(line):
                 if line not in seen:
                     seen.add(line)
-                    latest[tag] = line
+                    # Report all distinct fault records immediately, even when
+                    # the process died before the next sample was collected.
+                    key = tag if tag != "fault" or tag not in latest else "fault-" + line[:8]
+                    latest[key] = line
                 break
     return latest
 
 
 def observe(valid, sample, delay):
     seen = set()
+    records = set()
     for n in range(1, 23):
         if not valid():
             break
         try:
-            events = milestones(sample(n), seen)
+            lines = list(sample(n))
+            records.update(server_records(lines))
+            events = milestones(lines, seen)
             print(time.strftime("%H:%M:%S"), "sample", n, flush=True)
             for tag, line in events.items():
                 print(tag, line[:256], flush=True)
@@ -59,6 +121,7 @@ def observe(valid, sample, delay):
         # A displayed window can still be followed by a native crash or sleep.
         if n < 22 and valid():
             delay(77)
+    report_server(records)
     print("Observation ended", time.strftime("%H:%M:%S"), flush=True)
 
 
@@ -83,6 +146,16 @@ def read_sample(n):
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--replay", nargs="+", type=Path, help="Read saved log samples from one VM run offline")
+    args = parser.parse_args()
+    if args.replay:
+        records = set()
+        for file in args.replay:
+            with file.open(errors="replace") as stream:
+                records.update(server_records(stream))
+        report_server(records)
+        raise SystemExit(0)
     from guest import valid
     if not valid():
         raise SystemExit("Expected the isolated J72t guest")

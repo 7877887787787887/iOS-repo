@@ -150,6 +150,18 @@ module checks separately.
 
 ## VM diagnostics
 
+To inspect saved logs without starting QEMU, run the following from the
+private directory of a single VM run. Keep different boots separate.
+
+    python3 -B "$tools/watch-preview.py" --replay logcat.preview*
+
+The watcher orders events by log sequence, removes duplicate events
+across samples and uses the system server PID named by Zygote when it
+reports an exit. The time offsets are measured from each sleep request,
+not from a confirmed hardware suspend. Missing events can reflect gaps
+in the samples. Verify the launcher frame and responsiveness again after
+wake before treating sleep as working.
+
 Run the VM launcher from the AOSP root following the startup notes. Use a new private VM directory per trial. In that directory set `tools` to the absolute path of the vm source folder and build the log parser with `g++ -O2 "$tools/decode.cc" -lzstd -o decode`. It needs the zstd development headers.
 
 1. Run `python3 -B "$tools/watch-preview.py"` and `python3 -B "$tools/capture.py"` in separate terminals. Capture is passive by default and expects a 1536 × 2048 framebuffer. The log watcher continues for up to 22 samples even when Android reports a displayed launcher window. Check for a later server or renderer crash.

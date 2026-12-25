@@ -50,6 +50,28 @@ Android finished package updates in 271.6 seconds, displayed FallbackHome, unloc
 
 The trial subsequently recorded three SELinux denials of executable memory for the system server's render thread under enforcing policy. Within 26 ms of the last denial, a system server worker took SIGSEGV with an access error in an anonymous code region. The next five frames were inside vulkan.pastel.so. Zygote exited and a new Zygote began initialization. The evidence points to an incompatibility between the VM software renderer's code generation and the system server's memory policy. Investigate a rendering path that works under enforcing SELinux. No native PowerVR result can be inferred. The Android lock-screen timeout and the renderer fault are separate findings.
 
+#### Sleep and renderer sequence
+
+Offline replay of 20 saved wake-trial samples showed five sleep requests
+from system server PID 648. After the fifth request the following events
+were recorded. Times use the guest's log timestamps.
+
+| Elapsed | Evidence |
+|---|---|
+| 2.639 s | First contention record naming the display thread in AbsAppSnapshotController |
+| 9.151 s | ANGLE reported SwiftShader in the same process |
+| 12.371, 13.187 and 13.909 s | RenderThread reported executable memory denials in enforcing mode |
+| 13.935 s | A worker in the same process received SIGSEGV |
+| 107.463 s | A wake request was logged after the fatal signal |
+
+Zygote later reported termination of PID 648. The wake request alone
+cannot establish recovery. Android 16's TaskSnapshotController checks
+whether snapshots are disabled in both screenTurningOff and
+snapshotForSleeping. Snapshot activity is a plausible trigger, though
+these records do not establish the renderer's calling stack. The later
+11 saved display-trial samples contain no sleep request. A live run
+through screen off and wake is still required with the snapshot overlay.
+
 ### VM trial on 24 December at 20:48 Eastern
 
 The last run used the same VM kernel and system as the earlier widget tests. Three resource overlays disabled task snapshots, set a 180,000 ms lock timeout and set a 240,000 ms display timeout. Android initially logged a SystemUI idmap header warning. Later inspection confirmed all three target and overlay mappings. A mapping alone cannot verify the effective timer or show that the renderer fault is fixed.
