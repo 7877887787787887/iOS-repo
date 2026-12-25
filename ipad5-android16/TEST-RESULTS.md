@@ -155,10 +155,20 @@ segments. The private return tools ZIP has SHA-256
 
 The [packaging test](boot/README.md#preparing-a-return-trial-offline)
 used the real Android startup ZIP, timer kernel and return helper with
-an inert substitute for the Orchard installation. It verified that the
+the published Orchard apple-16k kernel, J72t tree, a synthetic entry
+and an inert initrd. It verified that the
 original ramdisk contents were preserved, checked the new recovery
 manifest and read seven files back with an independent CPIO reader.
-Ten rejection cases passed. The temporary output was discarded.
+All 24 rejection cases passed, including wrong arguments, extra part
+padding errors, incorrect boot copies and shadowed mounts. The temporary
+output was discarded.
+
+On the Pi, Orchard v0.4.5 generated an entry in a temporary Linux tree.
+The [integration test](boot/test-orchard-entry.py) read back the base and
+two extra initrd parts with the exact expected padding (380 bytes total)
+and rejected a symlink substituted for the base initrd. The published
+Orchard board tree differs from the Android static tree. Neither static
+file contains evidence of the live bootloader's memory configuration.
 
 The startup ZIP itself contains no original Orchard recovery payload.
 Capture of the installed kernel, initrd and boot arguments, verification

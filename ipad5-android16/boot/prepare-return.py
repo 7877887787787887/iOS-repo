@@ -20,7 +20,11 @@ entries = checks["binder"]["entries"]
 TIMER = "f0faffe10baa1865639b337f002f8358292b27e6615227db8dc306f9c0ac2923"
 HELPER = "053fe24869189888f1128f33fa15f981339c0f2fd890c3016c4148f425dfa3a2"
 RELEASE = b"7.3.0-rc1-orchard-apple-16k"
-FILES = ("Image", "initrd", "cmdline", "binding")
+BOARD = "s8003-j72t.dtb"
+# Orchard's published apple-16k files. The Android DTB has a different digest.
+ORCHARD_IMAGE = "1f52f555e49587d7f09e2446af1af7af2968a24caa3c0123ca14fdddcda93577"
+ORCHARD_DTB = "e7a0a0c4d77849ea73e15e35b755aec563d57eaa8ba56d6138c898f351189358"
+FILES = ("Image", "initrd", "cmdline", "binding", "entry", BOARD)
 
 
 def sha(data):
@@ -69,6 +73,84 @@ def check_original(original):
     return roots[0].split(b"=", 2)[2].decode("ascii")
 
 
+def check_entry(original):
+    partuuid = check_original(original)
+    require(sha(original["Image"]) == ORCHARD_IMAGE and sha(original[BOARD]) == ORCHARD_DTB,
+            "Unexpected published Orchard kernel or board tree")
+    fields = {}
+    initrds = []
+    for line in original["entry"].decode("ascii").splitlines():
+        key, sep, value = line.partition(" ")
+        require(sep and value and key not in fields, "Malformed or duplicate boot field")
+        if key == "initrd":
+            initrds.append(value)
+        else:
+            fields[key] = value
+    require(set(fields) == {"title", "version", "sort-key", "linux", "devicetree", "options", "architecture"}
+            and fields["version"] == RELEASE.decode() and fields["architecture"] == "aa64"
+            and fields["sort-key"] in ("omarchy", "omarchy-a"), "Unexpected Orchard entry format or version")
+    token = fields["sort-key"] + "-" + partuuid.split("-")[0]
+    prefix = f"/{token}/{RELEASE.decode()}/"
+    require(fields["linux"] == prefix + "linux" and fields["devicetree"] == prefix + BOARD
+            and initrds and initrds[0] == prefix + "initrd", "Wrong boot entry paths")
+    require(fields["options"].encode().split() == original["cmdline"].split(), "Boot options mismatch")
+    extras = []
+    for path in initrds[1:]:
+        name = path.removeprefix(prefix + "initrd.d/")
+        require(path != name and re.fullmatch(r"[A-Za-z0-9_-][A-Za-z0-9_.-]*", name),
+                "Unsafe extra initrd path")
+        extras.append(name)
+    require(extras == sorted(set(extras)), "Duplicate or unordered initrd parts")
+    return token, extras
+
+
+def regular(root, *parts):
+    path = root
+    for part in parts:
+        path = path / part
+        require(not path.is_symlink(), "Symlink in Orchard path")
+    require(path.is_file(), "Missing Orchard file")
+    return path.read_bytes()
+
+
+def installed_files(root, token, cmdline, binding):
+    version = RELEASE.decode()
+    require(re.fullmatch(r"omarchy(?:-a)?-[a-fA-F0-9]{8}", token), "Unexpected Orchard token")
+    entry = regular(root, "boot", "loader", "entries", f"{token}-{version}.conf")
+
+    def matched(name, *source):
+        data = regular(root, "usr", "lib", "modules", version, *source)
+        require(data == regular(root, "boot", token, version, name), "Boot copy mismatch for " + name)
+        return data
+
+    kernel = matched("linux", "vmlinuz")
+    original = {"Image": gzip.decompress(kernel) if kernel.startswith(b"\x1f\x8b") else kernel,
+                "initrd": matched("initrd", "initrd"), BOARD: matched(BOARD, "dtb", BOARD),
+                "entry": entry, "cmdline": cmdline, "binding": binding}
+    expected, extras = check_entry(original)
+    require(expected == token, "Boot token mismatch")
+    parts = bytearray(original["initrd"])
+    for name in extras:
+        data = regular(root, "etc", "orchard", "initrd.d", name)
+        # boot-entries writes the four-byte alignment padding into the boot copy.
+        saved = regular(root, "boot", token, version, "initrd.d", name)
+        require(data and saved == bytes(-len(parts) % 4) + data, "Extra initrd mismatch")
+        parts.extend(saved)
+    original["initrd"] = bytes(parts)
+    return original
+
+
+def check_mount(mountinfo, device):
+    mounted = []
+    for line in mountinfo.splitlines():
+        left, _, right = line.partition(" - ")
+        number, root, target = left.split()[2:5]
+        require(not target.startswith("/boot/"), "Unexpected nested boot mount")
+        if target == "/boot" and not right.startswith("autofs "):
+            mounted.append((number, root, right.split()[0]))
+    require(mounted == [(device, "/", "vfat")], "Orchard boot partition is not mounted uniquely at /boot")
+
+
 def capture():
     # Only read the installed Linux system. The private archive goes to the SSH caller.
     require(not sys.stdout.isatty(), "Redirect the private archive to a new local file")
@@ -76,12 +158,6 @@ def capture():
             == [b"apple,j72t", b"apple,s8003"], "Wrong board")
     require(os.uname().release.encode() == RELEASE and os.sysconf("SC_PAGE_SIZE") == 16384,
             "Unexpected running Orchard kernel")
-    root = Path("/usr/lib/modules") / RELEASE.decode()
-    require(all((root / name).is_file() for name in ("vmlinuz", "initrd")), "Missing installed Orchard files")
-    kernel = (root / "vmlinuz").read_bytes()
-    if kernel.startswith(b"\x1f\x8b"):
-        kernel = gzip.decompress(kernel)
-    require(Path("/proc/version").read_bytes().strip() in kernel, "Kernel does not match running build")
     major, minor = checks["check_layout"](Path("/sys/class/block"))
     device = os.makedev(major, minor)
     require(Path("/").stat().st_dev == device and Path("/dev/nvme0n1p3").stat().st_rdev == device,
@@ -91,8 +167,16 @@ def capture():
         sb = disk.read(1024)
     binding = sha(sb[104:120]).encode()
     checks["check_binding"](sb, binding)
-    original = {"Image": kernel, "initrd": (root / "initrd").read_bytes(),
-                "cmdline": Path("/proc/cmdline").read_bytes(), "binding": binding}
+    config = regular(Path("/"), "etc", "orchard", "boot-entry").decode("ascii")
+    tokens = re.findall(r"^token=(.+)$", config, re.M)
+    boot_ids = re.findall(r"^boot_partuuid=([A-Fa-f0-9-]+)$", config, re.M)
+    require(len(tokens) == len(boot_ids) == 1, "Missing or ambiguous boot configuration")
+    boot = Path("/dev/disk/by-partuuid") / boot_ids[0].lower()
+    require(boot.resolve(strict=True) == Path("/dev/nvme0n1p2"), "Unexpected boot partition")
+    check_mount(Path("/proc/self/mountinfo").read_text(), Path("/sys/class/block/nvme0n1p2/dev").read_text().strip())
+    require(Path("/boot").stat().st_dev == boot.stat().st_rdev, "Boot mount changed")
+    original = installed_files(Path("/"), tokens[0], Path("/proc/cmdline").read_bytes(), binding)
+    require(Path("/proc/version").read_bytes().strip() in original["Image"], "Kernel does not match running build")
     partuuid = check_original(original)
     require((Path("/dev/disk/by-partuuid") / partuuid.lower()).stat().st_rdev == device,
             "Command line points to another partition")
@@ -110,7 +194,7 @@ def unpack_capture(data, pin):
     with zipfile.ZipFile(io.BytesIO(data)) as archive:
         require(archive.namelist() == list(FILES), "Unexpected capture contents")
         original = {name: archive.read(name) for name in FILES}
-    check_original(original)
+    check_entry(original)
     return original
 
 
@@ -125,7 +209,7 @@ def pack(raw, original, helper):
     before, trailer = entries(raw)
     require(not any(n == "orchard" or n.startswith("orchard/") for n in before), "Already has recovery files")
     require(before["omarchy.uuid.sha256"].strip() == original["binding"].strip(), "Different Omarchy partition")
-    check_original(original)
+    check_entry(original)
     contents = {"return": helper, **{key: original[key] for key in ("Image", "initrd", "cmdline")}}
     contents["SHA256SUMS"] = "".join(f"{sha(data)}  {name}\n" for name, data in contents.items()).encode()
     extra = [record(0x70000100, "orchard", 0o40700, b"")]

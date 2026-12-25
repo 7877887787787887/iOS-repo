@@ -179,24 +179,41 @@ boot menu, issue a reboot or load a kernel.
 
 Use Python 3.11 or later and GNU cpio or libarchive tar for the packaging
 test. From the boot source directory, set `archive` to the private
-startup ZIP and `tools` to the extracted return tools directory.
+startup ZIP and `tools` to the extracted return tools directory. Set
+`reference` to a private folder containing Orchard's published apple-16k
+`Image.gz` and `s8003-j72t.dtb` side by side. The test checks their
+uncompressed kernel and board tree against the pins in the reader.
 
     python3 -B test-prepare-return.py --archive "$archive" \
-        --timer "$tools/timed-v2.gz" --helper "$tools/orchard-return"
+        --timer "$tools/timed-v2.gz" --helper "$tools/orchard-return" \
+        --reference "$reference"
 
-The test uses an inert Orchard fixture, checks all Android files in the
-new ramdisk and discards the result. It never reads the tablet.
+The test uses an inert initrd and a synthetic entry, checks the Android
+files in the new ramdisk and discards the result. It never reads the tablet.
+On Linux, a second test runs the trusted Orchard entry generator under
+a temporary root. Point `published` at the original published kernel
+directory with its `dtbs` subdirectory and `orchard` at the Orchard checkout.
+
+    python3 -B test-orchard-entry.py --published "$published" \
+        --boot-entries "$orchard/boot/initramfs/install/boot-entries"
 
 The `capture` mode of `prepare-return.py` reads the running J72t Orchard
 installation. It needs `check-ram-boot.py` and `bind-export.py` alongside
 it and read access to the root partition superblock. It checks the board,
 kernel release, version banner, 16 KiB pages, partition layout and root
-device. It expects the corresponding `vmlinuz` and `initrd` under the
-running kernel's module directory. It reads the actual kernel command
-line and requires a matching partition UUID. It cannot establish that
-the installed initrd is identical to the one the bootloader previously
-used. Confirm the boot entry and its files independently before any
-hardware experiment.
+device. This profile assumes the boot partition is `nvme0n1p2`, already
+mounted as vfat at `/boot`, and the root partition is `nvme0n1p3`.
+It checks the configured partition and the mount table before reading
+the entry. It issues no mount command. Stop and investigate if the installed
+layout, published kernel or board tree differs from this profile.
+
+The reader compares the running arguments to the entry, verifies the
+versioned kernel, initrd and board tree against their module directory
+copies and concatenates each listed extra initrd in entry order. It
+checks the padding against each original in `/etc/orchard/initrd.d`.
+The capture retains the entry and board tree for host checks only.
+Older four-file captures cannot establish the entry match and are rejected.
+These checks cannot prove which bytes were loaded on a previous boot.
 
 The capture emits a private ZIP on binary stdout and a digest on stderr.
 Keep these streams separate and use a fresh private destination on the
