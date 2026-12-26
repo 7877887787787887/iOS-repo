@@ -599,7 +599,14 @@ Before copying any Android images, run `python3 -B prepare-return.py inspect`
 on the running J72t Orchard installation with the same access and files as
 the capture command below. This checks the installed boot entry, compares
 the running tree with the original boot FDT using `fdtget`, checks the
-18 MiB NVMe reservation and looks for kernel handoff support. It emits a
+18 MiB NVMe reservation and looks for kernel handoff support. Both trees
+must use 64-bit addresses and sizes. The active S8003 PCIe controller's
+`apple,nvme-hmb` reference must match the non-reusable reservation's
+phandle. Check the parser offline with `python3 -B test-j72t-fdt.py
+"$reference/s8003-j72t.dtb"` using fdtget and fdtput. This uses simulated
+memory ranges on a temporary copy of the published tree. It cannot
+establish which addresses Orchard assigned on the device.
+The live inspection emits a
 text report and leaves the boot selection unchanged. DFU, iPadOS and the
 Pi's own Linux session cannot supply the installed tablet's live state.
 The separate archive, image placement and recovery checks still apply.

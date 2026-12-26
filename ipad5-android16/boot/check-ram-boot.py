@@ -25,6 +25,29 @@ DEV_KERNEL = "38633b2a9e311d441ca856f54622e7081e6b03c746d5dce747e3c8cbd7af99c1"
 DEV_INITRD = "8ab1dfbf704e6d3489b6535e8e335e5bb2a6b74ac6ffd402c961b66520409533"
 DEV_DTB = "e7a0a0c4d77849ea73e15e35b755aec563d57eaa8ba56d6138c898f351189358"
 HMB = "reserved-memory/nvme-hmb@0"
+PCIE = "soc/pcie@610000000"
+
+
+def memory_properties(banks, fields, read):
+    # The J72t PCIe controller consumes the HMB by phandle. A valid but
+    # disconnected reserved-memory node cannot establish the storage layout.
+    props = {"compatible": read("", "compatible")}
+    required = {
+        "": ("#address-cells", "#size-cells"),
+        "reserved-memory": ("#address-cells", "#size-cells", "ranges"),
+        HMB: ("reg", "no-map", "phandle"),
+        PCIE: ("compatible", "apple,nvme-hmb"),
+        **{bank: ("reg", "device_type") for bank in banks},
+    }
+    for node, names in required.items():
+        present = set(fields(node))
+        for name in names:
+            require(name in present, f"Missing {node}/{name}")
+            props[f"{node}/{name}".lstrip("/")] = read(node, name)
+        if "status" in present:
+            require(read(node, "status") in (b"ok\0", b"okay\0"), f"Inactive node /{node}")
+        require(node != HMB or "reusable" not in present, "Reusable NVMe reservation")
+    return props
 
 
 def verified_bytes(data, expected, name):
@@ -167,19 +190,25 @@ def boot_properties(blob):
         return bytes(int(v, 16) for v in get("-t", "bx", str(blob), "/" + node, field))
 
     banks = [node for node in get("-l", str(blob), "/") if node.startswith("memory@")]
-    return {"compatible": prop("", "compatible"),
-            HMB + "/reg": prop(HMB, "reg"), HMB + "/no-map": prop(HMB, "no-map"),
-            **{node + "/reg": prop(node, "reg") for node in banks}}
+    return memory_properties(banks, lambda node: get("-p", str(blob), "/" + node), prop)
 
 
 def memory_banks(dt, original):
-    props = {key: (dt / key).read_bytes() for key in ("compatible", HMB + "/reg", HMB + "/no-map")}
-    for bank in dt.glob("memory@*"):
-        props[bank.name + "/reg"] = (bank / "reg").read_bytes()
+    banks = [bank.name for bank in dt.glob("memory@*")]
+    props = memory_properties(banks, lambda node: (p.name for p in (dt / node).iterdir()),
+                              lambda node, name: (dt / node / name).read_bytes())
     require(props == original, "Boot and live device-tree memory or board properties differ")
+    require(all(props[prefix + field] == struct.pack(">I", 2)
+                for prefix in ("", "reserved-memory/") for field in ("#address-cells", "#size-cells"))
+            and props["reserved-memory/ranges"] == b"", "Unexpected memory address encoding")
+    require(all(props[bank + "/device_type"] == b"memory\0" for bank in banks), "Invalid RAM node")
+    handle = props[HMB + "/phandle"]
+    require(props[PCIE + "/compatible"].split(b"\0")[0] == b"apple,s8003-pcie"
+            and len(handle) == 4 and 0 < int.from_bytes(handle, "big") < 0xffffffff
+            and props[PCIE + "/apple,nvme-hmb"] == handle, "Invalid J72t PCIe NVMe reservation link")
     require(props["compatible"].split(b"\0")[:2] == [b"apple,j72t", b"apple,s8003"],
             "Wrong iPad board or SoC")
-    ram = sorted(span for key, data in props.items() if key.startswith("memory@") for span in ranges(data))
+    ram = sorted(span for bank in banks for span in ranges(props[bank + "/reg"]))
     require(ram and all(a[1] <= b[0] for a, b in zip(ram, ram[1:])), "Missing or overlapping RAM banks")
     require(props[HMB + "/no-map"] == b"", "Invalid NVMe no-map property")
     regions = ranges(props[HMB + "/reg"])

@@ -141,7 +141,16 @@ class TrialChecks(unittest.TestCase):
             bank.mkdir()
             hmb = dt / "reserved-memory/nvme-hmb@0"
             hmb.mkdir(parents=True)
+            pcie = dt / "soc/pcie@610000000"
+            pcie.mkdir(parents=True)
             values = {
+                **{root / field: struct.pack(">I", 2) for root in (dt, hmb.parent)
+                   for field in ("#address-cells", "#size-cells")},
+                hmb.parent / "ranges": b"",
+                pcie / "compatible": b"apple,s8003-pcie\0",
+                pcie / "apple,nvme-hmb": struct.pack(">I", 93),
+                hmb / "phandle": struct.pack(">I", 93),
+                bank / "device_type": b"memory\0",
                 dt / "compatible": b"apple,j72t\0apple,s8003\0",
                 bank / "reg": struct.pack(">QQ", 0x800000000, 512 * MIB),
                 hmb / "no-map": b"",
@@ -152,6 +161,20 @@ class TrialChecks(unittest.TestCase):
             original = {path.relative_to(dt).as_posix(): data for path, data in values.items()}
             self.assertEqual(check["memory_banks"](dt, original), [(0x800000000, 0x820000000)])
             check["check_memory"](dt, 32 * MIB, original)
+            for path in (pcie / "status", hmb / "status", bank / "status", hmb / "reusable"):
+                path.write_bytes(b"disabled\0")
+                with self.subTest(path=path), self.assertRaisesRegex(ValueError, "Inactive|Reusable"):
+                    check["memory_banks"](dt, original)
+                path.unlink()
+            for handle in (b"", bytes(4), b"\xff" * 4, bytes(8)):
+                changed = dict(original)
+                for path in (pcie / "apple,nvme-hmb", hmb / "phandle"):
+                    path.write_bytes(handle)
+                    changed[path.relative_to(dt).as_posix()] = handle
+                with self.assertRaisesRegex(ValueError, "reservation link"):
+                    check["memory_banks"](dt, changed)
+            for path in (pcie / "apple,nvme-hmb", hmb / "phandle"):
+                path.write_bytes(values[path])
             changed = dict(original)
             changed["reserved-memory/nvme-hmb@0/reg"] = struct.pack(">QQ", 0x830000000, 18 * MIB)
             with self.assertRaisesRegex(ValueError, "properties differ"):
@@ -159,6 +182,11 @@ class TrialChecks(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "No RAM bank"):
                 check["check_memory"](dt, 513 * MIB, original)
             for path, wrong in (
+                (pcie / "apple,nvme-hmb", struct.pack(">I", 94)),
+                (pcie / "compatible", b"other\0"),
+                (dt / "#address-cells", struct.pack(">I", 1)),
+                (hmb.parent / "ranges", bytes(16)),
+                (bank / "device_type", b"reserved\0"),
                 (dt / "compatible", b"apple,j72s\0apple,s8000\0"),
                 (bank / "reg", struct.pack(">QQ", 0x800000000, 0)),
                 (bank / "reg", struct.pack(">QQ", (1 << 64) - 1, MIB)),
