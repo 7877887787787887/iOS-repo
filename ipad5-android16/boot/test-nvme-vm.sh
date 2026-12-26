@@ -9,7 +9,17 @@ skip_animation=0
 cpus=1
 tablet=0
 home_apk=
-if [[ ${1:-} == --probe-home ]]; then
+compat=0
+framework_args=()
+if [[ ${1:-} == --probe-home-framework || ${1:-} == --probe-home-performance ]]; then
+    [[ $# == 7 ]] || { echo "Usage: $1 BUILD_DIR APK WORK TIMER VM_SYSTEM VM_VENDOR" >&2; exit 2; }
+    framework_args=("$(realpath "$2")")
+    if [[ $1 == --probe-home-performance ]]; then framework_args+=(--performance); fi
+    shift 2
+    set -- --probe-home-compat "$@"
+fi
+if [[ ${1:-} == --probe-home || ${1:-} == --probe-home-compat ]]; then
+    if [[ $1 == --probe-home-compat ]]; then compat=1; fi
     [[ $# == 6 ]] || { echo "Usage: --probe-home APK WORK TIMER VM_SYSTEM VM_VENDOR" >&2; exit 2; }
     home_apk=$(realpath "$2")
     [[ -f $home_apk ]] || exit 2
@@ -171,6 +181,10 @@ CMDS
         debugfs -R "ea_get -f /dev/stdout $entry security.selinux" "$probe" | cmp - home.label
     done
     debugfs -R 'cat /system/app/TabletHome/TabletHome.apk' "$probe" | cmp - home.apk
+    if [[ $compat == 1 ]]; then
+        python3 -B "$b/home-compat/stage.py" "$aosp" "$probe" "${framework_args[@]}"
+        debugfs -R 'cat /system/app/TabletHome/TabletHome.apk' "$probe" | cmp - home.apk
+    fi
     e2fsck -fn "$probe"
     rm -f home.apk
     echo 'VM-only Home probe. Check logs and frames separately for application compatibility.'
@@ -319,5 +333,8 @@ with open(sys.argv[1], "rb") as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_R
         print("PASS Android boot completion. Visible home screen unverified.")
 PY
 if [[ -n $home_apk ]]; then
-    python3 "$b/check-home-launch.py" observed-logd.txt
+    check_args=()
+    if [[ $compat == 1 ]]; then check_args+=(--compat); fi
+    if [[ ${framework_args[1]:-} == --performance ]]; then check_args+=(--performance); fi
+    python3 "$b/check-home-launch.py" observed-logd.txt "${check_args[@]}"
 fi

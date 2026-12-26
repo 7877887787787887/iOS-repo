@@ -4,7 +4,7 @@
 
 ### Samsung One UI Home, 26 December
 
-**The signed Samsung launcher crashed twice in the offline VM.** The
+**The signed Samsung launcher still crashes in the offline VM.** The
 J72t project still runs Android 16 AOSP. There is no verified Samsung
 system for this iPad. No change was made to the iPad, the installed
 Omarchy boot path or either original VM image.
@@ -28,7 +28,7 @@ showed One UI Home and Quickstep. Selecting Samsung Home for one launch
 started `com.sec.android.app.launcher`. Two processes failed during
 initialization with `NoClassDefFoundError` for
 `com.samsung.android.feature.SemFloatingFeature`. Quickstep subsequently
-displayed a complete home screen. The missing class is the first confirmed
+displayed a complete home screen. The missing class was the first confirmed
 blocker. Other static references may be optional. See the
 [offline probe instructions](boot/README.md#tablet-startup-and-third-party-home-testing).
 
@@ -36,6 +36,79 @@ The 600-second test observed one start and no exits for Zygote, the VM
 composer, the allocator and SurfaceFlinger. The separate Home check
 correctly failed the run. Afterward the unchanged system and vendor
 input hashes matched both original profiles.
+
+#### One UI Home compatibility tests
+
+The first compatibility guest included a small Java library implementing
+feature lookups, logging and a subset of public Android device information.
+The launcher APK matched the original file after staging. The four new
+class names occurred in the earlier set of missing framework references.
+This does not establish full API coverage for any of them.
+
+The VM observed boot completion by 192.3 seconds. The launcher process
+loaded both feature tables with zero device declarations, as expected for
+this guest. It advanced past the original error and failed when calling
+`android.os.Debug.semIsProductDev()`. The live exception identified the
+missing static method. WSL stopped before the scheduled end of the run,
+so that run has no final stability verdict.
+
+The second test framework added the missing public method using
+`Build.IS_DEBUGGABLE`. The comparison found 35,727 class definitions in
+each framework and the same names in both. The only new member in Debug
+was the public static boolean query. The VM test checked the replacement
+framework and all 45 matching ART files against the local build and read
+each file back before booting.
+
+This second guest reached Android boot completion by 205.4 seconds.
+Two launcher processes reached device performance setup and failed
+to resolve `com.samsung.android.os.SemDvfsManager`. Editing the active
+shell script interrupted its final checks after QEMU stopped. This run
+has launch evidence and no final stability verdict.
+
+The third guest used the same framework and added the performance
+adapter. The Android boot marker appeared by 208.8 seconds. After
+selecting One UI Home for a single launch, process 2650 initialized
+both feature tables and found Android's performance hint service.
+No measurement establishes a successful hint or a speed improvement.
+The launcher's Edge panel repository then needed
+`com.samsung.android.cocktailbar.CocktailBarManager`. All 25 fatal
+exception records, from 25 distinct launcher processes, named this
+class. No Samsung Home display event was observed.
+
+The 600-second test reported one start and zero observed exits each for
+the graphics allocator, composer, SurfaceFlinger and Zygote. The launcher
+test failed independently. The VM showed a storage warning in its
+temporary data partition. The three source hashes for the VM system,
+VM vendor and Home APK still matched after the run.
+
+The direct member comparison found 117 distinct `sem*` method and four
+`SEM_*` field signatures on Android classes. The original platform API
+list contained none of those signatures. The test framework listed
+`Debug.semIsProductDev()`. The other 120 references are candidates for
+investigation, not a count of required fixes. This comparison excludes
+the separate Samsung classes and calls made through reflection.
+
+#### Physical boot readiness
+
+The Pi read DFU descriptors matching J72tAP and S8003. The detector
+returned its expected status 3. It sent no boot payload. No installed
+Orchard capture matching the required six entries was found in the
+14 ZIPs checked in the development workspace and local output tree.
+
+The separate native development archive passed kernel, initrd, init,
+NVMe module, image digest, filesystem header and mount policy checks.
+The offline recovery test rejected 25 invalid inputs and passed the
+independent archive readback using a synthetic Orchard installation.
+The new `prepare-return.py inspect` command stopped on a host without
+the iPad device tree. Nine platform tests, nine Home tests and three DFU
+tests passed. These are host results.
+
+The first physical step needs the running Omarchy installation. Verify
+the actual boot entry, device tree, 18 MiB NVMe reservation and kernel
+handoff support there. Capture and check the installed return files
+before attempting a trial. Physical recovery, live storage protections
+and an Android boot on the device remain unverified. The VM-only Home
+experiment is separate from this archive.
 
 ### Unpaired J72t startup bundle
 

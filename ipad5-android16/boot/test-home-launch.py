@@ -1,0 +1,100 @@
+"""Regression checks for the disconnected One UI Home probe."""
+from pathlib import Path
+import runpy
+import struct
+import tempfile
+import unittest
+import zipfile
+
+
+ROOT = Path(__file__).resolve().parent
+result = runpy.run_path(str(ROOT / "check-home-launch.py"))["result"]
+stage = runpy.run_path(str(ROOT / "home-compat/stage.py"))["stage"]
+inventory = runpy.run_path(str(ROOT / "home-compat/check-members.py"))["inventory"]
+APP = "com.sec.android.app.launcher"
+START = f"100 678 ActivityManager 'Start proc 123:{APP}/u0a59 for top-activity'"
+LOADED = "101 123 J72tHome 'Loaded 0 entries for SEC_FLOATING_FEATURE_'"
+SHOWN = f"102 678 ActivityTaskManager 'Displayed {APP}/.activities.LauncherActivity for user 0'"
+CRASH = (f"103 123 AndroidRuntime 'FATAL EXCEPTION: main\\nProcess: {APP}, PID: 123\\n"
+         "java.lang.NoClassDefFoundError: Failed resolution of: Lcom/samsung/android/feature/SemFloatingFeature;\\n'")
+
+
+class HomeProbe(unittest.TestCase):
+    def test_member_signatures(self):
+        # Minimal DEX tables for two methods with the same name and one field.
+        data = bytearray(112)
+        data[:8] = b"dex\n039\0"
+        string_ids = []
+        for item in (b"Landroid/test/A;", b"Z", b"I", b"semTest", b"SEM_TEST", b"other"):
+            string_ids.append((len(data),))
+            data.extend(bytes([len(item)]) + item + b"\0")
+
+        def table(header, fmt, rows):
+            struct.pack_into("<II", data, header, len(rows), len(data))
+            for row in rows:
+                data.extend(struct.pack("<" + fmt, *row))
+
+        table(56, "I", string_ids)
+        table(64, "I", [(0,), (1,), (2,)])
+        param = len(data)
+        data.extend(struct.pack("<IH", 1, 2))
+        table(72, "III", [(1, 1, 0), (1, 1, param)])
+        table(80, "HHI", [(0, 2, 4)])
+        table(88, "HHI", [(0, 0, 3), (0, 1, 3), (0, 1, 5)])
+        with tempfile.TemporaryDirectory() as directory:
+            apk = Path(directory) / "test.apk"
+            api = Path(directory) / "api.csv"
+            with zipfile.ZipFile(apk, "w") as archive:
+                archive.writestr("classes.dex", data)
+                archive.writestr("classes2.dex", data)
+            api.write_text("Landroid/test/A;->semTest(I)Z,public-api\n")
+            found = inventory(apk, api)
+            self.assertEqual(found["method_refs"], 2)
+            self.assertEqual(found["field_refs"], 1)
+            self.assertEqual(found["listed"], ["Landroid/test/A;->semTest(I)Z"])
+            self.assertEqual(found["unlisted"], ["Landroid/test/A;->SEM_TEST:I", "Landroid/test/A;->semTest()Z"])
+            struct.pack_into("<I", data, param, 0xffffffff)
+            with zipfile.ZipFile(apk, "w") as archive:
+                archive.writestr("classes.dex", data)
+            with self.assertRaisesRegex(ValueError, "Truncated DEX parameter list"):
+                inventory(apk, api)
+
+    def test_other_launcher_cannot_pass(self):
+        self.assertEqual(result([START, LOADED, SHOWN.replace(APP, "com.android.launcher3")], True)[0], 2)
+
+    def test_display_without_process_cannot_confirm_library(self):
+        self.assertEqual(result([SHOWN])[0], 0)
+        self.assertEqual(result([SHOWN, LOADED], True)[0], 2)
+        self.assertEqual(result([START, SHOWN, LOADED.replace("123", "231")], True)[0], 2)
+
+    def test_feature_read_by_launcher(self):
+        self.assertEqual(result([START, LOADED, SHOWN], True)[0], 0)
+
+    def test_performance_manager_must_be_in_same_process(self):
+        ready = "102 123 J72tHome 'Performance manager initialized, Android hint service false'"
+        trial = [START, LOADED, SHOWN]
+        self.assertEqual(result(trial, performance=True)[0], 2)
+        self.assertEqual(result(trial + [ready.replace("123", "231")], performance=True)[0], 2)
+        self.assertEqual(result(trial + [ready], performance=True)[0], 0)
+        self.assertEqual(result(trial + [ready, CRASH], performance=True)[0], 1)
+
+    def test_crash_overrides_display_and_duplicate_samples(self):
+        status, message = result([START, LOADED, SHOWN, CRASH, CRASH], True)
+        self.assertEqual(status, 1)
+        self.assertIn("1 fatal", message)
+        self.assertIn("SemFloatingFeature", message)
+
+    def test_nested_cause(self):
+        nested = CRASH[:-1] + "Caused by: java.lang.NoSuchMethodError: unusualMethod\\n'"
+        self.assertIn("unusualMethod", result([nested])[1])
+
+    def test_unrelated_crash(self):
+        self.assertEqual(result([START, LOADED, SHOWN, CRASH.replace(APP, APP + ".other")], True)[0], 0)
+
+    def test_reject_non_vm_file_before_staging(self):
+        with self.assertRaisesRegex(ValueError, "private RAM-backed"):
+            stage(ROOT, Path(__file__).absolute())
+
+
+if __name__ == "__main__":
+    unittest.main()

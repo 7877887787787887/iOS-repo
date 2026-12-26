@@ -1,4 +1,6 @@
 """Offline tests for the J72t prerequisite checks. No host devices are opened."""
+import gzip
+from contextlib import redirect_stdout
 import hashlib
 import io
 from pathlib import Path
@@ -6,6 +8,7 @@ import runpy
 import struct
 import tempfile
 import unittest
+from unittest.mock import Mock, patch
 
 check = runpy.run_path(str(Path(__file__).with_name("check-ram-boot.py")))
 MIB = 1 << 20
@@ -20,6 +23,57 @@ def ext4():
 
 
 class TrialChecks(unittest.TestCase):
+    def test_inspection_does_not_emit_capture(self):
+        inspect = runpy.run_path(str(Path(__file__).with_name("prepare-return.py")))["inspect_orchard"]
+        installed = Mock(return_value={"binding": b"private-partition-data"})
+        boot = Mock(return_value={"compatible": b"test"})
+        banks = Mock(return_value=[(0, 64 * MIB)])
+        handoff = Mock()
+        callbacks = dict(boot_properties=boot, memory_banks=banks, check_handoff=handoff)
+        with patch.dict(inspect.__globals__, read_installation=installed, checks=callbacks), \
+                redirect_stdout(io.StringIO()) as out:
+            inspect()
+            installed.assert_called_once_with()
+            boot.assert_called_once_with("/sys/firmware/fdt")
+            banks.assert_called_once_with(Path("/proc/device-tree"), boot.return_value)
+            handoff.assert_called_once_with()
+            self.assertNotIn("private-partition-data", out.getvalue())
+            self.assertIn("unverified", out.getvalue())
+            banks.side_effect = ValueError("Invalid reservation")
+            with self.assertRaisesRegex(ValueError, "Invalid reservation"):
+                inspect()
+            handoff.assert_called_once_with()
+
+    def test_read_only_handoff_checks(self):
+        with tempfile.TemporaryDirectory() as tmp, patch("shutil.which", return_value="/usr/bin/kexec") as utility:
+            proc, sysroot = Path(tmp) / "proc", Path(tmp) / "sys"
+            enabled = proc / "sys/kernel/kexec_load_disabled"
+            state = sysroot / "kernel/kexec/loaded"
+            for path in (enabled, state):
+                path.parent.mkdir(parents=True)
+                path.write_text("0\n")
+            config = proc / "config.gz"
+            config.write_bytes(gzip.compress(b"CONFIG_KEXEC_FILE=y\n"))
+            verify = check["check_handoff"]
+            verify(proc, sysroot)
+            utility.assert_called_once_with("kexec")
+            state.write_text("1\n")
+            with self.assertRaisesRegex(ValueError, "already staged"):
+                verify(proc, sysroot)
+            state.unlink()
+            (sysroot / "kernel/kexec_loaded").write_text("0\n")
+            verify(proc, sysroot)
+            utility.return_value = None
+            with self.assertRaisesRegex(ValueError, "Missing kexec utility"):
+                verify(proc, sysroot)
+            enabled.write_text("1\n")
+            with self.assertRaisesRegex(ValueError, "unavailable"):
+                verify(proc, sysroot)
+            enabled.write_text("0\n")
+            config.write_bytes(gzip.compress(b"# CONFIG_KEXEC_FILE is not set\n"))
+            with self.assertRaisesRegex(ValueError, "unavailable"):
+                verify(proc, sysroot)
+
     def test_bound_image(self):
         data = ext4()
         digest = hashlib.sha256(data).hexdigest()
@@ -96,6 +150,7 @@ class TrialChecks(unittest.TestCase):
             for path, data in values.items():
                 path.write_bytes(data)
             original = {path.relative_to(dt).as_posix(): data for path, data in values.items()}
+            self.assertEqual(check["memory_banks"](dt, original), [(0x800000000, 0x820000000)])
             check["check_memory"](dt, 32 * MIB, original)
             changed = dict(original)
             changed["reserved-memory/nvme-hmb@0/reg"] = struct.pack(">QQ", 0x830000000, 18 * MIB)

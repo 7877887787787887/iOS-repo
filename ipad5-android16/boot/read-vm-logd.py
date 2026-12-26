@@ -7,7 +7,7 @@ import struct
 import sys
 
 HEADER = struct.Struct("<IIIQIIH")
-TAGS = (b"ArtService", b"SystemServer", b"AndroidRuntime", b"ActivityManager", b"ActivityTaskManager",
+TAGS = (b"J72tHome", b"ArtService", b"SystemServer", b"AndroidRuntime", b"ActivityManager", b"ActivityTaskManager",
         b"SurfaceFlinger", b"Zygote", b"BootAnimation", b"PackageManager", b"WindowManager",
         b"Watchdog", b"SystemUI", b"Launcher", b"SystemServerTiming", b"SystemServiceManager", b"PackageManagerService")
 FILTER = re.compile(rb"boot|fatal|exception|failure|crash|launcher|systemui|system server|preload|system_server|watchdog|displayed|start services|animation file|startingsystem|ready|StartSystem", re.I)
@@ -41,10 +41,15 @@ def records(mem):
                 continue
             if tag == b"ArtService" and b"Dexopt result" in msg:
                 msg = b" ".join(re.findall(rb"(?:packageName|actualCompilerFilter|status|dex2oatWallTimeMillis)\s*=\s*[\w.]+", msg))
-            elif not FILTER.search(msg) and b"dexopt" not in msg.lower() and b"UpdatePackagesIfNeeded" not in msg:
+            elif tag != b"J72tHome" and not FILTER.search(msg) and b"dexopt" not in msg.lower() and b"UpdatePackagesIfNeeded" not in msg:
                 continue
             seen.add((seq, pid))
-            yield seq, pid, tag.decode(), ascii(msg.decode(errors="replace")[:180])
+            # Some Home process crashes wrap the actual exception in a cause.
+            limit = 180
+            if (tag == b"AndroidRuntime" and b"FATAL EXCEPTION" in msg
+                    and b"Process: com.sec.android.app.launcher," in msg):
+                limit = 4068
+            yield seq, pid, tag.decode(), ascii(msg.decode(errors="replace")[:limit])
 
 
 if __name__ == "__main__":

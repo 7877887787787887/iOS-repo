@@ -124,6 +124,76 @@ bash "$project/boot/test-nvme-vm.sh" --probe-home \
     "$apk" "$workspace" "$timer" "$vm_system" "$vm_vendor"
 ```
 
+For the compatibility run, substitute `--probe-home-compat`. This option
+builds a small project-owned Java library with the API 36 SDK, JDK 21
+and the Android 16 host build's D8. It supplies feature lookup, a subset
+of public build information and logging. Feature lookup uses local XML
+and the caller's defaults when values are missing. It never sets an OEM
+identity, sales code or hardware feature flag.
+
+The library is a dependency of the VM's existing optional Window
+Extensions library. Other guest apps using that extension can also see
+it. This dependency is confined to the temporary test image. The script
+checks the installed APK against the original again after staging.
+
+To try the launcher, wake the guest, dismiss the lock screen and choose
+One UI Home for one launch. The log reader checks the process that
+loaded the library against the launcher's process ID. A crash fails the
+probe even when Android boots. A missing display event or missing
+compatibility evidence gives an inconclusive result. Confirm the actual
+frame and interactions before claiming that Home works.
+
+```bash
+python3 -B "$project/boot/test-home-launch.py"
+python3 -B "$project/boot/check-home-launch.py" observed-logd.txt --compat
+```
+
+The separate `--probe-home-framework` test adds the public platform
+method `android.os.Debug.semIsProductDev()`. It returns the actual
+`Build.IS_DEBUGGABLE` value. A shared library alone cannot extend an
+existing Android boot class. The build script compiles a private copy of
+AOSP Debug.java and reuses the J72t build's framework inputs. It preserves
+all existing API policy entries and adds one for the new method. It
+rebuilds both sets of ARM64 ART boot images using the original J72t
+compiler recipes and separate output directories.
+
+Run from the AOSP root with the saved Soong intermediates present. The
+framework output directory must be new. The VM probe accepts the tested
+46-file set only. If the local compiler output differs, inspect the
+manifest and the ART inputs before considering a new test set.
+
+```bash
+python3 -B "$project/boot/home-compat/build-framework.py" "$framework_output"
+bash "$project/boot/test-nvme-vm.sh" --probe-home-framework \
+    "$framework_output" "$apk" "$workspace" "$timer" "$vm_system" "$vm_vendor"
+```
+
+Use `--probe-home-performance` with the same arguments to add the two
+performance classes. These accept paired requests through Android's
+[PerformanceHintManager](https://developer.android.com/reference/android/os/PerformanceHintManager)
+when available. Only completed intervals on the original thread within
+one second are eligible for reporting. Scroll events produce trace
+markers. The guest has no Samsung clock list or Samsung resource manager.
+The library reports vendor hints as unsupported and leaves clock control
+to Android. An initialization message establishes only that the launcher
+created the adapter. It says nothing about speed or hint acceptance.
+
+The additional static check looks for direct `sem*` methods and `SEM_*`
+fields on Android classes. Run the first two checks from the AOSP root
+and the last in the private guest output directory.
+
+```bash
+members="$project/boot/home-compat/check-members.py"
+python3 -B "$members" "$apk" out-j72t/soong/hiddenapi/hiddenapi-flags.csv
+python3 -B "$members" "$apk" "$framework_output/api.csv"
+python3 -B "$project/boot/check-home-launch.py" observed-logd.txt --performance
+```
+
+The list excludes external libraries and reflection. A matching method
+signature cannot establish that Android will allow the call or that the
+method behaves correctly. Use the startup exception and process ID to
+identify a dependency that the launcher actually attempted to use.
+
 ### Desktop NVMe startup test
 
 For a desktop NVMe startup test run
@@ -416,6 +486,15 @@ directory with its `dtbs` subdirectory and `orchard` at the Orchard checkout.
 
     python3 -B test-orchard-entry.py --published "$published" \
         --boot-entries "$orchard/boot/initramfs/install/boot-entries"
+
+Before copying any Android images, run `python3 -B prepare-return.py inspect`
+on the running J72t Orchard installation with the same access and files as
+the capture command below. This checks the installed boot entry, compares
+the running tree with the original boot FDT using `fdtget`, checks the
+18 MiB NVMe reservation and looks for kernel handoff support. It emits a
+text report and leaves the boot selection unchanged. DFU, iPadOS and the
+Pi's own Linux session cannot supply the installed tablet's live state.
+The separate archive, image placement and recovery checks still apply.
 
 The `capture` mode of `prepare-return.py` reads the running J72t Orchard
 installation. It needs `check-ram-boot.py` and `bind-export.py` alongside

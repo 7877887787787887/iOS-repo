@@ -9,6 +9,7 @@ from pathlib import Path
 import re
 import runpy
 import struct
+import subprocess
 import sys
 import tempfile
 import zipfile
@@ -155,9 +156,7 @@ def check_mount(mountinfo, device):
     require(mounted == [(device, "/", "vfat")], "Orchard boot partition is not mounted uniquely at /boot")
 
 
-def capture():
-    # Only read the installed Linux system. The private archive goes to the SSH caller.
-    require(not sys.stdout.isatty(), "Redirect the private archive to a new local file")
+def read_installation():
     require(Path("/proc/device-tree/compatible").read_bytes().split(b"\0")[:2]
             == [b"apple,j72t", b"apple,s8003"], "Wrong board")
     require(os.uname().release.encode() == RELEASE and os.sysconf("SC_PAGE_SIZE") == 16384,
@@ -184,6 +183,25 @@ def capture():
     partuuid = check_original(original)
     require((Path("/dev/disk/by-partuuid") / partuuid.lower()).stat().st_rdev == device,
             "Command line points to another partition")
+    return original
+
+
+def inspect_orchard():
+    # No Android files are required on the tablet for this first check.
+    read_installation()
+    print("PASS installed Orchard entry, kernel, initrd, board tree and Omarchy root")
+    original = checks["boot_properties"]("/sys/firmware/fdt")
+    banks = checks["memory_banks"](Path("/proc/device-tree"), original)
+    print(f"PASS boot and running memory maps agree, {len(banks)} RAM banks and separate 18 MiB NVMe reservation")
+    checks["check_handoff"]()
+    print("PASS kernel file loading configured, no other kernel staged, utility found")
+    print("Read-only inspection only. Android files, placement, write protection and actual return remain unverified.")
+
+
+def capture():
+    # Only read the installed Linux system. The private archive goes to the SSH caller.
+    require(not sys.stdout.isatty(), "Redirect the private archive to a new local file")
+    original = read_installation()
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_STORED) as archive:
         for name in FILES:
@@ -261,6 +279,7 @@ def assemble(args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
+    sub.add_parser("inspect", help="Check the installed Orchard system without copying files or loading a kernel")
     sub.add_parser("capture", help="Read installed Orchard files on the running J72t and emit a private ZIP")
     build = sub.add_parser("assemble", help="Prepare a new private host directory from verified inputs")
     for name in ("archive", "timer", "helper", "capture", "output"):
@@ -268,7 +287,9 @@ def main():
     build.add_argument("--capture-sha256", required=True)
     build.add_argument("--development", action="store_true", help="Require the e136b3f Android kernel and matching timer")
     args = parser.parse_args()
-    if args.command == "capture":
+    if args.command == "inspect":
+        inspect_orchard()
+    elif args.command == "capture":
         capture()
     else:
         assemble(args)
@@ -277,5 +298,5 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except (ValueError, OSError, EOFError, KeyError, zipfile.BadZipFile) as exc:
+    except (ValueError, OSError, EOFError, KeyError, zipfile.BadZipFile, subprocess.SubprocessError) as exc:
         raise SystemExit(f"BLOCK {exc}") from exc

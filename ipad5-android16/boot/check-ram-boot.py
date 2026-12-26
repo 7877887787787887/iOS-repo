@@ -172,7 +172,7 @@ def boot_properties(blob):
             **{node + "/reg": prop(node, "reg") for node in banks}}
 
 
-def check_memory(dt, needed, original):
+def memory_banks(dt, original):
     props = {key: (dt / key).read_bytes() for key in ("compatible", HMB + "/reg", HMB + "/no-map")}
     for bank in dt.glob("memory@*"):
         props[bank.name + "/reg"] = (bank / "reg").read_bytes()
@@ -187,6 +187,11 @@ def check_memory(dt, needed, original):
     start, end = regions[0]
     require(start > 0 and end - start == 18 << 20 and all(b <= start or a >= end for a, b in ram),
             "Invalid 18 MiB NVMe reservation or overlap with RAM")
+    return ram
+
+
+def check_memory(dt, needed, original):
+    ram = memory_banks(dt, original)
     require(any(b - ((a + 0x1fffff) & ~0x1fffff) >= needed for a, b in ram),
             "No RAM bank large enough for kernel, initrd and device tree")
     print("PASS J72t/S8003, NVMe reservation and RAM bank capacity only")
@@ -226,18 +231,22 @@ def check_storage(root, binding):
     return device
 
 
+def check_handoff(proc=Path("/proc"), sysroot=Path("/sys")):
+    with gzip.open(proc / "config.gz", "rt") as stream:
+        config = stream.read().splitlines()
+    require("CONFIG_KEXEC_FILE=y" in config and (proc / "sys/kernel/kexec_load_disabled").read_text().strip() == "0",
+            "File handoff unavailable")
+    state = sysroot / "kernel/kexec/loaded"
+    if not state.exists():
+        state = sysroot / "kernel/kexec_loaded"
+    require(state.read_text().strip() == "0", "Another kernel is already staged")
+    require(shutil.which("kexec"), "Missing kexec utility")
+
+
 def check_live(kernel_sha, initrd_sha):
     dt = Path("/proc/device-tree")
     require(dt.is_dir(), "No live device tree. For an offline check use --archive")
-    with gzip.open("/proc/config.gz", "rt") as stream:
-        config = stream.read().splitlines()
-    require("CONFIG_KEXEC_FILE=y" in config and Path("/proc/sys/kernel/kexec_load_disabled").read_text().strip() == "0",
-            "File handoff unavailable")
-    state = Path("/sys/kernel/kexec/loaded")
-    if not state.exists():
-        state = Path("/sys/kernel/kexec_loaded")
-    require(state.read_text().strip() == "0", "Another kernel is already staged")
-    require(shutil.which("kexec"), "Missing kexec utility")
+    check_handoff()
     for name in ("linux", "initrd"):
         require(not Path(name).is_symlink() and Path(name).is_file(), f"Expected regular {name}")
     hashes, files, needed = verify_inputs(Path("linux").read_bytes(), Path("initrd").read_bytes(),
