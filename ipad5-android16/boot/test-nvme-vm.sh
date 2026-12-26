@@ -13,7 +13,7 @@ compat=0
 framework_args=()
 if [[ ${1:-} == --probe-home-framework || ${1:-} == --probe-home-performance ||
       ${1:-} == --probe-home-edge || ${1:-} == --probe-home-display || ${1:-} == --probe-home-roles ||
-      ${1:-} == --probe-home-users || ${1:-} == --probe-home-window ]]; then
+      ${1:-} == --probe-home-users || ${1:-} == --probe-home-window || ${1:-} == --probe-home-blur ]]; then
     [[ $# == 7 ]] || { echo "Usage: $1 BUILD_DIR APK WORK TIMER VM_SYSTEM VM_VENDOR" >&2; exit 2; }
     framework_args=("$(realpath "$2")")
     case $1 in
@@ -23,6 +23,7 @@ if [[ ${1:-} == --probe-home-framework || ${1:-} == --probe-home-performance ||
         --probe-home-roles) framework_args+=(--performance --edge --display --roles) ;;
         --probe-home-users) framework_args+=(--performance --edge --display --roles --users) ;;
         --probe-home-window) framework_args+=(--performance --edge --display --roles --users --window) ;;
+        --probe-home-blur) framework_args+=(--performance --edge --display --roles --users --window --blur) ;;
     esac
     shift 2
     set -- --probe-home-compat "$@"

@@ -246,6 +246,16 @@ The adapter does not change the separate DeviceStateManager restriction.
 Run `bash "$project/boot/home-compat/test-window.sh"` from the AOSP root
 for the host test using simulated Android resources.
 
+Use `--blur` instead of `--window` for the cumulative widget filter
+experiment, or `--probe-home-blur` for a separate isolated guest. The
+CPU filter uses two alpha-weighted box passes per axis and limits the
+two working arrays to 2 MiB combined. Input, output and platform bitmap
+allocations are extra. Presets 106 and 121 use a local 24-pixel default.
+The launcher's explicit radius overrides it. Run
+`bash "$project/boot/home-compat/test-blur.sh"` from the AOSP root to
+test the pixel math. This does not exercise Android Bitmap handling,
+GPU rendering, the separate View filter API or launcher startup.
+
 ```bash
 mkdir -p "$private_cache"
 bash "$project/boot/home-compat/scan-j72t.sh" "$apk" "$framework_output" \

@@ -24,7 +24,7 @@ def read(image, cmd):
     return subprocess.check_output(["debugfs", "-R", cmd, image], stderr=subprocess.DEVNULL)
 
 
-def compile_library(root, tmp, performance=False, edge=False, roles=False, window=False):
+def compile_library(root, tmp, performance=False, edge=False, roles=False, window=False, blur=False):
     java = root / "prebuilts/jdk/jdk21/linux-x86/bin"
     sdk = root / "prebuilts/sdk/36/public/android.jar"
     classes = tmp / "classes"
@@ -38,6 +38,8 @@ def compile_library(root, tmp, performance=False, edge=False, roles=False, windo
         sources.extend(sorted(SOURCE.with_name("roles").rglob("*.java")))
     if window:
         sources.extend(sorted(SOURCE.with_name("window").rglob("*.java")))
+    if blur:
+        sources.extend(sorted(SOURCE.with_name("blur").rglob("*.java")))
     subprocess.run([java / "javac", "--release", "17", "-proc:none", "-cp", sdk,
                     "-d", classes, *sources], check=True)
     subprocess.run([java / "java", "-Xmx512m", "-cp", root / "out-j72t/host/linux-x86/framework/d8.jar",
@@ -76,7 +78,7 @@ def framework_changes(bundle, tmp, image, display=False, users=False):
 
 
 def stage(root, image, bundle=None, performance=False, edge=False, display=False, roles=False, users=False,
-          window=False):
+          window=False, blur=False):
     if (not image.is_file() or image.is_symlink() or image.stat().st_nlink != 1
             or image.resolve().parent != Path.cwd() / "fs/j72t-android"
             or Path.cwd().parent != Path("/dev/shm") or not Path.cwd().name.startswith("nvme-vm-")):
@@ -95,7 +97,7 @@ def stage(root, image, bundle=None, performance=False, edge=False, display=False
     ET.SubElement(config, "library", name=LIB, file=JAR.removeprefix("/system"))
     with tempfile.TemporaryDirectory(dir=Path.cwd()) as scratch:
         tmp = Path(scratch)
-        compile_library(root, tmp, performance, edge, roles, window)
+        compile_library(root, tmp, performance, edge, roles, window, blur)
         (tmp / "label").write_bytes(LABEL)
         (tmp / "config.xml").write_bytes(ET.tostring(config))
         changes = [(JAR, "compat.jar"), (CONFIG, "config.xml")]
@@ -121,7 +123,7 @@ def stage(root, image, bundle=None, performance=False, edge=False, display=False
 
 if __name__ == "__main__":
     os.umask(0o077)
-    options = ["--performance", "--edge", "--display", "--roles", "--users", "--window"]
+    options = ["--performance", "--edge", "--display", "--roles", "--users", "--window", "--blur"]
     if sys.argv[4:] != options[:len(sys.argv[4:])]:
         raise SystemExit("Unexpected probe options")
     stage(Path(sys.argv[1]).resolve(), Path(sys.argv[2]).absolute(),

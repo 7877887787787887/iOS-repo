@@ -2,11 +2,11 @@
 # Run from the J72t AOSP root. Never start a guest or alter a source image.
 set -euo pipefail
 umask 077
-[[ $# == 3 || ( $# == 4 && $4 == --window ) ]] || {
-    echo "Usage: $0 SIGNED_HOME_APK FRAMEWORK_OUTPUT PRIVATE_CACHE [--window]" >&2; exit 2;
+[[ $# == 3 || ( $# == 4 && ( $4 == --window || $4 == --blur ) ) ]] || {
+    echo "Usage: $0 SIGNED_HOME_APK FRAMEWORK_OUTPUT PRIVATE_CACHE [--window|--blur]" >&2; exit 2;
 }
 adapter=roles
-if [[ ${4:-} == --window ]]; then adapter=window; fi
+if [[ $# == 4 ]]; then adapter=${4#--}; fi
 src=$(dirname "$(realpath "$0")")
 apk=$(realpath "$1")
 framework=$(realpath "$2")/framework.jar
@@ -35,7 +35,8 @@ cache = Path(sys.argv[2])
 with tempfile.TemporaryDirectory(dir=cache) as work:
     tmp = Path(work)
     runpy.run_path(sys.argv[1])["compile_library"](Path.cwd(), tmp, True, True, True,
-                                                  window=sys.argv[3] == "window")
+                                                  window=sys.argv[3] in ("window", "blur"),
+                                                  blur=sys.argv[3] == "blur")
     os.replace(tmp / "compat.jar", cache / (sys.argv[3] + ".jar"))
 PY
 libs+=("$extensions/androidx.window.extensions.jar" "$extensions/androidx.window.sidecar.jar" "$cache/$adapter.jar")
