@@ -1,5 +1,45 @@
 # J72t iPad Android 16 build and runtime audit
 
+## Physical J72t Orchard session, 26 December 2026
+
+The physical tablet was reached over USB from the Pi while already running
+Omarchy. Orchard 7.3.0-rc1 apple-16k passed the installed entry, root
+binding, boot partition, kernel, initrd and board checks. Arch Linux ARM
+signed dtc and kexec-tools were extracted into tmpfs for inspection.
+No kernel was loaded. The original firmware FDT and Linux live tree
+matched on the checked properties, including three RAM banks and the
+PCIe link to a separate 18 MiB NVMe reservation. The initial host trial
+fit the checked bank capacity. This does not establish actual placement.
+
+The kernel registered PowerVR and Apple ADBE. The enabled eDP connector
+reported 1536 by 2048. Vulkan instance creation and device enumeration
+returned success with one device, PowerVR Apple A9. Mesa warned that
+this is a nonconformant testing implementation. The PowerVR debugfs
+apple_jobs retired_total counter advanced from 11,212 to 11,954 in
+38 seconds. Geometry and fragment counters each advanced by 371.
+Both fault samples were zero. The DRM client list included labwc.
+This demonstrates Linux GPU activity. Frame correctness, Android
+acceleration and GPU compute remain unverified. Linux listed a
+touchscreen and an iPad5 Speakers card. Wi-Fi reported carrier with
+increasing RX and TX packet counts. Lightning was online with a 500 mA
+limit. The battery alternated between charging and discharging at 51%.
+These observations do not establish touch events, audio playback,
+suspend/resume or sustained charging.
+
+The live recovery capture passed digest and host readback. The two older
+Android pairs on the tablet differed from the startup ZIP. The separate
+staging experiment uses a new directory and leaves both originals alone.
+The system (1,409,286,144 bytes) and vendor (91,463,680 bytes) files
+were independently read back on the physical tablet. Both passed the
+clean ext4 header and full bound SHA-256 checks. The directory was on the
+expected Omarchy partition and both files were root-owned mode 0400.
+The staged host trial passed independent CPIO extraction and recovery
+file comparison. Its 39,672,190-byte capacity check passed against the
+live memory banks. The installed files matched the capture again after
+transfer and the kernel reported no pending handoff.
+All device-specific captures and assembled trial files remain private.
+The Android handoff and automatic return have not been tested on hardware.
+
 ## Native Android startup on emulated NVMe
 
 ### Samsung One UI Home, 26 December

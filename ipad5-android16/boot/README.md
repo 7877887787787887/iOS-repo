@@ -618,13 +618,16 @@ directory with its `dtbs` subdirectory and `orchard` at the Orchard checkout.
 Before copying any Android images, run `python3 -B prepare-return.py inspect`
 on the running J72t Orchard installation with the same access and files as
 the capture command below. This checks the installed boot entry, compares
-the running tree with the original boot FDT using `fdtget`, checks the
+the running tree with the original boot FDT using `libfdt.so.1` and `fdtget`, checks the
 18 MiB NVMe reservation and looks for kernel handoff support. Both trees
 must use 64-bit addresses and sizes. The active S8003 PCIe controller's
 `apple,nvme-hmb` reference must match the non-reusable reservation's
 phandle. Check the parser offline with `python3 -B test-j72t-fdt.py
 "$reference/s8003-j72t.dtb"` using fdtget and fdtput. This uses simulated
-memory ranges on a temporary copy of the published tree. It cannot
+memory ranges on a temporary copy of the published tree. The checker
+validates the original FDT before walking its direct children with
+libfdt. On the physical tablet, fdtget 1.8.1 stopped listing children
+at /chosen and omitted the memory nodes. The offline test cannot
 establish which addresses Orchard assigned on the device.
 The live inspection emits a
 text report and leaves the boot selection unchanged. DFU, iPadOS and the
@@ -664,6 +667,15 @@ and `trial` to a new path.
     python3 -B prepare-return.py assemble --archive "$archive" \
         --timer "$tools/timed-v2.gz" --helper "$tools/orchard-return" \
         --capture "$capture" --capture-sha256 "$pin" --output "$trial"
+
+For the original pinned startup archive, add `--staged-pair` to the
+assembly command to prepare a second, separate trial. The input script
+must match the pinned preinit hash. The output looks under
+`/j72t-android-stage-<first eight hex digits of the system image SHA-256>`.
+This short suffix selects a directory only. Both complete image digests
+are still mandatory. The checker derives the same path from the verified
+ramdisk and rejects a staged script that differs elsewhere. The assembler
+does not copy images, change a boot entry or activate the result.
 
 The assembler checks the archived Android pair and compares the partition
 binding before adding the four recovery files and a checksum list. It

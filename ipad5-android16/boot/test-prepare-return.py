@@ -122,7 +122,19 @@ def main():
         capture = path / "test-fixture.zip"
         capture.write_bytes(payload)
         out = path / "trial"
-        request = Namespace(**vars(args), output=out, capture=capture, capture_sha256=sha(payload))
+        request = Namespace(**vars(args), output=out, capture=capture, capture_sha256=sha(payload), staged_pair=False)
+        if not args.development:
+            staged = tool["staged_pair"](raw)
+            staged_files, _ = entries(staged)
+            script = staged_files["j72t-preinit"]
+            checks = tool["checks"]
+            hashes = checks["manifest"](base["images.sha256"])
+            name = checks["stage_name"](hashes)
+            if script.count(name.encode()) != 4 or checks["image_root"](script, hashes) != Path("/") / name:
+                raise AssertionError("Staged paths disagree")
+            reject("Unexpected source preinit", tool["staged_pair"], staged)
+            reject("Unexpected staged", checks["image_root"], script + b" ", hashes)
+            reject("Unexpected staged", checks["image_root"], script, {**hashes, "system.img": "0" * 64})
         tool["assemble"](request)
         reject("new private directory", tool["assemble"], request)
         rebuilt = gzip.decompress((out / "initrd").read_bytes())

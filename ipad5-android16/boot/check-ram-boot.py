@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Check a J72t archive or live prerequisites without loading a kernel or mounting images."""
 import argparse
+import ctypes
 import gzip
 import hashlib
 import os
@@ -180,6 +181,25 @@ def ranges(data):
     return out
 
 
+def root_nodes(blob):
+    # On the live J72t tree fdtget 1.8.1 -l stops at /chosen. Walk the
+    # validated original instead of accepting partial output or rewriting it.
+    data = Path(blob).read_bytes()
+    lib = ctypes.CDLL("libfdt.so.1")
+    lib.fdt_check_full.argtypes = (ctypes.c_char_p, ctypes.c_size_t)
+    require(lib.fdt_check_full(data, len(data)) == 0, "Invalid boot FDT")
+    lib.fdt_get_name.restype = ctypes.c_char_p
+    nodes = []
+    offset = lib.fdt_first_subnode(data, 0)
+    while offset >= 0:
+        name = lib.fdt_get_name(data, offset, None)
+        require(name and b"/" not in name, "Invalid boot FDT child name")
+        nodes.append(name.decode("ascii"))
+        offset = lib.fdt_next_subnode(data, offset)
+    require(offset == -1 and len(nodes) == len(set(nodes)), "Invalid boot FDT root children")
+    return nodes
+
+
 def boot_properties(blob):
     # ARM64 file handoff starts with initial_boot_params. The live tree alone
     # does not show whether the bootloader supplied the same reservations.
@@ -189,7 +209,7 @@ def boot_properties(blob):
     def prop(node, field):
         return bytes(int(v, 16) for v in get("-t", "bx", str(blob), "/" + node, field))
 
-    banks = [node for node in get("-l", str(blob), "/") if node.startswith("memory@")]
+    banks = [node for node in root_nodes(blob) if node.startswith("memory@")]
     return memory_properties(banks, lambda node: get("-p", str(blob), "/" + node), prop)
 
 
@@ -272,6 +292,24 @@ def check_handoff(proc=Path("/proc"), sysroot=Path("/sys")):
     require(shutil.which("kexec"), "Missing kexec utility")
 
 
+BASE_PREINIT = "204f1bcbd136d3124b23fad99343d77d7d91217923622de182b5070e5b5b3a72"
+
+
+def stage_name(hashes):
+    require(re.fullmatch("[0-9a-f]{64}", hashes["system.img"]), "Invalid system digest")
+    return "j72t-android-stage-" + hashes["system.img"][:8]
+
+
+def image_root(script, hashes):
+    if b"j72t-android-stage-" not in script:
+        return Path("/j72t-android")
+    name = stage_name(hashes)
+    original = script.replace(name.encode(), b"j72t-android")
+    require(script.count(name.encode()) == 4 and hashlib.sha256(original).hexdigest() == BASE_PREINIT,
+            "Unexpected staged first stage")
+    return Path("/") / name
+
+
 def check_live(kernel_sha, initrd_sha):
     dt = Path("/proc/device-tree")
     require(dt.is_dir(), "No live device tree. For an offline check use --archive")
@@ -281,7 +319,7 @@ def check_live(kernel_sha, initrd_sha):
     hashes, files, needed = verify_inputs(Path("linux").read_bytes(), Path("initrd").read_bytes(),
                                           kernel_sha, initrd_sha)
     check_memory(dt, needed, boot_properties("/sys/firmware/fdt"))
-    root = Path("/j72t-android")
+    root = image_root(files["j72t-preinit"], hashes)
     device = check_storage(root, files["omarchy.uuid.sha256"])
     for name in PARTS:
         path = root / name

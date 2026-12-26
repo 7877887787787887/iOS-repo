@@ -14,6 +14,18 @@ with tempfile.TemporaryDirectory() as tmp:
     copy = Path(tmp) / 'trial.dtb'
     shutil.copyfile(sys.argv[1], copy)
     assert hashlib.sha256(copy.read_bytes()).hexdigest() == c['DEV_DTB']
+    original = copy.read_bytes()
+    for bad in (original[:12], original[:-64], bytes(4) + original[4:]):
+        copy.write_bytes(bad)
+        try:
+            c["root_nodes"](copy)
+        except ValueError as exc:
+            assert "Invalid boot FDT" in str(exc)
+        else:
+            raise AssertionError("Accepted invalid FDT")
+    copy.write_bytes(original)
+    assert "memory@800000000" in c["root_nodes"](copy)
+    print("PASS complete root enumeration and malformed FDT rejection")
     dt = Path(tmp) / 'live'
 
     def compare():

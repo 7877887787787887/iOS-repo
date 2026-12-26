@@ -252,6 +252,29 @@ def pack(raw, original, helper):
     return gzip.compress(rebuilt, mtime=0)
 
 
+def staged_pair(raw):
+    # Change only the four fixed directory references in the pinned script.
+    offsets, modes = {}, {}
+    files, _ = entries(raw, modes, offsets)
+    old = files["j72t-preinit"]
+    require(sha(old) == checks["BASE_PREINIT"], "Unexpected source preinit")
+    hashes = checks["manifest"](files["images.sha256"])
+    name = checks["stage_name"](hashes)
+    script = old.replace(b"j72t-android", name.encode())
+    require(checks["image_root"](script, hashes) == Path("/") / name, "Wrong image directory")
+    header, start = offsets["j72t-preinit"]
+    # newc c_filesize is the seventh 8-digit field after the magic.
+    end = (start + len(old) + 3) & ~3
+    result = (raw[:header + 54] + f"{len(script):08x}".encode() + raw[header + 62:start]
+              + script + bytes(-len(script) % 4) + raw[end:])
+    result += bytes(-len(result) % 512)
+    after_modes = {}
+    after, _ = entries(result, after_modes)
+    require(after_modes == modes and after == {**files, "j72t-preinit": script},
+            "Staging changed unrelated files")
+    return result
+
+
 def assemble(args):
     linux = args.timer.read_bytes()
     helper = args.helper.read_bytes()
@@ -263,6 +286,8 @@ def assemble(args):
     checks["check_archive"](args.archive, kernel_pin, initrd_pin)
     with zipfile.ZipFile(args.archive) as archive:
         raw = checks["verified_bytes"](archive.read("bound/initrd"), initrd_pin, "initrd")
+    if args.staged_pair:
+        raw = staged_pair(raw)
     initrd = pack(raw, original, helper)
     _, files, _ = checks["verify_inputs"](linux, initrd, DEV_TIMER if args.development else TIMER, sha(initrd))
     # This describes an experiment, never a default boot entry.
@@ -291,6 +316,7 @@ def main():
     for name in ("archive", "timer", "helper", "capture", "output"):
         build.add_argument("--" + name, type=Path, required=True)
     build.add_argument("--capture-sha256", required=True)
+    build.add_argument("--staged-pair", action="store_true", help="Use the separate system-digest directory")
     build.add_argument("--development", action="store_true", help="Require the e136b3f Android kernel and matching timer")
     args = parser.parse_args()
     if args.command == "inspect":

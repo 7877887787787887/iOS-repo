@@ -33,7 +33,7 @@ def checked(folder, required):
     return hashes
 
 
-def entries(raw, modes=None):
+def entries(raw, modes=None, offsets=None):
     pos = 0
     files = {}
     while True:
@@ -51,6 +51,8 @@ def entries(raw, modes=None):
             return files, pos
         if modes is not None:
             modes[name] = fields[1]
+        if offsets is not None:
+            offsets[name] = (pos, offset)
         files[name] = raw[offset:offset+size]
         pos = (offset + size + 3) & ~3
 
