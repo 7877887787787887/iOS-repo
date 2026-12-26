@@ -250,11 +250,41 @@ listed separately. For a comparison, save each output with a unique
 name and compare the missing lists. Keep raw indexes and reports local.
 
 The scanner checks symbolic references, including optional paths.
-It cannot establish runtime access, permission grants, reflection,
+The report also joins resolved declarations with the selected build's
+`api.csv`. It separates blocked entries, maximum target SDK restrictions
+and other non-SDK flags from references that could not be located.
+For inherited methods, the declaration and the caller's symbolic
+reference may have different owners. These flags describe the build.
+They cannot establish runtime access, permission grants, reflection,
 service availability or actual execution. Verify framework changes
 with a fresh guest boot. A memory snapshot retains the previous Zygote
 and loaded boot classes. Keep the recorded crash evidence and cache
 across boots and use them to group related fixes before a runtime test.
+
+For caller locations and permissions, run from the same AOSP root using
+the matching unmodified VM system image. These commands require the
+SDK dexdump binary, Android host aapt2 and debugfs. Use a private output
+directory with new filenames.
+
+```bash
+umask 077
+tools="$project/boot/home-compat"
+python3 -B "$tools/trace-references.py" "$apk" "$private_cache/scan.json" \
+    "$private_cache" --csv "$private_cache/callers.csv" > "$private_cache/sites.json"
+debugfs -R 'cat /system/framework/framework-res.apk' "$vm_system" \
+    > "$private_cache/framework-res.apk"
+python3 -B "$tools/scan-permissions.py" "$apk" "$private_cache/framework-res.apk" \
+    "$private_cache/permissions.csv"
+```
+
+The caller index stores the launcher hash, requested class owners,
+caller descriptors and instruction counts. It expands if a new scan
+includes other owners. A class entry includes instructions on its members,
+so adding class and member counts would double count. An empty row means
+the parser found no matching instruction. A type can occur only in a
+signature, annotation, superclass or data table. Reflection and native
+calls are outside this index. The permission comparison covers two
+manifests and does not query installed package grants.
 
 The additional static check looks for direct `sem*` methods and `SEM_*` or `sem*`
 fields on Android classes. Run the first two checks from the AOSP root

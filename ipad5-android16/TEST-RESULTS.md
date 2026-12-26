@@ -134,7 +134,7 @@ The 600-second run yielded 24 sampled launcher exception records from 21
 process IDs. One sequence had two versions. All pointed to the missing
 method. Each monitored Android service started once without an observed
 exit. The next build delegates five user ID calls to Android's existing
-UserHandle functions. It has not been booted.
+UserHandle functions. The subsequent VM trial is recorded below.
 
 #### Offline scan of the signed launcher
 
@@ -160,6 +160,33 @@ library in Home has 16 KiB load alignment. Its four required global
 symbol names were found in the guest's dependency libraries. These are
 static checks. They cannot verify runtime linking, permissions, service
 availability, optional code paths or a working Samsung home screen.
+
+#### UserHandle trial and platform access checks
+
+The four-core guest with the five aliases reached boot completion by
+192.4 seconds. Over 600 seconds the allocator, composer, SurfaceFlinger
+and Zygote each started once and had no observed exits. All 16 sampled
+launcher exceptions named the no-argument DeviceStateManager constructor.
+The guest runtime explicitly denied linking to that blocked platform
+constructor from the launcher's classes2.dex. The constructor exists.
+The previous UserHandle crash did not recur. No Samsung Home display
+was verified. Platform API restrictions and app signatures were unchanged.
+
+The [offline scan](boot/README.md#reuse-the-launcher-scan-between-builds)
+now joins each resolved reference to its declaring class and the build's
+API flags. It recognized 9,838 SDK references, 343 blocked references,
+69 with maximum target SDK flags and 125 other non-SDK references.
+Only the device-state denial above was confirmed as this startup failure.
+Of 1,350 missing or flagged symbols, the cached disassembly identified
+instructions for 1,314. The remaining 36 may include type-only references.
+The caller index locates instructions and cannot prove reachability.
+
+The manifest comparison counted 183 distinct permission requests.
+Android declared 81, including 57 with signature base protection, and
+Home declared nine. The other 93 were absent from these two manifests.
+Other packages may declare them. No permission grants were inferred.
+All 18 host checks passed, including inherited member flags, manifest
+classification, overloaded call sites and rejection of an unrelated APK.
 
 #### Physical boot readiness
 

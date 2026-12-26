@@ -126,12 +126,39 @@ def resolve(classes, owner, member):
     return None
 
 
-def scan(apk, libraries, cache):
+def policy_findings(api, resolved):
+    # Keep app references and declarations distinct for inherited members.
+    groups = {"blocked": [], "max_target": [], "other_non_sdk": []}
+    sdk_count = 0
+    with api.open(encoding="utf-8") as stream:
+        for row in stream:
+            declaration, _, labels = row.strip().partition(",")
+            if declaration not in resolved:
+                continue
+            labels = labels.split(",")
+            if "blocked" in labels:
+                group = "blocked"
+            elif any(tag.startswith("max-target-") for tag in labels):
+                group = "max_target"
+            elif "sdk" in labels or "public-api" in labels:
+                sdk_count += len(resolved[declaration])
+                continue
+            else:
+                group = "other_non_sdk"
+            for symbol in resolved[declaration]:
+                groups[group].append(dict(reference=symbol, declaration=declaration, flags=labels))
+    return dict(sha256=digest(api), sdk_references=sdk_count,
+                counts={k: len(v) for k, v in groups.items()}, findings=groups)
+
+
+def scan(apk, libraries, cache, api=None):
     cache.mkdir(mode=0o700, parents=True, exist_ok=True)
     inputs, classes, duplicates = [], {}, set()
     hits = 0
     for path in [*libraries, apk]:
         sha, (defs, refs, count), cached = load(path, cache, path == apk)
+        if path == apk:
+            library_classes = set(classes)
         hits += cached
         inputs.append(dict(name=path.name, sha256=sha, dex=count, classes=len(defs)))
         duplicates.update(classes.keys() & defs.keys())
@@ -140,6 +167,7 @@ def scan(apk, libraries, cache):
     missing = {k: [] for k in ("classes", "methods", "fields", "members_on_missing_classes")}
     totals = dict(classes=0, methods=0, fields=0)
     inherited = 0
+    resolved = {}
     for item in refs:
         owner, _, member = item.partition("->")
         kind = "classes" if not member else ("methods" if "(" in member else "fields")
@@ -150,11 +178,13 @@ def scan(apk, libraries, cache):
             declared = resolve(classes, owner, member)
             if not declared:
                 missing[kind].append(item)
-            elif declared != owner:
-                inherited += 1
+            else:
+                inherited += declared != owner
+                if api and declared in library_classes:
+                    resolved.setdefault(declared + "->" + member, []).append(item)
     return dict(inputs=inputs, cache_hits=hits, references=totals, inherited=inherited,
                 duplicate_classes=sorted(duplicates), counts={k: len(v) for k, v in missing.items()},
-                missing=missing)
+                missing=missing, platform_policy=policy_findings(api, resolved) if api else None)
 
 
 if __name__ == "__main__":
@@ -162,6 +192,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("apk", type=Path)
     parser.add_argument("--cache", required=True, type=Path)
+    parser.add_argument("--api", type=Path, help="Matching platform API flags CSV")
     parser.add_argument("libraries", type=Path, nargs="+")
     args = parser.parse_args()
-    print(json.dumps(scan(args.apk, args.libraries, args.cache), indent=2))
+    print(json.dumps(scan(args.apk, args.libraries, args.cache, args.api), indent=2))

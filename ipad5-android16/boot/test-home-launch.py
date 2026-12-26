@@ -20,6 +20,54 @@ CRASH = (f"103 123 AndroidRuntime 'FATAL EXCEPTION: main\\nProcess: {APP}, PID: 
 
 
 class HomeProbe(unittest.TestCase):
+    def test_policy_is_distinct_from_missing_members(self):
+        policy = runpy.run_path(str(ROOT / "home-compat/scan-launcher.py"))["policy_findings"]
+        with tempfile.TemporaryDirectory() as tmp:
+            api = Path(tmp) / "api.csv"
+            api.write_text("LA;-><init>()V,blocked,test-api\nLA;->f()Z,max-target-p\n"
+                           "LA;->x:I,sdk,public-api\nLA;->y:I,unsupported\nLA;->z:I,blocked\n")
+            found = policy(api, {"LA;-><init>()V": ["LA;-><init>()V"],
+                                 "LA;->f()Z": ["LB;->f()Z"], "LA;->x:I": ["LA;->x:I"],
+                                 "LA;->y:I": ["LA;->y:I"]})
+            self.assertEqual(found["counts"], {"blocked": 1, "max_target": 1, "other_non_sdk": 1})
+            self.assertEqual(found["sdk_references"], 1)
+            item = found["findings"]["max_target"][0]
+            self.assertEqual((item["reference"], item["declaration"]), ("LB;->f()Z", "LA;->f()Z"))
+
+    def test_permission_sources_are_not_grants(self):
+        perm = runpy.run_path(str(ROOT / "home-compat/scan-permissions.py"))
+        manifest = ('E: permission (line=2)\n  A: android:name(1)="a"\n'
+                    '  A: android:protectionLevel(2)=0x00000012\n'
+                    'E: permission (line=3)\n  A: android:name(1)="b"\n')
+        requested = "".join(f"uses-permission: name='{name}'\n" for name in "aabcd")
+        rows = list(perm["compare"](requested, perm["declared"](manifest), {"c": 2}))
+        self.assertEqual(len(rows), 4)
+        self.assertEqual(rows[0], ("a", "Android", "signature", "0x12", True))
+        self.assertEqual(rows[1][2], "normal")
+        self.assertEqual(rows[2][1], "Home")
+        self.assertEqual(rows[3][1], "other or absent")
+
+    def test_instruction_index(self):
+        read = runpy.run_path(str(ROOT / "home-compat/trace-references.py"))["instructions"]
+        lines = [b"|[000b] test.App.run:()V",
+                 b"|0000: invoke-static {v1}, Landroid/Test;.get:(I)Z // method@0001",
+                 b"|0001: invoke-static {v2}, Landroid/Test;.get:(I)Z // method@0001",
+                 b"|0002: sget-object v5, Landroid/Test;.state:Ljava/lang/String; // field@0001",
+                 b"|0003: new-instance v0, Lother/Type; // type@0001",
+                 b"|[00ab] test.App.run:(I)V",
+                 b"|0000: check-cast v1, Landroid/Test; // type@0001"]
+        found = read(lines, {"Landroid/Test;"})
+        self.assertEqual(found["Landroid/Test;->get(I)Z"], {"test.App.run:()V invoke-static": 2})
+        self.assertEqual(found["Landroid/Test;->state:Ljava/lang/String;"],
+                         {"test.App.run:()V sget-object": 1})
+        self.assertEqual(found["Landroid/Test;"]["test.App.run:(I)V check-cast"], 1)
+        self.assertNotIn("Lother/Type;", found)
+
+    def test_instruction_index_rejects_wrong_apk(self):
+        trace = runpy.run_path(str(ROOT / "home-compat/trace-references.py"))["trace"]
+        with self.assertRaisesRegex(ValueError, "different launcher"):
+            trace(Path(__file__), {"inputs": [{"sha256": "wrong"}]}, ROOT, "unused")
+
     def test_inherited_lookup_and_constructor_rules(self):
         scan = runpy.run_path(str(ROOT / "home-compat/scan-launcher.py"))
         resolve = scan["resolve"]

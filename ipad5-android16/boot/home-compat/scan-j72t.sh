@@ -34,4 +34,4 @@ with tempfile.TemporaryDirectory(dir=cache) as work:
     os.replace(tmp / "compat.jar", cache / "roles.jar")
 PY
 libs+=("$extensions/androidx.window.extensions.jar" "$extensions/androidx.window.sidecar.jar" "$cache/roles.jar")
-python3 -B "$src/scan-launcher.py" --cache "$cache/dex" "$apk" "${libs[@]}"
+python3 -B "$src/scan-launcher.py" --api "$2/api.csv" --cache "$cache/dex" "$apk" "${libs[@]}"
