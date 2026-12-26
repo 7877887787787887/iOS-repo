@@ -1,6 +1,6 @@
 """Offline tests for the J72t prerequisite checks. No host devices are opened."""
 import gzip
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 import hashlib
 import io
 from pathlib import Path
@@ -8,6 +8,7 @@ import runpy
 import struct
 import tempfile
 import unittest
+import zipfile
 from unittest.mock import Mock, patch
 
 check = runpy.run_path(str(Path(__file__).with_name("check-ram-boot.py")))
@@ -23,6 +24,36 @@ def ext4():
 
 
 class TrialChecks(unittest.TestCase):
+    def test_capture_rechecks_live_state_before_emitting_any_bytes(self):
+        tool = runpy.run_path(str(Path(__file__).with_name("prepare-return.py")))
+        capture = tool["capture"]
+        files = {name: name.encode() for name in tool["FILES"]}
+        boot = Mock(return_value={"compatible": b"test"})
+        banks = Mock(return_value=[(0, 64 * MIB)])
+        handoff = Mock()
+        checks = dict(boot_properties=boot, memory_banks=banks, check_handoff=handoff)
+        with patch.dict(capture.__globals__, read_installation=lambda: files, checks=checks):
+            with redirect_stdout(io.StringIO()):
+                tool["inspect_orchard"]()
+            for operation in (boot, banks, handoff):
+                operation.side_effect = ValueError("live check failed")
+                with self.subTest(operation=operation), redirect_stdout(io.TextIOWrapper(io.BytesIO())) as out, \
+                        redirect_stderr(io.StringIO()) as err:
+                    with self.assertRaisesRegex(ValueError, "live check failed"):
+                        capture()
+                    out.flush()
+                    self.assertEqual(out.buffer.getvalue(), b"")
+                    self.assertEqual(err.getvalue(), "")
+                operation.side_effect = None
+            with redirect_stdout(io.TextIOWrapper(io.BytesIO())) as out, redirect_stderr(io.StringIO()) as err:
+                capture()
+                out.flush()
+                data = out.buffer.getvalue()
+                self.assertTrue(data.startswith(b"PK"))
+                self.assertEqual(err.getvalue().splitlines(), ["Private capture SHA-256 " + tool["sha"](data)])
+                with zipfile.ZipFile(io.BytesIO(data)) as archive:
+                    self.assertEqual({name: archive.read(name) for name in archive.namelist()}, files)
+
     def test_inspection_does_not_emit_capture(self):
         inspect = runpy.run_path(str(Path(__file__).with_name("prepare-return.py")))["inspect_orchard"]
         installed = Mock(return_value={"binding": b"private-partition-data"})

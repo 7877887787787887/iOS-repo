@@ -186,14 +186,20 @@ def read_installation():
     return original
 
 
-def inspect_orchard():
-    # No Android files are required on the tablet for this first check.
-    read_installation()
-    print("PASS installed Orchard entry, kernel, initrd, board tree and Omarchy root")
+def checked_installation():
+    # Never rely on a prior inspect invocation. A different kernel may now
+    # be staged, or Orchard may have restarted with a different memory map.
+    installed = read_installation()
     original = checks["boot_properties"]("/sys/firmware/fdt")
     banks = checks["memory_banks"](Path("/proc/device-tree"), original)
-    print(f"PASS boot and running memory maps agree, {len(banks)} RAM banks and separate 18 MiB NVMe reservation")
     checks["check_handoff"]()
+    return installed, len(banks)
+
+
+def inspect_orchard():
+    _, count = checked_installation()
+    print("PASS installed Orchard entry, kernel, initrd, board tree and Omarchy root")
+    print(f"PASS boot and running memory maps agree, {count} RAM banks and separate 18 MiB NVMe reservation")
     print("PASS kernel file loading configured, no other kernel staged, utility found")
     print("Read-only inspection only. Android files, placement, write protection and actual return remain unverified.")
 
@@ -201,7 +207,7 @@ def inspect_orchard():
 def capture():
     # Only read the installed Linux system. The private archive goes to the SSH caller.
     require(not sys.stdout.isatty(), "Redirect the private archive to a new local file")
-    original = read_installation()
+    original, _ = checked_installation()
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_STORED) as archive:
         for name in FILES:

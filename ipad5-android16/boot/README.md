@@ -629,6 +629,9 @@ The capture retains the entry and board tree for host checks only.
 Older four-file captures cannot establish the entry match and are rejected.
 These checks cannot prove which bytes were loaded on a previous boot.
 
+Capture repeats the live memory, NVMe controller and kernel handoff checks
+even if inspection previously passed. A failed check produces no ZIP or
+digest. Discard any empty file created by shell redirection on failure.
 The capture emits a private ZIP on binary stdout and a digest on stderr.
 Keep these streams separate and use a fresh private destination on the
 host. A missing file or mismatch requires investigation. Do not substitute
