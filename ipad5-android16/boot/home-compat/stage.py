@@ -14,13 +14,14 @@ CONFIG = "/system/system_ext/etc/permissions/androidx.window.extensions.xml"
 JAR = "/system/system_ext/framework/" + LIB + ".jar"
 LABEL = b"u:object_r:system_file:s0\0"
 FRAMEWORK_SET = "13bb7476d85102b44399cfe4490785cd58ba9fc9045bc6cbf3e46e44f7e63db2"
+DISPLAY_SET = "0a5a257b04423c73f30bdea241e9b70075a26a926ec9e199768322eb9cc69036"
 
 
 def read(image, cmd):
     return subprocess.check_output(["debugfs", "-R", cmd, image], stderr=subprocess.DEVNULL)
 
 
-def compile_library(root, tmp, performance=False):
+def compile_library(root, tmp, performance=False, edge=False):
     java = root / "prebuilts/jdk/jdk21/linux-x86/bin"
     sdk = root / "prebuilts/sdk/36/public/android.jar"
     classes = tmp / "classes"
@@ -28,6 +29,8 @@ def compile_library(root, tmp, performance=False):
     sources = sorted(SOURCE.rglob("*.java"))
     if performance:
         sources.extend(sorted(SOURCE.with_name("performance").rglob("*.java")))
+    if edge:
+        sources.extend(sorted(SOURCE.with_name("edge").rglob("*.java")))
     subprocess.run([java / "javac", "--release", "17", "-proc:none", "-cp", sdk,
                     "-d", classes, *sources], check=True)
     subprocess.run([java / "java", "-Xmx512m", "-cp", root / "out-j72t/host/linux-x86/framework/d8.jar",
@@ -37,7 +40,7 @@ def compile_library(root, tmp, performance=False):
                     tmp / "raw.jar", tmp / "compat.jar"], check=True)
 
 
-def framework_changes(bundle, tmp, image):
+def framework_changes(bundle, tmp, image, display=False):
     files = [Path("framework.jar")]
     files += [path.relative_to(bundle) for path in bundle.glob("dex_*jars/android/system/framework/arm64/boot*")
               if path.suffix in (".vdex", ".oat", ".art")]
@@ -55,7 +58,7 @@ def framework_changes(bundle, tmp, image):
         if entry.suffix in (".art", ".oat"):
             directory += "arm64/"
         replacements.append((directory + entry.name, local))
-    if len(files) != 46 or manifest.hexdigest() != FRAMEWORK_SET:
+    if len(files) != 46 or manifest.hexdigest() != (DISPLAY_SET if display else FRAMEWORK_SET):
         raise ValueError("Expected the complete J72t ARM64 framework and boot image set")
     for name, _ in replacements:
         meta = read(image, "stat " + name)
@@ -65,7 +68,7 @@ def framework_changes(bundle, tmp, image):
     return replacements
 
 
-def stage(root, image, bundle=None, performance=False):
+def stage(root, image, bundle=None, performance=False, edge=False, display=False):
     if (not image.is_file() or image.is_symlink() or image.stat().st_nlink != 1
             or image.resolve().parent != Path.cwd() / "fs/j72t-android"
             or Path.cwd().parent != Path("/dev/shm") or not Path.cwd().name.startswith("nvme-vm-")):
@@ -84,13 +87,13 @@ def stage(root, image, bundle=None, performance=False):
     ET.SubElement(config, "library", name=LIB, file=JAR.removeprefix("/system"))
     with tempfile.TemporaryDirectory(dir=Path.cwd()) as scratch:
         tmp = Path(scratch)
-        compile_library(root, tmp, performance)
+        compile_library(root, tmp, performance, edge)
         (tmp / "label").write_bytes(LABEL)
         (tmp / "config.xml").write_bytes(ET.tostring(config))
         changes = [(JAR, "compat.jar"), (CONFIG, "config.xml")]
         commands = [f"rm {CONFIG}"]
         if bundle:
-            platform = framework_changes(bundle, tmp, image)
+            platform = framework_changes(bundle, tmp, image, display)
             commands.extend(f"rm {target}" for target, _ in platform)
             changes.extend(platform)
         for target, local in changes:
@@ -110,6 +113,9 @@ def stage(root, image, bundle=None, performance=False):
 
 if __name__ == "__main__":
     os.umask(0o077)
+    if sys.argv[4:] not in ([], ["--performance"], ["--performance", "--edge"],
+                           ["--performance", "--edge", "--display"]):
+        raise SystemExit("Unexpected probe options")
     stage(Path(sys.argv[1]).resolve(), Path(sys.argv[2]).absolute(),
           Path(sys.argv[3]).resolve() if len(sys.argv) >= 4 else None,
-          sys.argv[4:] == ["--performance"])
+          "--performance" in sys.argv[4:], "--edge" in sys.argv[4:], "--display" in sys.argv[4:])

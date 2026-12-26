@@ -22,6 +22,8 @@ METHOD = b"""    public static boolean semIsProductDev() {
 """
 ADDITION = b"Landroid/os/Debug;->semIsProductDev()Z,public-api,sdk,system-api,test-api\n"
 ART = OUT / "soong/dexpreopt_arm64"
+CONFIG = SOURCE.parent.parent / "content/res/Configuration.java"
+DISPLAY_API = b"Landroid/content/res/Configuration;->semDisplayDeviceType:I,public-api,sdk,system-api,test-api\n"
 INVOCATIONS = {
     "dex_bootjars": "c3f3cf248bbd8c368fbb66cd2cf26e6b9a6d533379dfdd2b1081c9e5fa81c49b",
     "dex_mainlinejars": "7551b05ca320a01f6a07dd4cf337566ba261986d23989986ffe2f5e7bf75129c",
@@ -38,7 +40,7 @@ def check(path, expected):
             raise ValueError(f"Unexpected source revision for {path}")
 
 
-def rebuild_debug(dest):
+def rebuild_debug(dest, display=False):
     check(SOURCE, "1e73fe5954f1d72bf59b5996d3ab926625eba967a2eef9f60e473a9299b41093")
     check(BASE, "44fb50b311a23e1d519cf429868950b39807654ea942d609185c72bf7e22a2ad")
     # Use the actual Android build flag. Leave the guest identity unchanged.
@@ -48,12 +50,23 @@ def rebuild_debug(dest):
         raise ValueError("Missing Debug class insertion point")
     source = dest / "Debug.java"
     source.write_bytes(original.replace(marker, METHOD + marker))
+    sources = [source]
+    config_class = "android/content/res/Configuration.class"
+    if display:
+        check(CONFIG, "75bfabc9cba9b2f18404fddf03dbc0a7375e23594a17deec90a548925fe00401")
+        marker = b"    public int orientation;"
+        config = CONFIG.read_bytes()
+        if config.count(marker) != 1:
+            raise ValueError("Unexpected Configuration fields")
+        # Unknown OEM display type on AOSP. Do not alter the parcel format.
+        sources.append(dest / CONFIG.name)
+        sources[-1].write_bytes(config.replace(marker, marker + b"\n    public final int semDisplayDeviceType = -1;"))
     core = INTER / "libcore/core-all/android_common/withres/core-all.jar"
     cp = ":".join(map(str, [FW / "combined/framework.jar", FW / "turbine-combined/framework.jar", core]))
     classes = dest / "classes"
     run(JDK / "javac", "-J-Xmx384m", "-proc:none", "-XDstringConcat=inline", "-source", "17", "-target", "17",
         "--system", INTER / "libcore/core-all-system-modules/android_common/system",
-        "-classpath", cp, "-d", classes, source)
+        "-classpath", cp, "-d", classes, *sources)
     target = "android/os/Debug.class"
     new = (classes / target).read_bytes()
     if b"semIsProductDev" not in new or b"IS_DEBUGGABLE" not in new:
@@ -62,10 +75,13 @@ def rebuild_debug(dest):
         if src.namelist().count(target) != 1:
             raise ValueError("Missing or duplicate Debug class")
         for entry in src.infolist():
-            result.writestr(entry, new if entry.filename == target else src.read(entry))
-    def members(path):
+            if display and entry.filename == config_class:
+                result.writestr(entry, (classes / config_class).read_bytes())
+            else:
+                result.writestr(entry, new if entry.filename == target else src.read(entry))
+    def members(path, name="android.os.Debug"):
         listing = subprocess.check_output(
-            [JDK / "javap", "-private", "-classpath", path, "android.os.Debug"], text=True)
+            [JDK / "javap", "-private", "-classpath", path, name], text=True)
         return set(listing.splitlines())
 
     original_members = members(BASE)
@@ -73,6 +89,10 @@ def rebuild_debug(dest):
     if (probe_members - original_members != {"  public static boolean semIsProductDev();"}
             or original_members - probe_members):
         raise ValueError("Unexpected change to Debug members")
+    if display:
+        name = "android.content.res.Configuration"
+        if members(dest / "classes.jar", name) != members(BASE, name) | {"  public final int semDisplayDeviceType;"}:
+            raise ValueError("Unexpected change to Configuration members")
 
 
 def d8_flags():
@@ -109,13 +129,15 @@ def compile_dex(dest):
         "--output", raw, "--no-dex-input-jar", dest / "classes.jar")
 
 
-def encode(dest):
+def encode(dest, display=False):
     # Use the platform policy intact. The single new SDK method is project-owned.
     existing = (OUT / "soong/hiddenapi/hiddenapi-flags.csv").read_bytes()
     if not existing.endswith(b"\n") or ADDITION.split(b",")[0] in existing:
         raise ValueError("Unexpected Android API list")
     policy = dest / "api.csv"
-    policy.write_bytes(existing + ADDITION)
+    if display and DISPLAY_API.split(b",")[0] in existing:
+        raise ValueError("Unexpected display field in baseline")
+    policy.write_bytes(existing + ADDITION + (DISPLAY_API if display else b""))
     encoded = dest / "encoded"
     encoded.mkdir()
     args = []
@@ -148,7 +170,7 @@ def verify_classes(dest):
     print(f"Verified all {len(original)} framework classes", flush=True)
 
 
-def compile_boot_images(dest):
+def compile_boot_images(dest, display=False):
     # Reuse only the original J72t ARM64 build recipes. Route every output
     # to a new private directory, leaving the build tree intact.
     check(ART / "dex_bootjars_input/framework.jar",
@@ -169,6 +191,22 @@ def compile_boot_images(dest):
                     raise ValueError("Unexpected ART path")
             item = item.replace(str(ART / "dex_bootjars_input/framework.jar"), str(dest / "framework.jar"))
             args.append(item)
+        if display and group == "dex_bootjars":
+            # Recreate the Soong system profile using this exact DEX set.
+            # The separate mainline ART profile is unchanged.
+            boot = INTER / "build/soong/dex_bootjars/android_common/boot"
+            index = args.index(f"--profile-file={boot}/boot.prof")
+            files = [a.replace("--dex-file=", "--apk=", 1) for a in args if a.startswith("--dex-file=")]
+            locations = [a for a in args if a.startswith("--dex-location=")]
+            if len(files) != len(locations) or f"--apk={dest}/framework.jar" not in files:
+                raise ValueError("Unexpected boot profile inputs")
+            profile = dest / "boot.prof"
+            run(HOST / "bin/profman", "--output-profile-type=boot",
+                f"--create-profile-from={boot}/boot-image-profile.txt", *files, *locations,
+                f"--reference-profile-file={profile}")
+            if not profile.stat().st_size:
+                raise ValueError("Empty boot profile")
+            args[index] = f"--profile-file={profile}"
         run(*args, "-j4")
         required = {p.name for p in saved.parent.glob("boot*") if p.suffix in (".art", ".oat", ".vdex")}
         actual = {p.name for p in target.glob("boot*") if p.suffix in (".art", ".oat", ".vdex")}
@@ -180,9 +218,11 @@ def compile_boot_images(dest):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
-    dest = parser.parse_args().output.absolute()
+    parser.add_argument("--display", action="store_true")
+    args = parser.parse_args()
+    dest = args.output.absolute()
     dest.mkdir(mode=0o700)
-    rebuild_debug(dest)
+    rebuild_debug(dest, args.display)
     compile_dex(dest)
-    encode(dest)
-    compile_boot_images(dest)
+    encode(dest, args.display)
+    compile_boot_images(dest, args.display)

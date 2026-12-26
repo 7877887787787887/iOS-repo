@@ -88,6 +88,30 @@ list contained none of those signatures. The test framework listed
 investigation, not a count of required fixes. This comparison excludes
 the separate Samsung classes and calls made through reflection.
 
+#### Edge panel lookup and display configuration
+
+The next 600-second VM trial provided an empty catalog for the absent
+Samsung Edge service. Android reached boot completion by 197.4 seconds.
+Each of the four monitored services started once without an observed exit.
+The automatic chooser detected the Samsung row but did not verify the
+final button state. Guest keyboard input continued during the trial.
+The process log independently confirms Samsung startup. PID 2263
+queried the Edge catalog and then failed in the display wrapper.
+All 11 sampled fatal exceptions named the missing integer field
+`android.content.res.Configuration.semDisplayDeviceType`. No working
+Edge panel or Samsung Home screen was observed.
+
+The earlier inventory omitted lowercase field names. Including them
+found 117 methods and nine fields. The Edge guest's platform API list
+matched one of these 126 signatures. A separate display experiment now
+matches two. The field uses −1 as a project-defined unknown value.
+The build verified 35,727 classes. Rebuilding the stale optimization
+profile with the revised framework removed a DEX checksum error.
+The compiler still reported 53 field lookup warnings. The new set of
+46 files passed the host profile and target metadata checks and was
+rejected under the earlier profile as expected. The display experiment
+has not been booted.
+
 #### Physical boot readiness
 
 The Pi read DFU descriptors matching J72tAP and S8003. The detector

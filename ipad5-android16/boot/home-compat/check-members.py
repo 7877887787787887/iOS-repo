@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check direct sem* method and SEM_* field references on Android classes.
+"""Check direct sem* methods and sem* or SEM_* fields on Android classes.
 
 Read-only inventory. This covers the platform API list, not extension jars,
 reflection, method dispatch, permissions or code path reachability.
@@ -46,7 +46,7 @@ def references(data):
             args = "".join(types[t] for t in struct.unpack_from(f"<{count}H", data, pos + 4))
         yield f"{types[owner]}->{strings[name]}({args}){types[ret]}"
     for owner, field_type, name in table(80, "HHI"):
-        if types[owner].startswith("Landroid/") and strings[name].startswith("SEM_"):
+        if types[owner].startswith("Landroid/") and strings[name].startswith(("SEM_", "sem")):
             yield f"{types[owner]}->{strings[name]}:{types[field_type]}"
 
 

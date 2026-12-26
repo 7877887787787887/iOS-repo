@@ -20,12 +20,19 @@ CRASH = (f"103 123 AndroidRuntime 'FATAL EXCEPTION: main\\nProcess: {APP}, PID: 
 
 
 class HomeProbe(unittest.TestCase):
+    def test_selection_rejects_unrecognized_display(self):
+        action = runpy.run_path(str(ROOT / "select-home-once.py"))["action"]
+        with self.assertRaisesRegex(ValueError, "RGB size"):
+            action(bytes(512 * 384 * 3))
+        self.assertIsNone(action(bytes(1024 * 768 * 3)))
+        self.assertIsNone(action(b"\xff" * (1024 * 768 * 3)))
+
     def test_member_signatures(self):
         # Minimal DEX tables for two methods with the same name and one field.
         data = bytearray(112)
         data[:8] = b"dex\n039\0"
         string_ids = []
-        for item in (b"Landroid/test/A;", b"Z", b"I", b"semTest", b"SEM_TEST", b"other"):
+        for item in (b"Landroid/test/A;", b"Z", b"I", b"semTest", b"SEM_TEST", b"other", b"semDisplayDeviceType"):
             string_ids.append((len(data),))
             data.extend(bytes([len(item)]) + item + b"\0")
 
@@ -39,7 +46,7 @@ class HomeProbe(unittest.TestCase):
         param = len(data)
         data.extend(struct.pack("<IH", 1, 2))
         table(72, "III", [(1, 1, 0), (1, 1, param)])
-        table(80, "HHI", [(0, 2, 4)])
+        table(80, "HHI", [(0, 2, 4), (0, 2, 6)])
         table(88, "HHI", [(0, 0, 3), (0, 1, 3), (0, 1, 5)])
         with tempfile.TemporaryDirectory() as directory:
             apk = Path(directory) / "test.apk"
@@ -50,9 +57,11 @@ class HomeProbe(unittest.TestCase):
             api.write_text("Landroid/test/A;->semTest(I)Z,public-api\n")
             found = inventory(apk, api)
             self.assertEqual(found["method_refs"], 2)
-            self.assertEqual(found["field_refs"], 1)
+            self.assertEqual(found["field_refs"], 2)
             self.assertEqual(found["listed"], ["Landroid/test/A;->semTest(I)Z"])
-            self.assertEqual(found["unlisted"], ["Landroid/test/A;->SEM_TEST:I", "Landroid/test/A;->semTest()Z"])
+            self.assertEqual(found["unlisted"], ["Landroid/test/A;->SEM_TEST:I",
+                                                "Landroid/test/A;->semDisplayDeviceType:I",
+                                                "Landroid/test/A;->semTest()Z"])
             struct.pack_into("<I", data, param, 0xffffffff)
             with zipfile.ZipFile(apk, "w") as archive:
                 archive.writestr("classes.dex", data)
@@ -77,6 +86,15 @@ class HomeProbe(unittest.TestCase):
         self.assertEqual(result(trial + [ready.replace("123", "231")], performance=True)[0], 2)
         self.assertEqual(result(trial + [ready], performance=True)[0], 0)
         self.assertEqual(result(trial + [ready, CRASH], performance=True)[0], 1)
+
+    def test_edge_lookup_requires_matching_process_and_display(self):
+        trial = [START, LOADED, "102 123 J72tHome 'Performance manager initialized, service present=true'"]
+        lookup = "103 123 J72tHome 'Edge panel lookup, no provider service'"
+        self.assertEqual(result(trial + [SHOWN], edge=True)[0], 2)
+        self.assertEqual(result(trial + [lookup], edge=True)[0], 2)
+        self.assertEqual(result(trial + [SHOWN, lookup.replace("123", "321")], edge=True)[0], 2)
+        self.assertEqual(result(trial + [SHOWN, lookup], edge=True)[0], 0)
+        self.assertEqual(result(trial + [SHOWN, lookup, CRASH], edge=True)[0], 1)
 
     def test_crash_overrides_display_and_duplicate_samples(self):
         status, message = result([START, LOADED, SHOWN, CRASH, CRASH], True)

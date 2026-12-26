@@ -5,7 +5,8 @@ import re
 import sys
 
 
-def result(records, compat=False, performance=False):
+def result(records, compat=False, performance=False, edge=False):
+    performance = performance or edge
     package = "com.sec.android.app.launcher"
     records = set(records)
     crashes = sorted({line for line in records if " AndroidRuntime " in line
@@ -29,6 +30,11 @@ def result(records, compat=False, performance=False):
                      if (match := re.search(r"^\d+ (\d+) J72tHome 'Performance manager initialized,", line))}
             if not (started & loaded & ready):
                 return 2, "INCONCLUSIVE Missing performance manager evidence from the same launcher process."
+            if edge:
+                queried = {match[1] for line in records
+                           if (match := re.search(r"^\d+ (\d+) J72tHome 'Edge panel lookup,", line))}
+                if not (started & loaded & ready & queried):
+                    return 2, "INCONCLUSIVE Missing Edge lookup from the same launcher process."
     if any(f"ActivityTaskManager 'Displayed {package}/" in line for line in records):
         return 0, "Android logged a One UI Home display event. Check the frame and interaction separately."
     return 2, "INCONCLUSIVE No One UI Home display event in the partial log."
@@ -36,6 +42,6 @@ def result(records, compat=False, performance=False):
 
 if __name__ == "__main__":
     code, report = result(Path(sys.argv[1]).read_text().splitlines(), "--compat" in sys.argv[2:],
-                          "--performance" in sys.argv[2:])
+                          "--performance" in sys.argv[2:], "--edge" in sys.argv[2:])
     print(report)
     sys.exit(code)

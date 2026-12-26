@@ -11,10 +11,13 @@ tablet=0
 home_apk=
 compat=0
 framework_args=()
-if [[ ${1:-} == --probe-home-framework || ${1:-} == --probe-home-performance ]]; then
+if [[ ${1:-} == --probe-home-framework || ${1:-} == --probe-home-performance ||
+      ${1:-} == --probe-home-edge || ${1:-} == --probe-home-display ]]; then
     [[ $# == 7 ]] || { echo "Usage: $1 BUILD_DIR APK WORK TIMER VM_SYSTEM VM_VENDOR" >&2; exit 2; }
     framework_args=("$(realpath "$2")")
-    if [[ $1 == --probe-home-performance ]]; then framework_args+=(--performance); fi
+    if [[ $1 != --probe-home-framework ]]; then framework_args+=(--performance); fi
+    if [[ $1 == --probe-home-edge || $1 == --probe-home-display ]]; then framework_args+=(--edge); fi
+    if [[ $1 == --probe-home-display ]]; then framework_args+=(--display); fi
     shift 2
     set -- --probe-home-compat "$@"
 fi
@@ -336,5 +339,6 @@ if [[ -n $home_apk ]]; then
     check_args=()
     if [[ $compat == 1 ]]; then check_args+=(--compat); fi
     if [[ ${framework_args[1]:-} == --performance ]]; then check_args+=(--performance); fi
+    if [[ ${framework_args[2]:-} == --edge ]]; then check_args+=(--edge); fi
     python3 "$b/check-home-launch.py" observed-logd.txt "${check_args[@]}"
 fi

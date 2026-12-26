@@ -178,7 +178,38 @@ The library reports vendor hints as unsupported and leaves clock control
 to Android. An initialization message establishes only that the launcher
 created the adapter. It says nothing about speed or hint acceptance.
 
-The additional static check looks for direct `sem*` methods and `SEM_*`
+Use `--probe-home-edge` with the same arguments for a guest without
+Samsung's Edge panel service. It also includes the performance adapter.
+The Edge library returns an empty catalog and declines requests to
+update a panel. It cannot display Samsung panels. The Home log check
+requires the Edge lookup, performance initialization and feature reads
+from one launcher process, plus a display event and no recorded crash.
+
+When the guest shows the Home chooser, the optional command below runs
+from its private `/dev/shm/nvme-vm-*` directory. It checks the QEMU
+socket and the saved signer report. It compares two successive RGB
+frames with the known English 1024 × 768 chooser before each keypress.
+Only a highlighted One UI Home row with focus on **Just once** permits
+confirmation. A different layout or theme can give an inconclusive
+result. Inspect the saved frame and actual launch logs afterward.
+
+```bash
+python3 -B "$project/boot/select-home-once.py"
+python3 -B "$project/boot/check-home-launch.py" observed-logd.txt --edge
+```
+
+The optional display experiment uses the same arguments with a separate
+framework bundle. Build that bundle in a new directory with
+`build-framework.py --display "$display_output"`, then select
+`--probe-home-display` and use that directory as the first argument.
+It adds a read-only `Configuration.semDisplayDeviceType` field with a
+project-defined unknown value of −1. This value is an experiment. The
+guest cannot detect Samsung display roles. The build regenerates the
+system boot profile with the new framework DEX. The original profile and
+the display profile have distinct file set checksums. No physical trial
+uses either library.
+
+The additional static check looks for direct `sem*` methods and `SEM_*` or `sem*`
 fields on Android classes. Run the first two checks from the AOSP root
 and the last in the private guest output directory.
 
