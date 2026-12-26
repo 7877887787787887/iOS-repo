@@ -236,6 +236,16 @@ display experiment and five UserHandle aliases. For the separate VM test,
 use `--probe-home-users` with this build directory and the same four
 guest inputs and signed APK as the role trial.
 
+Append `--window` to the scanner command below to compile the optional
+J72t window adapter. The corresponding isolated VM option is
+`--probe-home-window`. It includes the UserHandle trial changes.
+The adapter tracks the default display density through public Android
+resources. This tablet has no hinge, so it reports unfolded and emits no
+posture changes. Key interception and screenshots remain unsupported.
+The adapter does not change the separate DeviceStateManager restriction.
+Run `bash "$project/boot/home-compat/test-window.sh"` from the AOSP root
+for the host test using simulated Android resources.
+
 ```bash
 mkdir -p "$private_cache"
 bash "$project/boot/home-compat/scan-j72t.sh" "$apk" "$framework_output" \

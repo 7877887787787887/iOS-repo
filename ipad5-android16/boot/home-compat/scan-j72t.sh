@@ -2,7 +2,11 @@
 # Run from the J72t AOSP root. Never start a guest or alter a source image.
 set -euo pipefail
 umask 077
-[[ $# == 3 ]] || { echo "Usage: $0 SIGNED_HOME_APK FRAMEWORK_OUTPUT PRIVATE_CACHE" >&2; exit 2; }
+[[ $# == 3 || ( $# == 4 && $4 == --window ) ]] || {
+    echo "Usage: $0 SIGNED_HOME_APK FRAMEWORK_OUTPUT PRIVATE_CACHE [--window]" >&2; exit 2;
+}
+adapter=roles
+if [[ ${4:-} == --window ]]; then adapter=window; fi
 src=$(dirname "$(realpath "$0")")
 apk=$(realpath "$1")
 framework=$(realpath "$2")/framework.jar
@@ -24,14 +28,15 @@ done
 [[ ${#libs[@]} == 45 ]] || { echo 'Unexpected boot class path' >&2; exit 1; }
 # Build from the current sources. The DEX cache uses file content, so edits
 # automatically invalidate only the changed input.
-python3 -B - "$src/stage.py" "$cache" <<'PY'
+python3 -B - "$src/stage.py" "$cache" "$adapter" <<'PY'
 import os, runpy, sys, tempfile
 from pathlib import Path
 cache = Path(sys.argv[2])
 with tempfile.TemporaryDirectory(dir=cache) as work:
     tmp = Path(work)
-    runpy.run_path(sys.argv[1])["compile_library"](Path.cwd(), tmp, True, True, True)
-    os.replace(tmp / "compat.jar", cache / "roles.jar")
+    runpy.run_path(sys.argv[1])["compile_library"](Path.cwd(), tmp, True, True, True,
+                                                  window=sys.argv[3] == "window")
+    os.replace(tmp / "compat.jar", cache / (sys.argv[3] + ".jar"))
 PY
-libs+=("$extensions/androidx.window.extensions.jar" "$extensions/androidx.window.sidecar.jar" "$cache/roles.jar")
+libs+=("$extensions/androidx.window.extensions.jar" "$extensions/androidx.window.sidecar.jar" "$cache/$adapter.jar")
 python3 -B "$src/scan-launcher.py" --api "$2/api.csv" --cache "$cache/dex" "$apk" "${libs[@]}"

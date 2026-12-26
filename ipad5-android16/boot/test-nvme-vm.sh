@@ -12,7 +12,8 @@ home_apk=
 compat=0
 framework_args=()
 if [[ ${1:-} == --probe-home-framework || ${1:-} == --probe-home-performance ||
-      ${1:-} == --probe-home-edge || ${1:-} == --probe-home-display || ${1:-} == --probe-home-roles || ${1:-} == --probe-home-users ]]; then
+      ${1:-} == --probe-home-edge || ${1:-} == --probe-home-display || ${1:-} == --probe-home-roles ||
+      ${1:-} == --probe-home-users || ${1:-} == --probe-home-window ]]; then
     [[ $# == 7 ]] || { echo "Usage: $1 BUILD_DIR APK WORK TIMER VM_SYSTEM VM_VENDOR" >&2; exit 2; }
     framework_args=("$(realpath "$2")")
     case $1 in
@@ -21,6 +22,7 @@ if [[ ${1:-} == --probe-home-framework || ${1:-} == --probe-home-performance ||
         --probe-home-display) framework_args+=(--performance --edge --display) ;;
         --probe-home-roles) framework_args+=(--performance --edge --display --roles) ;;
         --probe-home-users) framework_args+=(--performance --edge --display --roles --users) ;;
+        --probe-home-window) framework_args+=(--performance --edge --display --roles --users --window) ;;
     esac
     shift 2
     set -- --probe-home-compat "$@"
