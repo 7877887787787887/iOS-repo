@@ -76,6 +76,56 @@ synthetic 18 MiB reservation just beyond guest RAM and checks that the
 guest runs for at least the partition wait interval. Elapsed host time
 alone cannot verify successful NVMe module loading.
 
+### Tablet startup and third-party Home testing
+
+Keep the two outputs separate. The unpaired J72t profile uses the native
+display stack and the development credentials described above. The VM uses
+a different pair of images, a virtual display and disposable data.
+
+From the AOSP root, set `project` to the absolute path of the
+`ipad5-android16` directory and run the following for the unpaired profile.
+The validation directory is the base port's `validation` folder with its
+sibling `scripts` directory. Use the kernel folder containing `Image.gz`,
+the validated first-stage binary and the separately built second-stage
+binary. The destination must be new.
+
+```bash
+python3 -B "$project/build-tools/build-tablet-startup.py" \
+    "$host_tablet" "$second_stage" "$first_stage" "$kernel" "$validation" "$destination"
+bash "$project/boot/build-trial.sh" --tablet-host \
+    "$ram_inputs" "$destination/trial" "$destination"
+```
+
+The packager works on copies. It adds the namespace fix, random source
+and Gatekeeper service label. It applies a patch to a temporary copy of
+the base validator. Only the J72t vendor `/etc/fstab.j72t` matching the
+pinned four-loop ramdisk file is accepted there. The generic validator
+and physical loader are unchanged. Keep `HOST-ONLY.txt` and `INCOMPLETE`.
+
+To check a previously obtained tablet application, compare the DEX class
+references with the two `/system/framework/framework.jar` files. The jar
+files must contain their DEX entries.
+
+```bash
+python3 -B "$project/build-tools/check-tablet-framework.py" \
+    "$apk" "$donor_jar" "$j72t_jar"
+```
+
+For the separate, disconnected launcher experiment, use the original
+four-core VirtIO tablet system and VM-only vendor. The probe takes one
+specific signed APK. It checks the file and signer before adding a copy to
+the ordinary app directory on a private RAM-backed clone. It does not
+replace SystemUI, the framework or Launcher3. A successful VM boot alone
+cannot confirm that the requested Home activity ran. Inspect the actual
+launcher selection, log records and captured frames.
+
+```bash
+bash "$project/boot/test-nvme-vm.sh" --probe-home \
+    "$apk" "$workspace" "$timer" "$vm_system" "$vm_vendor"
+```
+
+### Desktop NVMe startup test
+
 For a desktop NVMe startup test run
 `bash test-nvme-vm.sh WORKSPACE TIMER.gz`. WORKSPACE contains candidate/src,
 candidate/build, export/{system,vendor}.img and ramdisk-v4/initrd. Its

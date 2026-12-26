@@ -2,6 +2,52 @@
 
 ## Native Android startup on emulated NVMe
 
+### Samsung One UI Home, 26 December
+
+**The signed Samsung launcher crashed twice in the offline VM.** The
+J72t project still runs Android 16 AOSP. There is no verified Samsung
+system for this iPad. No change was made to the iPad, the installed
+Omarchy boot path or either original VM image.
+
+The [community Galaxy Tab S9 image](https://github.com/Nekover2/OneUI8-Tablet-GSI)
+reported SM-X710, Android 16 and One UI 8.0. The compressed file matched
+the published SHA-256. Its Home, desktop launcher and Settings APKs
+passed Android's signature verifier. Its SystemUI APK failed the v3
+integrity check. The image's init, app_process64, libandroid_runtime.so
+and libandroid_servers.so had 4 KiB LOAD alignment. The J72t kernel uses
+16 KiB pages. The donor OS was never booted or flashed.
+
+Only the signed Home APK (17.0.11.95) was added to a temporary copy of
+the four-core VirtIO tablet guest. The test rejected a different APK from
+the same signer. The DEX comparison found 1,157 external class references
+in the donor framework. Of these, 74 were absent from the J72t framework
+jar. Comparing the donor with itself found zero missing classes.
+
+Android reached the boot-complete action by 202.7 seconds. The chooser
+showed One UI Home and Quickstep. Selecting Samsung Home for one launch
+started `com.sec.android.app.launcher`. Two processes failed during
+initialization with `NoClassDefFoundError` for
+`com.samsung.android.feature.SemFloatingFeature`. Quickstep subsequently
+displayed a complete home screen. The missing class is the first confirmed
+blocker. Other static references may be optional. See the
+[offline probe instructions](boot/README.md#tablet-startup-and-third-party-home-testing).
+
+The 600-second test observed one start and no exits for Zygote, the VM
+composer, the allocator and SurfaceFlinger. The separate Home check
+correctly failed the run. Afterward the unchanged system and vendor
+input hashes matched both original profiles.
+
+### Unpaired J72t startup bundle
+
+System SHA-256 `bdce1d1861891ec736c928fe2ce54407d29e3125794f2970294a2a97bbabac2e`
+with vendor SHA-256 `0768fd8af3745f3cc61ccafb6ee3db2aa2f4d38028a5164d03aa22f202b78638`
+passed the tablet overlay and launcher checks, firmware and graphics
+input checks, module comparison, policy digest checks and 16 KiB scans.
+The bound ramdisk passed two valid RAM layouts, rejection of 13 invalid
+layouts, the filesystem header checks and both rebuilt volatile filesystem
+checks. This host-only pair contains no One UI APK. The physical boot and
+recovery path remains untested.
+
 ### J72t tablet home and display checks
 
 The [tablet layout](j72t-ui-product/tablet-home/README.md) uses Android 16

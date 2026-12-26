@@ -8,6 +8,15 @@ display=none
 skip_animation=0
 cpus=1
 tablet=0
+home_apk=
+if [[ ${1:-} == --probe-home ]]; then
+    [[ $# == 6 ]] || { echo "Usage: --probe-home APK WORK TIMER VM_SYSTEM VM_VENDOR" >&2; exit 2; }
+    home_apk=$(realpath "$2")
+    [[ -f $home_apk ]] || exit 2
+    echo "1bb1ad1cdfeeadd6d267b4e61b16e56adc1524b83caca74f71566a06f79c6c73  $home_apk" | sha256sum -c -
+    shift 2
+    set -- --virtio-tablet "$@"
+fi
 cpu_args=(-cpu max)
 system_pin=ca1bb8e04a178e67cac789bc23d33adb0d2cfe9d101ec13eef1c2f6a2b40ec7f
 if [[ ${1:-} == --vkms ]]; then
@@ -127,13 +136,45 @@ elif [[ $display == virtio ]]; then
     cp vio/*/*.ko extra/
 fi
 for image in "${reference:-$e/vendor.img}" "${paired:-$e/system.img}"; do
-    if [[ $(stat -c %d "$image") == $(stat -c %d "$tmp") ]]; then
+    if [[ -z $home_apk && $(stat -c %d "$image") == $(stat -c %d "$tmp") ]]; then
         ln "$image" fs/j72t-android/
     else
         cp "$image" fs/j72t-android/
         cmp "$image" "fs/j72t-android/${image##*/}"
     fi
 done
+if [[ -n $home_apk ]]; then
+    # Add exactly one independently verified package to the private RAM copy.
+    # Keep both launchers, the original framework and all platform checks.
+    probe=fs/j72t-android/system.img
+    [[ $(stat -c %h "$probe") == 1 && ! "$probe" -ef "$paired" ]]
+    echo "$system_pin  $probe" | sha256sum -c -
+    cp "$home_apk" home.apk
+    echo '1bb1ad1cdfeeadd6d267b4e61b16e56adc1524b83caca74f71566a06f79c6c73  home.apk' | sha256sum -c -
+    aosp=$base/aosp
+    "$aosp/prebuilts/jdk/jdk21/linux-x86/bin/java" -Xmx256m -jar \
+        "$aosp/prebuilts/sdk/tools/linux/lib/apksigner.jar" verify --print-certs home.apk > signer.txt
+    grep -Fx 'Signer #1 certificate SHA-256 digest: 34df0e7a9f1cf1892e45c056b4973cd81ccf148a4050d11aea4ac5a65f900a42' signer.txt
+    e2fsck -fn "$probe"
+    truncate -s +96M "$probe"
+    resize2fs -f "$probe"
+    printf 'u:object_r:system_file:s0\0' > home.label
+    debugfs -w -f - "$probe" <<'CMDS'
+mkdir /system/app/TabletHome
+sif /system/app/TabletHome mode 040755
+ea_set -f home.label /system/app/TabletHome security.selinux
+write home.apk /system/app/TabletHome/TabletHome.apk
+sif /system/app/TabletHome/TabletHome.apk mode 0100644
+ea_set -f home.label /system/app/TabletHome/TabletHome.apk security.selinux
+CMDS
+    for entry in /system/app/TabletHome{,/TabletHome.apk}; do
+        debugfs -R "ea_get -f /dev/stdout $entry security.selinux" "$probe" | cmp - home.label
+    done
+    debugfs -R 'cat /system/app/TabletHome/TabletHome.apk' "$probe" | cmp - home.apk
+    e2fsck -fn "$probe"
+    rm -f home.apk
+    echo 'VM-only Home probe. Check logs and frames separately for application compatibility.'
+fi
 if [[ -n $paired ]]; then
     (cd fs/j72t-android && sha256sum system.img vendor.img) > extra/images.sha256
     chmod 400 extra/images.sha256
@@ -277,3 +318,6 @@ with open(sys.argv[1], "rb") as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_R
             raise SystemExit("No init action confirming sys.boot_completed=1")
         print("PASS Android boot completion. Visible home screen unverified.")
 PY
+if [[ -n $home_apk ]]; then
+    python3 "$b/check-home-launch.py" observed-logd.txt
+fi

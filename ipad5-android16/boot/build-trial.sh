@@ -3,6 +3,12 @@
 set -euo pipefail
 umask 077
 here=$(cd "$(dirname "$0")" && pwd)
+tablet=0
+if [[ ${1:-} == --tablet-host ]]; then
+    [[ $# == 4 ]] || { echo 'Usage: build-trial.sh --tablet-host INPUTS NEW_OUTPUT VERIFIED_EXPORT' >&2; exit 2; }
+    tablet=1
+    shift
+fi
 [[ $# == 2 || $# == 3 ]] || { echo 'Usage: build-trial.sh INPUTS NEW_OUTPUT [VERIFIED_EXPORT]' >&2; exit 2; }
 inputs=$(realpath "$1")
 out=$(realpath -m "$2")
@@ -24,6 +30,10 @@ sha256sum -c <<'HASHES'
 432bb97972e1b954c9c48b58d402fa71aa7db01d7a8ed026e6463162b69d4a9f  s8003-j72t.dtb
 54dc165c1956811f4e3067ced9024e97b24dfb25e027195cc9d0cb12128d3b44  j72t-internal-nvme-overlay.tar.gz
 HASHES
+fi
+if [[ $tablet == 1 ]]; then
+    [[ $release == 7.3.0-rc1-j72t-android-dev16k && -f $export_dir/HOST-ONLY.txt && -f $export_dir/INCOMPLETE ]]
+    echo "20116650065ef1d4373775d195ffe6e842cd20643479d0c6153a394d85cc6276  $here/../j72t-ui-product/fstab.j72t" | sha256sum -c -
 fi
 [[ $(fdtget s8003-j72t.dtb / compatible) == 'apple,j72t apple,s8003'* ]]
 grep -Exq '[0-9a-f]{64}' omarchy.uuid.sha256
@@ -60,11 +70,20 @@ else
       sha256sum --strict -c SHA256SUMS
       (cd first-stage-inputs && sha256sum --strict -c SHA256SUMS)
       if [[ $release == 7.3.0-rc1-j72t-android-dev16k ]]; then
-          sha256sum -c <<'HASHES'
+          if [[ $tablet == 1 ]]; then
+              sha256sum -c <<'HASHES'
+bdce1d1861891ec736c928fe2ce54407d29e3125794f2970294a2a97bbabac2e  system.img
+0768fd8af3745f3cc61ccafb6ee3db2aa2f4d38028a5164d03aa22f202b78638  vendor.img
+237cae5c35278a282cda8732b4693d55c4627d09c95578674c9d8f52fc67c896  init
+HASHES
+              cp HOST-ONLY.txt "$tmp/trial/"
+          else
+              sha256sum -c <<'HASHES'
 b00be207923112ef891210ee88986092c7e94b3241b5084bdebfc3b30b925aac  system.img
 e2f7e9b6103d11d489d94bb997e3f0954edea4d3cea939b1433c85ad96b2ffa7  vendor.img
 237cae5c35278a282cda8732b4693d55c4627d09c95578674c9d8f52fc67c896  init
 HASHES
+          fi
           for name in nvme-core nvme; do
               cmp "$root/storage/$name.ko" "first-stage-inputs/early-storage/lib/modules/${release}_16k/kernel/drivers/nvme/host/$name.ko"
           done
