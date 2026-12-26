@@ -67,6 +67,15 @@ Allow 390 seconds. This tests kernel control flow without tablet devices,
 installed startup files or a real suspend cycle. A monotonic deadline
 cannot guarantee recovery if the kernel hangs or enters suspend.
 
+Use `--startup` as the first option to test the separately pinned
+7.3.0-rc1 startup timer. Its 300-second sleep returned at a last sampled
+uptime of 331 seconds, outside the same 295–315 second acceptance window.
+For guarded failures with this profile, supply the private startup ZIP
+in place of INITRD. The harness derives the staged guard from the pinned
+ramdisk and uses only synthetic recovery data. `--trace-stage` in place
+of `--startup` exercises the diagnostic guard. Neither profile needs a
+physical device or the installed Orchard capture for these tests.
+
 To exercise the packaged PID 1 failure handler, prepend one of
 `--wrong-board INITRD`, `--empty-hmb INITRD` or `--missing-disk INITRD`
 to the four paths. Use the pinned guarded development initrd. These modes
@@ -676,6 +685,36 @@ This short suffix selects a directory only. Both complete image digests
 are still mandatory. The checker derives the same path from the verified
 ramdisk and rejects a staged script that differs elsewhere. The assembler
 does not copy images, change a boot entry or activate the result.
+
+For a separate host diagnostic build, add `--trace-stage` alongside
+`--staged-pair`. This replaces the fixed-index preinit with the pinned
+namespace-aware script, retains the full image digest checks, and requests
+a foreground framebuffer console. It reports the current stage to the
+console and kernel log when available. A display driver that never takes
+over the framebuffer can still leave a black panel. Console output does
+not provide persistent logs or prove that a physical handoff will work.
+
+The trace profile attempts output-only USB serial before storage discovery.
+After the protected mount, an unconfigured link gets a second chance using
+Orchard's composite NCM and ACM ordering. A connected reader is preserved.
+There is no login service, IP setup or disk export. Run the Pi observer
+with `--early` to collect framed stage names. All temporary functions
+must be released before Android first-stage init.
+
+Combining `--development --staged-pair --trace-stage` also verifies and
+exports the matching Orchard J72t DTB template. It still needs live memory
+and device fixups. Test the entry format offline with
+`python3 -B test-orchard-android.py READER TRIAL INITRD_SHA256` using a
+trusted Orchard tests/boot_reader.py. This uses a synthetic partition
+identifier only. A staged directory does not satisfy the installed root
+partition contract.
+
+`bash test-staged-nvme.sh TRIAL PAIR PCI_MODULE INITRD_SHA256` uses a
+disposable QEMU virt guest with seven synthetic namespaces, an additional
+matching PCI host module, a temporary filesystem identity and no network.
+Allow at least 6 GiB free in /dev/shm. The observer requires both Android
+init stages and the return to Orchard init. This test does not emulate
+Apple USB, the physical display or the initial Orchard-to-Android switch.
 
 The assembler checks the archived Android pair and compares the partition
 binding before adding the four recovery files and a checksum list. It

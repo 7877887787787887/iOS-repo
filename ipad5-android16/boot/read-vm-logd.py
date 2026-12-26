@@ -8,9 +8,9 @@ import sys
 
 HEADER = struct.Struct("<IIIQIIH")
 TAGS = (b"J72tHome", b"ArtService", b"SystemServer", b"AndroidRuntime", b"ActivityManager", b"ActivityTaskManager",
-        b"SurfaceFlinger", b"Zygote", b"BootAnimation", b"PackageManager", b"WindowManager",
+        b"android.hardware.graphics.allocator-service.minigbm", b"SurfaceFlinger", b"Zygote", b"BootAnimation", b"PackageManager", b"WindowManager",
         b"Watchdog", b"SystemUI", b"Launcher", b"SystemServerTiming", b"SystemServiceManager", b"PackageManagerService")
-FILTER = re.compile(rb"boot|fatal|exception|failure|crash|launcher|systemui|system server|preload|system_server|watchdog|displayed|start services|animation file|startingsystem|ready|StartSystem", re.I)
+FILTER = re.compile(rb"boot|fatal|exception|failed|failure|crash|launcher|systemui|system server|preload|system_server|watchdog|displayed|start services|animation file|startingsystem|ready|StartSystem", re.I)
 
 
 def records(mem):

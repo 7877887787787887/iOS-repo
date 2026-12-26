@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+# Offline only. Retain the exact trial kernel, boot arguments and Android pair.
+# QEMU virt needs a PCI host driver and its own ext4 partition identity.
+set -euo pipefail
+umask 077
+[[ $# == 4 ]] || { echo "Usage: $0 PRIVATE_TRIAL PAIR PCI_MODULE TRUSTED_INITRD_SHA256" >&2; exit 2; }
+trial=$(realpath "$1")
+pair=$(realpath "$2")
+pci=$(realpath "$3")
+src=$(dirname "$(realpath "$0")")
+tmp=$(mktemp -d /dev/shm/j72t-staged-XXXXXXXX)
+trap 'rm -rf -- "$tmp"' EXIT
+cd "$tmp"
+echo "Private guest: $tmp"
+mkdir -p extra fs
+python3 -B - "$src" "$trial" "$pair" "$pci" "$4" <<'PY'
+import runpy, shutil, sys, uuid
+from pathlib import Path
+src, trial, pair, pci = map(Path, sys.argv[1:5])
+tool = runpy.run_path(str(src / "prepare-return.py"))
+c = tool["checks"]
+require = c["require"]
+sha = tool["sha"]
+linux = (trial / "linux").read_bytes()
+initrd = (trial / "initrd").read_bytes()
+dev = sha(linux) == tool["DEV_TIMER"]
+timer = tool["DEV_TIMER"] if dev else tool["TIMER"]
+if dev:
+    require(sha((trial / tool["BOARD"]).read_bytes()) == tool["ORCHARD_DTB"], "Orchard DTB mismatch")
+hashes, files, needed = c["verify_inputs"](linux, initrd, timer, sys.argv[5])
+tool["check_tools"](linux, files["orchard/return"], dev)
+require(sha(files["orchard/Image"]) == tool["ORCHARD_IMAGE"] and "orchard/armed" not in files,
+        "Unexpected recovery profile")
+args = (trial / "required-args.txt").read_bytes()
+base = b"rdinit=/j72t-preinit androidboot.hardware=j72t androidboot.fstab_suffix=j72t nr_cpus=1 j72t_return=300"
+trace = b" console=tty0 fbcon=nodefer loglevel=7"
+require(args in [base + suffix + b"\n" for suffix in (b"", trace, trace + b" j72t.usbtrace=1")],
+        "Unexpected command line")
+Path("args").write_bytes(args)
+Path("Image").write_bytes(c["verified_bytes"](linux, timer, "timer"))
+Path("guest.gz").write_bytes(initrd)
+script = files["j72t-preinit"]
+directory = c["image_root"](script, hashes).name
+require(directory == c["stage_name"](hashes), "Expected staged images")
+root = Path("fs") / directory
+root.mkdir(mode=0o700)
+for name in c["PARTS"]:
+    source = pair / name
+    require(source.is_file() and not source.is_symlink(), "Expected regular image")
+    shutil.copyfile(source, root/name)
+    (root/name).chmod(0o400)
+    with (root/name).open("rb") as f:
+        c["verify_image"](f, hashes[name], name)
+u = uuid.uuid4()
+Path("uuid").write_text(str(u))
+Path("extra/omarchy.uuid.sha256").write_text(sha(u.bytes)+"\n")
+require(pci.is_file() and not pci.is_symlink(), "Expected a local PCI host module")
+shutil.copyfile(pci, "extra/pci-host-generic.ko")
+hook = b'    "$bb" insmod /storage/nvme-core.ko'
+require(script.count(hook) == 1, "Unknown preinit storage hook")
+# Keep /dev free for the first-stage unmount. An exec redirect to
+# /dev/kmsg here would pin devtmpfs and produce a spurious EBUSY.
+script = script.replace(hook, b'    "$bb" insmod /pci-host-generic.ko\n'+hook)
+Path("extra/j72t-preinit").write_bytes(script)
+Path("extra/j72t-preinit").chmod(0o755)
+PY
+(cd extra; find . | cpio --quiet -o -H newc --owner=0:0 | gzip -1 >>../guest.gz)
+truncate -s 120G disk1
+sgdisk -n 1:2048:4095 -n 2:4096:8191 -n 3:94799872:249999359 -c 3:omarchy-a disk1 >/dev/null
+mkfs.ext4 -q -F -b 4096 -d fs -U "$(cat uuid)" -E offset=$((94799872*512)) disk1 524288
+for n in {2..7}; do truncate -s 8M disk$n; done
+cpu=(-cpu neoverse-n1 -smp 2 -m 2048 -nodefaults -display none -nic none)
+qemu-system-aarch64 -machine virt,gic-version=3,dumpdtb=virt.dtb "${cpu[@]}"
+fdtput -t s virt.dtb / compatible apple,j72t apple,s8003 apple,arm-platform linux,dummy-virt
+node=/reserved-memory/nvme-hmb@0
+fdtput -p -t x virt.dtb "$node" reg 8 7ee00000 0 1200000
+fdtput virt.dtb "$node" no-map
+disks=(-device nvme,id=ctrl,serial=trial)
+for n in {1..7}; do
+    disks+=(-drive file=disk$n,if=none,id=d$n,format=raw,snapshot=on -device nvme-ns,drive=d$n,bus=ctrl,nsid=$n)
+done
+touch ram
+python3 -B "$src/observe-staged.py" 382 &
+observer=$!
+status=0
+timeout -k 4 385 qemu-system-aarch64 -machine virt,gic-version=3,memory-backend=ram \
+    -object memory-backend-file,id=ram,size=2048M,mem-path=ram,share=on "${cpu[@]}" \
+    -no-reboot -kernel Image -dtb virt.dtb -initrd guest.gz -append "$(cat args)" "${disks[@]}" || status=$?
+[[ $status == 124 || $status == 0 ]] || { kill "$observer" 2>/dev/null || true; exit "$status"; }
+wait "$observer"
+echo "Orchard kernel and init only. No installed Omarchy root in this isolated guest."

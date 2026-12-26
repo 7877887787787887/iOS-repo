@@ -293,6 +293,8 @@ def check_handoff(proc=Path("/proc"), sysroot=Path("/sys")):
 
 
 BASE_PREINIT = "204f1bcbd136d3124b23fad99343d77d7d91217923622de182b5070e5b5b3a72"
+SERIAL_PREINIT = "613230a263a92564748200bde7abd9391d66fbce4f2d09a09a46979de39e1c12"
+TRACE_PREINIT = "76eea3a6e8e9f962a2e9627267ed52ab3a6ba55e015e1ac73c3fa30f8f984434"
 
 
 def stage_name(hashes):
@@ -305,7 +307,8 @@ def image_root(script, hashes):
         return Path("/j72t-android")
     name = stage_name(hashes)
     original = script.replace(name.encode(), b"j72t-android")
-    require(script.count(name.encode()) == 4 and hashlib.sha256(original).hexdigest() == BASE_PREINIT,
+    require(script.count(name.encode()) == 4 and hashlib.sha256(original).hexdigest() in
+            (BASE_PREINIT, SERIAL_PREINIT, TRACE_PREINIT),
             "Unexpected staged first stage")
     return Path("/") / name
 

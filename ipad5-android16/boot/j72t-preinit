@@ -4,6 +4,81 @@
 set -eu
 export PATH=/bin
 bb=/bin/busybox
+usb_mounted=0
+usb_owned=0
+usb_bound=0
+controller=20c100000.usbdev
+gadget=/sys/kernel/config/usb_gadget/j72t-status
+
+# Optional early diagnostics. No getty, login, host commands or disk export.
+start_status() {
+    "$bb" grep -qE '(^| )j72t[.]usbtrace=1( |$)' /proc/cmdline || return 0
+    [ "$("$bb" tr '\000' '\n' </proc/device-tree/compatible | "$bb" head -n 2)" = "apple,j72t
+apple,s8003" ] || return 0
+    attempts=0
+    while [ ! -d "/sys/class/udc/$controller" ]; do
+        [ "$attempts" -lt 15 ] || return 0
+        "$bb" usleep 100000
+        attempts=$((attempts+1))
+    done
+    "$bb" mount -t configfs configfs /sys/kernel/config || return 1
+    usb_mounted=1
+    "$bb" mkdir "$gadget" || return 1
+    usb_owned=1
+    if [ "$1" = composite ]; then
+        # Orchard's interface association and NCM-before-ACM ordering.
+        # No host services or IP configuration in the diagnostic ramdisk.
+        echo 0xef >"$gadget/bDeviceClass" || return 1
+        echo 0x02 >"$gadget/bDeviceSubClass" || return 1
+        echo 0x01 >"$gadget/bDeviceProtocol" || return 1
+    fi
+    echo 0x1d6b >"$gadget/idVendor" || return 1
+    echo 0x0104 >"$gadget/idProduct" || return 1
+    "$bb" mkdir "$gadget/strings/0x409" "$gadget/configs/c.1" "$gadget/functions/acm.status" || return 1
+    echo 'J72t boot diagnostics' >"$gadget/strings/0x409/product" || return 1
+    echo 'Android development' >"$gadget/strings/0x409/manufacturer" || return 1
+    if [ "$1" = composite ]; then
+        "$bb" mkdir "$gadget/functions/ncm.usb0" || return 1
+        "$bb" ln -s "$gadget/functions/ncm.usb0" "$gadget/configs/c.1/ncm.usb0" || return 1
+    fi
+    "$bb" ln -s "$gadget/functions/acm.status" "$gadget/configs/c.1/acm.status" || return 1
+    echo "$controller" >"$gadget/UDC" || return 1
+    usb_bound=1
+    # Give the observer a bounded window to open CDC ACM.
+    attempts=0
+    while [ "$attempts" -lt 25 ]; do
+        if [ "$("$bb" cat "/sys/class/udc/$controller/state")" = configured ]; then
+            "$bb" usleep 400000
+            break
+        fi
+        "$bb" usleep 100000
+        attempts=$((attempts+1))
+    done
+}
+
+stop_status() {
+    if [ "$usb_bound" = 1 ]; then
+        echo "" >"$gadget/UDC" || return 1
+        usb_bound=0
+    fi
+    if [ "$usb_owned" = 1 ]; then
+        if [ -L "$gadget/configs/c.1/acm.status" ]; then
+            "$bb" unlink "$gadget/configs/c.1/acm.status" || return 1
+        fi
+        if [ -L "$gadget/configs/c.1/ncm.usb0" ]; then
+            "$bb" unlink "$gadget/configs/c.1/ncm.usb0" || return 1
+        fi
+        for item in functions/ncm.usb0 functions/acm.status configs/c.1 strings/0x409; do
+            [ ! -d "$gadget/$item" ] || "$bb" rmdir "$gadget/$item" || return 1
+        done
+        "$bb" rmdir "$gadget" || return 1
+        usb_owned=0
+    fi
+    if [ "$usb_mounted" = 1 ]; then
+        "$bb" umount /sys/kernel/config || return 1
+        usb_mounted=0
+    fi
+}
 clean_ext4() {
     magic=$("$bb" dd if="$1" bs=1 skip=1080 count=4 2>/dev/null | "$bb" hexdump -v -e '1/1 "%02x"')
     [ "$magic" = 53ef0100 ] || return 1
@@ -66,8 +141,22 @@ else
     inspect=0
     [ "$$" = 1 ] || exit 2
     binding=/omarchy.uuid.sha256
+    stage=initialization
+    progress() {
+        stage=$1
+        echo "J72t Android: $stage"
+        if [ -c /dev/kmsg ]; then
+            echo "<5>J72t Android: $stage" >/dev/kmsg || :
+        fi
+        if [ "$usb_bound" = 1 ] && [ -c /dev/ttyGS0 ] &&
+                [ "$("$bb" cat "/sys/class/udc/$controller/state")" = configured ]; then
+            "$bb" timeout -s KILL 1 "$bb" sh -c 'echo "J72T $1" >/dev/ttyGS0' sh "$stage" || :
+        fi
+    }
     early_failure() {
-        echo "J72t preinit stopped" >&2
+        echo "J72t preinit stopped at $stage" >&2
+        progress "failed-$stage"
+        stop_status || :
         if [ -f /orchard/armed ]; then
             exec /orchard/return return
         fi
@@ -78,6 +167,8 @@ else
     "$bb" mount -t devtmpfs devtmpfs /dev
     "$bb" mount -t sysfs sysfs /sys
     "$bb" mount -t proc proc /proc
+    start_status serial || stop_status || :
+    progress recovery-check
     if [ -f /orchard/return ]; then
         cd /orchard
         [ "$("$bb" cat /sys/devices/system/cpu/possible)" = 0 ]
@@ -86,6 +177,7 @@ else
         [ "$("$bb" cat /sys/kernel/kexec/loaded)" = 1 ]
         : > armed
         cd /
+        progress recovery-armed
     fi
 fi
 dt=/sys/firmware/devicetree/base
@@ -94,8 +186,10 @@ board=$("$bb" tr '\000' '\n' < "$dt/compatible" | "$bb" head -n 2)
 apple,s8003" ]
 check_memory "$dt"
 if [ "${1:-}" != --inspect ]; then
+    progress storage-drivers
     "$bb" insmod /storage/nvme-core.ko
     "$bb" insmod /storage/nvme.ko
+    progress waiting-for-nvme
 fi
 # Asynchronous namespace discovery can give NSID 1 a different Linux index.
 i=0
@@ -126,6 +220,7 @@ uuid=$("$bb" dd if="$disk" bs=1 skip=1128 count=16 2>/dev/null | "$bb" sha256sum
 [ "${uuid%% *}" = "$("$bb" cat "$binding")" ]
 echo 'J72t board, nonzero HMB and Omarchy partition identity matched'
 if [ "$inspect" = 1 ]; then exit 0; fi
+progress storage-protection
 # Require the full layout observed on this tablet before touching any flags.
 set -- /sys/class/block/nvme*
 [ "$#" = 10 ]
@@ -143,15 +238,24 @@ done
 for node in /sys/class/block/nvme*; do
     [ "$("$bb" cat "$node/ro")" = 1 ]
 done
+progress filesystem-check
 clean_ext4 "$disk"
 "$bb" mount -t ext4 -o ro,noload,nosuid,nodev,noexec "$disk" /backing
+# Retry at the point where installed Orchard creates its gadget. Preserve
+# an existing host connection and release all functions before /init.
+if [ "$usb_bound" = 0 ] || [ "$("$bb" cat "/sys/class/udc/$controller/state")" != configured ]; then
+    stop_status
+    start_status composite || stop_status || :
+fi
 cd /backing
 for item in j72t-android j72t-android/system.img j72t-android/vendor.img; do
     [ ! -L "$item" ]
 done
 cd j72t-android
+progress image-check
 [ -f system.img ] && [ -f vendor.img ]
 "$bb" sha256sum -c /images.sha256
+progress image-mounts
 "$bb" losetup -r /dev/loop0 system.img
 "$bb" losetup -r /dev/loop1 vendor.img
 for dev in /dev/loop0 /dev/loop1; do
@@ -159,6 +263,7 @@ for dev in /dev/loop0 /dev/loop1; do
 done
 cd /
 "$bb" umount -l /backing
+progress temporary-storage
 "$bb" mount -t tmpfs -o size=432m,nosuid,nodev,noexec tmpfs /volatile
 "$bb" sh /restore-volatile "$bb" /templates /volatile
 "$bb" losetup /dev/loop2 /volatile/data.img
@@ -167,6 +272,8 @@ for dev in /dev/loop2 /dev/loop3; do
     [ "$("$bb" blockdev --getro "$dev")" = 0 ]
 done
 "$bb" umount -l /volatile
+progress first-stage-init
+stop_status
 "$bb" umount /proc
 "$bb" umount /sys
 "$bb" umount /dev

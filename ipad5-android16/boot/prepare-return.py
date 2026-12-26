@@ -252,15 +252,22 @@ def pack(raw, original, helper):
     return gzip.compress(rebuilt, mtime=0)
 
 
-def staged_pair(raw):
+DEV_PREINIT = "c30eb44755d241abc6ffad73f5bd5a94713b09874661279c8eff461d432d65f6"
+
+
+def staged_pair(raw, trace=False, development=False):
     # Change only the four fixed directory references in the pinned script.
     offsets, modes = {}, {}
     files, _ = entries(raw, modes, offsets)
     old = files["j72t-preinit"]
-    require(sha(old) == checks["BASE_PREINIT"], "Unexpected source preinit")
+    require(sha(old) == (DEV_PREINIT if development else checks["BASE_PREINIT"]), "Unexpected source preinit")
+    template = old
+    if trace:
+        template = (HERE / "j72t-preinit").read_bytes().replace(b"\r\n", b"\n")
+        require(sha(template) == checks["TRACE_PREINIT"], "Unexpected trace preinit")
     hashes = checks["manifest"](files["images.sha256"])
     name = checks["stage_name"](hashes)
-    script = old.replace(b"j72t-android", name.encode())
+    script = template.replace(b"j72t-android", name.encode())
     require(checks["image_root"](script, hashes) == Path("/") / name, "Wrong image directory")
     header, start = offsets["j72t-preinit"]
     # newc c_filesize is the seventh 8-digit field after the magic.
@@ -286,15 +293,26 @@ def assemble(args):
     checks["check_archive"](args.archive, kernel_pin, initrd_pin)
     with zipfile.ZipFile(args.archive) as archive:
         raw = checks["verified_bytes"](archive.read("bound/initrd"), initrd_pin, "initrd")
+    trace = getattr(args, "trace_stage", False)
+    require(not trace or args.staged_pair, "Tracing requires staged pair")
     if args.staged_pair:
-        raw = staged_pair(raw)
+        require(not args.development or trace, "Staged development requires trace preinit")
+        raw = staged_pair(raw, trace, args.development)
     initrd = pack(raw, original, helper)
     _, files, _ = checks["verify_inputs"](linux, initrd, DEV_TIMER if args.development else TIMER, sha(initrd))
     # This describes an experiment, never a default boot entry.
     cmd = b"rdinit=/j72t-preinit androidboot.hardware=j72t androidboot.fstab_suffix=j72t nr_cpus=1 j72t_return=300\n"
+    if trace:
+        cmd = cmd.rstrip() + b" console=tty0 fbcon=nodefer loglevel=7 j72t.usbtrace=1\n"
     artifacts = {"linux": linux, "initrd": initrd, "images.sha256": files["images.sha256"],
                  "required-args.txt": cmd,
                  "HOST-ONLY.txt": b"Private offline experiment. No recovery handoff verified. Do not install.\n"}
+    if trace and args.development:
+        # Store the matching template for offline Orchard layout tests only.
+        with zipfile.ZipFile(args.archive) as archive:
+            tree = archive.read("bound/" + BOARD)
+        require(sha(tree) == ORCHARD_DTB and tree == original[BOARD], "Orchard DTB mismatch")
+        artifacts[BOARD] = tree
     with tempfile.TemporaryDirectory(dir=args.output.parent) as temp:
         stage = Path(temp) / "trial"
         stage.mkdir(mode=0o700)
@@ -317,6 +335,7 @@ def main():
         build.add_argument("--" + name, type=Path, required=True)
     build.add_argument("--capture-sha256", required=True)
     build.add_argument("--staged-pair", action="store_true", help="Use the separate system-digest directory")
+    build.add_argument("--trace-stage", action="store_true", help="Use the pinned diagnostic guard and framebuffer console")
     build.add_argument("--development", action="store_true", help="Require the e136b3f Android kernel and matching timer")
     args = parser.parse_args()
     if args.command == "inspect":

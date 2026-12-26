@@ -1,12 +1,38 @@
 # J72t iPad Android 16 build and runtime audit
 
+## Follow-up trials, 26 December 2026
+
+Two one-shot handoffs were requested from the running tablet. Both lost
+USB and neither produced evidence of Android or automatic recovery.
+The second had early serial diagnostics enabled. The Pi recorded USB loss
+at 00:57:27 UTC on December 27, DFU at 01:03:47, then a fresh Orchard
+startup and Omarchy at 01:05:11. The previous journal stops during
+shutdown. There is no persistent panic report. A black display cannot
+locate the failure. No default boot entry was changed.
+
+On the recovered tablet the active USB functions were NCM and ACM.
+The SSD was bound to the PCI nvme driver. The development pair passed
+both on-device SHA-256 checks in its own directory. Its J72t DTB matched
+the installed Orchard template byte for byte. The Orchard 0.4.5 reference
+reader accepted a synthetic entry and rejected RAM arguments without
+a root partition. No Android root partition was created.
+
+The isolated staged NVMe guest with the original pair reached Android
+first and second stage, enforcing SELinux, Zygote and the return kernel.
+Graphics allocator failures occurred without a guest GPU. A further run
+with the USB retry reached first stage at 53 s, second at 54 s, Zygote
+at 145 s and Orchard init at 336 s. Its host log and wrapper failed
+during disk pressure and a live script edit. These were observer readings,
+not a clean test exit. Neither run demonstrated boot completion or Apple
+hardware behavior. The guest had no installed Omarchy root.
+
 ## Physical J72t Orchard session, 26 December 2026
 
 The physical tablet was reached over USB from the Pi while already running
 Omarchy. Orchard 7.3.0-rc1 apple-16k passed the installed entry, root
 binding, boot partition, kernel, initrd and board checks. Arch Linux ARM
 signed dtc and kexec-tools were extracted into tmpfs for inspection.
-No kernel was loaded. The original firmware FDT and Linux live tree
+No kernel was loaded during this initial inspection. The original firmware FDT and Linux live tree
 matched on the checked properties, including three RAM banks and the
 PCIe link to a separate 18 MiB NVMe reservation. The initial host trial
 fit the checked bank capacity. This does not establish actual placement.
@@ -38,7 +64,7 @@ file comparison. Its 39,672,190-byte capacity check passed against the
 live memory banks. The installed files matched the capture again after
 transfer and the kernel reported no pending handoff.
 All device-specific captures and assembled trial files remain private.
-The Android handoff and automatic return have not been tested on hardware.
+The later handoff attempts are recorded above.
 
 ## Native Android startup on emulated NVMe
 
