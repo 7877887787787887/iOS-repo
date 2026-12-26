@@ -23,6 +23,21 @@ METHOD = b"""    public static boolean semIsProductDev() {
 ADDITION = b"Landroid/os/Debug;->semIsProductDev()Z,public-api,sdk,system-api,test-api\n"
 ART = OUT / "soong/dexpreopt_arm64"
 CONFIG = SOURCE.parent.parent / "content/res/Configuration.java"
+USER = SOURCE.with_name("UserHandle.java")
+USER_METHODS = b"""
+    public int semGetIdentifier() { return getIdentifier(); }
+    public static int semGetCallingUserId() { return getCallingUserId(); }
+    public static int semGetMyUserId() { return myUserId(); }
+    public static int semGetUserId(int uid) { return getUserId(uid); }
+    public static UserHandle semOf(int userId) { return of(userId); }
+"""
+USER_MEMBERS = {
+    ("Landroid/os/UserHandle;", "semGetIdentifier", "()I", "PUBLIC"),
+    ("Landroid/os/UserHandle;", "semGetCallingUserId", "()I", "PUBLIC STATIC"),
+    ("Landroid/os/UserHandle;", "semGetMyUserId", "()I", "PUBLIC STATIC"),
+    ("Landroid/os/UserHandle;", "semGetUserId", "(I)I", "PUBLIC STATIC"),
+    ("Landroid/os/UserHandle;", "semOf", "(I)Landroid/os/UserHandle;", "PUBLIC STATIC"),
+}
 DISPLAY_API = b"Landroid/content/res/Configuration;->semDisplayDeviceType:I,public-api,sdk,system-api,test-api\n"
 INVOCATIONS = {
     "dex_bootjars": "c3f3cf248bbd8c368fbb66cd2cf26e6b9a6d533379dfdd2b1081c9e5fa81c49b",
@@ -40,7 +55,7 @@ def check(path, expected):
             raise ValueError(f"Unexpected source revision for {path}")
 
 
-def rebuild_debug(dest, display=False):
+def rebuild_debug(dest, display=False, users=False):
     check(SOURCE, "1e73fe5954f1d72bf59b5996d3ab926625eba967a2eef9f60e473a9299b41093")
     check(BASE, "44fb50b311a23e1d519cf429868950b39807654ea942d609185c72bf7e22a2ad")
     # Use the actual Android build flag. Leave the guest identity unchanged.
@@ -61,6 +76,15 @@ def rebuild_debug(dest, display=False):
         # Unknown OEM display type on AOSP. Do not alter the parcel format.
         sources.append(dest / CONFIG.name)
         sources[-1].write_bytes(config.replace(marker, marker + b"\n    public final int semDisplayDeviceType = -1;"))
+    user_class = "android/os/UserHandle.class"
+    if users:
+        check(USER, "d6ec4faef9b196b61a9387e8b98de50be3b58fbab681e99aa859ecb304b56adb")
+        marker = b"public final class UserHandle implements Parcelable {"
+        original = USER.read_bytes()
+        if original.count(marker) != 1:
+            raise ValueError("Unexpected UserHandle definition")
+        sources.append(dest / USER.name)
+        sources[-1].write_bytes(original.replace(marker, marker + USER_METHODS))
     core = INTER / "libcore/core-all/android_common/withres/core-all.jar"
     cp = ":".join(map(str, [FW / "combined/framework.jar", FW / "turbine-combined/framework.jar", core]))
     classes = dest / "classes"
@@ -75,7 +99,9 @@ def rebuild_debug(dest, display=False):
         if src.namelist().count(target) != 1:
             raise ValueError("Missing or duplicate Debug class")
         for entry in src.infolist():
-            if display and entry.filename == config_class:
+            if users and entry.filename == user_class:
+                result.writestr(entry, (classes / user_class).read_bytes())
+            elif display and entry.filename == config_class:
                 result.writestr(entry, (classes / config_class).read_bytes())
             else:
                 result.writestr(entry, new if entry.filename == target else src.read(entry))
@@ -93,6 +119,13 @@ def rebuild_debug(dest, display=False):
         name = "android.content.res.Configuration"
         if members(dest / "classes.jar", name) != members(BASE, name) | {"  public final int semDisplayDeviceType;"}:
             raise ValueError("Unexpected change to Configuration members")
+    if users:
+        name = "android.os.UserHandle"
+        extra = {"  public int semGetIdentifier();", "  public static int semGetCallingUserId();",
+                 "  public static int semGetMyUserId();", "  public static int semGetUserId(int);",
+                 "  public static android.os.UserHandle semOf(int);"}
+        if members(dest / "classes.jar", name) != members(BASE, name) | extra:
+            raise ValueError("Unexpected change to UserHandle members")
 
 
 def d8_flags():
@@ -129,7 +162,7 @@ def compile_dex(dest):
         "--output", raw, "--no-dex-input-jar", dest / "classes.jar")
 
 
-def encode(dest, display=False):
+def encode(dest, display=False, users=False):
     # Use the platform policy intact. The single new SDK method is project-owned.
     existing = (OUT / "soong/hiddenapi/hiddenapi-flags.csv").read_bytes()
     if not existing.endswith(b"\n") or ADDITION.split(b",")[0] in existing:
@@ -137,7 +170,14 @@ def encode(dest, display=False):
     policy = dest / "api.csv"
     if display and DISPLAY_API.split(b",")[0] in existing:
         raise ValueError("Unexpected display field in baseline")
-    policy.write_bytes(existing + ADDITION + (DISPLAY_API if display else b""))
+    additions = ADDITION + (DISPLAY_API if display else b"")
+    if users:
+        for owner, name, descriptor, _ in sorted(USER_MEMBERS):
+            signature = f"{owner}->{name}{descriptor}".encode()
+            if signature in existing:
+                raise ValueError("Unexpected user alias in baseline")
+            additions += signature + b",public-api,sdk,system-api,test-api\n"
+    policy.write_bytes(existing + additions)
     encoded = dest / "encoded"
     encoded.mkdir()
     args = []
@@ -154,19 +194,41 @@ def encode(dest, display=False):
         for dex in sorted(encoded.glob("classes*.dex")):
             output.writestr(zipfile.ZipInfo(dex.name, (2008, 1, 1, 0, 0, 0)), dex.read_bytes())
     run(HOST / "bin/zipalign", "4", dest / "unaligned.jar", dest / "framework.jar")
-    verify_classes(dest)
+    verify_classes(dest, display, users)
 
 
-def verify_classes(dest):
+def verify_members(jar, display, users=False):
+    # References and strings alone can survive removal of a member. Inspect
+    # the actual definitions that the Android class loader will resolve.
+    wanted = {("Landroid/os/Debug;", "semIsProductDev", "()Z", "PUBLIC STATIC")}
+    if display:
+        wanted.add(("Landroid/content/res/Configuration;", "semDisplayDeviceType", "I", "PUBLIC FINAL"))
+    if users:
+        wanted.update(USER_MEMBERS)
+    seen = []
+    with subprocess.Popen(["prebuilts/sdk/tools/linux/bin/dexdump", jar],
+                          stdout=subprocess.PIPE, errors="replace") as proc:
+        previous = ""
+        for line in proc.stdout:
+            if "name " in line and any(f"'{entry[1]}'" in line for entry in wanted):
+                record = previous + line + proc.stdout.readline() + proc.stdout.readline()
+                match = re.search(r"\(in ([^)]*)\)\s+name\s+: '([^']+)'\s+type\s+: '([^']+)'"
+                                  r"\s+access\s+: 0x[0-9a-fA-F]+ \(([^)]+)\)", record)
+                if match and match.groups() in wanted:
+                    seen.append(match.groups())
+            previous = line
+        if proc.wait() or sorted(wanted) != sorted(seen):
+            raise ValueError(f"Unexpected DEX member declarations: {seen}")
+    print(f"Verified {len(seen)} public DEX declarations", flush=True)
+
+
+def verify_classes(dest, display=False, users=False):
     helper = Path(__file__).resolve().parents[2] / "build-tools/check-tablet-framework.py"
     classes = runpy.run_path(str(helper))["classes"]
     original = classes(FW / "hiddenapi/framework.jar")[1]
     if not original or original != classes(dest / "framework.jar")[1]:
         raise ValueError("Android framework class inventory changed")
-    with zipfile.ZipFile(dest / "framework.jar") as jar:
-        if not any(b"semIsProductDev" in jar.read(name) for name in jar.namelist()
-                   if name.endswith(".dex")):
-            raise ValueError("Missing Debug method in final DEX")
+    verify_members(dest / "framework.jar", display, users)
     print(f"Verified all {len(original)} framework classes", flush=True)
 
 
@@ -219,10 +281,12 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
     parser.add_argument("--display", action="store_true")
+    parser.add_argument("--users", action="store_true", help="Include the display and user ID additions")
     args = parser.parse_args()
+    args.display = args.display or args.users
     dest = args.output.absolute()
     dest.mkdir(mode=0o700)
-    rebuild_debug(dest, args.display)
+    rebuild_debug(dest, args.display, args.users)
     compile_dex(dest)
-    encode(dest, args.display)
+    encode(dest, args.display, args.users)
     compile_boot_images(dest, args.display)

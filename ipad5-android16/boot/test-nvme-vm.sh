@@ -12,12 +12,16 @@ home_apk=
 compat=0
 framework_args=()
 if [[ ${1:-} == --probe-home-framework || ${1:-} == --probe-home-performance ||
-      ${1:-} == --probe-home-edge || ${1:-} == --probe-home-display ]]; then
+      ${1:-} == --probe-home-edge || ${1:-} == --probe-home-display || ${1:-} == --probe-home-roles || ${1:-} == --probe-home-users ]]; then
     [[ $# == 7 ]] || { echo "Usage: $1 BUILD_DIR APK WORK TIMER VM_SYSTEM VM_VENDOR" >&2; exit 2; }
     framework_args=("$(realpath "$2")")
-    if [[ $1 != --probe-home-framework ]]; then framework_args+=(--performance); fi
-    if [[ $1 == --probe-home-edge || $1 == --probe-home-display ]]; then framework_args+=(--edge); fi
-    if [[ $1 == --probe-home-display ]]; then framework_args+=(--display); fi
+    case $1 in
+        --probe-home-performance) framework_args+=(--performance) ;;
+        --probe-home-edge) framework_args+=(--performance --edge) ;;
+        --probe-home-display) framework_args+=(--performance --edge --display) ;;
+        --probe-home-roles) framework_args+=(--performance --edge --display --roles) ;;
+        --probe-home-users) framework_args+=(--performance --edge --display --roles --users) ;;
+    esac
     shift 2
     set -- --probe-home-compat "$@"
 fi
@@ -340,5 +344,6 @@ if [[ -n $home_apk ]]; then
     if [[ $compat == 1 ]]; then check_args+=(--compat); fi
     if [[ ${framework_args[1]:-} == --performance ]]; then check_args+=(--performance); fi
     if [[ ${framework_args[2]:-} == --edge ]]; then check_args+=(--edge); fi
+    if [[ ${framework_args[4]:-} == --roles ]]; then check_args+=(--roles); fi
     python3 "$b/check-home-launch.py" observed-logd.txt "${check_args[@]}"
 fi

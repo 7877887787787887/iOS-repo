@@ -109,8 +109,57 @@ The build verified 35,727 classes. Rebuilding the stale optimization
 profile with the revised framework removed a DEX checksum error.
 The compiler still reported 53 field lookup warnings. The new set of
 46 files passed the host profile and target metadata checks and was
-rejected under the earlier profile as expected. The display experiment
-has not been booted.
+rejected under the earlier profile as expected.
+
+The 600-second display run then booted Android by 194.5 seconds.
+The revised framework retained the same 35,727 classes. The DEX
+declaration check found a public final integer display field and the
+public static Debug method. The earlier framework failed the display
+check as expected. The chooser confirmed a one-time selection. The
+graphics allocator, composer, SurfaceFlinger and Zygote each started
+once without an observed exit. All 25 recorded launcher failures now
+referenced `com.samsung.android.app.SemRoleManager`. No Samsung Home
+display event was recorded.
+
+The launcher references the role manager constructor and
+`getRoleHolders(String)`. Its role strings include Home, dialer and SMS.
+The adapter compiled against API 36 and passed 12 assertions with
+simulated services, including missing services, a system chooser,
+an existing default, an unavailable role and a denied lookup. These
+host checks do not establish the actual Android role assignments.
+
+The role trial reached Android boot completion by 192.3 seconds. Process
+2294 logged a default app lookup and failed on UserHandle.semGetIdentifier.
+The 600-second run yielded 24 sampled launcher exception records from 21
+process IDs. One sequence had two versions. All pointed to the missing
+method. Each monitored Android service started once without an observed
+exit. The next build delegates five user ID calls to Android's existing
+UserHandle functions. It has not been booted.
+
+#### Offline scan of the signed launcher
+
+The four Home DEX files define 30,847 classes. All 49 inputs, including
+the boot class path, two optional window libraries and the adapter, were
+reused on a second scan. Replacing the framework reused 48 inputs.
+The scan examined 32,814 distinct class references, 216,581 method
+references and 191,461 field references. It resolved 472 through
+inheritance and listed 24 duplicate class names.
+
+| Unresolved reference category | Role trial | User ID build |
+| --- | ---: | ---: |
+| Classes | 162 | 162 |
+| Methods on known classes | 220 | 215 |
+| Fields on known classes | 14 | 14 |
+| Members of absent classes | 422 | 422 |
+
+The five removed findings are the five UserHandle aliases. No other
+reference changed status. The new framework retained 35,727 classes,
+seven verified public additions and 45 matching ARM64 runtime artifacts.
+The compiler still emitted 53 field lookup warnings. The single ARM64
+library in Home has 16 KiB load alignment. Its four required global
+symbol names were found in the guest's dependency libraries. These are
+static checks. They cannot verify runtime linking, permissions, service
+availability, optional code paths or a working Samsung home screen.
 
 #### Physical boot readiness
 

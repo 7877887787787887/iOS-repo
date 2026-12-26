@@ -20,6 +20,38 @@ CRASH = (f"103 123 AndroidRuntime 'FATAL EXCEPTION: main\\nProcess: {APP}, PID: 
 
 
 class HomeProbe(unittest.TestCase):
+    def test_inherited_lookup_and_constructor_rules(self):
+        scan = runpy.run_path(str(ROOT / "home-compat/scan-launcher.py"))
+        resolve = scan["resolve"]
+        classes = {"Child": (["Parent", "Iface"], set()),
+                   "Parent": ([], {"value:I", "<init>()V"}),
+                   "Iface": (["Child"], {"query(I)Z"})}
+        self.assertEqual(resolve(classes, "Child", "value:I"), "Parent")
+        self.assertEqual(resolve(classes, "Child", "query(I)Z"), "Iface")
+        self.assertIsNone(resolve(classes, "Child", "query()Z"))
+        self.assertIsNone(resolve(classes, "Child", "<init>()V"))
+        with self.assertRaisesRegex(ValueError, "Unsupported DEX"):
+            scan["dex"](b"not-a-dex", True)
+
+    def test_cached_scan_changes_with_content(self):
+        scan = runpy.run_path(str(ROOT / "home-compat/scan-launcher.py"))["scan"]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            apk = root / "app.apk"
+            lib = root / "library.jar"
+            data = b"dex\n039\0" + bytes(104)
+            for path in [apk, lib]:
+                with zipfile.ZipFile(path, "w") as out:
+                    out.writestr("classes.dex", data)
+            self.assertEqual(scan(apk, [lib], root)["cache_hits"], 0)
+            self.assertEqual(scan(apk, [lib], root)["cache_hits"], 2)
+            with zipfile.ZipFile(lib, "w") as out:
+                out.writestr("classes.dex", data)
+                out.writestr("classes2.dex", data)
+            changed = scan(apk, [lib], root)
+            self.assertEqual(changed["cache_hits"], 1)
+            self.assertEqual(changed["inputs"][0]["dex"], 2)
+
     def test_selection_rejects_unrecognized_display(self):
         action = runpy.run_path(str(ROOT / "select-home-once.py"))["action"]
         with self.assertRaisesRegex(ValueError, "RGB size"):
@@ -95,6 +127,15 @@ class HomeProbe(unittest.TestCase):
         self.assertEqual(result(trial + [SHOWN, lookup.replace("123", "321")], edge=True)[0], 2)
         self.assertEqual(result(trial + [SHOWN, lookup], edge=True)[0], 0)
         self.assertEqual(result(trial + [SHOWN, lookup, CRASH], edge=True)[0], 1)
+
+    def test_default_lookup_from_launcher(self):
+        trial = [START, LOADED, "102 123 J72tHome 'Performance manager initialized, service present=true'",
+                 "103 123 J72tHome 'Edge panel lookup, no provider service'", SHOWN]
+        lookup = "104 123 J72tHome 'Default app lookup requested'"
+        self.assertEqual(result(trial, roles=True)[0], 2)
+        self.assertEqual(result(trial + [lookup.replace("123", "321")], roles=True)[0], 2)
+        self.assertEqual(result(trial + [lookup], roles=True)[0], 0)
+        self.assertEqual(result(trial + [lookup, CRASH], roles=True)[0], 1)
 
     def test_crash_overrides_display_and_duplicate_samples(self):
         status, message = result([START, LOADED, SHOWN, CRASH, CRASH], True)

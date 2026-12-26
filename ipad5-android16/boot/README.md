@@ -209,6 +209,53 @@ system boot profile with the new framework DEX. The original profile and
 the display profile have distinct file set checksums. No physical trial
 uses either library.
 
+Use `--probe-home-roles` with the same display bundle for the next
+launcher test. It supplies two methods used by the signed APK, the
+constructor taking a Context and the default-app lookup. The guest
+queries the current user's public Home, Phone and SMS defaults. It
+discards the chooser unless the resolved component actually matches a
+visible Home candidate. Missing services and denied or unavailable
+lookups return an empty list. The test grants no privileges and does
+not request or assign roles. A lookup message records a call only.
+Confirm the selected Home activity and the guest frame separately.
+
+```bash
+bash "$project/boot/test-nvme-vm.sh" --probe-home-roles \
+    "$display_output" "$apk" "$workspace" "$timer" "$vm_system" "$vm_vendor"
+python3 -B "$project/boot/check-home-launch.py" observed-logd.txt --roles
+```
+
+### Reuse the launcher scan between builds
+
+Run the following from the local AOSP root with a private cache outside
+the repository. The script reads all four Home DEX files, the 45 local
+boot class path inputs, the Window Extensions and Sidecar libraries and
+the project compatibility library. The framework directory selects which
+platform build to compare. The `--users` framework build includes the
+display experiment and five UserHandle aliases. For the separate VM test,
+use `--probe-home-users` with this build directory and the same four
+guest inputs and signed APK as the role trial.
+
+```bash
+mkdir -p "$private_cache"
+bash "$project/boot/home-compat/scan-j72t.sh" "$apk" "$framework_output" \
+    "$private_cache" > "$private_cache/scan.json"
+```
+
+Each input has a content hash. Repeated runs reuse the unchanged DEX
+indexes. The report lists unresolved classes, methods and fields, plus
+members belonging to missing classes. It searches parent classes and
+interfaces and treats constructors as local. Duplicate classes are
+listed separately. For a comparison, save each output with a unique
+name and compare the missing lists. Keep raw indexes and reports local.
+
+The scanner checks symbolic references, including optional paths.
+It cannot establish runtime access, permission grants, reflection,
+service availability or actual execution. Verify framework changes
+with a fresh guest boot. A memory snapshot retains the previous Zygote
+and loaded boot classes. Keep the recorded crash evidence and cache
+across boots and use them to group related fixes before a runtime test.
+
 The additional static check looks for direct `sem*` methods and `SEM_*` or `sem*`
 fields on Android classes. Run the first two checks from the AOSP root
 and the last in the private guest output directory.
