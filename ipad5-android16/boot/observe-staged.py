@@ -41,7 +41,12 @@ def ui_events(records):
         elif tag == "ActivityManager" and message.startswith("'Start proc ") and ":com.android.launcher3/" in message:
             yield "Launcher3 process"
         elif tag == "ActivityTaskManager":
-            if message.startswith("'Displayed com.android.settings/.FallbackHome "):
+            if (message.startswith("'START u0 ") and "android.intent.category.HOME" in message
+                    and "cmp=com.android.launcher3/" in message):
+                yield "Launcher3 home requested"
+            elif message.startswith("'Activity pause timeout for ") and " com.android.launcher3/" in message:
+                yield "Launcher3 pause timeout"
+            elif message.startswith("'Displayed com.android.settings/.FallbackHome "):
                 yield "temporary fallback screen"
             elif message.startswith("'Displayed com.android.launcher3/"):
                 yield "Launcher3 activity displayed"
@@ -58,9 +63,10 @@ def milestones(entry, vkms):
     return required
 
 
-def observe(path, timeout, vkms=False, entry=False):
+def observe(path, timeout, vkms=False, entry=False, follow_home=False):
     seen = set()
     required = milestones(entry, vkms)
+    home_deadline = None
     if entry:
         records = runpy.run_path(str(Path(__file__).with_name("read-vm-logd.py")))["records"]
     next_scan = 0
@@ -100,12 +106,23 @@ def observe(path, timeout, vkms=False, entry=False):
                         print(f"{time.monotonic()-start:.1f}s observed {event} via logd", flush=True)
                         seen.add(event)
                 if required <= seen:
+                    if entry and follow_home and "Launcher3 activity displayed" not in seen:
+                        if home_deadline is None:
+                            home_deadline = min(start + timeout - 5, time.monotonic() + 120)
+                        if time.monotonic() < home_deadline:
+                            time.sleep(1)
+                            continue
+                        print("Boot complete. Launcher3 display remains unconfirmed.", flush=True)
                     if "boot completed" not in seen:
                         print("Android boot completion was not observed. Only the return path passed.", flush=True)
                     return
             time.sleep(1)
+    if required <= seen:
+        print("Boot complete. Launcher3 display remains unconfirmed.", flush=True)
+        return
     raise SystemExit("Missing milestones: " + ", ".join(sorted(required - seen)))
 
 
 if __name__ == "__main__":
-    observe(Path("ram"), int(sys.argv[1]), "--vkms" in sys.argv[2:], "--vm-entry" in sys.argv[2:])
+    observe(Path("ram"), int(sys.argv[1]), "--vkms" in sys.argv[2:], "--vm-entry" in sys.argv[2:],
+            follow_home=True)

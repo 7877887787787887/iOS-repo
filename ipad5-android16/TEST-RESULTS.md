@@ -12,9 +12,22 @@ on the host. Individual timings are observations, not guarantees.
 | First-stage init | 69.5 | 86.3 | 40.4 |
 | SELinux enforcing | 76.5 | 93.3 | 46.4 |
 | Second-stage init | 76.5 | 94.3 | 47.4 |
-| Launcher3 process | 778.0 | 420.2 | pending |
-| Boot animation stopping | 778.0 | 435.9 | pending |
-| Init boot-complete action | 789.0 | 434.2 | pending |
+| Launcher3 process | 778.0 | 420.2 | 386.6 |
+| Boot animation stopping | 778.0 | 435.9 | 402.1 |
+| Init boot-complete action | 789.0 | 434.2 | 404.1 |
+
+The single-CPU observer recorded completion before the host shell lost
+access to its script during cleanup. Subsequent runs used private snapshots.
+Both dual-CPU harnesses exited successfully. The fast dual guest showed
+FallbackHome, a sleep transition, a HOME request and Launcher3 pause
+and stop timeouts. The HOME request did not prove display.
+
+With the physical one-CPU constraint and 300-second timer in the separate
+VM test, the fast ramdisk reached first-stage init at 44.8 seconds,
+SELinux and second-stage init at 51.8 seconds, SurfaceFlinger at 145.9
+seconds and adbd at 166.9 seconds. Orchard kernel and init followed at
+302.8 and 304.8 seconds. This guest did not reach Android boot completion.
+The return ends at Orchard init without a real Omarchy root filesystem.
 
 The original 780-second timeout would have missed the single-CPU
 completion by nine seconds. A running Launcher3 process alone does
@@ -30,6 +43,9 @@ The real Orchard reader validated all three entries after the separate
 fast trial was added. Omarchy remained the default. Both physical trials
 retain the one-CPU requirement and 300-second timer. Physical Android
 startup, visible UI and successful return still require a cold trial.
+During the physical restart the Pi automatically selected the existing
+Omarchy default. The Android trial was never selected. The fast initrd
+digest still matched after the tablet returned to Omarchy.
 
 ## Extended cold-entry VM test
 

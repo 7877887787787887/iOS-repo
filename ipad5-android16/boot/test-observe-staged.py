@@ -2,7 +2,7 @@
 import runpy
 from pathlib import Path
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from contextlib import redirect_stdout
 import io
 import tempfile
@@ -18,6 +18,14 @@ def event(tag, message, seq=1997):
 
 
 class StartupTests(unittest.TestCase):
+    def test_home_request_and_timeout_are_not_display(self):
+        request = event(b"ActivityTaskManager", b"START u0 {cat=[android.intent.category.HOME] "
+                        b"cmp=com.android.launcher3/.uioverrides.QuickstepLauncher}")
+        pause = event(b"ActivityTaskManager", b"Activity pause timeout for ActivityRecord{abc "
+                      b"u0 com.android.launcher3/.uioverrides.QuickstepLauncher t4}", 1998)
+        self.assertEqual(list(observer["ui_events"](decoder["records"](request + pause))),
+                         ["Launcher3 home requested", "Launcher3 pause timeout"])
+
     def test_cold_entry(self):
         wanted = observer["milestones"](True, True)
         self.assertTrue({"boot completed", "SurfaceFlinger", "SELinux enforcing",
@@ -81,6 +89,15 @@ class StartupTests(unittest.TestCase):
             self.assertIn("observed SurfaceFlinger via logd", out.getvalue())
             self.assertIn("observed boot completed", out.getvalue())
             self.assertNotIn("observed Orchard", out.getvalue())
+            # A display record may arrive well after the boot-complete action.
+            later = event(b"ActivityTaskManager", b"Displayed com.android.launcher3/.Launcher for user 0")
+            with patch("runpy.run_path", return_value={"records": Mock(
+                    side_effect=[decoder["records"](event(b"SurfaceFlinger", b"Enter boot animation")),
+                                 decoder["records"](later)])}), \
+                 patch("time.sleep", return_value=None), \
+                 patch("time.monotonic", side_effect=range(200)):
+                observer["observe"](ram, 90, True, True, follow_home=True)
+            self.assertIn("observed Launcher3 activity displayed via logd", out.getvalue())
 
 
 if __name__ == "__main__":

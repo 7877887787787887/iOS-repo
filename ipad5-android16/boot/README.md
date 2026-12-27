@@ -16,6 +16,16 @@ For the disposable extended VM only, substitute `--vm-dual` for
 expected topology in the guest overlay. The physical timer requires one
 possible CPU. Never copy the VM overlay or VM arguments to the tablet.
 
+To test virtual display sleep, run `bash build-vm-button.sh CANDIDATE SAVED_BUILD AOSP NEW_OUTPUT`
+with the pinned development source, matching saved .config and Module.symvers,
+and local AOSP compiler. Set VM_PL061 to the absolute path of the resulting
+module/gpio-pl061.ko for the dual VM. This enables a private QMP socket
+inside the guest work directory. The VM remaps the QEMU virt GPIO button
+to KEY_WAKEUP. Run `python3 wake-staged.py PRIVATE_GUEST_DIRECTORY` to
+pulse it. QMP acknowledgement alone does not prove a framework wake.
+The CLI observer continues checking Launcher3 display for up to two
+minutes after boot completion within the original guest timeout.
+
 With the original trial already installed, run orchard-panel-entry.py
 from the fast trial directory with the pinned reader and `--fast --check`.
 The separate `--fast --add` operation adds dev-j72t-android-40e0d80b.

@@ -16,6 +16,13 @@ fi
 [[ $# -ge 4 && $# -le 6 ]] || { echo "Usage: $0 [--vm-entry|--vm-dual] PRIVATE_TRIAL PAIR PCI_MODULE TRUSTED_INITRD_SHA256 [VKMS_MODULE [VM_VENDOR]]" >&2; exit 2; }
 display=
 donor=
+wake=()
+if [[ -n ${VM_PL061:-} ]]; then
+    [[ $cores == 2 ]] || { echo "Wake button requires --vm-dual" >&2; exit 2; }
+    VM_PL061=$(realpath -e "$VM_PL061")
+    export VM_PL061
+    wake=(-qmp unix:wake.sock,server=on,wait=off)
+fi
 if [[ $# -ge 5 ]]; then display=$(realpath -e "$5"); fi
 if [[ $# == 6 ]]; then donor=$(realpath -e "$6"); fi
 trial=$(realpath "$1")
@@ -91,6 +98,15 @@ if sys.argv[6]:
     Path("extra/vkms.ko").write_bytes(data)
     script = script.replace(hook, b'    "$bb" insmod /vkms.ko\n'+hook)
 if sys.argv[8] == "2":
+    import os
+    if os.environ.get("VM_PL061"):
+        data = Path(os.environ["VM_PL061"]).read_bytes()
+        require(sha(data) == "38f54b9f25fc8ba3085c7072488cf215a52c71816bbdda4232a343509e11f40c",
+                "Unexpected virtual button driver")
+        require(b"vermagic=7.3.0-rc1-j72t-android-dev16k " in data and b"name=gpio_pl061\0" in data,
+                "Wrong QEMU GPIO module")
+        Path("extra/gpio-pl061.ko").write_bytes(data)
+        script = script.replace(hook, b'    "$bb" insmod /gpio-pl061.ko\n'+hook)
     require(dev and sys.argv[7], "Two CPUs are limited to the disposable graphics VM")
     cpu_guard = b'cat /sys/devices/system/cpu/possible)" = 0 ]'
     require(script.count(cpu_guard) == 1, "Unexpected CPU guard")
@@ -120,6 +136,14 @@ rm -- "$tmp"/fs/j72t-android-stage-*/system.img "$tmp"/fs/j72t-android-stage-*/v
 for n in {2..7}; do truncate -s 8M disk$n; done
 cpu=(-cpu neoverse-n1 -smp 2 -m 2048 -nodefaults -display none -nic none)
 qemu-system-aarch64 -machine virt,gic-version=3,dumpdtb=virt.dtb "${cpu[@]}"
+if (( ${#wake[@]} )); then
+    # QEMU virt's power-button line becomes KEY_WAKEUP only in this guest.
+    [[ $(fdtget -t i virt.dtb /gpio-keys/poweroff linux,code) == 116 ]]
+    fdtput -t i virt.dtb /gpio-keys/poweroff linux,code 143
+    fdtput -t s virt.dtb /gpio-keys/poweroff label "VM Wake"
+    fdtput -t i virt.dtb /gpio-keys/poweroff debounce-interval 0
+    fdtput virt.dtb /gpio-keys/poweroff wakeup-source
+fi
 fdtput -t s virt.dtb / compatible apple,j72t apple,s8003 apple,arm-platform linux,dummy-virt
 node=/reserved-memory/nvme-hmb@0
 fdtput -p -t x virt.dtb "$node" reg 8 7ee00000 0 1200000
@@ -137,7 +161,7 @@ observer=$!
 status=0
 timeout -k 4 "$limit" qemu-system-aarch64 -machine virt,gic-version=3,memory-backend=ram \
     -object memory-backend-file,id=ram,size=2048M,mem-path=ram,share=on "${cpu[@]}" \
-    -no-reboot -kernel Image -dtb virt.dtb -initrd guest.gz -append "$(cat args)" "${disks[@]}" || status=$?
+    -no-reboot "${wake[@]}" -kernel Image -dtb virt.dtb -initrd guest.gz -append "$(cat args)" "${disks[@]}" || status=$?
 [[ $status == 124 || $status == 0 ]] || { kill "$observer" 2>/dev/null || true; exit "$status"; }
 wait "$observer"
 if (( ${#extended[@]} )); then
