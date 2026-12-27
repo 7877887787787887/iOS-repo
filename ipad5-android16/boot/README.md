@@ -1,5 +1,78 @@
 # J72t first-stage trial
 
+### J72t ADBE and USB service trials
+
+The physical profile targets the cellular J72t on S8003 only. Keep the
+private images, AOSP test binaries, device firmware, logs and recovery
+contents local. The Android system and vendor live in a separate directory
+on the Omarchy Linux filesystem. The real Android tests have temporary
+data and metadata. Do not use the device for sensitive accounts.
+Keep the installed Omarchy default intact. Early failures can require
+manual recovery even with the timer.
+
+The trial chain and the inputs to each builder are pinned in the scripts.
+Run the builders in Linux with fresh private output directories. The
+firmware kernel builder expects the saved single-core configuration,
+its original reboot source and the earlier verified vendor image. It
+uses a private mount namespace. The service kernel adds a real USB
+gadget state reader and a 420-second recovery deadline.
+
+    bash build-builtin-firmware.sh --service CANDIDATE SAVED_BUILD AOSP SINGLE_CPU_REBOOT_C FW_VENDOR_IMG KERNEL_OUTPUT
+    python3 -B trial-policy.py --service RESPONSIVE_PAIR QEMU_AARCH64 LINKER64 BIONIC_LIB64 POLICY
+    python3 -B service-images.py FIRMWARE_PAIR ARM64_SWIFTSHADER POLICY SERVICE_PAIR
+    bash build-pvr-vendor.sh AOSP FIXED_PAIR LOCAL_GRAPHICS --adbe-local
+    python3 -B adbe-images.py SERVICE_PAIR BGRA_SURFACEFLINGER LOCAL_GRAPHICS/libminigbm_gralloc.so ADBE_PAIR
+    python3 -B bind-service.py --adbe BUILTIN_TRIAL KERNEL_OUTPUT/build/arch/arm64/boot/Image.gz ADBE_PAIR ADBE_TRIAL
+    python3 -B stage-responsive.py --adbe export SERVICE_PAIR ADBE_PAIR DELTA
+
+Use the previously verified ARM64 compositor from
+`build-vm-surfaceflinger.py` in the parent directory. This reuses its
+Skia BGRA hardware-buffer mapping. The J72t build retains its display
+controller, touch firmware, real DRM composer, and physical device tree.
+The compositor and boot animation use the service profile's explicit
+JIT permissions with SELinux enforcing. SwiftShader uses the CPU for
+rendering. A PowerVR render node alone does not demonstrate accelerated
+Android composition.
+
+To check the existing staged pair under Omarchy, run
+`check-orchard-pair.sh --adbe` as root, then use the project allocator
+harness with the pinned ARM64 probes. Each invocation uses a private
+mount namespace, read-only images and a short-lived low-privilege process.
+
+    J72T_TEST_VENDOR=staged-adbe bash test-orchard-allocator.sh --gralloc-roundtrip GRALLOC_ROUNDTRIP
+    J72T_TEST_VENDOR=staged-adbe bash test-orchard-allocator.sh --gralloc-ipc GRALLOC_IPC
+    J72T_TEST_VENDOR=staged-adbe bash test-orchard-allocator.sh --adbe-buffers LOCAL_GRAPHICS/adbe-buffers
+
+The last test registers and releases three private framebuffers. It
+leaves plane selection to the running system. Validate the independent
+Orchard entry and its original default with the reviewed boot reader
+before a one-time test. The Pi selector consumes a short-lived request
+once. The default remains Omarchy.
+
+Use `watch-j72t.py 3-1 --early` on the Pi for read-only observation.
+A completion property can remain set after a crash. Confirm launcher
+focus, inspect an actual frame, check for restarts and verify touch.
+If an operator asks to keep a live debug trial running, `renew-j72t.py`
+supports a single guarded renewal with `--once`, a foreground SSH client
+with `--host`, or an explicit single-session Pi monitor with `--hold`
+and the boot ID from that renewal. Run only one monitor. Each renewal
+requires a verified J72t userdebug ADB connection with the return kernel
+loaded, USB configured, SELinux enforcing and battery above 30 percent.
+The Pi monitor also checks the USB device number and stops on disconnect
+or a changed boot. Stopping it leaves the deadline from the last renewal.
+No start-on-boot service is installed by the client.
+
+Use `audit-j72t-logs.py ONE_BOOT_DIRECTORY NEW_PRIVATE_REPORT` for a
+line-by-line index. Keep one boot per input directory. Double-counting
+is possible if matching reports use different timestamps or formatting.
+Never publish the raw report or a device identifier.
+
+For the two-core portrait VM below, the optional `J72T_VM_BGRA`
+environment variable accepts the pinned compositor path with the motion
+and KMS allocator options. This replaces one file in a disposable VM
+copy. The guest still uses VKMS, its virtual allocator and synthetic
+input. The post-exit scan requires retained ActivityManager evidence.
+
 ### Two-core portrait VM
 
 Use the J72t development kernel, the fixed Android pair, and the VM Vulkan

@@ -4,6 +4,7 @@ import sys
 from pathlib import Path
 
 PROFILE = "VM only: J72t profile, 2 vCPUs, 2048 MiB, 16K guest pages, requested portrait VKMS"
+INTERACTIVE = "VM only: interactive profile, 2 vCPUs, 2048 MiB, 16K guest pages, 768x1024 VKMS"
 REQUIRED = ("Android kernel", "two processors", "portrait modeset", "virtual display",
             "first stage", "SELinux enforcing", "second stage", "SurfaceFlinger",
             "boot completed", "Launcher3 activity displayed")
@@ -13,11 +14,14 @@ FAULTS = {"system_server fatal signal", "Bluetooth fatal signal", "native proces
 
 def evaluate(log):
     lines = log.splitlines()
-    if lines.count(PROFILE) != 1 or sum(line.startswith("Private guest: ") for line in lines) != 1:
+    profile = INTERACTIVE if INTERACTIVE in lines else PROFILE
+    required = tuple("interactive modeset" if profile == INTERACTIVE and name == "portrait modeset"
+                     else name for name in REQUIRED)
+    if lines.count(PROFILE) + lines.count(INTERACTIVE) != 1 or sum(line.startswith("Private guest: ") for line in lines) != 1:
         raise ValueError("Expected one J72t VM run")
     seen = {}
     last = 0.0
-    for line in lines[lines.index(PROFILE)+1:]:
+    for line in lines[lines.index(profile)+1:]:
         match = re.fullmatch(r"(\d+\.\d+)s observed (.+)", line)
         if not match:
             continue
@@ -28,16 +32,21 @@ def evaluate(log):
         name = match[2].removesuffix(" via logd")
         seen.setdefault(name, elapsed)
     faults = sorted(FAULTS.intersection(seen))
-    missing = [name for name in REQUIRED if name not in seen]
+    missing = [name for name in required if name not in seen]
+    faults.extend(line.removeprefix("VM runtime failure: ") for line in lines
+                  if line.startswith("VM runtime failure: "))
     if faults:
         return "Service failure observed – " + ", ".join(faults), 1
     if any(line == "VM primary plane preview enabled" for line in lines) and (
             "VM native signal scan finished" not in lines):
         missing.append("native signal scan")
+    if "VM exit scan required" in lines and "VM exit scan finished" not in lines:
+        missing.append("VM exit scan")
     if missing:
         return "Awaiting evidence for " + ", ".join(missing), 2
-    duration = max(seen[key] for key in REQUIRED)
-    return (f"Boot completion observed at {seen['boot completed']:.3f}s. "
+    duration = max(seen[key] for key in required)
+    label = "Interactive 768x1024 VM. " if profile == INTERACTIVE else ""
+    return (label + f"Boot completion observed at {seen['boot completed']:.3f}s. "
             f"Launcher display reported at {seen['Launcher3 activity displayed']:.3f}s. "
             f"All milestones observed by {duration:.3f}s. "
             + ("Under 30s." if duration < 30 else "30s target missed.")), int(duration >= 30)

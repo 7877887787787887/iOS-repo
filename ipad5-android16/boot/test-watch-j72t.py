@@ -74,8 +74,13 @@ with TemporaryDirectory() as temp:
     expect("Other USB device")
     usb("18d1", "4ee7", "iPad 5 Android")
     expect("Android ADB unauthorized")
+    no_serial = lambda *args: "(no serial number) device usb:3-1 transport_id:7" if args[0] == "devices" else (
+        "j72t-port\ns8003\n36\nrestarting\nrestarting\n\n\nEnforcing\nabsent\nabsent\n")
+    assert "surfaceflinger=restarting" in probe("3-1", root, no_serial)
     state = "device"
-    expect("Android boot completed")
+    expect("Android Launcher3 focused")
+    focus = home.replace("mCurrentFocus=Window", "mCurrentFocus=null ")
+    expect("Android framework up, home unconfirmed")
     for focus, expected in [
         (home, "yes"), (home.replace("mTopFocusedDisplayId=0", "mTopFocusedDisplayId=1"), "no"),
         (home.replace("QuickstepLauncher", "OtherActivity"), "no"),

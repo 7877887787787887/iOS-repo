@@ -13,6 +13,9 @@ PRODUCT_CHARACTERISTICS := tablet
 PRODUCT_AAPT_PREF_CONFIG := xhdpi
 PRODUCT_BUILD_SYSTEM_IMAGE := true
 
+# Use regular Back on this tablet until Shell can run without a bar customizer.
+PRODUCT_PRODUCT_PROPERTIES += persist.wm.debug.predictive_back=0
+
 # Product resource overlays shared with j72t_desktop. No additional service.
 PRODUCT_PACKAGES += \
     J72tTabHomeFramework \

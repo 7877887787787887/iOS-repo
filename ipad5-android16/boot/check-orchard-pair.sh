@@ -4,7 +4,7 @@ set -euo pipefail
 [[ $EUID == 0 ]]
 [[ $(tr '\0' '\n' </proc/device-tree/compatible | head -2) == $'apple,j72t\napple,s8003' ]]
 [[ $(findmnt -n -o FSTYPE -T /run) == tmpfs ]]
-[[ $# == 0 || ( $# == 1 && ( $1 == --combined || $1 == --fixed-composer || $1 == --pvr-recovery || $1 == --opaque-scanout ) ) ]]
+[[ $# == 0 || ( $# == 1 && ( $1 == --combined || $1 == --fixed-composer || $1 == --pvr-recovery || $1 == --opaque-scanout || $1 == --responsive || $1 == --firmware || $1 == --service || $1 == --adbe ) ) ]]
 exec unshare --mount --propagation private bash -se -- "$@" <<'CHECK'
 set -euo pipefail
 base=/j72t-android-stage-b00be207
@@ -12,13 +12,37 @@ if [[ ${1:-} == --combined ]]; then base=/j72t-android-stage-5a8935f7-1a98dccd; 
 if [[ ${1:-} == --fixed-composer ]]; then base=/j72t-android-stage-5a8935f7-98d32674; fi
 if [[ ${1:-} == --opaque-scanout ]]; then base=/j72t-android-stage-5a8935f7-b08b039a; fi
 if [[ ${1:-} == --pvr-recovery ]]; then base=/j72t-android-stage-5a8935f7-5584243c; fi
+if [[ ${1:-} == --responsive ]]; then base=/j72t-android-stage-3c384513; fi
+if [[ ${1:-} == --firmware ]]; then base=/j72t-android-stage-205e0e30; fi
+if [[ ${1:-} == --service ]]; then base=/j72t-android-stage-d2c6a2bc; fi
+if [[ ${1:-} == --adbe ]]; then base=/j72t-android-stage-ef78dcf8; fi
 [[ $(realpath -e "$base") == "$base" && $(stat -c '%u:%a' "$base") == 0:700 ]]
 [[ $(findmnt -no SOURCE -T "$base") == "$(findmnt -no SOURCE /)" ]]
 cd "$base"
 for file in system.img vendor.img; do
     [[ -f $file && ! -L $file && $(stat -c '%u:%a' "$file") == 0:400 ]]
 done
-if [[ ${1:-} == --opaque-scanout ]]; then
+if [[ ${1:-} == --adbe ]]; then
+sha256sum -c - <<'SUMS'
+ef78dcf8b103b7d1103d892acce0c7a4e282a580db9ecb6eb2df3b2dbb8eb969  system.img
+8aefed483b76bc23e75d1df80025a9ee9fb39cc7c013a138c6b5a1ce38debbad  vendor.img
+SUMS
+elif [[ ${1:-} == --service ]]; then
+sha256sum -c - <<'SUMS'
+d2c6a2bc9985e4d3f4a0b2466d770f1236802e9baef790b6d30eb75ed837f9de  system.img
+c7f9a3e98417bf7db94bfbea390226de6f242ca01b8ae7a6dd730c1a9cd233cc  vendor.img
+SUMS
+elif [[ ${1:-} == --firmware ]]; then
+sha256sum -c - <<'SUMS'
+205e0e30e0a8f43e5ce04c7c9191dd363ce0d734131c5ce2bcb40618500eaa98  system.img
+a0e2080690a287486a0efb79f28e3ee866bbde60261c9b7f11df506b8059318a  vendor.img
+SUMS
+elif [[ ${1:-} == --responsive ]]; then
+sha256sum -c - <<'SUMS'
+3c384513b00500424c0ac21b5a2a78e03db0d2c05bf8a76b0ddb0ae1e13a1076  system.img
+bfa87c5c9b349a42725480148fbb64a24789a71bb5cd5c2db5998e54938b7a45  vendor.img
+SUMS
+elif [[ ${1:-} == --opaque-scanout ]]; then
 sha256sum -c - <<'SUMS'
 5a8935f7c48250e65c362e7b33e062870f3a35d2e1ef2145f644b4015259bfae  system.img
 b08b039adb67ec17082dc88ae8640cdb11ac550eb67e8cf55c7fd07880af7a31  vendor.img
@@ -86,16 +110,51 @@ for file in system/system/etc/selinux/plat_sepolicy.cil vendor/etc/selinux/vendo
     vendor/bin/hw/android.hardware.graphics.allocator-service.minigbm; do
     [[ -s $file && ! -L $file ]] || { echo "Missing $file"; exit 1; }
 done
+if [[ ${1:-} == --firmware || ${1:-} == --service || ${1:-} == --adbe ]]; then
+    policy=c738d3c03c274ba2d0c6588143657bca50176506324d0725048f225d1600fe44
+    if [[ $1 == --service || $1 == --adbe ]]; then policy=eabf50183ca4932ff491ff3a29deb022a8d056b145cfd0a75d64e12fcf8aef3e; fi
+    echo "$policy  vendor/etc/selinux/precompiled_sepolicy" | sha256sum -c -
+    grep -Fq 'module_load firmware_load' system/system/etc/selinux/plat_sepolicy.cil
+    grep -Fq 'vendor_j72t_firmware_file (system (firmware_load))' vendor/etc/selinux/vendor_sepolicy.cil
+    cmp vendor/etc/selinux/precompiled_sepolicy.plat_sepolicy_and_mapping.sha256 system/system/etc/selinux/plat_sepolicy_and_mapping.sha256
+    echo 'PASS J72t firmware policy, precompiled policy and platform mapping'
+fi
+if [[ ${1:-} == --responsive || ${1:-} == --firmware || ${1:-} == --service || ${1:-} == --adbe ]]; then
+    echo '4334d52f166ea1cda67f742d1cf88b0902a859bb1b93e191224fef3565c73f60  vendor/lib/modules/apple_z2.ko' |sha256sum -c -
+    grep -Fxq 'persist.wm.debug.predictive_back=0' system/system/product/etc/build.prop
+    grep -aFq 'j72t_responsive' vendor/lib/modules/apple_z2.ko
+    echo 'PASS responsive Z2 driver and regular Back setting in staged images'
+fi
 echo "PASS J72t identity, USB controller and package inventory only"
-if [[ ${1:-} == --opaque-scanout ]]; then
-    echo '0c50872d79cde53217ab7d2f3bf4b7e727d0a54b232e06ee69838a1281ec71b0  vendor/lib64/libminigbm_gralloc.so' | sha256sum -c -
+if [[ ${1:-} == --opaque-scanout || ${1:-} == --responsive || ${1:-} == --firmware || ${1:-} == --service || ${1:-} == --adbe ]]; then
+    if [[ $1 == --adbe ]]; then
+        echo '56d08ffbb9427607b9da0586e6e608f5cda6abe6ea918780d2f1fd54d9e555cd  vendor/lib64/libminigbm_gralloc.so' | sha256sum -c -
+        echo '9d703d3846e8ec4f541b119265ae4f1c42fa6c814ddea78bb2381e0286079765  system/system/bin/surfaceflinger' | sha256sum -c -
+        [[ $(stat -c '%u:%g:%a' system/system/bin/surfaceflinger) == 0:2000:755 ]]
+        echo 'PASS J72t local ADBE allocator and BGRA SurfaceFlinger'
+    else
+        echo '0c50872d79cde53217ab7d2f3bf4b7e727d0a54b232e06ee69838a1281ec71b0  vendor/lib64/libminigbm_gralloc.so' | sha256sum -c -
+    fi
     grep -aFq 'drmDropMaster' vendor/lib64/libminigbm_gralloc.so
-    [[ ! -e vendor/lib64/hw/vulkan.pastel.so && ! -e vendor/etc/init/j72vm-clock.rc ]]
-    echo "PASS native XRGB allocator. No VM Vulkan or timing service."
+    [[ ! -e vendor/etc/init/j72vm-clock.rc && ! -e vendor/usr/idc/J72t_VM_Touchscreen.idc ]]
+    if [[ $1 == --service || $1 == --adbe ]]; then
+        echo '6a29cffd058ebfdf16245a0d73d66eba12cafe0652b70f64ed70d88420e4f580  vendor/lib64/hw/vulkan.pastel.so' |sha256sum -c -
+        grep -Fxq 'debug.renderengine.backend=skiaglthreaded' system/system/build.prop
+        grep -Fxq 'debug.hwui.renderer=skiagl' system/system/build.prop
+        grep -Fxq 'service.sf.prime_shader_cache=0' system/system/build.prop
+        grep -Fxq 'ro.hardware.egl=angle' vendor/build.prop
+        grep -Fxq 'ro.hardware.vulkan=pastel' vendor/build.prop
+        [[ -s vendor/etc/permissions/android.hardware.bluetooth.xml ]]
+        if grep -Fq liberasersw.so vendor/etc/audio_effects_config.xml; then exit 1; fi
+        echo "PASS iPad XRGB allocator, software renderer and physical input profile"
+    else
+        [[ ! -e vendor/lib64/hw/vulkan.pastel.so ]]
+        echo "PASS native XRGB allocator. No VM Vulkan or timing service."
+    fi
 elif [[ ${1:-} == --pvr-recovery ]]; then
     echo '45cd687d1794ad4f5b971558883d5b805526952606b4ae26bb843f981e734dba  vendor/lib64/libminigbm_gralloc.so' |sha256sum -c -
 fi
-if [[ ${1:-} == --fixed-composer || ${1:-} == --pvr-recovery || ${1:-} == --opaque-scanout ]]; then
+if [[ ${1:-} == --fixed-composer || ${1:-} == --pvr-recovery || ${1:-} == --opaque-scanout || ${1:-} == --responsive || ${1:-} == --firmware || ${1:-} == --service || ${1:-} == --adbe ]]; then
     echo 'fddd5330d3deec37c995763a817a72cf88ef152635600c4a88273549e40884a8  vendor/bin/hw/android.hardware.composer.hwc3-service.drm' |sha256sum -c -
     trap 'echo "Hardware comparison stopped at line $LINENO" >&2' ERR
     [[ $(getconf PAGESIZE) == 16384 && $(uname -m) == aarch64 ]]
@@ -137,7 +196,7 @@ if [[ ${1:-} == --fixed-composer || ${1:-} == --pvr-recovery || ${1:-} == --opaq
     [[ $(basename "$(readlink -f /sys/class/drm/card1/device/driver)") == apple-adbe ]]
     grep -Fxq 1536x2048 /sys/class/drm/card1-eDP-1/modes
     grep -Fxq connected /sys/class/drm/card1-eDP-1/status
-    grep -Fxq 'ro.hardware.vulkan=j72s' vendor/build.prop
+    if [[ $1 != --service && $1 != --adbe ]]; then grep -Fxq 'ro.hardware.vulkan=j72s' vendor/build.prop; fi
     [[ -s vendor/lib64/hw/vulkan.j72s.so ]]
     light=$(realpath /sys/class/backlight/20e200080.backlight)
     grep -aFq "${light%/*}" vendor/bin/hw/android.hardware.light-service.j72s
@@ -160,7 +219,7 @@ if [[ ${1:-} == --fixed-composer || ${1:-} == --pvr-recovery || ${1:-} == --opaq
     [[ -r /sys/class/power_supply/battery/capacity && -r /sys/class/power_supply/lightning/online ]]
     echo "PASS Wi-Fi firmware, speaker codec, sensor drivers and power nodes. Inventory only."
 fi
-if [[ ${1:-} == --combined || ${1:-} == --fixed-composer || ${1:-} == --pvr-recovery || ${1:-} == --opaque-scanout ]]; then
+if [[ ${1:-} == --combined || ${1:-} == --fixed-composer || ${1:-} == --pvr-recovery || ${1:-} == --opaque-scanout || ${1:-} == --responsive || ${1:-} == --firmware || ${1:-} == --service || ${1:-} == --adbe ]]; then
     for file in vendor/apex/com.android.hardware.{gatekeeper.nonsecure,keymint.rust_nonsecure}.apex \
         vendor/etc/fstab.j72t vendor/etc/init/init.j72t.fs.rc vendor/bin/hw/android.hardware.power-service.j72t; do
         [[ -s $file && ! -L $file ]] || { echo "Missing $file"; exit 1; }

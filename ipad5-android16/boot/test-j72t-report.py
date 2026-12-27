@@ -1,15 +1,76 @@
+from contextlib import redirect_stdout
+import io
 import runpy
 import unittest
 from pathlib import Path
 
 module = runpy.run_path(str(Path(__file__).with_name("report-j72t-vm.py")))
+decoder = runpy.run_path(str(Path(__file__).with_name("read-vm-logd.py")))
 evaluate = module["evaluate"]
 header = "Private guest: test\n" + module["PROFILE"] + "\n"
 events = "".join(f"{i}.0s observed {name}\n" for i, name in enumerate(module["REQUIRED"][:-1]))
 home = "29.9s observed Launcher3 activity displayed via logd\n"
 
 
+def entry(msg, tag=b"AndroidRuntime", priority=6, uid=1000):
+    data = bytes([priority]) + tag + b"\0" + msg + b"\0"
+    return decoder["HEADER"].pack(uid, 225, 228, 98, 450, 904, len(data)) + data
+
+
+class ExitScan(unittest.TestCase):
+    run_log = header + "VM exit scan required\n" + events + home
+    uptime = entry(b"Boot completed", tag=b"ActivityManager", priority=4)
+    crash = b"FATAL EXCEPTION: main\nProcess: com.android.settings, PID: 225\nprivate stack"
+
+    def check(self, data, expected):
+        out = io.StringIO()
+        with redirect_stdout(out):
+            self.assertEqual(decoder["check_exit"](data), expected)
+        text = out.getvalue()
+        self.assertEqual(evaluate(self.run_log + text)[1], expected)
+        self.assertNotIn("private", text)
+        return text
+
+    def test_exit_scan_needed_before_success(self):
+        self.assertEqual(evaluate(self.run_log)[1], 2)
+        self.check(self.uptime, 0)
+        self.check(bytes(1024), 2)
+        self.check(self.uptime[:-1], 2)
+        self.check(entry(b"Boot completed", tag=b"ActivityManager", uid=10999), 2)
+
+    def test_runtime_and_native(self):
+        native = entry(b"Fatal signal 6 (SIGABRT) in tid 228 (bt), pid 225 (droid.bluetooth)",
+                       tag=b"libc", priority=7)
+        data = self.uptime + native + entry(self.crash) * 2
+        text = self.check(data, 1)
+        self.assertIn("VM runtime failure: Bluetooth fatal signal", text)
+        self.assertEqual(text.count("VM runtime failure: Settings crash"), 1)
+        self.assertIn("SystemUI crash", self.check(entry(self.crash.replace(b"settings", b"systemui")), 1))
+        self.assertIn("Launcher3 crash", self.check(entry(self.crash.replace(b"settings", b"launcher3")), 1))
+        self.assertIn("Android process crash", self.check(entry(self.crash.replace(b"settings", b"private")), 1))
+        self.assertIn("system_server crash", self.check(entry(b"*** FATAL EXCEPTION IN SYSTEM PROCESS: main"), 1))
+
+    def test_reject_incomplete_or_unrelated_reports(self):
+        msg = self.crash
+        self.check(entry(msg)[1:], 2)
+        for invalid in (msg, entry(msg)[:-1], entry(msg, priority=4),
+                        entry(msg, tag=b"ActivityManager"), entry(msg.replace(b"225", b"226")),
+                        entry(b"literal " + msg), entry(msg.replace(b"225\n", b"2255x\n")),
+                        entry(msg.replace(b"225\n", b"225\0\n")), entry(msg.split(b"\n")[0]),
+                        entry(b"*** FATAL EXCEPTION IN SYSTEM PROCESS: main", uid=10999)):
+            self.check(self.uptime + invalid, 0)
+
+
 class BootReport(unittest.TestCase):
+    def test_profiles_and_late_crashes(self):
+        quick = header.replace(module["PROFILE"], module["INTERACTIVE"])
+        self.assertEqual(evaluate(quick + events + home)[1], 2)
+        run = quick + events.replace("portrait modeset", "interactive modeset") + home
+        self.assertEqual(evaluate(run)[1], 0)
+        self.assertIn("768x1024", evaluate(run)[0])
+        self.assertEqual(evaluate(run + "VM runtime failure: SystemUI crash\n")[1], 1)
+        self.assertEqual(evaluate(run + "VM runtime failure: Settings crash\n")[1], 1)
+
     def test_deadline(self):
         self.assertEqual(evaluate(header + events + home)[1], 0)
         self.assertEqual(evaluate(header + events + home.replace("29.9", "30.0"))[1], 1)

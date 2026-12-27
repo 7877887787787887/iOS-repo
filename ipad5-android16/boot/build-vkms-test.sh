@@ -5,7 +5,7 @@ umask 077
 base=$(realpath "${1:?Android workspace containing aosp and native-e136b3f}")
 saved=$(realpath "${2:?saved development kernel directory}")
 dest=$(realpath -m "${3:?new directory for vkms.ko}")
-[[ $# == 3 || ( $# == 4 && ( $4 == --j72t || $4 == --j72t-preview ) ) ]]
+[[ $# == 3 || ( $# == 4 && ( $4 == --j72t || $4 == --j72t-preview || $4 == --j72t-interactive ) ) ]]
 [[ ! -e $dest && ! -L $dest ]]
 src="$base/native-e136b3f/candidate/src"
 [[ $(cat "$base/native-e136b3f/candidate/REVISION") == e136b3fde9b50e4cb8b4f097bf4ecd7edf89c6df ]]
@@ -58,8 +58,17 @@ p.write_text(s.replace(marker, r"""	if (crtc->state->active && drm_atomic_crtc_n
 """ + marker))
 PATCH
 fi
-if [[ ${4:-} == --j72t-preview ]]; then
+if [[ ${4:-} == --j72t-preview || ${4:-} == --j72t-interactive ]]; then
     cp "$(dirname "$(realpath "$0")")/vkms-preview.inc" "$out/vkms/"
+    if [[ $4 == --j72t-interactive ]]; then
+        # Quarter the software-rendered pixel count. Keep 384x512 samples.
+        sed -i 's/drm_cvt_mode(connector->dev, 1536, 2048,/drm_cvt_mode(connector->dev, 768, 1024,/' "$out/vkms/vkms_connector.c"
+        sed -i -e 's/^#define J72VM_W 1536$/#define J72VM_W 768/' \
+            -e 's/^#define J72VM_H 2048$/#define J72VM_H 1024/' \
+            -e 's/^#define J72VM_STEP 4$/#define J72VM_STEP 2/' "$out/vkms/vkms-preview.inc"
+        grep -q 'drm_cvt_mode(connector->dev, 768, 1024,' "$out/vkms/vkms_connector.c"
+        grep -q '^#define J72VM_STEP 2$' "$out/vkms/vkms-preview.inc"
+    fi
     python3 - "$out/vkms" <<'PATCH'
 from pathlib import Path
 import sys

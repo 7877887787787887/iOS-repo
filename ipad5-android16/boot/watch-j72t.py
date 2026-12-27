@@ -183,6 +183,10 @@ def android_status(port, run):
     if len(rows) != 1 or len(rows[0]) < 2:
         return "Android USB present, waiting for ADB transport"
     row = rows[0]
+    # ADB prints this multi-word placeholder when the gadget omits a serial.
+    # Match the physical port and transport id, never a guessed serial number.
+    if row[:3] == ["(no", "serial", "number)"]:
+        row = ["unknown", *row[3:]]
     if row[1] != "device":
         return "Android ADB " + row[1]
     ids = [x.split(":")[1] for x in row if re.fullmatch(r"transport_id:[0-9]+", x)]
@@ -199,7 +203,11 @@ def android_status(port, run):
             focus = launcher_focused(run("-t", ids[0], "shell", FOCUS))
         except (OSError, subprocess.SubprocessError):
             pass  # The transport may disappear while collecting the optional window dump.
-    return ("Android boot completed" if ready else "Android starting") + (
+    # sys.boot_completed survives a SurfaceFlinger/zygote restart. Focus
+    # corroborates launcher state but cannot prove a frame reached the panel.
+    stage = ("Android Launcher3 focused" if focus == "yes" else
+             "Android framework up, home unconfirmed" if ready else "Android starting")
+    return stage + (
         f" | zygote={lines[3]} surfaceflinger={lines[4]} bootanim={lines[5]}"
         f" completed={lines[6]} SELinux={lines[7]} SystemUI={ui}"
         f" Launcher3={launcher} HomeFocused={focus}")

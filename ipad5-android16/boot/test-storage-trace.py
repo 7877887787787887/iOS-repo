@@ -1,5 +1,6 @@
 """Exercise the packaged ARM64 shell with simulated failures and no device writes."""
 import gzip
+import platform
 from pathlib import Path
 import runpy
 import subprocess
@@ -7,6 +8,7 @@ import sys
 import tempfile
 
 HERE = Path(__file__).parent
+RUN = [] if platform.machine() == "aarch64" else ["qemu-aarch64"]
 entries = runpy.run_path(str(HERE / "prepare-return.py"))["entries"]
 reader = runpy.run_path(str(HERE / "watch-j72t.py"))["EarlyReader"]
 
@@ -18,7 +20,8 @@ def test(path):
     # BusyBox storage operations below resolve to the shell fixture.
     progress = script[script.index(b"    progress()"):script.index(b"    early_failure()")]
     progress = progress.replace(b"[ -c /dev/kmsg ]", b"false").replace(b"[ -c /dev/ttyGS0 ]", b"true")
-    marker = b"progress first-stage-init\n"
+    final = "preinit-cleanup" if b"progress preinit-cleanup\n" in script else "first-stage-init"
+    marker = ("progress " + final + "\n").encode()
     sequence = script[script.index(b"progress temporary-storage\n"):script.index(marker)+len(marker)]
     fixture = b'''set -eu
 bb=fixture
@@ -42,20 +45,21 @@ trap 'progress "failed-$stage"' EXIT
 trap - EXIT
 '''
     stages = ["temporary-storage", "restore-templates", "attach-data", "attach-metadata",
-              "verify-writable", "detach-volatile", "first-stage-init"]
+              "verify-writable", "detach-volatile", final]
     with tempfile.TemporaryDirectory() as temp:
         bb = Path(temp) / "busybox"
         bb.write_bytes(files["bin/busybox"])
         bb.chmod(0o700)
-        subprocess.run(["qemu-aarch64", bb, "sh", "-n"], input=script, timeout=5, check=True)
+        subprocess.run([*RUN, bb, "sh", "-n"], input=script, timeout=5, check=True)
         for idx, stage in enumerate(stages):
-            success = stage == "first-stage-init"
-            result = subprocess.run(["qemu-aarch64", bb, "sh", "-c", fixture, "sh", stage],
+            success = stage == final
+            result = subprocess.run([*RUN, bb, "sh", "-c", fixture, "sh", stage],
                                     stdout=subprocess.PIPE, timeout=5)
             expected = stages[:idx+1] + ([] if success else ["failed-" + stage])
             observed = reader().feed(result.stdout)
+            delayed = not success or (final + "|failed-*)").encode() in progress
             if (observed != expected or result.returncode != int(not success)
-                    or result.stdout.splitlines()[-1:] != [b"delay 600000"]):
+                    or ((result.stdout.splitlines()[-1:] == [b"delay 600000"]) != delayed)):
                 raise AssertionError((stage, observed, result.returncode, result.stdout))
         if b"handoff_failure()" in script:
             helper = b""
@@ -63,7 +67,7 @@ trap - EXIT
                 helper = script[script.index(b"recovery_report() {"):script.index(b"    early_failure()")]
                 check_recovery(bb, helper)
             check_cleanup(bb, helper + script.split(marker, 1)[1])
-    print("PASS six simulated failures, successful handoff marker and final USB delay")
+    print("PASS six simulated failures, final marker and profile-specific USB timing")
 
 
 def check_recovery(bb, helper):
@@ -87,7 +91,7 @@ fixture() {
 '''
     for armed in ("0", "1"):
         for busy, bound in (("0", "0"), ("1", "0"), ("1", "1")):
-            result = subprocess.run(["qemu-aarch64", bb, "sh", "-c",
+            result = subprocess.run([*RUN, bb, "sh", "-c",
                                      fixture + helper + b"recovery_report\n", "sh", armed, busy, bound],
                                     capture_output=True, timeout=4)
             frames = reader().feed(result.stdout)
@@ -120,21 +124,29 @@ start_status() { echo reconnect; }
 progress() { echo "J72T $1"; }
 fixture() {
     case "$1" in
-        umount) [ "$stage" != "$fail" ] ;;
+        umount)
+            if [ "$stage" = dev-unmount ] && [ "$fail" = dev-detach ]; then return 1; fi
+            [ "$stage" != "$fail" ] ;;
+        awk) [ "$stage" != "$fail" ] ;;
         mount) echo "restore $5" ;;
         sleep|usleep) echo "delay $2" ;;
         *) exit 42 ;;
     esac
 }
 '''
-    for fail, restored in (("usb-cleanup", []), ("proc-unmount", []),
-                           ("sys-unmount", ["restore /proc"]),
-                           ("dev-unmount", ["restore /sys", "restore /proc"]),
-                           ("none", [])):
-        result = subprocess.run(["qemu-aarch64", bb, "sh", "-c", fixture + tail, "sh", fail],
+    cases = [("usb-cleanup", []), ("none", [])]
+    if b"stage=dev-detach" in tail:
+        cases.extend([("dev-layout", []), ("dev-detach", []), ("dev-check", ["restore /dev"]),
+                      ("proc-unmount", ["restore /dev"]), ("sys-unmount", ["restore /dev", "restore /proc"]),
+                      ("dev-unmount", [])])
+    else:
+        cases.extend([("proc-unmount", []), ("sys-unmount", ["restore /proc"]),
+                      ("dev-unmount", ["restore /sys", "restore /proc"])])
+    for fail, restored in cases:
+        result = subprocess.run([*RUN, bb, "sh", "-c", fixture + tail, "sh", fail],
                                 capture_output=True, timeout=4)
         lines = result.stdout.decode().splitlines()
-        if fail == "none":
+        if fail == "none" or (fail == "dev-unmount" and b"stage=dev-detach" in tail):
             if result.returncode or lines[-2:] != ["delay 2", "android"]:
                 raise AssertionError(result)
         else:
@@ -146,7 +158,7 @@ fixture() {
                 expected += ["J72T failed-" + fail, "delay 5", "recovery"]
             if result.returncode != 33 or lines != expected:
                 raise AssertionError((fail, lines, result.stderr))
-    print("PASS four simulated cleanup failures and successful init dispatch")
+    print("PASS simulated cleanup and init dispatch outcomes", len(cases), "cases")
 
 
 if __name__ == "__main__":

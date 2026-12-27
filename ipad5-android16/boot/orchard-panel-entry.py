@@ -40,11 +40,21 @@ profiles = {
     'usb-recovery': ('8e0edbdb59ce1fda049e01558c0549e33a426f204e760dd6b598d168030b1d63', 'Android 16 J72t USB recovery'),
     'pvr-recovery': ('7f0a3c10d660baef2f337bc3fdccaf28a7248cce2602a3f0564a4bcd2d47206a', 'Android 16 J72t PowerVR recovery'),
     'opaque-scanout': ('5c71dd13ab78cbabd23cce470db1a5b8bd84d7955dd5708b891cfb165eb842be', 'Android 16 J72t XRGB recovery'),
+    'responsive': ('f50348460a2b1924e7ae92488184317fe00237f6b9dceb7edea632eb5e5a6d5f', 'Android 16 J72t touch trial'),
+    'responsive-cleanup': ('66736250a3ec1d652c466bcc2dd692510c4401b6df2037f8f2362b60073f5ae5', 'Android 16 J72t cleanup trial'),
+    'firmware': ('c1e357f616fe5394cb144b6b3c746014e8e2bd6a9a1c85ae109631c94a515d83', 'Android 16 J72t firmware trial'),
+    'builtin': ('12beb16a3f08242c2ce64a05bb22f85dd145da4784ccb7f321245095dc250a8c', 'Android 16 J72t embedded firmware trial'),
+    'service': ('82a606a8980867d680c2a100e3872adadf6142a0b790dfe4f8dc3c8e95fd95dd', 'Android 16 J72t USB service 420s'),
+    'adbe': ('02173e7d92348100ad81f11d0e43a26e018467a6d89055623c945d2170bc6396', 'Android 16 J72t ADBE 420s'),
 }
 
 def profile(kind):
     pins = dict(base_pins)
     pins['initrd'] = profiles[kind][0]
+    if kind in ('service', 'adbe'):
+        pins['linux'] = '35847d97b19a2fee814bc235866ef98973171db753a11687e7743c6b55b99de2'
+    if kind == 'builtin':
+        pins['linux'] = '1a477ef0b5f78e28999cb141d066700c85c9ba33c550248be94bb3c57d873650'
     name = 'dev-j72t-android-' + pins['initrd'][:8]
     return name, boot / name, boot / 'loader/entries' / (name + '.conf'), pins
 
@@ -61,17 +71,35 @@ def main(mode, kind='panel'):
         require(subprocess.check_output(['findmnt','-nro','SOURCE',mount],text=True).strip()
                 == '/dev/'+disk_name+'p'+part, 'Unexpected mount')
     require(Path('/sys/kernel/kexec/loaded').read_text().strip()=='0','Kernel already armed')
-    require(digest('required-args.txt')=='fb1ea309e40dd4be0ca739b2a3aee14eca5c8d9fe4b01281f465a3ac0b9aab93','Unexpected arguments')
+    args_pin = ('b2e3d30dcff51d5f0089cd9252e6ae78beba329ac84b8caac46b007e4c220473' if kind in ('service', 'adbe') else
+                'fb1ea309e40dd4be0ca739b2a3aee14eca5c8d9fe4b01281f465a3ac0b9aab93')
+    require(digest('required-args.txt') == args_pin, 'Unexpected arguments')
     pvr = kind == 'pvr-recovery'
     opaque = kind == 'opaque-scanout'
     manifest = ('a8335561e42e34a994bc1e81029b94d48b54c4bf1eaea92aa343a0afe3bbed44' if pvr else
                 '6e6911fe43acefbe8c1f49b22e9878722d656c9d0aad2f7750347858bcbef1b5')
     if opaque:
         manifest = '766587640656a87d7226a1a92fba92f678afee3a3f7d48dbdbc6990f63a6c0c3'
+    if kind in ('responsive', 'responsive-cleanup'):
+        manifest = '1a26d7ae77486380221653e2ce65bf3f6e235dabf3d30789ee6d55659936c75f'
+    if kind in ('firmware', 'builtin'):
+        manifest = '507cddff5c91ade654b173de4b3632af29702cda3337eebee64ddb04fb3c5461'
+    if kind == 'service':
+        manifest = '9ec9eb4413f062410af91fd8d2a7b22163049314ab2e9ec348a008a363af9083'
+    if kind == 'adbe':
+        manifest = '08ecc771054839ca8ae32071b74fca7d4db4d54dab901b6355e6b4544526aae5'
     require(digest('images.sha256') == manifest, 'Manifest mismatch')
     stage = Path('/j72t-android-stage-5a8935f7-' + ('5584243c' if pvr else '98d32674'))
     if opaque:
         stage = Path('/j72t-android-stage-5a8935f7-b08b039a')
+    if kind in ('responsive', 'responsive-cleanup'):
+        stage = Path('/j72t-android-stage-3c384513')
+    if kind in ('firmware', 'builtin'):
+        stage = Path('/j72t-android-stage-205e0e30')
+    if kind == 'service':
+        stage = Path('/j72t-android-stage-d2c6a2bc')
+    if kind == 'adbe':
+        stage = Path('/j72t-android-stage-ef78dcf8')
     for row in Path('images.sha256').read_text().splitlines():
         pin,name=row.split()
         image=stage / name
@@ -89,6 +117,10 @@ def main(mode, kind='panel'):
         if other == kind:
             continue
         name, folder, conf, hashes = profile(other)
+        # The two XRGB trials are alternative successors of the same PowerVR entry.
+        if kind in ('responsive', 'responsive-cleanup', 'firmware', 'builtin', 'service', 'adbe') and other == 'opaque-scanout' and not conf.exists():
+            require(not folder.exists(), 'Incomplete XRGB trial')
+            continue
         if list(profiles).index(other) < list(profiles).index(kind) or (mode=='--verify' and conf.exists()):
             expected.add(name)
             siblings.append((other, name, folder, conf, hashes))
@@ -100,10 +132,13 @@ def main(mode, kind='panel'):
     args = Path('required-args.txt').read_text().strip()
     def config_text(entry_id, variant):
         title = profiles[variant][1]
+        options = args.replace('j72t_return=420', 'j72t_return=300')
+        if variant in ('service', 'adbe'):
+            options = options.replace('j72t_return=300', 'j72t_return=420')
         return (f"title {title}\nversion 7.3.0-rc1-j72t-android-dev16k\n"
             f"sort-key zz-j72t-trial\narchitecture aa64\nlinux /{entry_id}/linux\n"
             f"initrd /{entry_id}/initrd\ndevicetree /{entry_id}/s8003-j72t.dtb\n"
-            f"options root=PARTUUID={token} ro rootflags=noload {args}\n")
+            f"options root=PARTUUID={token} ro rootflags=noload {options}\n")
     text = config_text(entry_id, kind)
     config=boot/'loader/loader.conf'
     pattern = config.read_text().strip()

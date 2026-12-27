@@ -18,6 +18,8 @@ def test(initrd, emulator):
         stages = ("recovery-check recovery-armed storage-drivers waiting-for-nvme "
                   "storage-protection filesystem-check image-check image-mounts "
                   "temporary-storage first-stage-init").split()
+        if b"progress preinit-cleanup\n" in script:
+            stages[-1] = "preinit-cleanup"
         for step, name in enumerate(stages, 1):
             for prefix, color in (("", b"\xd9\xe8\x40\xff"), ("failed-", b"HH\xff\xff")):
                 command = rows + b'\npanel_rows "$1"\n'

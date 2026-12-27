@@ -1,0 +1,137 @@
+"""Time a tap or vertical swipe against changes in the disposable VM's primary plane."""
+from pathlib import Path
+import argparse
+import json
+import mmap
+import os
+import re
+import runpy
+import socket
+import stat
+import time
+
+here = Path(__file__).parent
+vk = runpy.run_path(str(here / "read-vkms-preview.py"))
+command = runpy.run_path(str(here / "capture-vm-frame.py"))["command"]
+
+
+def screen(window):
+    # Avoid PNG compression and format conversion while timing. Ignore
+    # clock and navigation areas. Sample the green channel every 4 pixels.
+    header = vk["HEADER"]
+    before = window[:header.size]
+    seq, magic, w, h, fmt, fb, uptime = header.unpack(before)
+    if not seq or seq & 1 or not fb or not uptime:
+        return None
+    if (magic, w, h) != (b"J72V", 384, 512) or fmt not in (b"AB24", b"XB24", b"XR24", b"AR24"):
+        raise ValueError("Unexpected preview")
+    data = window[header.size+32*1536+1:header.size+460*1536:16]
+    if before == window[:header.size]:
+        return seq, data
+    return None
+
+
+def measure(stream, window, x, y, hold, duration, swipe_to=None):
+    if not (0 <= x < 384 and 0 <= y < 512 and 20 <= hold <= 160 and 1 <= duration <= 15):
+        raise ValueError("Invalid point, duration or hold time")
+    if swipe_to is not None and (not 0 <= swipe_to < 512 or hold < 100 or swipe_to == y):
+        raise ValueError("Use a different end row and hold >=100 ms for swipes")
+    base = screen(window)
+    if base is None:
+        raise RuntimeError("No stable preview")
+    seq, original = base
+    move = [dict(type="abs", data=dict(axis=a, value=round(v * 32767 / n)))
+            for a, v, n in (("x", x, 383), ("y", y, 511))]
+    down, up = [dict(type="btn", data=dict(button="left", down=state)) for state in (True, False)]
+    changes = []
+    step = 0
+    held = True
+    start = time.monotonic()
+    try:
+        command(stream, "input-send-event", events=move + [down])
+        while (now := time.monotonic()-start) < duration:
+            if held and swipe_to is not None:
+                target = min(8, int(now * 9000 / hold))
+                if target > step:
+                    step = target
+                    row = y + (swipe_to - y) * step / 8
+                    axis = dict(type="abs", data=dict(axis="y", value=round(row * 32767 / 511)))
+                    command(stream, "input-send-event", events=[axis])
+            if held and now * 1000 >= hold:
+                command(stream, "input-send-event", events=[up])
+                held = False
+                release = time.monotonic()-start
+            if int.from_bytes(window[:4], "little") != seq:
+                current = screen(window)
+                if current and current[0] != seq:
+                    seq, data = current
+                    changes.append((time.monotonic()-start, data))
+            time.sleep(0.001)
+    finally:
+        if held:
+            command(stream, "input-send-event", events=[up])
+    if held:
+        raise RuntimeError("Input release missed the deadline")
+    return summarize(x, y, release, duration, original, changes, swipe_to)
+
+
+def summarize(x, y, release, duration, original, changes, swipe_to):
+    def difference(a, b):
+        return sum(abs(l - r) >= 5 for l, r in zip(a, b))
+    # Compare once the measurement is over so host analysis cannot delay release.
+    first = major = last = None
+    previous = original
+    visible = 0
+    for t, data in changes:
+        ms = round(t * 1000, 1)
+        pixels = difference(original, data)
+        if first is None and pixels >= 32:
+            first = ms
+        if major is None and pixels >= 1024:
+            major = ms
+        if difference(previous, data) >= 32:
+            visible += 1
+            last = ms
+        previous = data
+    return dict(x=x, y=y, swipe_to=swipe_to, hold_ms=round(release*1000, 1), first_ms=first, major_ms=major,
+                last_change_ms=last, changed_samples=difference(previous, original),
+                frames=visible, duration_s=duration)
+
+
+def run(path, *args):
+    work = path.resolve(strict=True)
+    endpoint = work / "wake.sock"
+    if (work.parent != Path("/dev/shm") or not re.fullmatch("j72t-staged-[A-Za-z0-9]{8}", work.name)
+            or work.stat().st_uid != os.getuid() or work.stat().st_mode & 0o077
+            or not all((work / f).is_file() for f in ("preview-enabled", "touch-enabled", "input-enabled"))
+            or endpoint.is_symlink() or not endpoint.is_socket() or endpoint.stat().st_uid != os.getuid()):
+        raise ValueError("Expected a private touch-enabled VM")
+    with os.fdopen(os.open(work / "ram", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as f, \
+         socket.socket(socket.AF_UNIX) as sock:
+        st = os.fstat(f.fileno())
+        if not stat.S_ISREG(st.st_mode) or st.st_size != 2 << 30 or st.st_uid != os.getuid():
+            raise ValueError("Unexpected guest memory file")
+        sock.settimeout(4)
+        sock.connect(str(endpoint))
+        with sock.makefile("rwb", buffering=0) as stream, \
+             mmap.mmap(f.fileno(), vk["SIZE"], access=mmap.ACCESS_READ, offset=vk["OFFSET"]) as window:
+            if "QMP" not in json.loads(stream.readline()):
+                raise RuntimeError("Missing QMP greeting")
+            command(stream, "qmp_capabilities")
+            if not command(stream, "query-status")["running"] or not any(
+                    m["current"] and m["absolute"] and m["name"] == "QEMU HID Tablet"
+                    for m in command(stream, "query-mice")):
+                raise RuntimeError("The expected guest input is unavailable")
+            return measure(stream, window, *args)
+
+
+if __name__ == "__main__":
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("guest", type=Path)
+    p.add_argument("x", type=int)
+    p.add_argument("y", type=int)
+    p.add_argument("--hold", type=int, default=60)
+    p.add_argument("--duration", type=float, default=2.5)
+    p.add_argument("--swipe-to", type=int, help="Vertical destination row, use --hold 150")
+    a = p.parse_args()
+    print(json.dumps(run(a.guest, a.x, a.y, a.hold, a.duration, a.swipe_to)))

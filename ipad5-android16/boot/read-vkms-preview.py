@@ -45,7 +45,7 @@ def png(rgb):
     return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(rows, 1)) + chunk(b"IEND", b"")
 
 
-def read(work, output):
+def snapshot(work):
     work = work.resolve(strict=True)
     if (work.parent != Path("/dev/shm") or not re.fullmatch("j72t-staged-[a-zA-Z0-9]{8}", work.name)
             or work.stat().st_uid != os.getuid() or work.stat().st_mode & 0o077
@@ -59,13 +59,16 @@ def read(work, output):
             for _ in range(20):
                 result = sample(window)
                 if result:
-                    seq, fb, fmt, uptime, rgb = result
-                    with output.open("xb") as out:
-                        out.write(png(rgb))
-                    print(f"Primary update {seq}, FB {fb}, {fmt}, guest {uptime:.3f}s, samples {min(rgb)}..{max(rgb)}")
-                    return
+                    return result
                 time.sleep(0.02)
     raise SystemExit("No stable, supported primary plane")
+
+
+def read(work, output):
+    seq, fb, fmt, uptime, rgb = snapshot(work)
+    with output.open("xb") as out:
+        out.write(png(rgb))
+    print(f"Primary update {seq}, FB {fb}, {fmt}, guest {uptime:.3f}s, samples {min(rgb)}..{max(rgb)}")
 
 
 if __name__ == "__main__":

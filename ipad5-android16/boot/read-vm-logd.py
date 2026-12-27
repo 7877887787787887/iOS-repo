@@ -72,30 +72,64 @@ def native_faults(mem):
                 yield "native process fatal signal"
 
 
-def records(mem, tags=None):
+def text_entries(mem, tag):
     # logd/SerializedLogEntry.h in the paired AOSP tree. Records can disappear
     # or cross non-contiguous guest pages. Absence cannot rule out an event.
+    key = tag + b"\0"
+    pos = HEADER.size
+    while True:
+        pos = mem.find(key, pos + 1)
+        if pos < 0:
+            return
+        start = pos - 1
+        if not 2 <= mem[start] <= 7:
+            continue
+        fields = HEADER.unpack_from(mem, start - HEADER.size)
+        uid, pid, tid, seq, _, nsec, length = fields
+        if not (0 < pid < 4194304 and 0 < tid < 4194304 and 0 < seq < 1 << 48 and nsec < 10**9
+                and len(key) + 2 <= length <= 4068 and start + length <= len(mem)):
+            continue
+        payload = mem[start:start + length]
+        if (HEADER.unpack_from(mem, start - HEADER.size) != fields or
+                payload[1:1 + len(key)] != key or not payload.endswith(b"\0")):
+            continue
+        yield uid, pid, seq, payload[0], payload[1 + len(key):-1]
+
+
+def java_faults(mem):
+    # RuntimeInit.logUncaught emits the thread and process in a single crash
+    # record. Never join fragments from unrelated pages or expose a stack.
+    labels = {b"com.android.systemui": "SystemUI", b"com.android.settings": "Settings",
+              b"com.android.launcher3": "Launcher3", b"com.android.bluetooth": "Bluetooth"}
+    for uid, pid, _, priority, msg in text_entries(mem, b"AndroidRuntime"):
+        if priority != 6 or b"\0" in msg:
+            continue
+        if uid == 1000 and msg.startswith(b"*** FATAL EXCEPTION IN SYSTEM PROCESS: "):
+            yield "system_server crash"
+            continue
+        match = re.match(rb"FATAL EXCEPTION: [^\n]+\nProcess: ([\w.:]+), PID: (\d+)(?:\n|$)", msg)
+        if match and match[2] == str(pid).encode():
+            yield labels.get(match[1].split(b":", 1)[0], "Android process") + " crash"
+
+
+def check_exit(mem):
+    # The earlier observer stops when Home appears. Check the retained guest
+    # records again after input tests, before the temporary RAM file is removed.
+    faults = set(native_faults(mem))
+    faults.update(java_faults(mem))
+    if not faults and not any(uid == 1000 for uid, *_ in text_entries(mem, b"ActivityManager")):
+        print("No retained ActivityManager records for VM exit scan")
+        return 2
+    for name in sorted(faults):
+        print("VM runtime failure: " + name)
+    print("VM exit scan finished")
+    return int(bool(faults))
+
+
+def records(mem, tags=None):
     seen = set()
     for tag in TAGS if tags is None else tags:
-        key = tag + b"\0"
-        pos = 0
-        while True:
-            pos = mem.find(key, pos + 1)
-            if pos < 0:
-                break
-            start = pos - 1
-            if start < HEADER.size or not 2 <= mem[start] <= 7:
-                continue
-            fields = HEADER.unpack_from(mem, start - HEADER.size)
-            uid, pid, tid, seq, sec, nsec, length = fields
-            if not (0 < pid < 4194304 and 0 < tid < 4194304 and 0 < seq < 1 << 48 and nsec < 10**9
-                    and len(key) + 2 <= length <= 4068 and start + length <= len(mem)):
-                continue
-            payload = mem[start:start + length]
-            if (HEADER.unpack_from(mem, start - HEADER.size) != fields or
-                    payload[1:1 + len(key)] != key or not payload.endswith(b"\0")):
-                continue
-            msg = payload[1 + len(key):-1]
+        for _, pid, seq, _, msg in text_entries(mem, tag):
             if (seq, pid) in seen:
                 continue
             if tag == b"DEBUG":
@@ -134,15 +168,20 @@ def records(mem, tags=None):
 
 
 if __name__ == "__main__":
-    path = Path(sys.argv[1]).resolve()
+    scan = sys.argv[1:2] == ["--check-exit"]
+    if len(sys.argv) != 2 + int(scan):
+        sys.exit("Usage: read-vm-logd.py [--check-exit] RAM")
+    path = Path(sys.argv[-1]).resolve()
     regular = path.parent == Path("/dev/shm") and path.name.startswith("j72-ram-")
     staged = (path.name == "ram" and path.parent.parent == Path("/dev/shm")
               and re.fullmatch(r"j72t-staged-[A-Za-z0-9]{8}", path.parent.name)
               and path.parent.stat().st_uid == os.getuid() and not path.parent.stat().st_mode & 0o077)
-    if (not (regular or staged)
+    if (not (staged or (regular and not scan))
             or not path.is_file() or path.stat().st_uid != os.getuid()
             or path.stat().st_size != 2 << 30):
         sys.exit("Expected the current user's 2 GiB J72t VM memory file")
     with path.open("rb") as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as mem:
+        if scan:
+            sys.exit(check_exit(mem))
         for entry in sorted(records(mem)):
             print(*entry)

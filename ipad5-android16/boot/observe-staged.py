@@ -9,6 +9,7 @@ START = b"Booting Linux on physical CPU 0x0"
 EVENTS = (
     ("kexec into Android", b"J72VM switched into Android"),
     ("two processors", b"SMP: Total of 2 processors activated."),
+    ("interactive modeset", b"J72VM active 768x1024 by "),
     ("portrait modeset", b"J72VM active 1536x2048 by "),
     ("virtual display", b"Initialized vkms"),
     ("Android kernel", b"rdinit=/j72t-preinit androidboot.hardware=j72t"),
@@ -148,11 +149,11 @@ def find_boot_log(ram, orchard):
     return -1
 
 
-def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery="", switch=False, portrait=False, timed_home=False, launch_ns=None):
+def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery="", switch=False, portrait=False, timed_home=False, launch_ns=None, interactive=False):
     seen = set()
     required = milestones(entry, vkms, recovery)
     if portrait:
-        required.update(("portrait modeset", "two processors"))
+        required.update(("interactive modeset" if interactive else "portrait modeset", "two processors"))
     if switch:
         required.add("kexec into Android")
     home_deadline = None
@@ -250,6 +251,7 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
 
 if __name__ == "__main__":
     observe(Path("ram"), int(sys.argv[1]), "--vkms" in sys.argv[2:], "--vm-entry" in sys.argv[2:],
+            interactive="--interactive" in sys.argv[2:],
             timed_home="--timed-home" in sys.argv[2:],
             launch_ns=next((int(a.split("=")[1]) for a in sys.argv if a.startswith("--start-ns=")), None),
             portrait="--portrait" in sys.argv[2:], switch="--switch" in sys.argv[2:],

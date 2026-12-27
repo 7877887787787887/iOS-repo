@@ -15,6 +15,22 @@ def frame(fmt=b"XR24", seq=2, fb=5, width=384):
 
 
 class TestFrame(unittest.TestCase):
+    def test_response_samples(self):
+        timing = runpy.run_path(str(Path(__file__).with_name("measure-vm-tap.py")))
+        self.assertIsNone(timing["screen"](frame(seq=3)))
+        n, grid = timing["screen"](frame())
+        self.assertEqual((n, len(grid)), (2, 96 * 428))
+        self.assertEqual(set(grid), {0x30})
+        changes = [(.01, bytes(31) + grid[31:]), (.07, bytes(32) + grid[32:]),
+                   (.18, bytes(1024) + grid[1024:])]
+        row = timing["summarize"](12, 14, .06, 2, grid, changes, None)
+        self.assertEqual((row["first_ms"], row["major_ms"], row["last_change_ms"]),
+                         (70, 180, 180))
+        self.assertEqual(row["changed_samples"], 1024)
+        self.assertIsNone(timing["summarize"](1, 2, .06, 2, grid, [], None)["first_ms"])
+        with self.assertRaises(ValueError):
+            timing["measure"](None, None, 1, 2, 60, 2.2, 67)
+
     def test_pixel_order(self):
         for fmt in (b"XR24", b"AR24", b"XB24", b"AB24"):
             n, fb, fourcc, uptime, rgb = sample(frame(fmt))

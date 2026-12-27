@@ -2,7 +2,7 @@
 # Build the J72t Android 16 PowerVR allocator without a retained Soong output.
 set -euo pipefail
 umask 077
-[[ $# == 3 || ( $# == 4 && $4 == --opaque-scanout ) ]] || exit 2
+[[ $# == 3 || ( $# == 4 && ( $4 == --opaque-scanout || $4 == --adbe-local ) ) ]] || exit 2
 opaque=${4:-}
 export LC_ALL=C
 b=$(dirname "$(realpath "$0")")
@@ -42,7 +42,16 @@ git -C external/minigbm archive 10d2dbeec1d248e7a040ecab225a075caa34b2bf |tar -x
     for i in layers master; do
         git apply --no-index "$b/../j72t-ui-product/android-stage/minigbm-adbe-$i.patch"
     done
-    bash "$b/../j72t-ui-product/scripts/stage-pvr-allocator.sh" "$PWD" 1 j72t_ui
+    # Some cold boots leave the ADBE display DART in direct scanout mode.
+    # Such sessions cannot import scattered PowerVR objects as framebuffers.
+    if [[ $opaque != --adbe-local ]]; then
+        bash "$b/../j72t-ui-product/scripts/stage-pvr-allocator.sh" "$PWD" 1 j72t_ui
+    else
+        # Keep the default allocator behavior, including compression. Do not
+        # read a vendor debug property from every app that maps a buffer.
+        test "$(grep -Fc 'minigbm_debug = drv_get_os_option(MINIGBM_DEBUG);' drv.c)" = 1
+        sed -i 's/minigbm_debug = drv_get_os_option(MINIGBM_DEBUG);/minigbm_debug = NULL;/' drv.c
+    fi
 )
 aidl=hardware/interfaces/graphics/common/aidl/aidl_api/android.hardware.graphics.common/6
 prebuilts/build-tools/linux-x86/bin/aidl --lang=ndk --structured --stability vintf --version=6 -I"$aidl" -h "$d/gen" -o "$d/gen" "$aidl"/android/hardware/graphics/common/{BlendMode,Cta861_3,Dataspace,Smpte2086,XyColor}.aidl
@@ -71,7 +80,7 @@ flags=(-target aarch64-linux-android36 -O2 -fPIC -ffunction-sections -fdata-sect
     -isystem bionic/libc/kernel/uapi
     -isystem bionic/libc/kernel/android/scsi
     -isystem bionic/libc/kernel/android/uapi)
-if [[ -n $opaque ]]; then flags+=(-DJ72_PVR_OPAQUE_SCANOUT); fi
+if [[ $opaque == --opaque-scanout ]]; then flags+=(-DJ72_PVR_OPAQUE_SCANOUT); fi
 cxx=(-std=gnu++20 -fvisibility-inlines-hidden
     -isystem system/libbase/include -Wno-invalid-offsetof
     -isystem system/memory/libion/kernel-headers -fno-exceptions -fno-rtti -nostdinc++
@@ -104,6 +113,22 @@ done
 cmp orig.so.deps "$so.deps"
 cmp orig.so.abi "$so.abi"
 readelf -Wl "$so" | awk '$1=="LOAD" {n++;if ($NF!="0x4000") exit 1} END{if(n<3) exit 1}'
+if [[ $opaque == --adbe-local ]]; then
+    grep -q 'drv_dumb_bo_create' src/dumb_driver.c
+    readelf -Ws "$so" >"$so.symbols"
+    grep -q 'drmDropMaster' "$so.symbols"
+    if grep -aqF 'vendor.minigbm.debug' "$so"; then exit 1; fi
+    cd "$a"
+    "$cc" "${flags[@]}" -fno-stack-protector -c "$crt/crtbegin.c" -o "$d/probe-crt.o"
+    "$cc" "${cxx[@]}" "${flags[@]}" -mno-outline-atomics -Wall -Werror -c "$b/adbe-buffers.cpp" -o "$d/adbe.o"
+    "$cc" -target aarch64-linux-android36 -fuse-ld=lld -nostdlib -pie \
+        -Wl,-z,max-page-size=16384,-z,now,-z,relro,--no-undefined,--dynamic-linker=/system/bin/linker64 \
+        "$d"/{probe-crt.o,adbe.o,libminigbm_gralloc.so,lib/libcutils.so,lib/libc++.so,lib/libc.so} -o "$d/adbe-buffers"
+    cd "$d"
+    sha256sum "$so" adbe-buffers |tee SHA256SUMS
+    echo 'PASS J72t direct ADBE allocator, matching dependencies and exported ABI'
+    exit 0
+fi
 cp --reflink=auto "$pair/vendor.img" vendor.img
 printf 'u:object_r:same_process_hal_file:s0\0' >label
 # Preserve the pinned source inode time and restore its original SELinux label.
@@ -133,7 +158,7 @@ cd "$a"
     -Wl,-z,max-page-size=16384,-z,now,-z,relro,--no-undefined,--dynamic-linker=/system/bin/linker64 \
     "$d"/{probe-crt.o,probe.o,libminigbm_gralloc.so,lib/libcutils.so,lib/libc++.so,lib/libc.so} -o "$d/gralloc-roundtrip"
 sha256sum "$d/gralloc-roundtrip"
-if [[ -n $opaque ]]; then
+if [[ $opaque == --opaque-scanout ]]; then
     (cd "$d"; sha256sum -c - <<'SUMS'
 b08b039adb67ec17082dc88ae8640cdb11ac550eb67e8cf55c7fd07880af7a31  vendor.img
 0c50872d79cde53217ab7d2f3bf4b7e727d0a54b232e06ee69838a1281ec71b0  libminigbm_gralloc.so

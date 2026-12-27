@@ -46,6 +46,25 @@ if [[ ${1:-} == --vm-entry || ${1:-} == --vm-dual || ${1:-} == --vm-six || ${1:-
     limit=2400
 fi
 [[ $# -ge 4 && $# -le 6 ]] || { echo "Usage: $0 [--vm-entry|--vm-dual|--vm-six|--vm-j72t|--vm-timed-entry] PRIVATE_TRIAL PAIR PCI_MODULE TRUSTED_INITRD_SHA256 [VKMS_MODULE [VM_VENDOR]]" >&2; exit 2; }
+if [[ -n ${J72T_VM_BGRA:-} ]]; then
+    [[ ${J72T_VM_MOTION:-0} == 1 && ${J72T_VM_KMS_ALLOCATOR:-0} == 1 && ! -L $J72T_VM_BGRA ]] || exit 2
+    J72T_VM_BGRA=$(realpath -e "$J72T_VM_BGRA")
+    export J72T_VM_BGRA
+fi
+if [[ ${J72T_VM_HOLD_DEV:-0} != 0 ]]; then
+    [[ ${J72T_VM_HOLD_DEV} == 1 && ${J72T_VM_MOTION:-0} == 1 ]] || exit 2
+fi
+if [[ ${J72T_VM_SETTINGS:-0} != 0 ]]; then
+    [[ ${J72T_VM_SETTINGS} == 1 && ${J72T_VM_MOTION:-0} == 1 ]] || exit 2
+fi
+if [[ ${J72T_VM_MOTION:-0} != 0 ]]; then
+    [[ ${J72T_VM_MOTION} == 1 && $ipad_vm == 1 && ${J72T_VM_HOME:-0} == 1 &&
+       -n ${J72T_VM_TOUCH:-} ]] || exit 2
+fi
+if [[ ${J72T_VM_INTERACTIVE:-0} != 0 ]]; then
+    [[ ${J72T_VM_INTERACTIVE} == 1 && $ipad_vm == 1 && ${J72T_VM_HOME:-0} == 1 &&
+        -n ${J72T_VM_TOUCH:-} && ${J72T_VM_ACCEL:-tcg} == kvm ]] || exit 2
+fi
 if [[ -n ${J72T_VM_TOUCH:-} ]]; then
     [[ ${J72T_VM_INPUT:-0} == 1 ]] || exit 2
     J72T_VM_TOUCH=$(realpath -e "$J72T_VM_TOUCH")
@@ -187,7 +206,31 @@ if sys.argv[7]:
                        display_donor=os.environ.get("VM_DISPLAY_DONOR"),
                        kms_allocator=os.environ.get("J72T_VM_KMS_ALLOCATOR") == "1",
                        home=os.environ.get("J72T_VM_HOME") == "1",
-                       tablet=bool(os.environ.get("J72T_VM_TOUCH")))
+                       tablet=bool(os.environ.get("J72T_VM_TOUCH")),
+                       interactive=os.environ.get("J72T_VM_INTERACTIVE") == "1",
+                       motion=os.environ.get("J72T_VM_MOTION") == "1")
+    if os.environ.get("J72T_VM_MOTION") == "1":
+        helpers = runpy.run_path(str(src / "responsive-images.py"))
+        require(hashes["system.img"] == helpers["SYSTEM"], "Unexpected VM system")
+        updated = helpers["regular_back"](root / "system.img")
+        if os.environ.get("J72T_VM_SETTINGS") == "1":
+            updated = helpers["vm_settings"](root / "system.img", Path(os.environ["VM_DISPLAY_DONOR"]) / "Settings.apk")
+            print("VM only: guard missing Bluetooth hearing aid controller")
+        if os.environ.get("J72T_VM_BGRA"):
+            updated = helpers["vm_bgra"](root / "system.img", Path(os.environ["J72T_VM_BGRA"]))
+            print("VM only: J72t ARM64 BGRA SurfaceFlinger, virtual display and allocator")
+        fix = (src / "trace-dev-detach.sh").read_bytes().replace(b"\r\n", b"\n")
+        require(sha(fix) == "961ec6043638a2ae07f6057935e5acab1c643afeec3c9a6fe16e00c43c273b79",
+                "Unknown devtmpfs cleanup")
+        cleanup = b'"$bb" umount /proc\n"$bb" umount /sys\n"$bb" umount /dev\n'
+        require(script.count(cleanup) == 1, "Unexpected VM mount sequence")
+        if os.environ.get("J72T_VM_HOLD_DEV") == "1":
+            fix = b"exec 7</dev/null\n" + fix + b"exec 7<&-\n"
+            print("VM only: hold an open /dev descriptor across cleanup")
+        script = script.replace(cleanup, fix + b'"$bb" umount /proc\n"$bb" umount /sys\n')
+        manifest = manifest.replace(hashes["system.img"].encode(), updated.encode())
+        require(c["manifest"](manifest)["system.img"] == updated, "Missing VM system pin")
+        print("VM: regular Back navigation, system SHA-256", updated)
     Path("extra/images.sha256").write_bytes(manifest)
     with (root / "vendor.img").open("rb") as f:
         c["verify_image"](f, c["manifest"](manifest)["vendor.img"], "VM-only vendor.img")
@@ -226,15 +269,20 @@ if sys.argv[6]:
     require(dev and vkms.is_file() and vkms.name == "vkms.ko", "Expected development VKMS module")
     data = vkms.read_bytes()
     if sys.argv[12] == "1":
-        if sha(data) == "27e41d83928cbdc7a405abb10d1306cdd147bc8ce1e31dd4ecd66b6cf42828f2":
+        interactive = os.environ.get("J72T_VM_INTERACTIVE") == "1"
+        if interactive:
+            require(sha(data) == "258f27fc7b07b2ec7c32192114259d3829df8a6c9317b5260a9786465ba13483",
+                    "Expected the 768x1024 VKMS module")
+            Path("preview-enabled").touch()
+        elif sha(data) == "27e41d83928cbdc7a405abb10d1306cdd147bc8ce1e31dd4ecd66b6cf42828f2":
             Path("preview-enabled").touch()
         else:
             require(sha(data) == "e14d94edb5c3fbad387c86946dc97b11cef42de9694b0b0a2b97ca3277eb3822",
                     "Expected reviewed portrait-only VKMS")
         require(((int.from_bytes(Path("Image").read_bytes()[24:32], "little") >> 1) & 3) == 2,
                 "Expected 16 KiB pages")
-        require(b"ro.sf.lcd_density=320" in Path("build.prop").read_bytes().splitlines(),
-                "Expected 320 dpi")
+        expected = b"ro.sf.lcd_density=160" if interactive else b"ro.sf.lcd_density=320"
+        require(expected in Path("build.prop").read_bytes().splitlines(), "Wrong guest density")
     require(b"vermagic=7.3.0-rc1-j72t-android-dev16k " in data and b"name=vkms\0" in data,
             "Wrong display module")
     Path("extra/vkms.ko").write_bytes(data)
@@ -301,7 +349,12 @@ if (( ${#extended[@]} || timed_entry )); then
         # No physical UDC in QEMU. Keep the tablet command line intact.
         line=${line/ j72t.usbtrace=1/}
         extended+=(--portrait)
-        echo "VM only: J72t profile, 2 vCPUs, 2048 MiB, 16K guest pages, requested portrait VKMS"
+        if [[ ${J72T_VM_INTERACTIVE:-0} == 1 ]]; then
+            extended+=(--interactive)
+            echo "VM only: interactive profile, 2 vCPUs, 2048 MiB, 16K guest pages, 768x1024 VKMS"
+        else
+            echo "VM only: J72t profile, 2 vCPUs, 2048 MiB, 16K guest pages, requested portrait VKMS"
+        fi
     fi
     if (( ! timed_entry )); then line=${line/ j72t_return=300/}; fi
     printf 'root=PARTUUID=%s ro rootflags=noload %s\n' "$guid" "$line" >args
@@ -363,6 +416,12 @@ if [[ ${J72T_VM_INPUT:-0} == 1 ]]; then
     fi
     touch input-enabled
 fi
+if [[ ${J72T_VM_DIAG:-0} == 1 ]]; then
+    [[ $ipad_vm == 1 && ${J72T_VM_INPUT:-0} == 1 ]]
+    # Leave a stopped guest available for read-only fault analysis.
+    wake+=(-no-shutdown -qmp unix:state.sock,server=on,wait=off)
+    echo "VM diagnostics enabled, inspect state.sock before stopping the test"
+fi
 boot=(-initrd guest.gz -append "$(cat args)")
 if [[ -n ${VM_SWITCH_INPUTS:-} ]]; then
     source "$src/prepare-android-switch-vm.sh"
@@ -373,6 +432,7 @@ fi
 {
 touch ram
 if [[ ${J72T_VM_HOME:-0} == 1 ]]; then
+    echo "VM exit scan required"
     # Measure from immediately before launching the observer and emulator.
     python3 -c 'import time; print(time.monotonic_ns())' > clock-start
     extended+=(--timed-home "--start-ns=$(cat clock-start)")
@@ -385,6 +445,9 @@ timeout -k 4 "$limit" qemu-system-aarch64 -machine "$machine",memory-backend=ram
     -no-reboot "${wake[@]}" -kernel Image -dtb virt.dtb "${boot[@]}" "${disks[@]}" || status=$?
 [[ $status == 124 || $status == 0 ]] || { kill "$observer" 2>/dev/null || true; exit "$status"; }
 wait "$observer"
+if [[ ${J72T_VM_HOME:-0} == 1 ]]; then
+    python3 -B "$src/read-vm-logd.py" --check-exit ram
+fi
 if [[ $ipad_vm == 1 ]]; then
     echo "Observed VM boot completion and Launcher3 display. The physical iPad requires separate testing."
 elif (( ${#extended[@]} )); then

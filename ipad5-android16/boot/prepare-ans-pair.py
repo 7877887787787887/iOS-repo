@@ -61,6 +61,9 @@ def prepare(build, bundle, output):
     kernel["verify"](build)
     trial = bundle / "trial"
     vendor_pins = {TRIAL: pvr["PVR"],
+                   "c0f7c5f7ee2aaa5e1355b9250d18a6a000c539c9318f02488ceb0876b9455d12": pvr["FW_VENDOR"],
+                   "057186389369578a8c345cf78b3bf35b154d81cc5515f107496477705a406b91": pvr["RESPONSIVE_VENDOR"],
+                   "fe08b8217fb3b0dfa1f520de18b306c78abf130e338822915c9865759293fa38": pvr["RESPONSIVE_VENDOR"],
                    "12e67a0456fea9024ea03bbc6353d50870e074a69a89165ab44c650bcc813e3b": pvr["XRGB"]}
     pin = vendor_pins.get(sha((trial / "SHA256SUMS").read_bytes()))
     require(pin is not None, "Unexpected trial list")
@@ -72,7 +75,10 @@ def prepare(build, bundle, output):
     files, _ = entries(raw, {})
     require(files["images.sha256"] == (trial / "images.sha256").read_bytes(), "Wrong binding")
     hashes = pvr["c"]["manifest"](files["images.sha256"])
-    require(hashes == {"system.img": pvr["merge"]["SYSTEM"], "vendor.img": pin}, "Pair mismatch")
+    system = pvr["RESPONSIVE_SYSTEM"] if pin == pvr["RESPONSIVE_VENDOR"] else pvr["merge"]["SYSTEM"]
+    if pin == pvr["FW_VENDOR"]:
+        system = pvr["FW_SYSTEM"]
+    require(hashes == {"system.img": system, "vendor.img": pin}, "Pair mismatch")
     with (bundle / "pair/system.img").open("rb") as stream:
         pvr["c"]["verify_image"](stream, hashes["system.img"], "system.img")
     script = files["j72t-preinit"]

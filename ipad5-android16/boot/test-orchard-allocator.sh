@@ -13,6 +13,7 @@ case ${1:-} in
     --linear-image) variant=linear; shift ;;
     --shared) variant=shared; shift ;;
     --gralloc-ipc) variant=ipc; shift ;;
+    --adbe-buffers) variant=adbe; shift ;;
     --gralloc-roundtrip) variant=roundtrip; shift ;;
     --packaged-size) variant=packaged; shift ;;
     --allocator-size) variant=allocation; shift ;;
@@ -26,10 +27,16 @@ case ${1:-} in
     --vulkan) variant=vulkan; shift ;;
     --fixed-composer) variant=fixed; shift ;;
 esac
-[[ $# == 1 ]] || { echo "Usage: $0 [--fixed-composer|--linear-image|--linear-vendor|--linear-xrgb|--linear-fb|--linear-bgra|--linear-padded|--linear-scanout|--renderengine|--vulkan|--offscreen|--sync|--shader|--loader|--shared|--export|--pvr-bo|--panel-size|--allocator-size|--packaged-size|--gralloc-roundtrip|--gralloc-ipc] TRUSTED_INIT_PROBE" >&2; exit 2; }
+[[ $# == 1 ]] || { echo "Usage: $0 [--fixed-composer|--linear-image|--linear-vendor|--linear-xrgb|--linear-fb|--linear-bgra|--linear-padded|--linear-scanout|--renderengine|--vulkan|--offscreen|--sync|--shader|--loader|--shared|--export|--pvr-bo|--panel-size|--allocator-size|--packaged-size|--gralloc-roundtrip|--gralloc-ipc|--adbe-buffers] TRUSTED_INIT_PROBE" >&2; exit 2; }
 probe=$(realpath -e "$1")
 candidate=
-if [[ ${J72T_TEST_VENDOR:-} == staged-xrgb ]]; then
+if [[ ${J72T_TEST_VENDOR:-} == staged-adbe ]]; then
+    [[ $variant == roundtrip || $variant == ipc || $variant == adbe ]]
+    candidate=staged-adbe
+elif [[ $variant == adbe ]]; then
+    echo "Use the separate staged-adbe images for this test" >&2
+    exit 2
+elif [[ ${J72T_TEST_VENDOR:-} == staged-xrgb ]]; then
     [[ $variant == linear-vendor ]]
     candidate=staged-xrgb
 elif [[ ${J72T_TEST_VENDOR:-} == staged-pvr ]]; then
@@ -51,7 +58,7 @@ ulimit -c 0
 test "$(findmnt -n -o FSTYPE -T /tmp)" = tmpfs
 case "$2" in
     original) vendor=1a98dccd1d599d770ac16c66a74c3b23706b1d072fa5305bf721203e4800a33d ;;
-    fixed|linear-vendor|linear-xrgb|linear-fb|linear-bgra|linear-padded|linear-scanout|linear|renderengine|vulkan|offscreen|sync|shader|loader|shared|export|pvrbo|panel|allocation|packaged|roundtrip|ipc) vendor=98d32674324b52833557a7c9eb48f31edde54a80555ca445e74f4362b4d24ab3 ;;
+    fixed|linear-vendor|linear-xrgb|linear-fb|linear-bgra|linear-padded|linear-scanout|linear|renderengine|vulkan|offscreen|sync|shader|loader|shared|export|pvrbo|panel|allocation|packaged|roundtrip|ipc|adbe) vendor=98d32674324b52833557a7c9eb48f31edde54a80555ca445e74f4362b4d24ab3 ;;
     *) exit 2 ;;
 esac
 if [[ $3 == staged-xrgb ]]; then
@@ -59,7 +66,14 @@ if [[ $3 == staged-xrgb ]]; then
 elif [[ $3 == staged-pvr ]]; then
     vendor=5584243cb3a261ca2e71c10063d1681e9a9adf1c645f4507d2d05697a2e3238a
 fi
-cd "/j72t-android-stage-5a8935f7-${vendor:0:8}"
+system_pin=5a8935f7c48250e65c362e7b33e062870f3a35d2e1ef2145f644b4015259bfae
+if [[ $3 == staged-adbe ]]; then
+    system_pin=ef78dcf8b103b7d1103d892acce0c7a4e282a580db9ecb6eb2df3b2dbb8eb969
+    vendor=8aefed483b76bc23e75d1df80025a9ee9fb39cc7c013a138c6b5a1ce38debbad
+    cd "/j72t-android-stage-${system_pin:0:8}"
+else
+    cd "/j72t-android-stage-5a8935f7-${vendor:0:8}"
+fi
 test "$(stat -c '%u:%a' .)" = 0:700
 test "$(tr '\0' '\n' </proc/device-tree/compatible|head -2)" = $'apple,j72t\napple,s8003'
 for image in system.img vendor.img; do
@@ -68,7 +82,7 @@ done
 [[ $(basename "$(readlink -f /sys/class/drm/card1/device/driver)") == apple-adbe ]]
 [[ $(basename "$(readlink -f /sys/class/drm/renderD128/device/driver)") == powervr ]]
 sha256sum -c - <<SUMS
-5a8935f7c48250e65c362e7b33e062870f3a35d2e1ef2145f644b4015259bfae  system.img
+$system_pin  system.img
 $vendor  vendor.img
 SUMS
 dir=$(mktemp -d /tmp/j72t-real.XXXXXXXX)
@@ -97,7 +111,10 @@ if [[ $2 == linear-vendor ]]; then
     allocator_pin=0c50872d79cde53217ab7d2f3bf4b7e727d0a54b232e06ee69838a1281ec71b0
 fi
 attach system.img "$root"
-if [[ $3 == staged-pvr || $3 == staged-xrgb ]]; then
+if [[ $3 == staged-adbe ]]; then
+    allocator_pin=56d08ffbb9427607b9da0586e6e608f5cda6abe6ea918780d2f1fd54d9e555cd
+    attach vendor.img "$root/vendor"
+elif [[ $3 == staged-pvr || $3 == staged-xrgb ]]; then
     attach vendor.img "$root/vendor"
 elif [[ $2 == linear-vendor || $2 == packaged || $2 == roundtrip || $2 == ipc ]]; then
     # Copy into root-owned scratch before verification to prevent later changes.
@@ -133,7 +150,9 @@ test -f "$1"
 test "$(stat -c %s "$1")" -lt 1048576
 install -m 0555 "$1" "$root/data/allocator-init"
 pin=697884b56951755b9fb5ff7047b43392a1d979369a3f926b2e79a0130624e78c
-if [[ $2 == ipc ]]; then
+if [[ $2 == adbe ]]; then
+    pin=94999de4cec3a9ea149ee39a7218a135bc41644a66917fda84c344a09e5f97d4
+elif [[ $2 == ipc ]]; then
     pin=c50b31244347105f6d6018e9815704e38ae59e087aaf63ed8eba76d0f47bce78
     lib=/apex/com.android.runtime/lib64/bionic:/system/lib64:/vendor/lib64
 elif [[ $2 == roundtrip ]]; then
@@ -261,6 +280,8 @@ if [[ $2 == vulkan || $2 == offscreen || $2 == sync || $2 == shader ]]; then
     elif [[ $2 == offscreen ]]; then
         grep -Fx 'PASS offscreen RGBA 4096 pixels' "$dir/result"
     fi
+elif [[ $2 == adbe ]]; then
+    grep -Fx 'PASS SystemUI 1536x48 import and three simultaneous ADBE 1536x2048 framebuffers released' "$dir/result"
 elif [[ $2 == ipc ]]; then
     grep -Fx 'PASS two-process Android Binder RPC RGBA BGRA 3145728 pixels each' "$dir/result"
 elif [[ $2 == roundtrip ]]; then

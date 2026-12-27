@@ -336,6 +336,33 @@ def image_root(script, hashes):
     if b"j72t-android-stage-" not in script:
         return Path("/j72t-android")
     name = stage_name(hashes)
+    if hashlib.sha256(script).hexdigest() == "d4e4d09b62c4b79d5427ef4cdfca6d89e381f68ea20eb30accde4ddc642efc48":
+        require(hashes == {
+            "system.img": "ef78dcf8b103b7d1103d892acce0c7a4e282a580db9ecb6eb2df3b2dbb8eb969",
+            "vendor.img": "8aefed483b76bc23e75d1df80025a9ee9fb39cc7c013a138c6b5a1ce38debbad",
+        } and script.count(name.encode()) == 4, "Unexpected ADBE image")
+        return Path("/") / name
+    if hashlib.sha256(script).hexdigest() == "c93f1461f9bdee169f692dfb97cea5f4770a9cf2f14e62227a48bc9ae368418e":
+        require(hashes == {
+            "system.img": "d2c6a2bc9985e4d3f4a0b2466d770f1236802e9baef790b6d30eb75ed837f9de",
+            "vendor.img": "c7f9a3e98417bf7db94bfbea390226de6f242ca01b8ae7a6dd730c1a9cd233cc",
+        } and script.count(name.encode()) == 4, "Unexpected USB service image")
+        return Path("/") / name
+    if hashlib.sha256(script).hexdigest() in {
+        "608497ac44893f0a5f2714818f26dfca3097d1104d193442e8384b7bd7bfec27",
+        "17ba391f17f41aec603c78669eae9ce9898acc24c5d947175fa5945c39c93371",
+    }:
+        require(hashes == {
+            "system.img": "205e0e30e0a8f43e5ce04c7c9191dd363ce0d734131c5ce2bcb40618500eaa98",
+            "vendor.img": "a0e2080690a287486a0efb79f28e3ee866bbde60261c9b7f11df506b8059318a"
+        } and script.count(name.encode()) == 4, "Unexpected firmware pair")
+        return Path("/") / name
+    if hashlib.sha256(script).hexdigest() == "2cf2ce748b066ecd358e40d3a55d1dd5e2c17fedaa35a857c26382bc1264b354":
+        require(hashes == {
+            "system.img": "3c384513b00500424c0ac21b5a2a78e03db0d2c05bf8a76b0ddb0ae1e13a1076",
+            "vendor.img": "bfa87c5c9b349a42725480148fbb64a24789a71bb5cd5c2db5998e54938b7a45"
+        } and script.count(name.encode()) == 4, "Unexpected cleanup pair")
+        return Path("/") / name
     original = script.replace(name.encode(), b"j72t-android")
     require(script.count(name.encode()) == 4 and hashlib.sha256(original).hexdigest() in
             (BASE_PREINIT, SERIAL_PREINIT, USB_PREINIT, TRACE_PREINIT, FAST_PREINIT, STORAGE_PREINIT,

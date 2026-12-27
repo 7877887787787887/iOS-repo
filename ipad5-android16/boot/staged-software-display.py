@@ -17,7 +17,8 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, home=False, tablet=False):
+def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, home=False, tablet=False,
+            interactive=False, motion=False):
     def check(ok, detail):
         if not ok:
             raise ValueError(detail)
@@ -50,6 +51,11 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
     props = read("/build.prop")
     check(props.count(b"\nro.hardware.vulkan=j72s\n") == 1, "Unexpected graphics properties")
     props = props.replace(b"\nro.hardware.vulkan=j72s\n", b"\nro.hardware.vulkan=pastel\n")
+    if interactive:
+        check(home and tablet and props.count(b"\nro.sf.lcd_density=320\n") == 1, "Unexpected VM density")
+        props = props.replace(b"\nro.sf.lcd_density=320\n", b"\nro.sf.lcd_density=160\n")
+    if motion:
+        check(home and tablet, "Short motion requires the input profile")
     vm_props = read("/build.prop", donor).splitlines()
     props += b"\n".join(line for line in vm_props if line.startswith((
         b"ro.hw_timeout_multiplier=", b"debug.renderengine.backend=",
@@ -107,6 +113,8 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
             "idle": "f356183e4ebd6e58fa905a81b8b0d755753998d09ac1f089185ace5509c4aba3",
             "minimum": "5393879342352bc700d88e6823db81fb4e75b2e7671016d25a9d5105712fe434",
         }
+        if motion:
+            pins["motion"] = "20dc610a646063645303f8d33b41490bd15a0a42400348d6af2052f8f2df76c6"
         if home:
             # SwiftShader task snapshot work runs in system_server. Avoid
             # requesting executable memory there. Preserve enforcing policy.

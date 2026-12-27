@@ -1,5 +1,149 @@
 # J72t iPad Android 16 build and runtime audit
 
+## Physical cold trials on 2026-12-27
+
+All times below came from the iPad or the Pi's USB observer. The board was
+apple,j72t on S8003, with 16 KiB pages, Android 16 API 36 userdebug, one
+CPU for recovery, and SELinux enforcing. Raw logs, board IDs, firmware,
+partition images, kernels containing firmware and recovery payloads stay private.
+
+| Ramdisk prefix | Physical observation | Outcome |
+| --- | --- | --- |
+| f5034846 | The /dev mount stayed busy after preinit | Early failure reported and Omarchy returned |
+| 66736250 | USB debugging, APEX ready, no GPU render node | 51 Vulkan initialization aborts in the capture |
+| c1e357f6 | Confirmed firmware path, SELinux labels, same absent render node | 56 Vulkan initialization aborts and the 300 s timer returned to Omarchy |
+| 12beb16a | PowerVR, Z2, BCM4355, audio and AOP initialized with built-in firmware | Android RescueParty requested a reboot after more graphics faults. The next observed USB identity was iPadOS |
+| 82a606a8 | Android framework reported completion around 53 s, launcher had no focus | SystemUI crashed on buffer import. A temporary allocator change exposed a Skia format failure. The next observed boot was Omarchy |
+| 02173e7d | Local ADBE allocator and BGRA SurfaceFlinger, USB recovery | Staged, read back and tested offscreen under Omarchy. Android panel output awaits a cold test |
+
+For c1e357f6, the kernel reported PID 1 had stopped sharing filesystem
+state at 10.735 s. The exact touchscreen firmware path was visible to
+userspace and failed with ENOENT from the driver. The candidate kernel
+resets its filesystem view to nullfs at that transition. The direct
+request fails before the secondary firmware_load fallback denial.
+The next kernel embedded 21 files, 2,032,155 bytes, from the pinned
+vendor. Each name, pointer, length and byte range was verified in the
+linked ARM64 image. The source config delta was confined to the two
+extra firmware settings. The module ABI comparison passed.
+
+The captured windows for 66736250 and c1e357f6 contained 50,055 and
+77,406 lines including overlap. SELinux audit events dropped from 281
+to 114. The earlier 102 SurfaceFlinger and 50 sensor sysfs read denials
+and 1,122 Mesa property warnings were absent in the next capture.
+Repeated rows within each boot were indexed and associated audit messages
+were grouped by audit serial and contexts. Counts describe retained
+windows. They do not prove the absence of events outside those windows.
+
+The 12beb16a capture had 91,143 rows, 56,631 distinct raw lines and
+1,187 SELinux events. The new graphics clients attempted 697 reads of
+the restricted Mesa property type. The suspend service attempted 350
+reads of unlabeled wake statistics. Android mounted system and vendor
+read-only without replay and data and metadata read-write on temporary
+storage. A later vold scan of the raw loop devices was denied.
+The AOSP HAL reported the iPad5 speaker PCM device, wlan0 appeared,
+and the Bluetooth patch loaded with a default Bluetooth address warning.
+The kernel logged a regulatory key error. Wi-Fi connectivity, pairing,
+sensor accuracy, actual sound and charging remain separate tests. USB
+reported 500 mA and the battery was discharging.
+
+The physical touch trace counted 1,110 SYN_REPORT frames and 2,054
+position events on the iPad6,11 Touchscreen. These are input events,
+not a measurement of touch-to-pixel latency. Vulkan initialized and
+SurfaceFlinger failed during the 128 × 128 shader priming texture.
+Setting service.sf.prime_shader_cache to zero for this boot let System
+Server, SystemUI and Launcher3 start. Screen enable was logged at
+100.624 s. Subsequent 1233-pixel-wide buffer imports still aborted
+SurfaceFlinger. ANGLE needed VK_KHR_swapchain and application EGL
+initialization failed. The 25 abort records comprised 10 shader warmup
+textures, five other textures and 10 EGL failures. No stable home screen
+or boot completion was observed in this run.
+
+### USB service trial and the J72t panel
+
+The 82a606a8 run retained 134,373 lines from the iPad, including 56,657
+duplicates across snapshots. There were 77,716 distinct raw lines and 48
+distinct SELinux audit events. The four ext4 loop files mounted around
+10.5 s, with read-only system and vendor and temporary writable metadata
+and data. Android loaded both regulatory certificates. The Broadcom
+firmware initialized. Nine firmware fallback denials and 19 devtmpfs
+directory write denials remained. The capture also includes limited
+shell, KeyMint, init, ueventd and vold denials. No general permission
+to write devices, access serial numbers or load arbitrary firmware was
+added. The battery discharged on USB at 82 percent.
+
+| iPad event | Time from kernel startup |
+| --- | ---: |
+| Zygote startup marker | 20.032 s |
+| System Server | 23.671 s |
+| Package Manager ready | 27.419 s |
+| Activity Manager ready | 44.162 s |
+| Screen enable request after a keyguard draw timeout | 48.565 s |
+| Pi first saw sys.boot_completed=1 and Launcher3 present | About 53 s |
+
+The primary window did not have launcher focus. The complete Android
+stream after the ADB reconnect contained 479 PRIME import failures and
+34 GL abort messages. The SystemUI allocation included a 1536 × 48 RGBA
+surface with usage 0xb00. The pipeline's initial DART check was
+inconclusive. A RAM-only bind of a local allocator followed by an
+allocator service restart changed the failure to three Skia backend
+texture format and color type mismatches. Android's completion bit stayed
+set through SurfaceFlinger restarts. The observer now reports framework
+and launcher focus separately. Neither is physical proof of display.
+
+The debugger read back 419,999 ms after renewing the service timer.
+Android USB disappeared about 259 s into the boot, before that renewed
+deadline. The Pi saw DFU and a separate Orchard launch followed by
+Omarchy. The capture cannot establish what caused the disconnect or
+prove a successful timer return.
+
+The 02173e7d pair uses the physical ADBE controller for allocations and
+the ARM64 Skia BGRA mapping. The rebuilt allocator uses default debug
+settings without reading the vendor debug property from app processes.
+The two new images differ from the service pair in 118 and 6 blocks
+of 64 KiB. Both passed all five ext4 checks on the host and the tablet.
+The tablet warned about last-write times less than a day in the future.
+Hashes matched and the existing default, kernel, splash, device tree,
+ramdisk and sibling boot entries passed readback.
+
+Three isolated tests ran on the physical tablet in Omarchy with these
+exact images read-only. RGBA and BGRA survived clone, release and
+reimport with 3,145,728 pixels each. The two-process Binder RPC test
+verified the same formats and pixel counts. On two runs the display
+controller imported the 1536 × 48 buffer and registered and released
+three concurrent 1536 × 2048 XRGB framebuffers. These tests did not
+select a framebuffer for display. The Linux panel remained active at
+1536 × 2048 and 60 Hz, with its ordinary two framebuffer IDs also
+alternating at idle. The isolated Android linker warned that its
+generated configuration was absent. The display tests need a separate
+runtime check of composition, frame delivery, touch and stability.
+
+### ARM64 KVM responsiveness
+
+Run 23 used the exact ARM64 BGRA SurfaceFlinger from 02173e7d on a
+two-core 2 GiB guest with 16 KiB pages, portrait VKMS at 1536 × 2048,
+the virtual allocator and synthetic touch. The host observer logged first
+stage at 3.078 s, enforcing mode at 3.702 s, SurfaceFlinger at 8.166 s,
+boot completion at 22.840 s and Launcher3 display at 29.242 s. The
+preview still showed wallpaper at 28.451 s guest uptime. The next
+sample at 32.178 s showed the launcher with icons. This bounds visible
+startup without claiming that a complete frame arrived in 30 seconds.
+The app drawer, Settings, Display, Back and Home changed the sampled
+display. A final capture at 74.352 s showed the launcher again. The
+startup and post-exit scans found no matching native or Java crashes in
+retained guest records. The scan cannot exclude discarded log records.
+This VM uses an AB24 virtual primary plane. The real J72t scanout is
+XRGB and requires a separate physical test.
+
+In the reduced 768 × 1024 guest at 160 dpi, run 21 recorded boot
+completion at 21.585 s and Launcher3 display at 26.801 s. Median first
+pixel change over eight Settings round trips was 156.7 ms for Display
+and 217.3 ms for Back. The 1536 × 2048 guest in run 20 recorded
+28.622 s to Launcher3 and corresponding medians of 377.2 and 500.8 ms.
+The held /dev fixture in run 22 reached Launcher3 in 31.270 s.
+Measurements use sampled display changes. The later post-exit crash
+check was tested separately on retained and synthetic log data.
+These times do not measure the physical iPad.
+
 ## J72t physical checks and ARM64 KVM, 2026-12-27
 
 ### iPad running Omarchy

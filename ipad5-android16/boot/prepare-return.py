@@ -35,11 +35,28 @@ def sha(data):
 DEV_TIMER = "e04ab87d32fdd6acb734d4a824899c460cddaa9085973ca579de16034b7dd9f8"
 
 
-def check_tools(linux, helper, development=False):
-    require(sha(linux) == (DEV_TIMER if development else TIMER) and sha(helper) == HELPER,
+BUILTIN_TIMER = "1a477ef0b5f78e28999cb141d066700c85c9ba33c550248be94bb3c57d873650"
+BUILTIN_INITRD = "12beb16a3f08242c2ce64a05bb22f85dd145da4784ccb7f321245095dc250a8c"
+
+
+SERVICE_TIMER = "35847d97b19a2fee814bc235866ef98973171db753a11687e7743c6b55b99de2"
+ADBE_INITRD = "02173e7d92348100ad81f11d0e43a26e018467a6d89055623c945d2170bc6396"
+SERVICE_INITRD = "82a606a8980867d680c2a100e3872adadf6142a0b790dfe4f8dc3c8e95fd95dd"
+
+
+def check_tools(linux, helper, development=False, *, builtin=False, service=False):
+    require(not service or (development and not builtin), "Expected separate service kernel")
+    require(not builtin or development, "Built-in firmware is a development profile")
+    expected = BUILTIN_TIMER if builtin else DEV_TIMER if development else TIMER
+    if service:
+        expected = SERVICE_TIMER
+    require(sha(linux) == expected and sha(helper) == HELPER,
             "Unexpected timer kernel or return helper")
     image = gzip.decompress(linux)
     require(b"j72t_return=" in image and b"J72t timed trial enabled" in image, "Missing timer")
+    if service:
+        require(b"J72t timed trial enabled for 420 seconds" in image and b"j72t_renew" in image
+                and b"android_usb" in image, "Missing service timer or USB state")
     require(helper[:6] == b"\x7fELF\x02\x01" and struct.unpack_from("<HH", helper, 16) == (2, 183),
             "Expected ARM64 static executable")
     start, = struct.unpack_from("<Q", helper, 32)
