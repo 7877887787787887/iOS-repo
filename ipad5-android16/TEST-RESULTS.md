@@ -1,5 +1,25 @@
 # J72t iPad Android 16 build and runtime audit
 
+## Physical J72t shared graphics buffers, 2026-12-27
+
+All eight probes rebuilt to the expected hashes. Two runs per sharing
+mode under Omarchy, including separately rebuilt binaries, gave the
+same results. The staged images passed verification and the PowerVR
+fault count remained zero.
+
+| Allocation path | GPU and CPU result |
+| --- | --- |
+| ADBE creates, Vulkan imports | Failed twice. First direct GPU pixel blue, GPU shared copy zero, both CPU views retained 0x5a at that pixel. |
+| Vulkan creates, ADBE imports after rendering | Passed twice via PRIME re-export. The earlier minigbm map attempt failed. |
+| PowerVR creates, ADBE imports before rendering and re-exports to Vulkan | Passed twice with CPU userspace access enabled on the object. Without that flag the initial CPU mapping failed. |
+
+Both passing modes matched the direct GPU copy, GPU shared copy and
+both CPU views against the expected 4,096 pixels. These use linear
+transfer buffers with a 32 KiB allocation for 16 KiB of pixels. The
+tests use an isolated Android loader environment. Android gralloc
+integration, external image layouts, panel presentation and hardware
+composer operation remain unverified. The vendor image is unchanged.
+
 ## Live storage comparison and Android loader, 2026-12-27
 
 The physical J72t matched the direct PCIe host and storage DART properties

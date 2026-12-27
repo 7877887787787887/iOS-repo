@@ -5,11 +5,21 @@ umask 077
 extra=()
 libs=()
 pin=7c323cc9708329dda888a5cbc7cea4759925781e6a0261b4ca9e8233120ce3ee
-if [[ ${1:-} == --shared ]]; then
+if [[ ${1:-} == --pvr-bo ]]; then
+    shift
+    extra=(-DTEST_OFFSCREEN -DTEST_SHADER -DTEST_SYNC -DTEST_LOADER -DTEST_SHARED -DTEST_PVR_BO
+        -Iexternal/minigbm -Iexternal/libdrm/include/drm)
+    pin=5aad4605885fb2da0936b9866d3185ec551d78a87026c6f303ca0b3002285b26
+elif [[ ${1:-} == --export ]]; then
+    shift
+    extra=(-DTEST_OFFSCREEN -DTEST_SHADER -DTEST_SYNC -DTEST_LOADER -DTEST_SHARED -DTEST_EXPORT
+        -Iexternal/minigbm -Iexternal/libdrm/include/drm)
+    pin=4e6510ca3662e4a5a1e17f1cc98abf18b5b27d51c44929ba065647bd802333ad
+elif [[ ${1:-} == --shared ]]; then
     shift
     extra=(-DTEST_OFFSCREEN -DTEST_SHADER -DTEST_SYNC -DTEST_LOADER -DTEST_SHARED
         -Iexternal/minigbm -Iexternal/libdrm/include/drm)
-    pin=dc8f3c1b1bf21c4b2aa4225aee2695921695e35f4f03045ad0b72df350d32a11
+    pin=5ed5b3f60127d4c5eb8ea9a1846658fbe0192270598951138d880f8f4a4cc431
 elif [[ ${1:-} == --loader ]]; then
     shift
     extra=(-DTEST_OFFSCREEN -DTEST_SHADER -DTEST_SYNC -DTEST_LOADER)

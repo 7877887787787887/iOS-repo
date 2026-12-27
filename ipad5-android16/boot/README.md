@@ -198,7 +198,18 @@ explicit library paths. Use `--shared` to test importing a private ADBE
 minigbm allocation into Vulkan. The test fills the visible bytes with
 0x5a, copies the rendered image, waits for the fence, releases the import
 and checks both DMA-BUF and minigbm CPU views. A mismatch fails the test.
-Neither option changes scanout or starts Android services.
+Two more options use PowerVR memory. With `--export`, Vulkan creates
+the buffer and ADBE imports it after rendering. With `--pvr-bo`, a
+separate PowerVR render file creates a CPU-accessible object before
+rendering. ADBE imports it and supplies a PRIME descriptor for Vulkan.
+Both modes map the re-exported descriptor instead of using the ADBE
+dumb mapping on an imported handle.
+
+All three sharing tests compare a direct image copy and a GPU copy
+through the shared buffer in the same submission. Both CPU mappings
+must agree with the GPU and the expected RGBA grid. These are transfer
+buffers. No test changes scanout, starts Android services or exercises
+the hardware composer.
 
 Use `bash build-vulkan-init.sh AOSP FIXED_PAIR NEW_BINARY` to cross-build
 the Android 16 query from the pinned runtime libraries. On the paired

@@ -3,8 +3,32 @@
 #ifdef TEST_SHARED
 #include <drv.h>
 #include <fcntl.h>
-#include <linux/dma-buf.h>
 #include <sys/ioctl.h>
+#if defined(TEST_EXPORT) || defined(TEST_PVR_BO)
+#define TEST_PRIME_MAP
+#endif
+#ifdef TEST_PVR_BO
+#include <drm.h>
+// Orchard pvr_drm.h CREATE_BO ABI. The Android libdrm headers omit it.
+struct j72_create_bo { uint64_t size; uint32_t handle, padding; uint64_t flags; };
+static int new_pvr_fd(size_t bytes) {
+    int render = open("/dev/dri/renderD128", O_RDWR | O_CLOEXEC);
+    if (render < 0) return -1;
+    char name[32] = {0};
+    struct drm_version version = {.name_len = sizeof(name)-1, .name = name};
+    // DRM_PVR_BO_ALLOW_CPU_USERSPACE_ACCESS for the two CPU readback mappings.
+    struct j72_create_bo create = {.size = bytes, .flags = 1ULL << 2};
+    struct drm_prime_handle prime = {.flags = DRM_CLOEXEC | DRM_RDWR, .fd = -1};
+    if (!ioctl(render, DRM_IOCTL_VERSION, &version) && !strcmp(name, "powervr") &&
+        !ioctl(render, DRM_IOWR(DRM_COMMAND_BASE + 1, struct j72_create_bo), &create)) {
+        prime.handle = create.handle;
+        if (ioctl(render, DRM_IOCTL_PRIME_HANDLE_TO_FD, &prime)) prime.fd = -1;
+    }
+    close(render);
+    return prime.fd;
+}
+#endif
+#include <linux/dma-buf.h>
 #include <sys/mman.h>
 #endif
 #ifdef TEST_SHADER
@@ -89,19 +113,27 @@ static int offscreen(PFN_vkGetInstanceProcAddr get, VkInstance instance, VkPhysi
         .queueCreateInfoCount = 1, .pQueueCreateInfos = &queueInfo};
 #ifdef TEST_SHARED
     LOAD(GetPhysicalDeviceExternalBufferProperties)
+    LOAD(CmdCopyBuffer)
+    VkBuffer control = VK_NULL_HANDLE;
+    VkDeviceMemory control_mem = VK_NULL_HANDLE;
     LOAD(GetDeviceProcAddr)
     const VkExternalMemoryHandleTypeFlagBits handle = VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT;
     VkPhysicalDeviceExternalBufferInfo check = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTERNAL_BUFFER_INFO,
-        .usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT, .handleType = handle};
+        .usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT, .handleType = handle};
     VkExternalBufferProperties caps = {.sType = VK_STRUCTURE_TYPE_EXTERNAL_BUFFER_PROPERTIES};
     GetPhysicalDeviceExternalBufferProperties(gpu, &check, &caps);
     fprintf(stderr, "DMA-BUF features %#x\n", caps.externalMemoryProperties.externalMemoryFeatures);
+#ifdef TEST_EXPORT
+    if (!(caps.externalMemoryProperties.externalMemoryFeatures & VK_EXTERNAL_MEMORY_FEATURE_EXPORTABLE_BIT))
+#else
     if (!(caps.externalMemoryProperties.externalMemoryFeatures & VK_EXTERNAL_MEMORY_FEATURE_IMPORTABLE_BIT))
+#endif
         return 15;
     const char *extensions[] = {VK_KHR_EXTERNAL_MEMORY_FD_EXTENSION_NAME, VK_EXT_EXTERNAL_MEMORY_DMA_BUF_EXTENSION_NAME};
     deviceInfo.enabledExtensionCount = 2;
     deviceInfo.ppEnabledExtensionNames = extensions;
     int display = -1, fd = -1, cpu_fd = -1;
+    void *direct;
     struct driver *drv = NULL;
     struct bo *bo = NULL;
 #endif
@@ -130,6 +162,7 @@ static int offscreen(PFN_vkGetInstanceProcAddr get, VkInstance instance, VkPhysi
     VkExternalMemoryBufferCreateInfo ext = {.sType = VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_BUFFER_CREATE_INFO,
         .handleTypes = handle};
     bufferInfo.pNext = &ext;
+    bufferInfo.usage = check.usage;
 #endif
     CHECK(CreateBuffer(device, &bufferInfo, NULL, &buffer));
     VkMemoryRequirements req[2];
@@ -145,8 +178,26 @@ static int offscreen(PFN_vkGetInstanceProcAddr get, VkInstance instance, VkPhysi
     // pixel count. Reserve whole rows but copy and map only the grid.
     if (req[1].size < size || req[1].size > 1024 * 1024) goto cleanup;
     unsigned rows = (req[1].size + width * 4 - 1) / (width * 4);
+#ifdef TEST_EXPORT
+    VkMemoryDedicatedAllocateInfo dedicated = {.sType = VK_STRUCTURE_TYPE_MEMORY_DEDICATED_ALLOCATE_INFO,
+        .buffer = buffer};
+    VkExportMemoryAllocateInfo export_info = {.sType = VK_STRUCTURE_TYPE_EXPORT_MEMORY_ALLOCATE_INFO,
+        .pNext = &dedicated, .handleTypes = handle};
+    PFN_vkGetMemoryFdKHR get_fd = (PFN_vkGetMemoryFdKHR)GetDeviceProcAddr(device, "vkGetMemoryFdKHR");
+    if (!get_fd || rows * width * 4 != req[1].size) goto cleanup;
+#else
+#ifdef TEST_PVR_BO
+    int backing = new_pvr_fd(req[1].size);
+    if (backing < 0) { perror("PowerVR backing"); goto cleanup; }
+    struct drv_import_fd_data data = {.fds = {backing}, .strides = {width * 4},
+        .width = width, .height = rows, .format = DRM_FORMAT_ABGR8888,
+        .format_modifier = DRM_FORMAT_MOD_LINEAR, .use_flags = BO_USE_TEXTURE | BO_USE_SW_READ_OFTEN};
+    bo = drv_bo_import(drv, &data);
+    close(backing);
+#else
     bo = drv_bo_create(drv, width, rows, DRM_FORMAT_ABGR8888,
                        BO_USE_RENDERING | BO_USE_TEXTURE | BO_USE_SW_READ_OFTEN);
+#endif
     if (bo) fprintf(stderr, "ADBE backing %zu bytes, stride %u, required %llu bytes\n",
                     drv_bo_get_total_size(bo), drv_bo_get_plane_stride(bo, 0), (unsigned long long)req[1].size);
     if (!bo || drv_bo_get_num_planes(bo) != 1 || drv_bo_get_plane_offset(bo, 0) ||
@@ -158,7 +209,7 @@ static int offscreen(PFN_vkGetInstanceProcAddr get, VkInstance instance, VkPhysi
     if (fd < 0 || (cpu_fd = dup(fd)) < 0) goto cleanup;
     // Prime this private allocation so untouched bytes are distinguishable
     // from an all-zero transfer. Never map the active display surface.
-    void *direct = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, cpu_fd, 0);
+    direct = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, cpu_fd, 0);
     if (direct == MAP_FAILED) { perror("DMA map"); goto cleanup; }
     struct dma_buf_sync write_sync = {.flags = DMA_BUF_SYNC_WRITE | DMA_BUF_SYNC_START};
     if (ioctl(cpu_fd, DMA_BUF_IOCTL_SYNC, &write_sync)) {
@@ -180,6 +231,7 @@ static int offscreen(PFN_vkGetInstanceProcAddr get, VkInstance instance, VkPhysi
     VkImportMemoryFdInfoKHR import = {.sType = VK_STRUCTURE_TYPE_IMPORT_MEMORY_FD_INFO_KHR,
         .pNext = &dedicated, .handleType = handle, .fd = fd};
 #endif
+#endif
     for (unsigned n = 0; n < 2; n++) {
         VkMemoryPropertyFlags flags = n ? VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
             VK_MEMORY_PROPERTY_HOST_COHERENT_BIT : 0;
@@ -195,17 +247,38 @@ static int offscreen(PFN_vkGetInstanceProcAddr get, VkInstance instance, VkPhysi
             .allocationSize = req[n].size, .memoryTypeIndex = type};
 #ifdef TEST_SHARED
         if (n) {
+#ifdef TEST_EXPORT
+            alloc.pNext = &export_info;
+#else
             alloc.pNext = &import;
             alloc.allocationSize = drv_bo_get_total_size(bo);
+#endif
         }
 #endif
         CHECK(AllocateMemory(device, &alloc, NULL, &allocations[n]));
-#ifdef TEST_SHARED
+#if defined(TEST_SHARED) && !defined(TEST_EXPORT)
         if (n) fd = -1; // Vulkan owns the imported descriptor.
 #endif
     }
     CHECK(BindImageMemory(device, image, allocations[0], 0));
     CHECK(BindBufferMemory(device, buffer, allocations[1], 0));
+#ifdef TEST_SHARED
+    // Compare the render and a GPU re-read of the imported buffer in one submission.
+    VkBufferCreateInfo local = {.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
+        .size = 2 * size, .usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT};
+    CHECK(CreateBuffer(device, &local, NULL, &control));
+    VkMemoryRequirements need;
+    GetBufferMemoryRequirements(device, control, &need);
+    VkMemoryPropertyFlags coherent = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+    uint32_t index = 0;
+    while (index < memory.memoryTypeCount && (!(need.memoryTypeBits & (1u << index)) ||
+           (memory.memoryTypes[index].propertyFlags & coherent) != coherent)) ++index;
+    if (index == memory.memoryTypeCount) goto cleanup;
+    VkMemoryAllocateInfo host = {.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
+        .allocationSize = need.size, .memoryTypeIndex = index};
+    CHECK(AllocateMemory(device, &host, NULL, &control_mem));
+    CHECK(BindBufferMemory(device, control, control_mem, 0));
+#endif
     VkImageViewCreateInfo viewInfo = {.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
         .image = image, .viewType = VK_IMAGE_VIEW_TYPE_2D, .format = format,
         .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1}};
@@ -290,12 +363,23 @@ static int offscreen(PFN_vkGetInstanceProcAddr get, VkInstance instance, VkPhysi
     VkBufferMemoryBarrier ownership = {.sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER,
         .buffer = buffer, .size = VK_WHOLE_SIZE, .srcQueueFamilyIndex = VK_QUEUE_FAMILY_EXTERNAL,
         .dstQueueFamilyIndex = family, .dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT};
+#ifndef TEST_EXPORT
     CmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
                        0, 0, NULL, 1, &ownership, 0, NULL);
+#endif
 #endif
     VkBufferImageCopy copy = {.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1},
         .imageExtent = {width, height, 1}};
     CmdCopyImageToBuffer(cmd, image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, buffer, 1, &copy);
+#ifdef TEST_SHARED
+    CmdCopyImageToBuffer(cmd, image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, control, 1, &copy);
+    VkMemoryBarrier ready = {.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
+        .srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT, .dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT};
+    CmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                       0, 1, &ready, 0, NULL, 0, NULL);
+    VkBufferCopy second = {.dstOffset = size, .size = size};
+    CmdCopyBuffer(cmd, buffer, control, 1, &second);
+#endif
     VkMemoryBarrier barrier = {.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
         .srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT, .dstAccessMask = VK_ACCESS_HOST_READ_BIT};
     CmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT,
@@ -303,7 +387,7 @@ static int offscreen(PFN_vkGetInstanceProcAddr get, VkInstance instance, VkPhysi
 #ifdef TEST_SHARED
     ownership.srcQueueFamilyIndex = family;
     ownership.dstQueueFamilyIndex = VK_QUEUE_FAMILY_EXTERNAL;
-    ownership.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+    ownership.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT | VK_ACCESS_TRANSFER_READ_BIT;
     ownership.dstAccessMask = 0;
     CmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,
                        0, 0, NULL, 1, &ownership, 0, NULL);
@@ -322,16 +406,49 @@ static int offscreen(PFN_vkGetInstanceProcAddr get, VkInstance instance, VkPhysi
     }
     void *mapped;
 #ifdef TEST_SHARED
+    unsigned char snapshot[2 * size];
+    CHECK(MapMemory(device, control_mem, 0, sizeof(snapshot), 0, &mapped));
+    memcpy(snapshot, mapped, sizeof(snapshot));
+    UnmapMemory(device, control_mem);
+    int gpu_same = !memcmp(snapshot, snapshot + size, size);
+    fprintf(stderr, "GPU direct %u %u %u %u, GPU shared %u %u %u %u, all bytes equal=%d\n",
+            snapshot[0], snapshot[1], snapshot[2], snapshot[3], snapshot[size], snapshot[size+1],
+            snapshot[size+2], snapshot[size+3], gpu_same);
+#ifdef TEST_EXPORT
+    VkMemoryGetFdInfoKHR info = {.sType = VK_STRUCTURE_TYPE_MEMORY_GET_FD_INFO_KHR,
+        .memory = allocations[1], .handleType = handle};
+    CHECK(get_fd(device, &info, &cpu_fd));
+    struct drv_import_fd_data data = {.fds = {cpu_fd}, .strides = {width * 4},
+        .width = width, .height = rows, .format = DRM_FORMAT_ABGR8888,
+        .format_modifier = DRM_FORMAT_MOD_LINEAR, .use_flags = BO_USE_TEXTURE | BO_USE_SW_READ_OFTEN};
+    bo = drv_bo_import(drv, &data);
+    if (!bo || drv_bo_get_num_planes(bo) != 1 || drv_bo_get_plane_offset(bo, 0) ||
+        drv_bo_get_plane_stride(bo, 0) != width * 4 || drv_bo_get_total_size(bo) < req[1].size) {
+        fprintf(stderr, "ADBE import failed or layout changed\n");
+        goto cleanup;
+    }
+#else
     // Release the completed import before reading the allocator's own BO.
     DestroyBuffer(device, buffer, NULL);
     buffer = VK_NULL_HANDLE;
     FreeMemory(device, allocations[1], NULL);
     allocations[1] = VK_NULL_HANDLE;
+#endif
+#ifdef TEST_PRIME_MAP
+    // ADBE dumb-map cannot map an imported GEM handle. Use its PRIME FD.
+    fd = drv_bo_get_plane_fd(bo, 0);
+    if (fd < 0) { perror("ADBE re-export"); goto cleanup; }
+#else
     struct mapping *mapping = NULL;
     struct rectangle bounds = {0, 0, width, height};
+#endif
     struct dma_buf_sync sync = {.flags = DMA_BUF_SYNC_READ | DMA_BUF_SYNC_START};
     if (ioctl(cpu_fd, DMA_BUF_IOCTL_SYNC, &sync)) { perror("DMA read begin"); goto cleanup; }
+#ifdef TEST_PRIME_MAP
+    mapped = mmap(NULL, size, PROT_READ, MAP_SHARED, fd, 0);
+#else
     mapped = drv_bo_map(bo, &bounds, BO_MAP_READ, &mapping, 0);
+#endif
     if (mapped == MAP_FAILED || !mapped) {
         sync.flags = DMA_BUF_SYNC_READ | DMA_BUF_SYNC_END;
         ioctl(cpu_fd, DMA_BUF_IOCTL_SYNC, &sync);
@@ -345,6 +462,8 @@ static int offscreen(PFN_vkGetInstanceProcAddr get, VkInstance instance, VkPhysi
 #ifdef TEST_SHARED
     direct = mmap(NULL, size, PROT_READ, MAP_SHARED, cpu_fd, 0);
     int same = direct != MAP_FAILED && !memcmp(direct, mapped, size);
+    int cpu_matches_gpu = !memcmp(snapshot + size, mapped, size);
+    fprintf(stderr, "CPU matches GPU shared=%d\n", cpu_matches_gpu);
     if (direct != MAP_FAILED) {
         const unsigned char *d = direct;
         fprintf(stderr, "DMA first pixel %u %u %u %u, matches minigbm=%d\n", d[0], d[1], d[2], d[3], same);
@@ -367,9 +486,14 @@ static int offscreen(PFN_vkGetInstanceProcAddr get, VkInstance instance, VkPhysi
         }
     }
 #ifdef TEST_SHARED
+#ifdef TEST_PRIME_MAP
+    int unmap_status = munmap(mapped, size);
+#else
     int unmap_status = drv_bo_unmap(bo, mapping);
+#endif
     sync.flags = DMA_BUF_SYNC_READ | DMA_BUF_SYNC_END;
     if (ioctl(cpu_fd, DMA_BUF_IOCTL_SYNC, &sync) || unmap_status || !same) goto cleanup;
+    if (!gpu_same || !cpu_matches_gpu) goto cleanup;
     if (!bad) puts("PASS Android minigbm ADBE DMA-BUF Vulkan readback");
 #else
     UnmapMemory(device, allocations[1]);
@@ -384,6 +508,10 @@ cleanup:
     if (device) {
         if (fence) DestroyFence(device, fence, NULL);
         if (pool) DestroyCommandPool(device, pool, NULL);
+#ifdef TEST_SHARED
+        if (control) DestroyBuffer(device, control, NULL);
+        if (control_mem) FreeMemory(device, control_mem, NULL);
+#endif
 #ifdef TEST_SHADER
         if (pipeline) DestroyPipeline(device, pipeline, NULL);
         if (layout) DestroyPipelineLayout(device, layout, NULL);
