@@ -5,10 +5,10 @@
 The offline DART test targets the e136b3f Orchard source. It follows
 the storage interface described in [Orchard's archived storage work](https://github.com/OrchardLinux/orchard/pull/105).
 The archived board changes target J71t. Keep them out of the J72t
-device tree. The test builds ARM64 DART, PCIe and NVMe objects and two
+device tree. The test builds ARM64 kexec, DART, PCIe and NVMe objects and two
 unmodified board descriptions. It never starts a storage transition.
 
-Run the isolated kernel build from this directory. It runs the five
+Run the isolated kernel build from this directory. It runs the six
 host fixtures with the undefined-behavior sanitizer before compilation.
 Use the saved J72t configuration and an empty output path that does not
 exist yet. The build requires private Linux user and mount namespaces.
@@ -25,15 +25,24 @@ The experimental controller function invokes the host preflight, reuses
 the existing freeze, queue sync, controller shutdown and readback code,
 then retires translations and drains the FIFO again before disabling DMA.
 The final host check verifies the still-active port and FIFO. The normal
-sleep path retains its own callback. The experimental function has no
-registered caller. Its success would describe a stopped controller only.
+sleep path retains its own callback. The private NVMe PCI shutdown
+callback reports the result to the transfer code.
 The separate host isolation routine requires a successful controller
 report and an empty mapping bitmap. It disables routing on port zero,
 keeps the reference clock enabled, asserts reset, stops link training
 and checks the resulting state. Failed transitions block further attempts.
-The fixture exercises these steps with simulated registers. Live use
-still requires stopping deferred work, handling failures before kernel
-transfer and integrating the outgoing shutdown callbacks.
+The private H9P shutdown callback cancels deferred port work, isolates
+storage, shuts down secondary ports and rechecks storage power.
+
+The private ARM64 file loader records a canonical trial request at the
+start of the command line on the loaded image. Before shutting devices
+down, kernel_kexec checks both DT opt-ins and openers on the matching
+Apple storage namespaces. This snapshot cannot exclude later opens.
+The transfer needs an independent RAM environment with all NVMe users
+stopped and filesystems cleanly unmounted. The ordinary live root is
+ineligible. After device shutdown, missing, failed, repeated or reversed
+controller and host reports halt the trial before machine_kexec. This
+late halt would require manual recovery. There is no automatic fallback.
 
 The private H9P build wires the receiver into initial probe. The built-in
 driver recognizes a single j72t.ans=receive-v1 request. It requires the
@@ -46,8 +55,7 @@ existing link startup once. It waits for link settling and requires
 NVMMU setup, readiness and SART readback. This replaces both cold storage
 setup and the later optional NVMMU call. Secondary ports follow successful
 storage setup. Without a request the normal probe runs. Do not deploy this
-object. The sending kernel still needs to prevent transfer on any shutdown
-failure. Pin control, clock retention and secondary port behavior across
+object. Pin control, clock retention and secondary port behavior across
 the transition remain unverified on hardware.
 
 The comparison requires dtc, fdtget, fdtput and private scratch space

@@ -18,6 +18,7 @@ enum fault { OK, OUTSIDE, WRONG_BOARD, WRONG_SOC, PREPARE, BUSY, DEAD,
 static enum fault fault;
 static int locked, reads, drains, sleep_calls, confirmations, reports;
 static bool kexec_in_progress;
+#define kexec_reboot_in_progress() kexec_in_progress
 static char trace[64];
 static void mark(char ch) {
     size_t n = strlen(trace);

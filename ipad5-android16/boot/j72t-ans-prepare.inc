@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-only
-// Offline integration point. No shutdown callback is registered here.
+// Private build only. Called from the NVMe PCI shutdown callback.
 // The host owns the transfer and must abort it on every nonzero result.
 static int __used j72t_ans_prepare(struct nvme_dev *dev,
 				  int (*begin)(struct device *),

@@ -12,6 +12,9 @@ export ARCH=arm64 LLVM=1 LOCALVERSION=-j72t-android-dev16k
 export PATH="$aosp/prebuilts/clang/host/linux-x86/clang-r547379/bin:/usr/bin:/usr/sbin:/bin"
 check_inputs() {
     sha256sum -c - <<HASH
+a2be7b963555d24a31d685e90264a692ae31ef00e98fa2cc3acc3528c6d3ee3e  $src/kernel/kexec_core.c
+27319186975ad04fb7d73dc61f6e0d2aa250f064318b8f90dfb2d88ecc4a286a  $src/arch/arm64/include/asm/kexec.h
+bcf5fa0a3cf7efaef0d9f906119eff35c3e4629d4368d1d5c19fc1bed53ebdb3  $src/arch/arm64/kernel/machine_kexec_file.c
 99dfe606ee8b383833e2ea791b99f7eae41e652415462210a389f2f1e02274ae  $src/drivers/pci/controller/pcie-apple-h9p.c
 d8e800077a313ccac29f5d9c5cc3cd336e19a66335f38f717f0d394fbbbbaa2a  $src/drivers/iommu/apple-dart.c
 cdf7efdad582133104dfe6253ba15ad1d8e80c1697e7ce0c560640b30a64e839  $src/include/linux/apple-ans.h
@@ -24,6 +27,7 @@ cp "$saved/.config" "$out/.config"
 cp "$src/include/linux/apple-ans.h" "$out/apple-ans.h"
 sed -i '/^struct device;$/a int apple_ans_dart_stop(struct device *dev);\nint apple_ans_dart_can_stop(struct device *dev);\nint j72t_ans_begin(struct device *dev);\nint j72t_ans_confirm(struct device *dev, int result);' "$out/apple-ans.h"
 python3 -B "$here/prepare-ans-host.py" "$src/drivers/pci/controller/pcie-apple-h9p.c" "$out/pcie-apple-h9p.c"
+python3 -B "$here/prepare-ans-kexec.py" "$src" "$out"
 cat "$src/drivers/iommu/apple-dart.c" >"$out/apple-dart.c"
 printf '\n#include <linux/kexec.h>\n#include <linux/apple-ans.h>\n' >>"$out/apple-dart.c"
 cat "$here/j72t-ans-dart.inc" >>"$out/apple-dart.c"
@@ -34,7 +38,10 @@ python3 -B "$here/prepare-ans-nvme.py" "$src/drivers/nvme/host" "$out"
 } >"$out/port-test-routines.h"
 sed -n '/^enum j72t_ans_phase {/,/^EXPORT_SYMBOL_GPL(j72t_ans_confirm);/p' "$out/pcie-apple-h9p.c" >"$out/phase-test.h"
 sed -n '/^static int apple_s8003_setup_ports(/,/^}/p' "$out/pcie-apple-h9p.c" >"$out/probe-ports.h"
-for fixture in dart nvme port isolate probe; do
+sed -n '/^int kernel_kexec(void)/,/^}/p' "$out/kexec_core.c" >"$out/gate-core.h"
+sed -n '/^static void nvme_shutdown(/,/^}/p' "$out/pci.c" >"$out/gate-nvme.h"
+sed -n '/^static void apple_h9p_pcie_shutdown(/,/^}/p' "$out/pcie-apple-h9p.c" >"$out/gate-host.h"
+for fixture in dart nvme port isolate probe gate; do
     gcc -std=c11 -Wall -Wextra -Werror -fsanitize=undefined -fno-sanitize-recover=all \
         -I"$out" -o "$out/test-$fixture" "$here/test-ans-$fixture.c"
     "$out/test-$fixture"
@@ -42,6 +49,9 @@ done
 export src out
 unshare -Ur -m bash -se <<'BUILD'
 mount --make-rprivate /
+mount --bind "$out/kexec.h" "$src/arch/arm64/include/asm/kexec.h"
+mount --bind "$out/machine_kexec_file.c" "$src/arch/arm64/kernel/machine_kexec_file.c"
+mount --bind "$out/kexec_core.c" "$src/kernel/kexec_core.c"
 mount --bind "$out/pcie-apple-h9p.c" "$src/drivers/pci/controller/pcie-apple-h9p.c"
 mount --bind "$out/apple-ans.h" "$src/include/linux/apple-ans.h"
 mount --bind "$out/apple-dart.c" "$src/drivers/iommu/apple-dart.c"
@@ -49,7 +59,7 @@ for item in pci.c pci-apple-ans.c pci-internal.h; do
     mount --bind "$out/$item" "$src/drivers/nvme/host/$item"
 done
 make -s -C "$src" O="$out" olddefconfig
-make -s -C "$src" O="$out" -j8 drivers/iommu/apple-dart.o drivers/pci/controller/pcie-apple-h9p.o drivers/nvme/host/pci.o drivers/nvme/host/pci-apple-ans.o
+make -s -C "$src" O="$out" -j8 kernel/kexec_core.o arch/arm64/kernel/machine_kexec_file.o drivers/iommu/apple-dart.o drivers/pci/controller/pcie-apple-h9p.o drivers/nvme/host/pci.o drivers/nvme/host/pci-apple-ans.o
 BUILD
 check_inputs
 cmp "$saved/.config" "$out/.config"
@@ -65,6 +75,15 @@ llvm-nm "$out/nvme-check.o" | grep ' [DR] nvme_pci_apple_ans_ops$'
 llvm-readelf -h "$out/nvme-check.o" | grep 'Machine:.*AArch64'
 
 host="$out/drivers/pci/controller/pcie-apple-h9p.o"
+core="$out/kernel/kexec_core.o"
+llvm-nm -u "$out/nvme-check.o" >"$out/module-refs"
+llvm-nm "$core" "$host" "$object" >"$out/providers"
+if grep -q ' U kexec_in_progress$' "$out/module-refs"; then exit 1; fi
+for sym in kexec_reboot_in_progress j72t_ans_nvme_done j72t_ans_sending j72t_ans_begin j72t_ans_confirm apple_ans_dart_stop; do
+    grep -q " U $sym$" "$out/module-refs"
+    grep -q " __export_symbol_$sym$" "$out/providers"
+done
+echo "PASS NVMe module handoff references have matching kernel exports"
 llvm-nm "$host" | grep ' t j72t_ans_isolate$'
 llvm-nm "$host" | grep ' t j72t_ans_receive$'
 llvm-nm "$host" | grep ' T j72t_ans_begin$'

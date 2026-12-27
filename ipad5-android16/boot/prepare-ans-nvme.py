@@ -49,6 +49,15 @@ def prepare(src, out):
     hook = "static int nvme_disable_prepare_reset(struct nvme_dev *dev, bool shutdown)"
     change("pci.c", hook, (HERE / "j72t-ans-prepare.inc").read_text() + "\n" + hook)
     # Feed the actual generated routines to the mocked controller fixture.
+    hook = "static void nvme_shutdown(struct pci_dev *pdev)"
+    change("pci.c", hook, "static int j72t_ans_controller_handoff(struct nvme_dev *dev);\n\n" + hook)
+    hook = "\tnvme_disable_prepare_reset(dev, true);\n}"
+    change("pci.c", hook, """	if (j72t_ans_sending() && dev->dma_ops == &nvme_pci_apple_ans_ops) {
+		j72t_ans_nvme_done(j72t_ans_controller_handoff(dev));
+		return;
+	}
+""" + hook)
+    files["pci.c"] = files["pci.c"].replace("!kexec_in_progress", "!kexec_reboot_in_progress()")
     text = files["pci.c"]
     with (out / "nvme-test-routines.h").open("x") as stream:
         for signature in ("static int nvme_dev_stop_after_shutdown(",

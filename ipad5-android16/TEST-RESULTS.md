@@ -1,5 +1,23 @@
 # J72t iPad Android 16 build and runtime audit
 
+## Outgoing transfer and callback order, 2026-12-27
+
+The running iPad reported PCI vendor 106b, device 2002, class 018002
+under 610000000.pcie. The root was mounted read/write on nvme0n1p3.
+The offline ARM64 build compiled the file loader, kexec core, H9P, DART
+and NVMe objects. Six host fixtures passed. The module reference check
+found matching exports for six handoff dependencies, including the
+exported kexec state accessor. A complete kernel and module link remains
+untested with these changes.
+
+The generated kernel_kexec and shutdown dispatch ran with mocked devices
+and simulated halt and transfer endpoints. An open second namespace
+prevented shutdown. Missing child or host, reversed order, duplicate
+child, controller failure, isolation failure, shared storage power,
+stuck secondary port and lost clock each blocked transfer. The success
+case kept port zero powered. Ordinary kexec used its original callbacks.
+No physical handoff or recovery was attempted.
+
 ## Initial PCIe probe integration, 2026-12-27
 
 The private ARM64 build now calls the receiver from the H9P storage setup
