@@ -12,6 +12,20 @@ from unittest.mock import Mock, patch
 tool = runpy.run_path(str(Path(__file__).with_name("watch-j72t.py")))
 probe = tool["probe"]
 EarlyReader = tool["EarlyReader"]
+report = tool["RecoveryWatch"]()
+assert not list(report.update("Omarchy", []))
+assert list(report.update("Early USB connected", ["failed-attach-data"] * 3)) == [
+    "Android stopped during attach-data"]
+assert "requested" in next(report.update(None, ["return-orchard"]))
+assert not list(report.update("USB absent", []))
+assert not list(report.update("DFU", []))
+assert "Verify Linux over SSH" in next(report.update("Omarchy", []))
+assert not list(report.update("Omarchy", []))
+assert "Manual recovery" in next(report.update(None, ["recovery-unavailable"]))
+assert not list(report.update(None, ["recovery-unavailable"]))
+assert not list(report.update(None, ["recovery-check"]))
+assert not list(report.update("Omarchy", []))
+print("PASS recovery reports distinguish failure, USB return request and Linux enumeration")
 with TemporaryDirectory() as temp:
     root = Path(temp)
     node = root / "3-1"

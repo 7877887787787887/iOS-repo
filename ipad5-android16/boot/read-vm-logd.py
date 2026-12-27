@@ -13,6 +13,34 @@ TAGS = (b"DEBUG", b"J72tHome", b"ArtService", b"SystemServer", b"AndroidRuntime"
 FILTER = re.compile(rb"boot|fatal|exception|failed|failure|crash|launcher|systemui|system server|preload|system_server|watchdog|displayed|start services|animation file|startingsystem|ready|StartSystem", re.I)
 
 
+def displayed_windows(mem):
+    # Android 16 ActivityMetricsLogger.logAppDisplayed writes event 30009
+    # before the text log. Read only user 0 and the two known components.
+    prefix = struct.pack("<IBBBiB", 30009, 3, 4, 0, 0, 0)
+    components = (b"com.android.settings/.FallbackHome",
+                  b"com.android.launcher3/.uioverrides.QuickstepLauncher")
+    pos = HEADER.size
+    while True:
+        pos = mem.find(prefix, pos)
+        if pos < 0:
+            return
+        start = pos - HEADER.size
+        pos += 1
+        fields = HEADER.unpack_from(mem, start)
+        uid, pid, tid, seq, _, nsec, length = fields
+        if not (uid == 1000 and 0 < pid < 4194304 and 0 < tid < 4194304
+                and 0 < seq < 1 << 48 and nsec < 10**9 and 26 < length <= 128):
+            continue
+        payload = mem[start + HEADER.size:start + HEADER.size + length]
+        if (len(payload) != length or HEADER.unpack_from(mem, start) != fields
+                or not payload.startswith(prefix) or payload[16] != 2 or payload[-5] != 0):
+            continue
+        component = payload[21:-5]
+        if (component in components and struct.unpack_from("<I", payload, 17)[0] == len(component)
+                and struct.unpack_from("<i", payload, length - 4)[0] >= 0):
+            yield component.decode()
+
+
 def records(mem, tags=None):
     # logd/SerializedLogEntry.h in the paired AOSP tree. Records can disappear
     # or cross non-contiguous guest pages. Absence cannot rule out an event.
@@ -53,6 +81,12 @@ def records(mem, tags=None):
                     continue
             elif tag == b"ArtService" and b"Dexopt result" in msg:
                 msg = b" ".join(re.findall(rb"(?:packageName|actualCompilerFilter|status|dex2oatWallTimeMillis)\s*=\s*[\w.]+", msg))
+            elif tag == b"WindowManager" and msg.startswith(b"Timeout waiting for drawn: undrawn="):
+                if b" u0 NotificationShade}" not in msg:
+                    continue
+            elif tag == b"PowerManagerService":
+                if not msg.startswith((b"Going to sleep due to timeout ", b"Waking up from Asleep ")):
+                    continue
             elif tag != b"J72tHome" and not FILTER.search(msg) and b"dexopt" not in msg.lower() and b"UpdatePackagesIfNeeded" not in msg:
                 continue
             seen.add((seq, pid))

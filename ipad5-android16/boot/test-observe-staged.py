@@ -2,10 +2,11 @@
 import runpy
 from pathlib import Path
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 from contextlib import redirect_stdout
 import io
 import tempfile
+import struct
 
 HERE = Path(__file__).parent
 observer = runpy.run_path(str(HERE / "observe-staged.py"))
@@ -43,6 +44,18 @@ class StartupTests(unittest.TestCase):
         self.assertTrue({"Orchard kernel", "Orchard init"} <= wanted)
         self.assertFalse({"boot completed", "virtual display"} & wanted)
 
+    def test_injected_failure_requires_evidence_before_orchard(self):
+        wanted = observer["milestones"](False, True, "--vm-dual-failure")
+        self.assertTrue({"dual recovery timer", "armed recovery", "failed data attachment",
+                         "return announcement", "Orchard kernel", "Orchard init"} <= wanted)
+        self.assertFalse({"first stage", "second stage", "boot completed"} & wanted)
+        timed = observer["milestones"](False, True, "--vm-dual-timed")
+        self.assertTrue({"dual recovery timer", "armed recovery", "first stage", "second stage",
+                         "Orchard kernel", "Orchard init"} <= timed)
+        self.assertNotIn("failed data attachment", timed)
+        with self.assertRaises(ValueError):
+            observer["milestones"](True, True, "--vm-failure")
+
     def test_structured_renderer_evidence(self):
         def activity(raw):
             return observer["renderer_started"](decoder["records"](raw, tags=(b"SurfaceFlinger",)))
@@ -62,6 +75,28 @@ class StartupTests(unittest.TestCase):
         self.assertEqual(list(observer["ui_events"](decoder["records"](displayed))),
                          ["Launcher3 activity displayed"])
 
+    def test_sleep_wake_and_launcher_timeout_do_not_confirm_home(self):
+        raw = event(b"PowerManagerService", b"Going to sleep due to timeout (uid 1000)")
+        raw += event(b"PowerManagerService", b"Waking up from Asleep (uid=1000)", seq=1998)
+        raw += event(b"ActivityTaskManager", b"Activity stop timeout for ActivityRecord{0 u0 com.android.launcher3/.Launcher}", seq=1999)
+        raw += event(b"WindowManager", b"Timeout waiting for drawn: undrawn=[Window{123 u0 NotificationShade}]", seq=2000)
+        tags = (b"PowerManagerService", b"ActivityTaskManager", b"WindowManager")
+        self.assertEqual(set(observer["ui_events"](decoder["records"](raw, tags=tags))),
+                         {"screen sleep timeout", "screen wake requested", "Launcher3 stop timeout",
+                          "notification shade draw timeout"})
+
+    def test_binary_display_record(self):
+        name = b"com.android.launcher3/.uioverrides.QuickstepLauncher"
+        payload = (struct.pack("<IBBBiBiBI", 30009, 3, 4, 0, 0, 0, 124, 2, len(name))
+                   + name + struct.pack("<Bi", 0, 9488))
+        header = decoder["HEADER"].pack(1000, 709, 710, 555, 88, 0, len(payload))
+        parse = decoder["displayed_windows"]
+        self.assertEqual(list(parse(header + payload)), [name.decode()])
+        for raw in (header + payload[:-1], header + payload.replace(b"launcher3", b"launcher4"),
+                    header + payload.replace(b"9u", b"8u"), header + payload[:-4] + b"\xff"*4,
+                    header + payload[:17] + bytes(4) + payload[21:], bytes(len(header)) + payload):
+            self.assertEqual(list(parse(raw)), [])
+
     def test_sparse_cold_guest_requires_init_completion(self):
         # The command line starts like Orchard's and the renderer PID
         # message is absent, as observed in the long QEMU test.
@@ -73,7 +108,7 @@ class StartupTests(unittest.TestCase):
         def fixture_rows(mem, tags):
             return decoder["records"](mem[:2 << 20], tags=tags)
         with tempfile.TemporaryDirectory() as tmp, redirect_stdout(io.StringIO()) as out, \
-             patch("runpy.run_path", return_value={"records": fixture_rows}):
+             patch("runpy.run_path", return_value={"records": fixture_rows, "displayed_windows": lambda mem: ()}):
             ram = Path(tmp) / "ram"
             with ram.open("wb") as f:
                 f.write(log)
@@ -93,12 +128,25 @@ class StartupTests(unittest.TestCase):
             self.assertNotIn("observed Orchard", out.getvalue())
             # A display record may arrive well after the boot-complete action.
             later = event(b"ActivityTaskManager", b"Displayed com.android.launcher3/.Launcher for user 0")
-            with patch("runpy.run_path", return_value={"records": Mock(
-                    side_effect=[decoder["records"](event(b"SurfaceFlinger", b"Enter boot animation")),
-                                 decoder["records"](later)])}), \
-                 patch("time.sleep", return_value=None), \
-                 patch("time.monotonic", side_effect=range(200)):
+            clock = [0]
+            def slow_home(mem, tags):
+                raw = event(b"SurfaceFlinger", b"Enter boot animation") if clock[0] == 0 else b""
+                if clock[0] >= 300:
+                    raw += later
+                return decoder["records"](raw, tags=tags)
+
+            def tick(seconds):
+                clock[0] += seconds
+
+            with patch("runpy.run_path", return_value={"records": slow_home, "displayed_windows": lambda mem: ()}), \
+                 patch("time.sleep", side_effect=tick), \
+                 patch("time.monotonic", side_effect=lambda: clock[0]):
+                observer["observe"](ram, 2400, True, True, follow_home=True)
+                self.assertEqual(clock[0], 300)
+                clock[0] = 0
                 observer["observe"](ram, 90, True, True, follow_home=True)
+                self.assertEqual(clock[0], 85)
+            self.assertIn("Launcher3 display remains unconfirmed", out.getvalue())
             self.assertIn("observed Launcher3 activity displayed via logd", out.getvalue())
 
 

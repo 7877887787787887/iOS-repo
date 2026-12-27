@@ -1,5 +1,70 @@
 # J72t first-stage trial
 
+### Fast restore and USB recovery experiment
+
+The following creates private offline test artifacts. Keep the installed
+Omarchy default. The Linux root filesystem on this tablet uses the active
+NVMe controller, which Orchard's RAM restart helper cannot hand over.
+Loading a kernel into memory alone does not establish a safe transition.
+
+1. On the same ARM64 build host as the original verifier, run
+   `bash build-verify-images.sh --volatile /private/verify-images`.
+   This retains system and vendor verification and adds separate checks
+   for the reconstructed data and metadata images. Both must pass before
+   either writable loop device is attached.
+2. Run `python3 build-fast-restore.py HANDOFF_TRIAL VERIFIER NEW_TRIAL`
+   on the private build host. It accepts only the reviewed handoff
+   manifest. Compare the two manifests. Only initrd should change.
+3. To repeat the benchmark, use a private directory and extract just
+   `bin/busybox`, `bin/verify-images`, `restore-volatile` and `templates/*`
+   from that verified fast initrd. Include the original restore-volatile
+   under the name `baseline`. Run `bash test-orchard-restore.sh` in that
+   directory on J72t under Omarchy. It uses a private mount namespace,
+   temporary RAM files and read-only views of the existing pair. Parallel
+   mode is a benchmark only. The new preinit still verifies the source
+   images before preparing temporary storage.
+4. For the recovery variant copy NEW_TRIAL into another private directory
+   without initrd or SHA256SUMS. Run
+   `python3 prepare-usb-recovery.py NEW_TRIAL/initrd RECOVERY_TRIAL/initrd`.
+   Regenerate SHA256SUMS in that directory and check the independent
+   initrd digest in the test results. Run
+   `python3 test-storage-trace.py RECOVERY_TRIAL/initrd` with qemu-aarch64.
+   Use the existing Pi observer. The diagnostic ACM port is output-only.
+   It can repeat a failed checkpoint and announce return-orchard or
+   recovery-unavailable. A return announcement is a request. Check that
+   the Orchard kernel and Linux userspace actually respond.
+
+For an isolated failure test use
+`bash test-staged-nvme.sh --vm-failure RECOVERY_TRIAL PAIR PCI INITRD_SHA VKMS`.
+The guest overlay deliberately fails at attach-data. The observer requires
+the recovery markers and both Orchard kernel and init. No failure injection
+belongs in an installed trial.
+
+For the separate two-core experiment run
+`bash build-dual-timer.sh CANDIDATE SAVED_BUILD AOSP NEW_BUILD`. This
+checks the development revision, saved configuration and kernel exports.
+Record the verified Image.gz digest. Replace `--vm-failure` with
+`--vm-dual-failure IMAGE_GZ IMAGE_SHA` in the previous command. Use
+`--vm-dual-timed IMAGE_GZ IMAGE_SHA` to exercise the five-minute timer
+without injecting a storage failure. Both modes retain the real vendor
+image and substitute the two-core kernel and CPU guard in QEMU only.
+The experimental timer needs j72t_return=300-dual and two online CPUs.
+The one-core installed profiles still use j72t_return=300. A virtual
+CPU return cannot verify the physical Apple secondary-core parking
+sequence, USB enumeration or an NVMe transition.
+
+Only the original single-core kernel is accepted by the physical
+`orchard-panel-entry.py --usb-recovery` profile. Use `--check` before
+installation and `--verify` for readback with the existing private reader.
+The optional `--add` operation creates dev-j72t-android-8e0edbdb alongside
+the four earlier entries. It does not select a boot target. To retire
+this profile, remove its matching entry first, then only that profile's
+three payloads and directory. Keep the original Omarchy entry and default.
+The trial timer requests a return even if Android finishes starting.
+The USB failure handler runs only while the preinit shell controls PID 1.
+After exec of Android init the timer depends on a functioning kernel and
+loaded recovery image. Neither mechanism can recover every hardware hang.
+
 ### Diagnosing the transition to Android init
 
 The `--handoff` build option includes the storage trace and requires the
@@ -89,8 +154,11 @@ module/gpio-pl061.ko for the dual VM. This enables a private QMP socket
 inside the guest work directory. The VM remaps the QEMU virt GPIO button
 to KEY_WAKEUP. Run `python3 wake-staged.py PRIVATE_GUEST_DIRECTORY` to
 pulse it. QMP acknowledgement alone does not prove a framework wake.
-The CLI observer continues checking Launcher3 display for up to two
-minutes after boot completion within the original guest timeout.
+The CLI observer checks for a Launcher3 display event for up to ten
+minutes after the required boot milestones, ending five seconds before
+its own timeout at the latest. Screen sleep, wake requests and launcher
+pause or stop timeouts are reported separately. They cannot establish
+that a home screen was drawn. A short-lived log record can be missed.
 
 With the original trial already installed, run orchard-panel-entry.py
 from the fast trial directory with the pinned reader and `--fast --check`.
@@ -110,7 +178,9 @@ To exercise Android startup past the normal recovery window, use
 `bash test-staged-nvme.sh --vm-entry TRIAL PAIR PCI_MODULE INITRD_SHA VKMS_MODULE VM_VENDOR`.
 This offline mode creates a synthetic ARM64 root partition, uses its
 PARTUUID with `ro rootflags=noload`, and omits the return timer in the
-temporary QEMU command line only. The host ends the guest after 1440 seconds.
+temporary QEMU command line only. The host limits both extended VM modes
+to 2400 seconds (40 minutes), including home observation. The physical
+recovery timer and the separate timed return test are unchanged.
 The observer requires Android init's boot-complete action, enforcing SELinux,
 both init stages, virtual display and renderer startup. Renderer activity can
 be confirmed from its logd record when init's PID message is rate-limited.

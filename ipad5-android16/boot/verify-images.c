@@ -58,7 +58,29 @@ out:
     return ok;
 }
 
+#ifdef VERIFY_VOLATILE
+static int template_check(const char *path, const char *name) {
+    int fd = regular(path);
+    if (fd < 0) return 0;
+    ssize_t n = get_bytes(fd);
+    size_t size = strlen(name);
+    if (close(fd) || n != (ssize_t)(67 + size) ||
+        memcmp(buf + 64, "  ", 2) || memcmp(buf + 66, name, size) ||
+        buf[66 + size] != '\n') return 0;
+    unsigned char digest[64];
+    memcpy(digest, buf, sizeof(digest));
+    return check(name, digest);
+}
+#endif
+
 int main(int argc, char **argv) {
+#ifdef VERIFY_VOLATILE
+    if (argc == 4 && !strcmp(argv[1], "--volatile")) {
+        if (OPENSSL_init_crypto(OPENSSL_INIT_NO_LOAD_CONFIG, NULL) != 1) return 2;
+        return !(template_check(argv[2], "data.img") &&
+                 template_check(argv[3], "metadata.img"));
+    }
+#endif
     const size_t row = 64 + sizeof("  system.img\n") - 1;
     unsigned char manifest[2 * (64 + sizeof("  system.img\n") - 1)];
     if (argc != 2 || OPENSSL_init_crypto(OPENSSL_INIT_NO_LOAD_CONFIG, NULL) != 1) return 2;

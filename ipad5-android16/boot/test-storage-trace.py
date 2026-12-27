@@ -58,8 +58,49 @@ trap - EXIT
                     or result.stdout.splitlines()[-1:] != [b"delay 600000"]):
                 raise AssertionError((stage, observed, result.returncode, result.stdout))
         if b"handoff_failure()" in script:
-            check_cleanup(bb, script.split(marker, 1)[1])
+            helper = b""
+            if b"recovery_report() {" in script:
+                helper = script[script.index(b"recovery_report() {"):script.index(b"    early_failure()")]
+                check_recovery(bb, helper)
+            check_cleanup(bb, helper + script.split(marker, 1)[1])
     print("PASS six simulated failures, successful handoff marker and final USB delay")
+
+
+def check_recovery(bb, helper):
+    helper = helper.replace(b"[ -f /orchard/armed ]", b'[ "$armed" = 1 ]')
+    helper = helper.replace(b"exec /orchard/return return", b"echo recovery; exit 33")
+    fixture = b'''set -eu
+bb=fixture
+armed=$1
+usb_owned=$2
+usb_mounted=$2
+usb_bound=$3
+stage=attach-data
+count=0
+start_status() { echo reconnect; return 1; }
+stop_status() { echo stop; return 1; }
+progress() { stage=$1; echo "J72T $1"; return 1; }
+fixture() {
+    count=$((count+1))
+    if [ "$count" -ge 6 ]; then exit 44; fi
+}
+'''
+    for armed in ("0", "1"):
+        for busy, bound in (("0", "0"), ("1", "0"), ("1", "1")):
+            result = subprocess.run(["qemu-aarch64", bb, "sh", "-c",
+                                     fixture + helper + b"recovery_report\n", "sh", armed, busy, bound],
+                                    capture_output=True, timeout=4)
+            frames = reader().feed(result.stdout)
+            expected = ["failed-attach-data"] * 3
+            if armed == "1":
+                expected += ["return-orchard"]
+                assert result.returncode == 33 and result.stdout.endswith(b"stop\nrecovery\n")
+            else:
+                expected += ["recovery-unavailable", "failed-attach-data", "recovery-unavailable"]
+                assert result.returncode == 44 and b"stop" not in result.stdout
+            if frames != expected or result.stdout.count(b"reconnect") != int(busy == "0"):
+                raise AssertionError(result)
+    print("PASS armed and unarmed recovery with absent, busy and bound USB")
 
 
 def check_cleanup(bb, tail):
@@ -81,7 +122,7 @@ fixture() {
     case "$1" in
         umount) [ "$stage" != "$fail" ] ;;
         mount) echo "restore $5" ;;
-        sleep) echo "delay $2" ;;
+        sleep|usleep) echo "delay $2" ;;
         *) exit 42 ;;
     esac
 }
@@ -96,9 +137,15 @@ fixture() {
         if fail == "none":
             if result.returncode or lines[-2:] != ["delay 2", "android"]:
                 raise AssertionError(result)
-        elif (result.returncode != 33 or
-              lines != restored + ["reconnect", "J72T failed-" + fail, "delay 5", "recovery"]):
-            raise AssertionError((fail, lines, result.stderr))
+        else:
+            expected = restored + ["reconnect"]
+            if b"recovery_report() {" in tail:
+                expected += ["J72T failed-" + fail, "delay 1"] * 3
+                expected += ["J72T return-orchard", "delay 600000", "recovery"]
+            else:
+                expected += ["J72T failed-" + fail, "delay 5", "recovery"]
+            if result.returncode != 33 or lines != expected:
+                raise AssertionError((fail, lines, result.stderr))
     print("PASS four simulated cleanup failures and successful init dispatch")
 
 

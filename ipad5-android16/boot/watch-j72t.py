@@ -203,8 +203,34 @@ def android_status(port, run):
         f" Launcher3={launcher} HomeFocused={focus}")
 
 
+class RecoveryWatch:
+    """Explain markers without treating USB enumeration as a successful boot."""
+    def __init__(self):
+        self.failure = None
+        self.returning = False
+        self.unavailable = False
+
+    def update(self, status, stages):
+        for stage in stages:
+            if stage == "recovery-check":
+                self.__init__()
+            elif stage.startswith("failed-") and stage != self.failure:
+                self.failure = stage
+                yield "Android stopped during " + stage[7:]
+            elif stage == "return-orchard" and not self.returning:
+                self.returning = True
+                yield "Orchard return requested. Waiting for Linux USB."
+            elif stage == "recovery-unavailable" and not self.unavailable:
+                self.unavailable = True
+                yield "Linux return unavailable. USB diagnostics only. Manual recovery may be needed."
+        if status == "Omarchy" and (self.failure or self.returning):
+            self.__init__()
+            yield "Omarchy USB detected after the trial. Verify Linux over SSH."
+
+
 def watch(port, seconds, early=False, root=Path("/sys/bus/usb/devices")):
     reader = EarlyReader() if early else None
+    recovery = RecoveryWatch()
     end = time.monotonic() + seconds
     last = last_identity = None
     next_probe = 0
@@ -232,6 +258,8 @@ def watch(port, seconds, early=False, root=Path("/sys/bus/usb/devices")):
                 last = status
             for stage in stages:
                 print(time.strftime("%FT%T%z"), "J72T", stage, flush=True)
+            for message in recovery.update(status, stages):
+                print(time.strftime("%FT%T%z"), message, flush=True)
             if time.monotonic() >= end:
                 break
             time.sleep(0.2 if early else 2)

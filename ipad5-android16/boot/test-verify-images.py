@@ -44,6 +44,35 @@ def main(binary):
             path.write_bytes(original)
         check(0)
         print("PASS verifier accepted valid files and rejected 13 invalid cases")
+        if sys.argv[2:] == ["VOLATILE_VERIFIER"]:
+            parts = [root / name for name in ("data.img", "metadata.img")]
+            manifests = [p.with_suffix(".sha256") for p in parts]
+            for i, part in enumerate(parts):
+                part.write_bytes(bytes([i]) * 300001)
+                manifests[i].write_text(f"{hashlib.sha256(part.read_bytes()).hexdigest()}  {part.name}\n")
+
+            def verify(ok, paths=manifests):
+                result = subprocess.run([binary, "--volatile", *paths], cwd=root,
+                                        timeout=5, capture_output=True)
+                if result.returncode != (0 if ok else 1):
+                    raise RuntimeError(result)
+            verify(True)
+            verify(False, manifests[::-1])
+            for part, path in zip(parts, manifests):
+                content, row = part.read_bytes(), path.read_bytes()
+                for bad in (row[:-1], row + b"x", row.replace(b"  ", b" *")):
+                    path.write_bytes(bad)
+                    verify(False)
+                path.write_bytes(row)
+                part.write_bytes(content + b"x")
+                verify(False)
+                part.unlink()
+                part.symlink_to(system)
+                verify(False)
+                part.unlink()
+                part.write_bytes(content)
+            verify(True)
+            print("PASS volatile pair and 11 rejection cases")
 
 
 if __name__ == "__main__":

@@ -7,6 +7,26 @@ extended=()
 limit=385
 cores=1
 timed_entry=0
+recovery=
+dual_image=
+dual_sha=
+observe_recovery=()
+case ${1:-} in
+    --vm-dual-failure|--vm-dual-timed)
+        cores=2
+        dual_image=$(realpath -e "$2")
+        dual_sha=$3
+        [[ $dual_sha =~ ^[0-9a-f]{64}$ ]]
+        recovery=$1
+        shift 3 ;;
+    --vm-failure) recovery=$1; shift ;;
+esac
+if [[ -n $recovery ]]; then
+    timed_entry=1
+    observe_recovery=("$recovery")
+    [[ $# == 5 ]] || { echo "Recovery test needs TRIAL PAIR PCI INITRD_SHA VKMS" >&2; exit 2; }
+    if [[ $recovery == *-failure ]]; then limit=145; fi
+fi
 if [[ ${1:-} == --vm-timed-entry ]]; then
     timed_entry=1
     shift
@@ -17,7 +37,7 @@ if [[ ${1:-} == --vm-entry || ${1:-} == --vm-dual ]]; then
     shift
     [[ $# == 6 ]] || { echo "Entry simulation needs VKMS and the VM vendor" >&2; exit 2; }
     extended=(--vm-entry)
-    limit=1440
+    limit=2400
 fi
 [[ $# -ge 4 && $# -le 6 ]] || { echo "Usage: $0 [--vm-entry|--vm-dual|--vm-timed-entry] PRIVATE_TRIAL PAIR PCI_MODULE TRUSTED_INITRD_SHA256 [VKMS_MODULE [VM_VENDOR]]" >&2; exit 2; }
 display=
@@ -40,7 +60,7 @@ trap 'rm -rf -- "$tmp"' EXIT
 cd "$tmp"
 echo "Private guest: $tmp"
 mkdir -p extra fs
-python3 -B - "$src" "$trial" "$pair" "$pci" "$4" "$display" "$donor" "$cores" <<'PY'
+python3 -B - "$src" "$trial" "$pair" "$pci" "$4" "$display" "$donor" "$cores" "$recovery" "$dual_image" "$dual_sha" <<'PY'
 import runpy, shutil, sys, uuid
 from pathlib import Path
 src, trial, pair, pci = map(Path, sys.argv[1:5])
@@ -65,6 +85,16 @@ require(args in [base + suffix + b"\n" for suffix in (b"", trace, trace + b" j72
         "Unexpected command line")
 Path("args").write_bytes(args)
 Path("Image").write_bytes(c["verified_bytes"](linux, timer, "timer"))
+mode = sys.argv[9]
+if mode:
+    require(dev and sys.argv[5] == "8e0edbdb59ce1fda049e01558c0549e33a426f204e760dd6b598d168030b1d63",
+            "Expected the USB recovery trial")
+if mode.startswith("--vm-dual-"):
+    dual = c["verified_bytes"](Path(sys.argv[10]).read_bytes(), sys.argv[11], "dual timer")
+    require(dual[56:60] == b"ARMd" and b"J72t dual timed trial enabled for 300 seconds" in dual
+            and b"300-dual" in dual and b"Linux version 7.3.0-rc1-j72t-android-dev16k " in dual,
+            "Wrong dual-CPU test kernel")
+    Path("Image").write_bytes(dual)
 Path("guest.gz").write_bytes(initrd)
 script = files["j72t-preinit"]
 directory = c["image_root"](script, hashes).name
@@ -113,10 +143,14 @@ if sys.argv[8] == "2":
                 "Wrong QEMU GPIO module")
         Path("extra/gpio-pl061.ko").write_bytes(data)
         script = script.replace(hook, b'    "$bb" insmod /gpio-pl061.ko\n'+hook)
-    require(dev and sys.argv[7], "Two CPUs are limited to the disposable graphics VM")
+    require(dev and (sys.argv[7] or mode.startswith("--vm-dual-")), "Unexpected dual guest")
     cpu_guard = b'cat /sys/devices/system/cpu/possible)" = 0 ]'
     require(script.count(cpu_guard) == 1, "Unexpected CPU guard")
     script = script.replace(cpu_guard, cpu_guard.replace(b"= 0 ]", b"= 0-1 ]"))
+if mode.endswith("-failure"):
+    marker = b"\nprogress attach-data\n"
+    require(script.count(marker) == 1, "Unexpected recovery injection point")
+    script = script.replace(marker, marker + b"false\n")
 Path("extra/j72t-preinit").write_bytes(script)
 Path("extra/j72t-preinit").chmod(0o755)
 PY
@@ -131,6 +165,7 @@ if (( ${#extended[@]} || timed_entry )); then
     line=$(cat args)
     if [[ $cores == 2 ]]; then
         line=${line/nr_cpus=1/nr_cpus=2}
+        if (( timed_entry )); then line=${line/j72t_return=300/j72t_return=300-dual}; fi
         echo "VM only: both virtual CPUs enabled, no physical return test"
     fi
     if (( ! timed_entry )); then line=${line/ j72t_return=300/}; fi
@@ -163,7 +198,7 @@ done
 # The Windows checkout may be replaced while WSL is waiting for QEMU.
 {
 touch ram
-python3 -B "$src/observe-staged.py" "$((limit-3))" ${display:+--vkms} "${extended[@]}" &
+python3 -B "$src/observe-staged.py" "$((limit-3))" ${display:+--vkms} "${extended[@]}" "${observe_recovery[@]}" &
 observer=$!
 status=0
 timeout -k 4 "$limit" qemu-system-aarch64 -machine virt,gic-version=3,memory-backend=ram \

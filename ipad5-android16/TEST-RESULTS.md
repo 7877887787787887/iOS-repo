@@ -1,5 +1,89 @@
 # J72t iPad Android 16 build and runtime audit
 
+## Recovery and faster startup trials, 2026-12-27
+
+Omarchy stayed running on the iPad. Both CPUs were online. The active
+root filesystem was mounted read-write on NVMe. The Orchard RAM restart
+inventory also found PowerVR, apple_vxd and apple_aop. The installed
+75d69a92 kernel payload, initrd and DTB matched their private source.
+A file load initially failed because the temporary kernel file was open
+for writing. Reopening read-only permitted a load into RAM and immediate
+unload. The loaded flag returned to zero. The iPad did not execute the
+trial kernel or shut down. A separate non-default USB recovery entry
+was installed later in the same session.
+
+On the actual tablet a private tmpfs restore verified both images in
+435 and 463 ms around a 5390 ms baseline. The repeatable benchmark
+measured 439 ms versus 5338 ms. Including read-only system and vendor
+checks took 2317 ms with one task per CPU and 2513 ms sequentially in
+that run. Cache state and run order affect timing. The startup archive
+uses sequential verification. Both sets of checks remain mandatory.
+
+| Two-CPU VM milestone in seconds | Handoff | Faster restore |
+| --- | ---: | ---: |
+| First stage | 35.2 | 30.2 |
+| SELinux enforcing | 40.2 | 35.2 |
+| Second stage | 41.2 | 35.2 |
+| SurfaceFlinger | 138.3 | 131.8 |
+| Boot-complete action | 288.7 | about 280 |
+
+Both guests used the disposable software renderer. The second guest's
+original observer was interrupted. QEMU remained alive and the late
+measurements used its open RAM file and elapsed process time. These
+samples cannot establish a consistent whole-boot improvement. Android
+displayed Settings FallbackHome and requested Launcher3. Both runs
+reported a launcher pause timeout. The second also reported a stop
+timeout and display sleep. The first recorded a wake and an undrawn
+NotificationShade. Neither run confirmed a visible Launcher3 window.
+Both were stopped after collecting startup evidence.
+
+The development kernel source at e136b3f and the rebuilt kernel contain
+the Apple spin-table CPU stop and kill operations. The running Orchard
+kernel also exposes smp_spin_table_cpu_die. Generic kernel trees without
+these operations are not representative. No physical two-CPU return
+has been demonstrated.
+
+The fast restore archive begins 318e763a. The separate USB recovery
+initrd SHA-256 is `8e0edbdb59ce1fda049e01558c0549e33a426f204e760dd6b598d168030b1d63`.
+The packaged ARM64 shell passed six simulated storage failures, four
+cleanup failures and six USB/recovery-state cases. In the one-CPU VM,
+the attach-data failure was observed at 47.9 seconds, return announcement
+at 50.9 and Orchard kernel and init at 53.4. These are kernel log
+observations in a VM with no physical USB controller or Omarchy root.
+
+The two-CPU recovery kernel built successfully with the saved ABI and
+configuration. The compressed test kernel digest was
+`b6349d852b9a118b8c6beac782ce84a616cb73eb1ce20efd9f7df8b95511a960`.
+In the injected two-CPU run the timer appeared at 1.2 seconds, recovery
+armed at 4.2, the failure at 29.2, the return announcement at 32.3,
+then Orchard kernel and init at 34.0. The host ended this disposable
+guest after collecting all return markers. The single-core comparison
+overlapped a kernel build, so the two times are not a scaling benchmark.
+
+In the separate two-CPU timed test with the unchanged vendor and VKMS,
+the guest armed recovery at 4.2 seconds. First stage ran at 29.2,
+second stage and enforcing SELinux at 30.2. SurfaceFlinger terminated
+at 120.3 and logd contained Vulkan RenderEngine initialization aborts.
+A separate 10 ms poll of the guest kernel log captured the trial deadline
+request. The primary observer detected Orchard kernel at 301.4 and
+Orchard init at 303.4 seconds. This guest did not finish Android startup.
+The timer is unconditional and the VM has no physical PowerVR device.
+
+On the J72t, Orchard's boot reader verified all six entries after adding
+dev-j72t-android-8e0edbdb, including the four prior Android profiles and
+the unchanged Omarchy default. This added the one-CPU profile with
+j72t.usbtrace=1 and the 300-second trial timer. No injected failure,
+virtual graphics overlay or experimental two-core kernel was installed.
+The Pi observer identified Omarchy and the SSH check confirmed Orchard.
+The new failure reports have not been observed over a physical USB link.
+
+The installed root is a read-write NVMe filesystem. Both the live
+device tree and the installed trial DTB lack apple,ans-kexec-handoff
+and apple,ans-dart-handoff. Orchard's installed-system restart notes
+describe these on J71t. The checked J72t candidate's pcie-apple-h9p.c
+documents a warm profile without NVMe. No attempt was made to detach
+the live root, force a reset or change the default.
+
 ## Physical Android Vulkan offscreen test, 2026-12-27
 
 On J72t in Omarchy, the isolated ARM64 Android probe loaded the fixed

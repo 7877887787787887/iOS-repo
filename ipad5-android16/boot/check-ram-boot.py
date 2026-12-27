@@ -129,8 +129,11 @@ def verify_inputs(kernel, initrd, kernel_sha, initrd_sha):
     for name in ("init", "j72t-preinit", "restore-volatile", "bin/busybox"):
         require(modes.get(name) == 0o100755 and files[name], f"Missing executable {name}")
     if b"/bin/verify-images" in files["j72t-preinit"] or "bin/verify-images" in files:
+        verifier = hashlib.sha256(files.get("bin/verify-images", b"")).hexdigest()
+        restore = hashlib.sha256(files["restore-volatile"]).hexdigest()
         require(modes.get("bin/verify-images") == 0o100755 and
-                hashlib.sha256(files["bin/verify-images"]).hexdigest() == FAST_VERIFIER and
+                (verifier, restore) in ((FAST_VERIFIER, ORIGINAL_RESTORE),
+                                        (VOLATILE_VERIFIER, FAST_RESTORE)) and
                 files["j72t-preinit"].count(b"\n/bin/verify-images /images.sha256\n") == 1,
                 "Unexpected accelerated image verification")
     for name in ("storage/nvme-core.ko", "storage/nvme.ko"):
@@ -312,7 +315,11 @@ TRACE_PREINIT = "31fd01c7852184b5534bac24e90b575fdf12f86d0d5d4a6fada664cc2b91516
 FAST_PREINIT = "4707b52485d8e51e5a202fe270bd656934a37ea694a222f008363d6de0223461"
 STORAGE_PREINIT = "2e30cc23d9d11c4304645f16cae713cfaef569e7c57ae5c941cf9b74640619a3"
 HANDOFF_PREINIT = "ade2613c6d38ed669c54df6fd87238efccffed07e73c663517c4bb6af835661e"
+RECOVERY_PREINIT = "6ec55481e1e0ab056cd83ae5d62d6a8be1cc9acfaa549d9c26322c07f4a68f78"
 FAST_VERIFIER = "f02c0e9afed2c161a88292b4285908dbdac962afa7bc1bf91bac819e5b281183"
+VOLATILE_VERIFIER = "6e3a6cfe80874b535f7f3e83d7cdcbc92b4371008ef8d57fc7d85c96977f53cd"
+ORIGINAL_RESTORE = "ab947e7b962ae4768395181260b3e4d806bafc25e550a9f7800464aa2e54731e"
+FAST_RESTORE = "8a54be7a94a1036be8785fbad4ac4925fe2d71e17cc1ed7be24e771275ad8d46"
 
 
 def stage_name(hashes):
@@ -332,7 +339,7 @@ def image_root(script, hashes):
     original = script.replace(name.encode(), b"j72t-android")
     require(script.count(name.encode()) == 4 and hashlib.sha256(original).hexdigest() in
             (BASE_PREINIT, SERIAL_PREINIT, USB_PREINIT, TRACE_PREINIT, FAST_PREINIT, STORAGE_PREINIT,
-             HANDOFF_PREINIT),
+             HANDOFF_PREINIT, RECOVERY_PREINIT),
             "Unexpected staged first stage")
     return Path("/") / name
 
