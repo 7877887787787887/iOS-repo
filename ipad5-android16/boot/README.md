@@ -5,28 +5,35 @@
 The offline DART test targets the e136b3f Orchard source. It follows
 the storage interface described in [Orchard's archived storage work](https://github.com/OrchardLinux/orchard/pull/105).
 The archived board changes target J71t. Keep them out of the J72t
-device tree. The current test compiles only an object and never starts
-a storage transition.
+device tree. The test builds ARM64 DART, PCIe and NVMe objects and two
+unmodified board descriptions. It never starts a storage transition.
 
-Run the host fixture and then the isolated kernel build from this directory.
+Run the isolated kernel build from this directory. It runs the three
+host fixtures with the undefined-behavior sanitizer before compilation.
 Use the saved J72t configuration and an empty output path that does not
 exist yet. The build requires private Linux user and mount namespaces.
 
 ```bash
 work=$(mktemp -d)
-gcc -std=c11 -Wall -Wextra -Werror -fsanitize=undefined -o "$work/test" test-ans-dart.c
-"$work/test"
 bash build-ans-dart.sh "$candidate" "$saved_build" "$aosp" "$work/build"
 ```
 
 The first pass requires a kernel transition in progress, a DMA domain,
 contiguous stream maps, compatible hardware, valid stream masks and the
 board opt-in on every participating DART. The second pass disables DMA.
-The caller must have already stopped new requests, drained outstanding
-I/O, verified controller shutdown and retired NVMMU translations. No such
-caller is wired up here. The existing system-sleep callback powers the
-port off and cannot serve as a powered restart handoff. The PCIe host
-and NVMe callbacks require separate adaptation before integration.
+The experimental controller function invokes the host preflight, reuses
+the existing freeze, queue sync, controller shutdown and readback code,
+then retires translations and drains the FIFO again before disabling DMA.
+The final host check verifies the still-active port and FIFO. The normal
+sleep path retains its own callback. The experimental function has no
+registered caller. Its success would describe a stopped controller only.
+The final PCIe isolation sequence, retained power and clock checks after
+reset, incoming driver adoption and failure handling still need integration.
+
+The comparison requires dtc, fdtget, fdtput and private scratch space
+under /dev/shm. It checks the J72t hash against the installed DTB and
+compares both sorted trees, permitting just four known property changes.
+It tests the two archived storage opt-ins in a temporary copy only.
 
 ### Fast restore and USB recovery experiment
 

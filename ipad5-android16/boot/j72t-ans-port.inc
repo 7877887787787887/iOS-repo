@@ -1,0 +1,64 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Offline S8003 powered-port checks. Only port zero carries ANS.
+// Reject failed MMIO reads rather than accepting all-ones as "ready".
+static bool j72t_ans_port_valid(u32 ctl, u32 power, u32 clock, u32 ready,
+				int reset, bool isolated)
+{
+	if (ctl == ~0U || power == ~0U || clock == ~0U || ready == ~0U)
+		return false;
+	return (ctl & S8003_RC_PORT_CTL_ENABLE) &&
+	       !(ctl & S8003_RC_PORT_CTL_RESET) &&
+	       (power & S8003_RC_PORT_PWR_ON) &&
+	       (!isolated || (power & S8003_RC_PORT_PWR_REFCLK_NOGATE)) &&
+	       (clock & S8003_RC_PORT_REFCLK_ON) &&
+	       (ready & S8003_RC_PORT_READY_DONE) &&
+	       reset == (isolated ? 1 : 0);
+}
+
+static int j72t_ans_port_check(struct apple_h9p_pcie *pcie, bool isolated)
+{
+	void __iomem *rc;
+
+	if (!kexec_in_progress || !pcie || pcie->hw != &apple_h9p_hw_s8003 ||
+	    !of_machine_is_compatible("apple,j72t") ||
+	    !of_machine_is_compatible("apple,s8003") ||
+	    !of_property_read_bool(pcie->dev->of_node, "apple,ans-kexec-handoff"))
+		return -EOPNOTSUPP;
+	if (!pcie->num_ports || !(pcie->enabled_ports & BIT(0)) ||
+	    !pcie->base_rc || !pcie->base_port[0] || !pcie->base_config ||
+	    !pcie->nvmmu.base || IS_ERR_OR_NULL(pcie->perst[0]))
+		return -ENODEV;
+	rc = pcie->base_rc;
+	if (!j72t_ans_port_valid(readl(rc + S8003_RC_PORT_CTL(0)),
+				 readl(rc + S8003_RC_PORT_PWR(0)),
+				 readl(rc + S8003_RC_PORT_REFCLK(0)),
+				 readl(rc + S8003_RC_PORT_READY(0)),
+				 gpiod_get_value_cansleep(pcie->perst[0]), isolated))
+		return -EIO;
+	return 0;
+}
+
+int j72t_ans_begin(struct device *dev)
+{
+	struct apple_h9p_pcie *pcie = apple_ans_endpoint_host(dev);
+	int ret = j72t_ans_port_check(pcie, false);
+
+	if (ret)
+		return ret;
+	if (!pcie->nvmmu.ready || !pcie->hw->nvmmu_inv_fifo ||
+	    READ_ONCE(pcie->nvmmu.ans_stopped))
+		return -EBUSY;
+	return apple_ans_dart_can_stop(dev);
+}
+EXPORT_SYMBOL_GPL(j72t_ans_begin);
+
+int j72t_ans_confirm(struct device *dev)
+{
+	struct apple_h9p_pcie *pcie = apple_ans_endpoint_host(dev);
+	int ret = j72t_ans_port_check(pcie, false);
+
+	if (ret)
+		return ret;
+	return apple_ans_nvmmu_drain(dev);
+}
+EXPORT_SYMBOL_GPL(j72t_ans_confirm);

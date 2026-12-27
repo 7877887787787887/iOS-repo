@@ -75,6 +75,7 @@ int main(void) {
     assert(apple_ans_dart_stop(&dev) == -EINVAL);
     assert(writes == 0);
     map[2].sidmap = 8;
+    assert(!apple_ans_dart_can_stop(&dev) && writes == 0);
     assert(!apple_ans_dart_stop(&dev) && writes == 3);
     writes = 0;
     map[1].dart = map[2].dart = NULL;

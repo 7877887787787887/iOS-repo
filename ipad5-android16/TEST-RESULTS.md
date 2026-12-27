@@ -1,5 +1,26 @@
 # J72t iPad Android 16 build and runtime audit
 
+## J71t and J72t comparison and controller checks, 2026-12-27
+
+Built both S8003 device trees with symbols from e136b3f. The J72t
+output matched the installed trial DTB byte for byte. Both builds
+reported the same simple_bus_reg warning for bus@20c000000, which
+expects 20c900000. The sorted trees differed only in root compatible,
+model, touchscreen firmware and Wi-Fi board type. The PCIe and DART
+definitions matched. A scratch J72t copy accepted the two storage
+properties on pcie0 and pcie0_dart0 with no other changes. This does
+not prove identical runtime configuration or working device handoff.
+
+The isolated build compiled the Apple H9P host, DART and both NVMe PCI
+objects and linked the two NVMe objects into a relocatable test object.
+The controller fixture used the generated shutdown routines with mocked
+registers, queues and callbacks. It passed the expected call order,
+24 failure cases and an ordinary sleep regression. The port predicate
+passed two expected states and rejected 13 invalid combinations. The
+DART fixture still rejected 12 invalid states without simulated writes.
+These fixtures do not simulate all register timing or kernel concurrency.
+No live callbacks, installed boot files or running storage were changed.
+
 ## Isolated DART build, 2026-12-27
 
 Compared Orchard's archived storage proposal at bfb58aa8 with kernel
