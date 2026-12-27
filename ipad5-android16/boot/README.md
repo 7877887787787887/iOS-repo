@@ -219,6 +219,17 @@ Orchard entry and its original default with the reviewed boot reader
 before a one-time test. The Pi selector consumes a short-lived request
 once. The default remains Omarchy.
 
+For a separate test of the running Linux driver, use Python 3 with
+libdrm and ordinary video group access on the J72t S8003. Run
+`python3 -I -B test-adbe-transfer.py --xr24-control` on the original
+XR24-only kernel. Omit the switch to require native AR24 as well.
+The test uses DRM dumb allocations and two independent card opens.
+It transfers DMA-BUF descriptors, releases the originals, checks every
+pixel through the receiver's re-export and registers private framebuffers.
+It never selects a framebuffer. This isolates PRIME lifetime from
+gralloc, Binder and the Android composer. A control pass cannot qualify
+the Android display driver.
+
 Use `watch-j72t.py 3-1 --early` on the Pi for read-only observation.
 A completion property can remain set after a crash. Confirm launcher
 focus, inspect an actual frame, check for restarts and verify touch.

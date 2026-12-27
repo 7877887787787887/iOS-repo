@@ -118,6 +118,25 @@ alternating at idle. The isolated Android linker warned that its
 generated configuration was absent. The display tests need a separate
 runtime check of composition, frame delivery, touch and stability.
 
+### Physical PRIME lifetime check on 2026-12-27
+
+With the original Omarchy driver active, two unprivileged processes
+on the J72t exchanged twelve batches per run. Each included one
+1536 × 48 buffer and three 1536 × 2048 buffers. The allocating process
+closed its references before the receiver imported each buffer.
+The receiver closed the incoming descriptor before re-exporting
+and comparing every pixel. Both processes checked their descriptor
+counts after every batch.
+
+Two control runs and one strict run of the final probe verified
+144 transfers and 108 XR24 registrations. All 108 AR24 registrations
+returned EINVAL. The strict test failed as intended. A separate
+negative test with a deliberately incorrect expected pixel pattern
+failed on the first block. No display mode or plane was changed.
+The result narrows the format issue on the original kernel. It does
+not establish the cause of the earlier Android import failures or
+verify the replacement H4 driver on hardware.
+
 ### ARM64 KVM responsiveness
 
 #### Packaged H4 handoff timing on 2026-12-27
@@ -135,8 +154,9 @@ background overlay in the guest.
 | 98 | 4.374 s | 22.498 s | 4952 ms | 29.011 s |
 | 99 | 2.459 s | 20.537 s | 8443 ms | 30.676 s |
 | 100 | 2.750 s | 20.352 s | 5530 ms | 26.716 s |
+| 101 | 2.403 s | 20.317 s | 5234 ms | 26.396 s |
 
-For 99–100 a separate private initrd removed the two-second sleep
+For 99–101 a separate private initrd removed the two-second sleep
 after cleanup and before exec of Android init. Comparing all 66
 archive members confirmed identical modes and just that one line
 removed from preinit. The USB and failure delays were unchanged.
@@ -147,10 +167,15 @@ at 31.279 s, return announcement at 34.282 s and Orchard init by
 36.317 s. This checks recovery before dispatch. It does not test
 the physical display or physical storage handoff.
 
-All four runs verified the app drawer, Home, Settings, overlay,
+All five runs verified the app drawer, Home, Settings, overlay,
 prebuilt ART and final guest exit scan. Runs 97 and 99 missed the
 strict 30-second threshold. This sample demonstrates an earlier
 first stage without establishing consistent launcher timing.
+Run 101 had its first visible drawer change at 77.4 ms and a major
+change at 364.4 ms. Settings matched the expected screen at 4281.8 ms
+on first launch and 1374.6 ms on repeat. These measurements use
+synthetic input and a virtual screen, separate from the physical
+buffer tests.
 
 #### Packaged H4 Android userspace in KVM on 2026-12-27
 
