@@ -1,5 +1,32 @@
 # J72t iPad Android 16 build and runtime audit
 
+## Packaged Android allocator on the physical J72t
+
+The combined pair passed the four cases in `boot/test-orchard-allocator.sh`.
+The script runs the packaged ARM64 minigbm allocator from the verified
+read-only images in private namespaces with Android's runtime APEX and
+an explicit library path. Only selected DRM nodes are visible. Neither
+Binder device is exposed. The service initializes the driver before
+attempting Binder registration in minigbm's `cros_gralloc/aidl/Main.cpp`.
+
+| Visible DRM devices | Observed result |
+|---|---|
+| None | Failed driver initialization, exit 1 |
+| PowerVR renderD128 | Failed driver initialization, exit 1 |
+| Apple ADBE card1 | Reached missing Binder driver, abort 134 |
+| card0, card1 and renderD128 | Reached missing Binder driver, abort 134 |
+
+The abort is an expected endpoint only in this isolated test. No service
+registered. The VM failure is reproducible when the display device is
+absent. This does not establish that the display driver survives the
+physical kernel transition or that Android successfully presents frames.
+
+The combined vendor's precompiled policy passed `check-graphics-policy.py`
+using libsepol on Linux. The basic directory and character-device access
+checks passed for the allocator, composer and SurfaceFlinger. The raw
+block-device write control was denied. This does not test individual
+ioctl filters or the policy and labels actually loaded at runtime.
+
 ## Physical minigbm allocation check
 
 The Raspberry Pi compiled `orchard-probes/minigbm-j72t.c` against the
