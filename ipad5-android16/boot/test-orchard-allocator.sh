@@ -4,6 +4,7 @@ set -euo pipefail
 variant=original
 case ${1:-} in
     --shared) variant=shared; shift ;;
+    --gralloc-ipc) variant=ipc; shift ;;
     --gralloc-roundtrip) variant=roundtrip; shift ;;
     --packaged-size) variant=packaged; shift ;;
     --allocator-size) variant=allocation; shift ;;
@@ -17,10 +18,10 @@ case ${1:-} in
     --vulkan) variant=vulkan; shift ;;
     --fixed-composer) variant=fixed; shift ;;
 esac
-[[ $# == 1 ]] || { echo "Usage: $0 [--fixed-composer|--vulkan|--offscreen|--sync|--shader|--loader|--shared|--export|--pvr-bo|--panel-size|--allocator-size|--packaged-size|--gralloc-roundtrip] TRUSTED_INIT_PROBE" >&2; exit 2; }
+[[ $# == 1 ]] || { echo "Usage: $0 [--fixed-composer|--vulkan|--offscreen|--sync|--shader|--loader|--shared|--export|--pvr-bo|--panel-size|--allocator-size|--packaged-size|--gralloc-roundtrip|--gralloc-ipc] TRUSTED_INIT_PROBE" >&2; exit 2; }
 probe=$(realpath -e "$1")
 candidate=
-if [[ $variant == packaged || $variant == roundtrip ]]; then
+if [[ $variant == packaged || $variant == roundtrip || $variant == ipc ]]; then
     candidate=$(realpath -e "${J72T_TEST_VENDOR:?supply a temporary copy of the experimental vendor image}")
     [[ -f $candidate && $(stat -c %s "$candidate") == 100663296 ]]
     [[ $(findmnt -n -o FSTYPE -T "$candidate") == tmpfs ]]
@@ -32,7 +33,7 @@ ulimit -c 0
 test "$(findmnt -n -o FSTYPE -T /tmp)" = tmpfs
 case "$2" in
     original) vendor=1a98dccd1d599d770ac16c66a74c3b23706b1d072fa5305bf721203e4800a33d ;;
-    fixed|vulkan|offscreen|sync|shader|loader|shared|export|pvrbo|panel|allocation|packaged|roundtrip) vendor=98d32674324b52833557a7c9eb48f31edde54a80555ca445e74f4362b4d24ab3 ;;
+    fixed|vulkan|offscreen|sync|shader|loader|shared|export|pvrbo|panel|allocation|packaged|roundtrip|ipc) vendor=98d32674324b52833557a7c9eb48f31edde54a80555ca445e74f4362b4d24ab3 ;;
     *) exit 2 ;;
 esac
 cd "/j72t-android-stage-5a8935f7-${vendor:0:8}"
@@ -67,7 +68,7 @@ attach(){
  findmnt -n -o SOURCE,FSTYPE,OPTIONS "$2"
 }
 attach system.img "$root"
-if [[ $2 == packaged || $2 == roundtrip ]]; then
+if [[ $2 == packaged || $2 == roundtrip || $2 == ipc ]]; then
     # Copy into root-owned scratch before verification to prevent later changes.
     head -c 100663296 "$3" > "$dir/vendor.img"
     chmod 0400 "$dir/vendor.img"
@@ -99,7 +100,10 @@ test -f "$1"
 test "$(stat -c %s "$1")" -lt 1048576
 install -m 0555 "$1" "$root/data/allocator-init"
 pin=697884b56951755b9fb5ff7047b43392a1d979369a3f926b2e79a0130624e78c
-if [[ $2 == roundtrip ]]; then
+if [[ $2 == ipc ]]; then
+    pin=c50b31244347105f6d6018e9815704e38ae59e087aaf63ed8eba76d0f47bce78
+    lib=/apex/com.android.runtime/lib64/bionic:/system/lib64:/vendor/lib64
+elif [[ $2 == roundtrip ]]; then
     pin=c75dfbd5b8a3a3b6d98f61b3e7326127b8038e0fd4bd7ac8ef51060f79c260fc
 elif [[ $2 != original && $2 != fixed ]]; then
     pin=7c323cc9708329dda888a5cbc7cea4759925781e6a0261b4ca9e8233120ce3ee
@@ -200,6 +204,8 @@ if [[ $2 == vulkan || $2 == offscreen || $2 == sync || $2 == shader ]]; then
     elif [[ $2 == offscreen ]]; then
         grep -Fx 'PASS offscreen RGBA 4096 pixels' "$dir/result"
     fi
+elif [[ $2 == ipc ]]; then
+    grep -Fx 'PASS two-process Android Binder RPC RGBA BGRA 3145728 pixels each' "$dir/result"
 elif [[ $2 == roundtrip ]]; then
     grep -Fx 'PASS gralloc RGBA and BGRA metadata clone release reimport 3145728 pixels each' "$dir/result"
 else

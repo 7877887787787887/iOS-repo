@@ -49,6 +49,38 @@ def live(root):
     print("Device-tree checks only. Kernel support and safe device release remain unverified.")
 
 
+def switch_blockers(proc, block):
+    """Mirror observable sender prerequisites. Never authorize a transition."""
+    required = {"j72t_ans_preflight", "j72t_ans_nvme_done", "j72t_ans_host_done",
+                "j72t_ans_sending", "apple_ans_dart_stop"}
+    with (proc / "kallsyms").open() as symbols:
+        for line in symbols:
+            fields = line.split()
+            if len(fields) == 3:  # built-in, not a module
+                required.discard(fields[2])
+    if required:
+        yield "Missing outgoing kernel symbols " + ", ".join(sorted(required))
+    modules = {line.split()[0] for line in (proc / "modules").read_text().splitlines() if line}
+    busy = modules & {"powervr", "apple_vxd", "apple_aop"}
+    if busy:
+        yield "Loaded drivers excluded by sender " + ", ".join(sorted(busy))
+    devices = {(p / "dev").read_text().strip(): p.name for p in block.glob("nvme*n*")}
+    if not devices:
+        yield "NVMe namespace unavailable"
+    roots = []
+    for line in (proc / "1/mountinfo").read_text().splitlines():
+        left, right = line.split(" - ", 1)
+        fields = left.split()
+        if fields[4] == "/":
+            roots.append(right.split()[0])
+        if fields[2] in devices:
+            yield f"Mounted {devices[fields[2]]} at {fields[4]} ({fields[5]})"
+    if roots not in (["tmpfs"], ["ramfs"]):
+        yield "PID 1 needs a RAM root, found " + (", ".join(roots) or "unknown")
+    if (proc / "sys/kernel/kexec_load_disabled").read_text().strip() != "0":
+        yield "Kernel loading disabled"
+
+
 def check(condition, message):
     if not condition:
         raise ValueError(message)
@@ -103,11 +135,21 @@ def compare(folder):
 
 
 if __name__ == "__main__":
-    if sys.argv[1:] == ["--live"]:
+    if sys.argv[1:] in (["--live"], ["--live-switch"]):
+        errors = []
         try:
             live(Path("/proc/device-tree"))
         except (ValueError, OSError, struct.error) as exc:
-            raise SystemExit(f"BLOCK {exc}") from exc
+            errors.append(str(exc))
+        if sys.argv[1] == "--live-switch":
+            try:
+                errors.extend(switch_blockers(Path("/proc"), Path("/sys/class/block")))
+            except (ValueError, OSError, IndexError) as exc:
+                errors.append(f"Incomplete kernel inspection {exc}")
+            print("Snapshot only. Cannot verify openers, shutdown callbacks or recovery.")
+        for error in errors:
+            print(f"BLOCK {error}")
+        sys.exit(int(bool(errors)))
     elif len(sys.argv) == 2:
         compare(Path(sys.argv[1]))
     else:

@@ -1,5 +1,21 @@
 # J72t iPad Android 16 build and runtime audit
 
+## Live kernel switch inspection and graphics IPC, 2026-12-27
+
+The physical J72t passed the PCIe, DART and 18 MiB HMB layout checks.
+Orchard 7.3.0-rc1-orchard-apple-16k lacks both handoff flags and all
+five checked sender symbols. PID 1 uses ext4. NVMe root and boot are
+writable. The sender excludes loaded powervr, apple_vxd and apple_aop.
+No kernel switch was attempted. The kexec slot was empty after testing.
+
+Two physical runs including a clean rebuild passed the private Android
+Binder RPC test. Separate processes transferred RGBA and BGRA gralloc
+handles and verified 3,145,728 pixels per format before and after
+inversion. The GPU fault counter remained zero. The missing generated
+linker configuration warning persists. These offscreen tests do not
+establish kernel Binder service registration, SurfaceFlinger startup,
+physical display output or a native Android boot.
+
 ## PowerVR recovery and Orchard framework execution, 2026-12-27
 
 The new offline stage is j72t-android-stage-5a8935f7-5584243c.

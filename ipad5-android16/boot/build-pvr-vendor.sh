@@ -136,3 +136,13 @@ sha256sum "$d/gralloc-roundtrip"
 c75dfbd5b8a3a3b6d98f61b3e7326127b8038e0fd4bd7ac8ef51060f79c260fc  gralloc-roundtrip
 SUMS
 )
+for f in libbinder_ndk libbinder_rpc_unstable; do
+    dump "$pair/system.img" "/system/lib64/$f.so" "$d/lib/$f.so"
+done
+"$cc" "${cxx[@]}" "${flags[@]}" -mno-outline-atomics -Iframeworks/native/libs/binder/include_rpc_unstable \
+    -Wall -Werror -c "$b/gralloc-ipc.cpp" -o "$d/ipc.o"
+"$cc" -target aarch64-linux-android36 -fuse-ld=lld -nostdlib -pie \
+    -Wl,-z,max-page-size=16384,-z,now,-z,relro,--no-undefined,--dynamic-linker=/system/bin/linker64 \
+    "$d"/{probe-crt.o,ipc.o,libminigbm_gralloc.so,lib/libbinder_ndk.so,lib/libbinder_rpc_unstable.so,lib/libcutils.so,lib/libc++.so,lib/libc.so} -o "$d/gralloc-ipc"
+sha256sum "$d/gralloc-ipc"
+echo "c50b31244347105f6d6018e9815704e38ae59e087aaf63ed8eba76d0f47bce78  $d/gralloc-ipc" |sha256sum -c -

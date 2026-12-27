@@ -99,6 +99,14 @@ memory buffer link, size and separation from reported RAM. Missing flags
 return a nonzero status. A pass cannot establish driver support, release
 mounted filesystems or validate controller state during a transition.
 
+Use `python3 -B check-ans-boards.py --live-switch` on the iPad to include
+outgoing kernel symbols, loaded driver exclusions, PID 1's root filesystem,
+direct NVMe mounts and the kernel loading restriction. This read-only
+snapshot reports multiple blockers even when both device-tree flags are
+missing. It cannot see every open device or predict recovery. It never
+loads or executes a kernel. Run `python3 -B test-ans-switch.py` offline
+to check simulated RAM and NVMe roots.
+
 ### Fast restore and USB recovery experiment
 
 The following creates private offline test artifacts. Keep the installed
@@ -247,18 +255,23 @@ e2fsprogs, Git, Python 3 and standard Linux build utilities.
 
 On the J72t under Omarchy, use the existing verified fixed pair and a
 temporary copy of the candidate vendor image on tmpfs. Allow space for
-an additional 96 MiB private copy. Supply the two binaries built above.
+an additional 96 MiB private copy. Supply the grid, gralloc-roundtrip
+and gralloc-ipc binaries built above.
 
 ```bash
 export J72T_TEST_VENDOR="$temporary_vendor"
 bash test-orchard-allocator.sh --packaged-size "$grid"
 bash test-orchard-allocator.sh --gralloc-roundtrip "$roundtrip"
+bash test-orchard-allocator.sh --gralloc-ipc "$ipc"
 ```
 
 The first mode uses the packaged allocator without substituting a
 backend in the process. The second uses the C++ allocation interface
-to release and reimport cloned app and compositor handles. Both mount
-the candidate read-only. Keep the fixed boot pair unchanged.
+to release and reimport cloned app and compositor handles. The third
+passes handles between two processes over a private Binder RPC socket
+and checks every pixel in both directions. It does not register a
+system service or exercise the display. All mount the candidate
+read-only. Keep the fixed boot pair unchanged.
 
 For the separate offline USB recovery bundle, use
 `python3 -B bind-pvr-recovery.py ORIGINAL_USB_TRIAL SYSTEM_IMG PVR_VENDOR_IMG NEW_DIRECTORY`.
