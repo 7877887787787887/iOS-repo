@@ -5,7 +5,17 @@ umask 077
 extra=()
 libs=()
 pin=7c323cc9708329dda888a5cbc7cea4759925781e6a0261b4ca9e8233120ce3ee
-if [[ ${1:-} == --pvr-bo ]]; then
+if [[ ${1:-} == --allocator-size ]]; then
+    shift
+    extra=(-DTEST_OFFSCREEN -DTEST_SHADER -DTEST_SYNC -DTEST_LOADER -DTEST_SHARED -DTEST_ALLOCATOR -DTEST_PANEL_SIZE
+        -Iexternal/minigbm -Iexternal/libdrm/include/drm)
+    pin=421205bd6ce623ccbadeb82f3dd033394703798aafa7cc48e42536509691c662
+elif [[ ${1:-} == --panel-size ]]; then
+    shift
+    extra=(-DTEST_OFFSCREEN -DTEST_SHADER -DTEST_SYNC -DTEST_LOADER -DTEST_SHARED -DTEST_PVR_BO -DTEST_PANEL_SIZE
+        -Iexternal/minigbm -Iexternal/libdrm/include/drm)
+    pin=2cde2218fc3f4726a047d95f8f3fa724f54a6a34cadd372648c6122e781ead5d
+elif [[ ${1:-} == --pvr-bo ]]; then
     shift
     extra=(-DTEST_OFFSCREEN -DTEST_SHADER -DTEST_SYNC -DTEST_LOADER -DTEST_SHARED -DTEST_PVR_BO
         -Iexternal/minigbm -Iexternal/libdrm/include/drm)
@@ -75,6 +85,15 @@ crt=bionic/libc/arch-common/bionic
 flags=(-target aarch64-linux-android36 -fPIE -O2 -nostdinc++ -nostdlibinc -D__BIONIC_NO_PAGE_SIZE_MACRO
     -isystem bionic/libc/include -isystem bionic/libc/kernel/uapi/asm-arm64
     -isystem bionic/libc/kernel/uapi -isystem bionic/libc/kernel/android/scsi -isystem bionic/libc/kernel/android/uapi)
+if [[ " ${extra[*]} " == *" -DTEST_ALLOCATOR "* ]]; then
+    stage="$here/../j72t-ui-product/android-stage"
+    echo '82349b02b8c1b8221d65377ea92fe602d5d3c04574e4ce0b8227bbec38d953f7  external/minigbm/dumb_driver.c' | sha256sum -c -
+    cp external/minigbm/dumb_driver.c "$tmp/"
+    (cd "$tmp" && git apply --no-index "$stage/minigbm-adbe-pvr.patch")
+    "$bin/bin/clang" "${flags[@]}" "${extra[@]}" -Wall -Werror -I"$stage" -Dbackend_adbe=backend_j72_trial \
+        -ffunction-sections -fdata-sections -c "$tmp/dumb_driver.c" -o "$tmp/adbe.o"
+    libs=("$tmp/adbe.o" -Wl,--gc-sections "${libs[@]}")
+fi
 "$bin/bin/clang" "${flags[@]}" -fno-stack-protector -c "$crt/crtbegin.c" -o "$tmp/crt.o"
 "$bin/bin/clang" "${flags[@]}" "${extra[@]}" -Wall -Werror -Ihardware/libhardware/include -Isystem/core/libsystem/include -Isystem/core/libcutils/include -Iframeworks/native/vulkan/include -Iexternal/vulkan-headers/include -c "$here/vulkan-init.c" -o "$tmp/probe.o"
 "$bin/bin/clang" -target aarch64-linux-android36 -fuse-ld=lld -nostdlib -pie \

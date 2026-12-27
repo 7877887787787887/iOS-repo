@@ -4,6 +4,8 @@ set -euo pipefail
 variant=original
 case ${1:-} in
     --shared) variant=shared; shift ;;
+    --allocator-size) variant=allocation; shift ;;
+    --panel-size) variant=panel; shift ;;
     --pvr-bo) variant=pvrbo; shift ;;
     --export) variant=export; shift ;;
     --loader) variant=loader; shift ;;
@@ -13,7 +15,7 @@ case ${1:-} in
     --vulkan) variant=vulkan; shift ;;
     --fixed-composer) variant=fixed; shift ;;
 esac
-[[ $# == 1 ]] || { echo "Usage: $0 [--fixed-composer|--vulkan|--offscreen|--sync|--shader|--loader|--shared|--export|--pvr-bo] TRUSTED_INIT_PROBE" >&2; exit 2; }
+[[ $# == 1 ]] || { echo "Usage: $0 [--fixed-composer|--vulkan|--offscreen|--sync|--shader|--loader|--shared|--export|--pvr-bo|--panel-size|--allocator-size] TRUSTED_INIT_PROBE" >&2; exit 2; }
 probe=$(realpath -e "$1")
 sudo -n unshare --mount --propagation private --net --ipc --pid --fork --kill-child bash -se -- "$probe" "$variant" <<'TEST'
 set -euo pipefail
@@ -22,7 +24,7 @@ ulimit -c 0
 test "$(findmnt -n -o FSTYPE -T /tmp)" = tmpfs
 case "$2" in
     original) vendor=1a98dccd1d599d770ac16c66a74c3b23706b1d072fa5305bf721203e4800a33d ;;
-    fixed|vulkan|offscreen|sync|shader|loader|shared|export|pvrbo) vendor=98d32674324b52833557a7c9eb48f31edde54a80555ca445e74f4362b4d24ab3 ;;
+    fixed|vulkan|offscreen|sync|shader|loader|shared|export|pvrbo|panel|allocation) vendor=98d32674324b52833557a7c9eb48f31edde54a80555ca445e74f4362b4d24ab3 ;;
     *) exit 2 ;;
 esac
 cd "/j72t-android-stage-5a8935f7-${vendor:0:8}"
@@ -82,7 +84,11 @@ install -m 0555 "$1" "$root/data/allocator-init"
 pin=697884b56951755b9fb5ff7047b43392a1d979369a3f926b2e79a0130624e78c
 if [[ $2 != original && $2 != fixed ]]; then
     pin=7c323cc9708329dda888a5cbc7cea4759925781e6a0261b4ca9e8233120ce3ee
-    if [[ $2 == pvrbo ]]; then
+    if [[ $2 == allocation ]]; then
+        pin=421205bd6ce623ccbadeb82f3dd033394703798aafa7cc48e42536509691c662
+    elif [[ $2 == panel ]]; then
+        pin=2cde2218fc3f4726a047d95f8f3fa724f54a6a34cadd372648c6122e781ead5d
+    elif [[ $2 == pvrbo ]]; then
         pin=5aad4605885fb2da0936b9866d3185ec551d78a87026c6f303ca0b3002285b26
     elif [[ $2 == export ]]; then
         pin=4e6510ca3662e4a5a1e17f1cc98abf18b5b27d51c44929ba065647bd802333ad
@@ -110,7 +116,7 @@ for name in card1 renderD128; do
     mount --bind "/dev/dri/$name" "$root/dev/dri/$name"
 done
 groups=$(stat -c %g /dev/dri/card1),$(stat -c %g /dev/dri/renderD128)
-if [[ $2 == loader || $2 == shared || $2 == export || $2 == pvrbo ]]; then
+if [[ $2 == loader || $2 == shared || $2 == export || $2 == pvrbo || $2 == panel || $2 == allocation ]]; then
     # Bionic's read-only pre-split property area, scoped to the private
     # /dev tmpfs. Supply only the loader selector. No property daemon.
     lib=/apex/com.android.runtime/lib64/bionic:/system/lib64:/vendor/lib64:/vendor/lib64/hw
@@ -148,9 +154,13 @@ PY
             grep -Fx 'PASS missing driver refused' "$dir/result"
         else
             grep -Fx 'PASS Android loader selected staged PowerVR HAL' "$dir/result"
-            grep -Fx 'PASS vertex and fragment shaders clipped grid 4096 pixels' "$dir/result"
+            if [[ $2 == panel || $2 == allocation ]]; then
+                grep -Fx 'PASS full grid 1536x2048 3145728 pixels' "$dir/result"
+            else
+                grep -Fx 'PASS vertex and fragment shaders clipped grid 4096 pixels' "$dir/result"
+            fi
             grep -Fx 'PASS Android Vulkan sync fd export import and queue wait' "$dir/result"
-            if [[ $2 == shared || $2 == export || $2 == pvrbo ]]; then
+            if [[ $2 == shared || $2 == export || $2 == pvrbo || $2 == panel || $2 == allocation ]]; then
                 grep -Fx 'PASS Android minigbm ADBE DMA-BUF Vulkan readback' "$dir/result"
             fi
         fi

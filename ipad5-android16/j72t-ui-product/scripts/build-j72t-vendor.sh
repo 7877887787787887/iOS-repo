@@ -166,6 +166,7 @@ if [[ $product != j72t_vendor ]]; then
     apply_patch "$minigbm" minigbm-adbe-layers.patch
 fi
 apply_patch "$minigbm" minigbm-adbe-master.patch
+bash "$device/scripts/stage-pvr-allocator.sh" "$minigbm" "${J72T_PVR_ALLOCATOR:-0}" "$product"
 apply_patch "$composer" drm-hwc-adbe-client-backend.patch
 apply_patch "$composer" drm-hwc-adbe-client-target.patch
 apply_patch "$composer" drm-hwc-headless-edid.patch

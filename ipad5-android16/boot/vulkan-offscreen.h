@@ -1,5 +1,9 @@
 // Included only in the offscreen test. The caller owns the Vulkan instance.
 #include <stdlib.h>
+#ifdef TEST_ALLOCATOR
+#include <drv_priv.h>
+extern const struct backend backend_j72_trial;
+#endif
 #ifdef TEST_SHARED
 #include <drv.h>
 #include <fcntl.h>
@@ -8,25 +12,7 @@
 #define TEST_PRIME_MAP
 #endif
 #ifdef TEST_PVR_BO
-#include <drm.h>
-// Orchard pvr_drm.h CREATE_BO ABI. The Android libdrm headers omit it.
-struct j72_create_bo { uint64_t size; uint32_t handle, padding; uint64_t flags; };
-static int new_pvr_fd(size_t bytes) {
-    int render = open("/dev/dri/renderD128", O_RDWR | O_CLOEXEC);
-    if (render < 0) return -1;
-    char name[32] = {0};
-    struct drm_version version = {.name_len = sizeof(name)-1, .name = name};
-    // DRM_PVR_BO_ALLOW_CPU_USERSPACE_ACCESS for the two CPU readback mappings.
-    struct j72_create_bo create = {.size = bytes, .flags = 1ULL << 2};
-    struct drm_prime_handle prime = {.flags = DRM_CLOEXEC | DRM_RDWR, .fd = -1};
-    if (!ioctl(render, DRM_IOCTL_VERSION, &version) && !strcmp(name, "powervr") &&
-        !ioctl(render, DRM_IOWR(DRM_COMMAND_BASE + 1, struct j72_create_bo), &create)) {
-        prime.handle = create.handle;
-        if (ioctl(render, DRM_IOCTL_PRIME_HANDLE_TO_FD, &prime)) prime.fd = -1;
-    }
-    close(render);
-    return prime.fd;
-}
+#include "../j72t-ui-product/android-stage/j72-pvr-fd.h"
 #endif
 #include <linux/dma-buf.h>
 #include <sys/mman.h>
@@ -94,7 +80,11 @@ static int offscreen(PFN_vkGetInstanceProcAddr get, VkInstance instance, VkPhysi
     LOAD(QueueSubmit)
     LOAD(WaitForFences)
 
+#ifdef TEST_PANEL_SIZE
+    enum { width = 1536, height = 2048, size = width * height * 4 };
+#else
     enum { width = 64, height = 64, size = width * height * 4 };
+#endif
     const VkFormat format = VK_FORMAT_R8G8B8A8_UNORM;
     VkFormatProperties formats;
     GetPhysicalDeviceFormatProperties(gpu, format, &formats);
@@ -174,10 +164,20 @@ static int offscreen(PFN_vkGetInstanceProcAddr get, VkInstance instance, VkPhysi
         fprintf(stderr, "No minigbm ADBE driver\n");
         goto cleanup;
     }
+#ifdef TEST_ALLOCATOR
+    // This driver instance belongs only to this offscreen probe.
+    drv->backend = &backend_j72_trial;
+#endif
     // The Vulkan transfer buffer may need more backing than the visible
     // pixel count. Reserve whole rows but copy and map only the grid.
+#ifdef TEST_PANEL_SIZE
+    if (req[1].size < size || req[1].size > size + 16384) goto cleanup;
+    // The allocation includes Vulkan padding outside the logical image.
+    unsigned rows = height;
+#else
     if (req[1].size < size || req[1].size > 1024 * 1024) goto cleanup;
     unsigned rows = (req[1].size + width * 4 - 1) / (width * 4);
+#endif
 #ifdef TEST_EXPORT
     VkMemoryDedicatedAllocateInfo dedicated = {.sType = VK_STRUCTURE_TYPE_MEMORY_DEDICATED_ALLOCATE_INFO,
         .buffer = buffer};
@@ -318,7 +318,11 @@ static int offscreen(PFN_vkGetInstanceProcAddr get, VkInstance instance, VkPhysi
         .sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO,
         .topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST};
     VkViewport viewport = {0, 0, width, height, 0, 1};
+#ifdef TEST_PANEL_SIZE
+    VkRect2D clip = {{0, 0}, {width, height}};
+#else
     VkRect2D clip = {{7, 13}, {31, 23}};
+#endif
     VkPipelineViewportStateCreateInfo area = {.sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO,
         .viewportCount = 1, .pViewports = &viewport, .scissorCount = 1, .pScissors = &clip};
     VkPipelineRasterizationStateCreateInfo raster = {.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO,
@@ -406,7 +410,11 @@ static int offscreen(PFN_vkGetInstanceProcAddr get, VkInstance instance, VkPhysi
     }
     void *mapped;
 #ifdef TEST_SHARED
+#ifdef TEST_PANEL_SIZE
+    static unsigned char snapshot[2 * size];
+#else
     unsigned char snapshot[2 * size];
+#endif
     CHECK(MapMemory(device, control_mem, 0, sizeof(snapshot), 0, &mapped));
     memcpy(snapshot, mapped, sizeof(snapshot));
     UnmapMemory(device, control_mem);
@@ -473,7 +481,11 @@ static int offscreen(PFN_vkGetInstanceProcAddr get, VkInstance instance, VkPhysi
     unsigned bad = 0;
     for (unsigned y = 0; y < height; y++) for (unsigned x = 0; x < width; x++) {
         const unsigned char *p = pixels + 4 * (y * width + x);
+#ifdef TEST_PANEL_SIZE
+        unsigned v = 255;
+#else
         unsigned v = (x >= 7 && x < 38 && y >= 13 && y < 36) ? 255 : 0;
+#endif
 #ifdef TEST_SHADER
         unsigned green = ((x / 8) ^ (y / 8)) & 1;
         if (p[0] != (green ? 0 : v) || p[1] != (green ? v : 0) || p[2] != 255 - v || p[3] != 255) {
@@ -499,7 +511,9 @@ static int offscreen(PFN_vkGetInstanceProcAddr get, VkInstance instance, VkPhysi
     UnmapMemory(device, allocations[1]);
 #endif
     if (bad) fprintf(stderr, "%u pixel mismatches\n", bad);
-#ifdef TEST_SHADER
+#ifdef TEST_PANEL_SIZE
+    else { puts("PASS full grid 1536x2048 3145728 pixels"); status = 0; }
+#elif defined(TEST_SHADER)
     else { puts("PASS vertex and fragment shaders clipped grid 4096 pixels"); status = 0; }
 #else
     else { puts("PASS offscreen RGBA 4096 pixels"); status = 0; }

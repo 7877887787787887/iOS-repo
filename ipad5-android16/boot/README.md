@@ -211,6 +211,22 @@ must agree with the GPU and the expected RGBA grid. These are transfer
 buffers. No test changes scanout, starts Android services or exercises
 the hardware composer.
 
+The two full-size modes render a 1536 by 2048 checkerboard offscreen.
+Use `--panel-size` to allocate directly on PowerVR, or `--allocator-size`
+to compile the patched Android minigbm ADBE backend and select it for
+one private driver instance. The second mode exercises drv_bo_create
+and drv_bo_map through the existing vendor library. Both use the
+layer-patched Android checkout before applying the PowerVR change.
+
+For a separate experimental UI or desktop checkout, set
+`J72T_PVR_ALLOCATOR=1` when running the vendor build script with
+`--ui` or `--desktop`. The default remains off. The staging script
+rejects an experimental backend left in a stock build. Keep these
+outputs separate. The new allocation path targets unprotected RGBA
+and RGBX render layers without scanout. It requires access to the
+PowerVR render node and does not change the native panel formats.
+Run the layer test on the AOSP checkout to check both ARM ABIs.
+
 Use `bash build-vulkan-init.sh AOSP FIXED_PAIR NEW_BINARY` to cross-build
 the Android 16 query from the pinned runtime libraries. On the paired
 Omarchy tablet run `bash test-orchard-allocator.sh --vulkan NEW_BINARY`.

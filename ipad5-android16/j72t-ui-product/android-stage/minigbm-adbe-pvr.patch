@@ -1,0 +1,17 @@
+--- a/dumb_driver.c
++++ b/dumb_driver.c
+@@ -10,2 +10,3 @@
+ #include "drv_priv.h"
++#include "j72-pvr-adbe.h"
+ #include "util.h"
+@@ -101,7 +102,7 @@
+ 	.init = adbe_init,
+-	.bo_create = drv_dumb_bo_create,
++	.bo_create = j72_create,
+ 	.bo_create_with_modifiers = dumb_bo_create_with_modifiers,
+-	.bo_destroy = drv_dumb_bo_destroy,
++	.bo_destroy = drv_gem_bo_destroy,
+ 	.bo_import = drv_prime_bo_import,
+-	.bo_map = drv_dumb_bo_map,
++	.bo_map = j72_map,
+ 	.bo_unmap = drv_bo_munmap,

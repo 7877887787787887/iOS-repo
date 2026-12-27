@@ -1,5 +1,26 @@
 # J72t iPad Android 16 build and runtime audit
 
+## Full-resolution PowerVR and experimental allocator, 2026-12-27
+
+The tablet reported 1536 by 2048. Direct PowerVR allocation and the
+experimental minigbm backend both passed twice at this size, including
+an independent rebuild. The final ten probe variants matched their
+pinned hashes. Each full-grid comparison checked 3,145,728 pixels,
+6,144 bytes per row and a 12,599,296-byte backing object. The GPU
+copies and CPU views agreed and the GPU fault count stayed at zero.
+No probe loop devices or loaded replacement kernel remained.
+
+The layer regression first reproduced six unsupported combinations
+in the baseline. All 18 checks passed after the layer patch and again
+with the PowerVR changes. Staging tolerated a second opt-in and refused
+stock reuse. Android 16 ARM64 and ARM32 backend objects compiled.
+
+The test linked the modified ADBE backend into the probe and selected
+it for one driver instance in the packaged library. This exercised real
+allocation and mapping under Omarchy. It did not replace vendor.img,
+test Binder or Android SELinux access, present a frame on the panel,
+or exercise SurfaceFlinger. The experimental Mesa warning remains.
+
 ## Physical J72t shared graphics buffers, 2026-12-27
 
 All eight probes rebuilt to the expected hashes. Two runs per sharing

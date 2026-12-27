@@ -4,6 +4,7 @@ set -euo pipefail
 aosp=$(realpath -e "${1:-${J72T_WORK:?Set J72T_WORK}/aosp}")
 src="$aosp/external/minigbm"
 stage="$aosp/device/apple/j72t-port/android-stage"
+product=$(cd "$(dirname "$0")/j72t-ui-product" && pwd -P)
 libdrm="$aosp/external/libdrm"
 clang="$aosp/prebuilts/clang/host/linux-x86/clang-r547379/bin/clang"
 expected=10d2dbeec1d248e7a040ecab225a075caa34b2bf
@@ -31,6 +32,17 @@ grep -qx '6 layer checks failed' "$tmp/before"
 git apply "$stage/minigbm-adbe-layers.patch"
 git apply --reverse --check "$stage/minigbm-adbe-layers.patch"
 git apply --reverse --check "$stage/minigbm-adbe-bgra.patch"
+host_test
+"$tmp/layers"
+bash "$product/scripts/stage-pvr-allocator.sh" "$PWD" 0 j72t_ui
+for mode in j72t_ui j72t_desktop; do
+    bash "$product/scripts/stage-pvr-allocator.sh" "$PWD" 1 "$mode"
+done
+if bash "$product/scripts/stage-pvr-allocator.sh" "$PWD" 0 j72t_ui; then
+    echo "Experimental allocator silently reused in stock build" >&2
+    exit 1
+fi
+git apply --reverse --check "$stage/minigbm-adbe-layers.patch"
 host_test
 "$tmp/layers"
 cd "$aosp"
