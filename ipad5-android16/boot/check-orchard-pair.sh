@@ -77,6 +77,68 @@ done
 echo "PASS J72t identity, USB controller and package inventory only"
 if [[ ${1:-} == --fixed-composer ]]; then
     echo 'fddd5330d3deec37c995763a817a72cf88ef152635600c4a88273549e40884a8  vendor/bin/hw/android.hardware.composer.hwc3-service.drm' |sha256sum -c -
+    trap 'echo "Hardware comparison stopped at line $LINENO" >&2' ERR
+    [[ $(getconf PAGESIZE) == 16384 && $(uname -m) == aarch64 ]]
+    [[ $(cat /sys/devices/system/cpu/possible) == 0-1 ]]
+    dtbs=(/boot/*/*/s8003-j72t.dtb)
+    matched=0
+    for dtb in "${dtbs[@]}"; do
+        [[ -f $dtb ]] || continue
+        if [[ $(sha256sum "$dtb" | cut -d' ' -f1) == e7a0a0c4d77849ea73e15e35b755aec563d57eaa8ba56d6138c898f351189358 ]]; then
+            matched=1
+        fi
+    done
+    [[ $matched == 1 ]]
+    hmb=/proc/device-tree/reserved-memory/nvme-hmb@0
+    [[ -e $hmb/no-map && $(od -An -v -tx1 "$hmb/reg" | tr -d ' \n') == 000000087ee000000000000001200000 ]]
+    [[ $(findmnt -no SOURCE /) =~ ^/dev/nvme0n[1-7]p3$ ]]
+    echo "PASS Orchard DTB, live 18 MiB HMB, NVMe root and 16 KiB pages. Trial limits two CPUs to one."
+
+    driver() {
+        local name=$1 file=vendor/lib/modules/$1.ko
+        [[ -d /sys/module/${name//-/_} && -s $file && ! -L $file ]]
+        grep -Fxq "$name.ko" vendor/lib/modules/modules.load
+        [[ $(modinfo -F vermagic "$file") == 7.3.0-rc1-j72t-android-dev16k\ * ]]
+    }
+    driver apple_z2
+    touch_count=0
+    for input in /sys/class/input/event*/device; do
+        [[ $(basename "$(readlink -f "$input/device/driver/module")") == apple_z2 ]] || continue
+        name=$(cat "$input/name")
+        idc=vendor/usr/idc/${name//[^A-Za-z0-9_-]/_}.idc
+        # Android PropertyMap treats carriage returns as whitespace.
+        grep -Eq '^touch\.deviceType[[:space:]]*=[[:space:]]*touchScreen[[:space:]]*$' "$idc"
+        grep -Eq '^touch\.orientationAware[[:space:]]*=[[:space:]]*1[[:space:]]*$' "$idc"
+        ((++touch_count))
+    done
+    [[ $touch_count == 1 ]]
+    driver powervr
+    [[ $(basename "$(readlink -f /sys/class/drm/renderD128/device/driver)") == powervr ]]
+    [[ $(basename "$(readlink -f /sys/class/drm/card1/device/driver)") == apple-adbe ]]
+    grep -Fxq 1536x2048 /sys/class/drm/card1-eDP-1/modes
+    grep -Fxq connected /sys/class/drm/card1-eDP-1/status
+    grep -Fxq 'ro.hardware.vulkan=j72s' vendor/build.prop
+    [[ -s vendor/lib64/hw/vulkan.j72s.so ]]
+    light=$(realpath /sys/class/backlight/20e200080.backlight)
+    grep -aFq "${light%/*}" vendor/bin/hw/android.hardware.light-service.j72s
+    echo "PASS touch IDC, panel, backlight, ADBE and PowerVR mapping"
+
+    driver brcmfmac
+    for fw in brcm/brcmfmac4355-pcie.apple,fearb.bin \
+        apple/{aop-ipad6f-ext.bin,aop-ipad6f.bin,gfx-s8003.bin,j72t-fwstart.z2fw,s8000-smartio.bin,vxd-deva.bin}; do
+        cmp "/usr/lib/firmware/$fw" "vendor/firmware/$fw"
+    done
+    echo "PASS seven firmware files match installed Omarchy byte for byte"
+    driver snd-soc-cs42l81
+    grep -Fq cs42l81 /proc/asound/pcm
+    driver tsl2583
+    for sensor in accel gyro pressure; do
+        driver "apple_aop_$sensor"
+        grep -Fxq "apple-aop-$sensor" /sys/bus/iio/devices/iio:device*/name
+        grep -aFq "apple-aop-$sensor" vendor/bin/hw/android.hardware.sensors-service.j72s
+    done
+    [[ -r /sys/class/power_supply/battery/capacity && -r /sys/class/power_supply/lightning/online ]]
+    echo "PASS Wi-Fi firmware, speaker codec, sensor drivers and power nodes. Inventory only."
 fi
 if [[ ${1:-} == --combined || ${1:-} == --fixed-composer ]]; then
     for file in vendor/apex/com.android.hardware.{gatekeeper.nonsecure,keymint.rust_nonsecure}.apex \

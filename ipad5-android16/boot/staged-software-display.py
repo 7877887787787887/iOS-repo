@@ -29,7 +29,8 @@ def prepare(image, donor, manifest):
           "Unexpected native vendor")
     check(donor.is_file() and digest(donor.read_bytes()) == DONOR, "Unexpected VM donor")
     reserved = ("vulkan.pastel.so", "build.prop", "same_process_hal_file", "vendor_file",
-                "same_process_hal_file.check", "vendor_file.check", "display.commands")
+                "same_process_hal_file.check", "vendor_file.check", "display.commands",
+                "vendor_sepolicy.cil", "vendor_configs_file", "vendor_configs_file.check")
     check(not any(Path(name).exists() or Path(name).is_symlink() for name in reserved),
           "Guest graphics scratch paths already occupied")
 
@@ -45,11 +46,25 @@ def prepare(image, donor, manifest):
     props = read("/build.prop")
     check(props.count(b"\nro.hardware.vulkan=j72s\n") == 1, "Unexpected graphics properties")
     props = props.replace(b"\nro.hardware.vulkan=j72s\n", b"\nro.hardware.vulkan=pastel\n")
-    props += b"\nro.hw_timeout_multiplier=12\ndebug.renderengine.backend=skiaglthreaded\n"
+    vm_props = read("/build.prop", donor).splitlines()
+    props += b"\n".join(line for line in vm_props if line.startswith((
+        b"ro.hw_timeout_multiplier=", b"debug.renderengine.backend=",
+        b"debug.hwui.renderer=", b"debug.sf.prime_shader_cache."))) + b"\n"
+    # Match the offline reference VM's two SwiftShader JIT domains. Keep
+    # the J72t board rules and let enforcing Android init rebuild its policy.
+    cil = "/etc/selinux/vendor_sepolicy.cil"
+    compiled = "/etc/selinux/precompiled_sepolicy"
+    policy = read(cil)
+    rules = (b"(allow surfaceflinger self (process (execmem)))\n"
+             b"(allow bootanim self (process (execmem)))\n")
+    check(policy.endswith(b"\n") and read(cil, donor).endswith(rules),
+          "Unexpected VM graphics policy")
     image.chmod(0o600)
     run("resize2fs", image, "128M")
     cmds = ["rm /lib64/hw/vulkan.j72s.so", "rm /build.prop"]
-    files = [(target, driver, "same_process_hal_file"), ("/build.prop", props, "vendor_file")]
+    cmds += ["rm " + cil, "rm " + compiled]
+    files = [(target, driver, "same_process_hal_file"), ("/build.prop", props, "vendor_file"),
+             (cil, policy + rules, "vendor_configs_file")]
     for path, data, context in files:
         name = Path(path).name
         Path(name).write_bytes(data)
@@ -60,6 +75,8 @@ def prepare(image, donor, manifest):
     run("debugfs", "-w", "-f", "display.commands", image)
     image.chmod(0o400)
     run("e2fsck", "-fn", image)
+    check(b"/precompiled_sepolicy/" not in run("debugfs", "-R", "ls -p /etc/selinux", image),
+          "Stale compiled VM policy")
     for path, data, context in files:
         check(read(path) == data, "Guest readback mismatch")
         run("debugfs", "-R", f"ea_get -f {context}.check {path} security.selinux", image)

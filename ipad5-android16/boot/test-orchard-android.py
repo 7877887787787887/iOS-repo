@@ -1,8 +1,31 @@
 """Exercise Orchard's reference reader in memory. Never emit an installable entry."""
 from pathlib import Path
 import argparse
+import gzip
 import runpy
 import uuid
+import zlib
+
+
+def check_kernel_config(kernel, require):
+    # Inspect the same verified compressed Image used by the trial, never a
+    # development checkout that could contain a different .config.
+    image = gzip.decompress(kernel)
+    start = image.index(b"IKCFG_ST\x1f\x8b") + 8
+    config = set(zlib.decompress(image[start:], 31).decode("ascii").splitlines())
+    early = """ARM64_16K_PAGES PCIE_APPLE_H9P APPLE_DART IOMMU_IO_PGTABLE_DART
+        APPLE_USBCOMPLEX PHY_APPLE_AUSB USB_DWC2_DUAL_ROLE USB_GADGET
+        USB_CONFIGFS_ACM USB_CONFIGFS_NCM USB_CONFIGFS_F_FS
+        KEYBOARD_GPIO KEYBOARD_GPIO_POLLED DRM_APPLE_ADBE DRM_APPLE_ADBE_H4
+        BACKLIGHT_APPLE_DWI DRM_POWERVR_APPLE BRCMFMAC_PCIE
+        APPLE_D2365_CHARGER APPLE_TRISTAR_CHARGER APPLE_S8003_THERMAL"""
+    modular = """NVME_CORE BLK_DEV_NVME TOUCHSCREEN_APPLE_Z2 DRM_POWERVR
+        APPLE_AOP_ACCEL APPLE_AOP_GYRO APPLE_AOP_PRESSURE TSL2583
+        SND_SOC_CS42L81 BRCMFMAC"""
+    for keys, mode in ((early, "y"), (modular, "m")):
+        for key in keys.split():
+            require(f"CONFIG_{key}={mode}" in config, f"Expected CONFIG_{key}={mode}")
+    print("PASS embedded J72t kernel configuration for storage, USB, display, input, sensors, audio, Wi-Fi and power")
 
 
 def check(reader, trial, pin):
@@ -12,6 +35,7 @@ def check(reader, trial, pin):
     kernel = (trial / "linux").read_bytes()
     initrd = (trial / "initrd").read_bytes()
     hashes, files, _ = c["verify_inputs"](kernel, initrd, t["DEV_TIMER"], pin)
+    check_kernel_config(kernel, require)
     t["check_tools"](kernel, files["orchard/return"], True)
     require(t["sha"](files["orchard/Image"]) == t["ORCHARD_IMAGE"], "Wrong recovery kernel")
     stage = c["image_root"](files["j72t-preinit"], hashes)

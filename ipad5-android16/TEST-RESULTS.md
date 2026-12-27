@@ -1,5 +1,36 @@
 # J72t iPad Android 16 build and runtime audit
 
+## Live hardware comparison and staged graphics follow-up
+
+On December 27 UTC the J72t running Omarchy passed the expanded
+`check-orchard-pair.sh --fixed-composer` checks with the 5a8935f7 and
+98d32674 pair. The installed s8003-j72t DTB matched the trial hash.
+The live tree had an 18 MiB no-map NVMe reservation at 0x87ee00000.
+The trial uses one CPU for recovery on this two-core tablet. The embedded
+kernel config passed the built-in and module checks in
+`test-orchard-android.py`. No kernel or boot entry changed on the device.
+
+The touch controller reports iPad6,11 Touchscreen. Its sanitized name
+selects the supplied IDC. The eDP panel reported 1536 by 2048. ADBE was
+on card1 and PowerVR on renderD128. The backlight path matched the HAL.
+All six Apple firmware files and the BCM4355 Wi-Fi binary matched
+Omarchy. The kernel renamed wlan0 to wld0 under Omarchy. Wi-Fi Direct
+firmware setup logged error -52. The speaker codec and sensor checks
+verified driver and device presence only. Android audio routing, wireless
+connectivity, input, charging and scanout still need physical tests.
+
+For software graphics the guest now requests the same two renderer JIT
+permissions as the isolated reference VM. It removes the stale precompiled
+policy in the guest copy. Android init rebuilt the policy and enforcing
+mode was observed at 73.3 seconds. The tests checked unchanged source
+images, patch declarations and the exact policy delta for both vendor
+versions. SurfaceFlinger started at 159.3 seconds and entered the boot
+animation. Zygote finished preloading. System Server completed phase 100
+and Package Manager began processing Launcher3QuickStep and SystemUI.
+No repeat of the earlier graphics crash was observed. The timer returned
+to Orchard kernel and init at 302.9 and 303.9 seconds. No boot-complete
+signal or home screen was verified for this trial.
+
 ## Restart investigation and replacement probe
 
 The Pi's last test session ended at 01:52:05 UTC on December 27.
