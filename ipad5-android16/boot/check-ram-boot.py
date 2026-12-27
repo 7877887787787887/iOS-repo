@@ -294,7 +294,8 @@ def check_handoff(proc=Path("/proc"), sysroot=Path("/sys")):
 
 BASE_PREINIT = "204f1bcbd136d3124b23fad99343d77d7d91217923622de182b5070e5b5b3a72"
 SERIAL_PREINIT = "613230a263a92564748200bde7abd9391d66fbce4f2d09a09a46979de39e1c12"
-TRACE_PREINIT = "76eea3a6e8e9f962a2e9627267ed52ab3a6ba55e015e1ac73c3fa30f8f984434"
+USB_PREINIT = "76eea3a6e8e9f962a2e9627267ed52ab3a6ba55e015e1ac73c3fa30f8f984434"
+TRACE_PREINIT = "31fd01c7852184b5534bac24e90b575fdf12f86d0d5d4a6fada664cc2b915162"
 
 
 def stage_name(hashes):
@@ -313,7 +314,7 @@ def image_root(script, hashes):
     name = stage_name(hashes)
     original = script.replace(name.encode(), b"j72t-android")
     require(script.count(name.encode()) == 4 and hashlib.sha256(original).hexdigest() in
-            (BASE_PREINIT, SERIAL_PREINIT, TRACE_PREINIT),
+            (BASE_PREINIT, SERIAL_PREINIT, USB_PREINIT, TRACE_PREINIT),
             "Unexpected staged first stage")
     return Path("/") / name
 
@@ -338,10 +339,16 @@ def report_orchard_ram():
     return conflicts
 
 
+def check_restart_source(conflicts):
+    require(not conflicts, "Image checks passed, but Orchard's RAM restart does not support "
+            "these active devices: " + ", ".join(conflicts) +
+            ". Keep the root disk online. Use a fresh boot for this trial.")
+
+
 def check_live(kernel_sha, initrd_sha):
     dt = Path("/proc/device-tree")
     require(dt.is_dir(), "No live device tree. For an offline check use --archive")
-    report_orchard_ram()
+    conflicts = report_orchard_ram()
     check_handoff()
     for name in ("linux", "initrd"):
         require(not Path(name).is_symlink() and Path(name).is_file(), f"Expected regular {name}")
@@ -357,6 +364,9 @@ def check_live(kernel_sha, initrd_sha):
             require(os.fstat(stream.fileno()).st_dev == device, f"Wrong filesystem for {name}")
             verify_image(stream, hashes[name], name)
     print("No kernel loaded. Boot-time write protection and recovery still require verification.")
+    # Image integrity is independent of the outgoing kernel's ability to
+    # hand devices over. Never report a successful restart check on NVMe.
+    check_restart_source(conflicts)
 
 
 if __name__ == "__main__":

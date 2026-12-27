@@ -15,9 +15,32 @@ It polls every two seconds. Screen locking and shutdown remain available.
 To restore normal sleep policy run
 `systemctl disable --now j72t-usb-awake.service`.
 
-This is an unbooted experiment for one S8003 iPad. Keep its storage identifier and
-artifacts private. The scripts do not install a boot menu entry. Do not replace the
-Omarchy entry, the Apple filesystem or the current device tree with this output.
+This experiment targets one S8003 iPad. Keep storage identifiers, firmware and
+artifacts private. Preserve Omarchy, the Apple filesystem and the default entry.
+
+### Optional panel trial
+
+The approved trial uses a separate entry named `dev-j72t-android-6f10b115`.
+The installed ARM64 root identifies the volume holding the two staged images.
+The arguments request read-only access without journal replay. Android init
+uses loop images and volatile data. A clean Omarchy shutdown is required.
+Do not force a reset with the root filesystem mounted read-write.
+
+`orchard-panel-entry.py` takes a private working directory containing the
+screen trial, its manifests and the pinned Orchard test reader. Its default
+mode checks before installation. The explicit `--add` mode writes only a
+new directory and entry, syncs, validates through direct disk reads and
+checks the original files and selection. Use `--verify` after installation.
+The script does not select the trial or initiate a reboot. To retire the
+trial, remove only its .conf file from /boot/loader/entries first and then
+its three files under /boot/dev-j72t-android-6f10b115 and that directory.
+
+The early indicator requires the J72t ADBE framebuffer. Cyan segments
+indicate recovery check, recovery armed, storage drivers, NVMe wait,
+storage protection, filesystem check, image checks, image mounts,
+volatile storage and handoff to init. Red denotes a failed stage.
+Ten segments do not mean Android has finished starting. No indicator
+can be drawn before the kernel exposes the framebuffer.
 
 On the ARM64 Pi, run `bash build-trial.sh INPUTS NEW_OUTPUT` for an assembly test.
 The inputs are the local kernel Image.gz, s8003-j72t.dtb, j72t-internal-nvme-overlay.tar.gz,

@@ -43,6 +43,11 @@ class TrialChecks(unittest.TestCase):
             (root / "class/nvme").mkdir(parents=True)
             (root / "module").mkdir()
             self.assertEqual(inspect(root), [])
+            check["check_restart_source"](inspect(root))
+            with self.assertRaisesRegex(ValueError, "nvme0"):
+                check["check_restart_source"](["nvme0"])
+            with self.assertRaisesRegex(ValueError, "powervr"):
+                check["check_restart_source"](["powervr"])
             for name in ("class/nvme/nvme0", "module/powervr", "module/apple_aop", "module/apple_vxd"):
                 (root / name).mkdir()
             self.assertEqual(inspect(root), ["nvme0", "powervr", "apple_vxd", "apple_aop"])

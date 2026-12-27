@@ -59,7 +59,9 @@ def build(source, dev, archive, vendor, output):
     require(old_name.name.encode() != new_name, "Staged directories collide")
     changes = {k: files[k] for k in ("storage/nvme-core.ko", "storage/nvme.ko")}
     changes["images.sha256"] = manifest
-    changes["j72t-preinit"] = old["j72t-preinit"].replace(old_name.name.encode(), new_name)
+    template = Path(__file__).with_name("j72t-preinit").read_bytes().replace(b"\r\n", b"\n")
+    require(sha(template) == checks["TRACE_PREINIT"], "Wrong panel preinit")
+    changes["j72t-preinit"] = template.replace(b"j72t-android", new_name)
     require(checks["image_root"](changes["j72t-preinit"], hashes).name.encode() == new_name, "Wrong stage")
     rebuilt = replace(gzip.decompress(initrd), changes)
     checks["verify_inputs"](kernel, rebuilt, tools["DEV_TIMER"], sha(rebuilt))

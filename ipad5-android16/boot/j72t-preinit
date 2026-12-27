@@ -10,6 +10,67 @@ usb_bound=0
 controller=20c100000.usbdev
 gadget=/sys/kernel/config/usb_gadget/j72t-status
 
+# Ten checkpoints, not an elapsed-time estimate. One row is exactly 6144
+# bytes. Keep pixel generation independent of any device for offline tests.
+panel_rows() {
+    local step color done_px todo_px side gap line n
+    case "${1#failed-}" in
+        recovery-check) step=1 ;;
+        recovery-armed) step=2 ;;
+        storage-drivers) step=3 ;;
+        waiting-for-nvme) step=4 ;;
+        storage-protection) step=5 ;;
+        filesystem-check) step=6 ;;
+        image-check) step=7 ;;
+        image-mounts) step=8 ;;
+        temporary-storage) step=9 ;;
+        first-stage-init) step=10 ;;
+        *) return 1 ;;
+    esac
+    case "$1" in
+        failed-*) color=$(printf '\110\110\377\377') ;;
+        *) color=$(printf '\331\350\100\377') ;;
+    esac
+    side=$(printf '%1152s' '')
+    gap=$(printf '%64s' '')
+    todo_px=
+    done_px=
+    n=0
+    while [ "$n" -lt 80 ]; do
+        done_px=$done_px$color
+        todo_px=${todo_px}PPPP
+        n=$((n+1))
+    done
+    line=$side
+    n=0
+    while [ "$n" -lt 10 ]; do
+        if [ "$n" -lt "$step" ]; then line=$line$done_px; else line=$line$todo_px; fi
+        line=$line$gap
+        n=$((n+1))
+    done
+    n=0
+    while [ "$n" -lt 48 ]; do printf '%s' "$line$side"; n=$((n+1)); done
+}
+
+panel_status() {
+    local fb light
+    fb=/sys/class/graphics/fb0
+    light=/sys/class/backlight/20e200080.backlight
+    [ "$$" = 1 ] && [ -c /dev/fb0 ] && [ -d "$light" ] || return 0
+    [ "$("$bb" tr '\000' '\n' </proc/device-tree/compatible | "$bb" head -n 2)" = "apple,j72t
+apple,s8003" ] || return 0
+    [ "$("$bb" cat "$fb/name")" = adbedrmfb ] &&
+        [ "$("$bb" cat "$fb/virtual_size")" = 1536,2048 ] &&
+        [ "$("$bb" cat "$fb/stride")" = 6144 ] &&
+        [ "$("$bb" cat "$fb/bits_per_pixel")" = 32 ] || return 0
+    panel_rows "$1" | "$bb" timeout -s KILL 1 "$bb" dd of=/dev/fb0 bs=6144 \
+        seek=1000 count=48 iflag=fullblock conv=notrunc 2>/dev/null || return 1
+    if [ "$("$bb" cat "$light/actual_brightness")" = 0 ] &&
+       [ "$("$bb" cat "$light/max_brightness")" = 1973 ]; then
+        echo 480 >"$light/brightness" && echo 0 >"$light/bl_power"
+    fi
+}
+
 # Optional early diagnostics. No getty, login, host commands or disk export.
 start_status() {
     "$bb" grep -qE '(^| )j72t[.]usbtrace=1( |$)' /proc/cmdline || return 0
@@ -145,6 +206,7 @@ else
     progress() {
         stage=$1
         echo "J72t Android: $stage"
+        panel_status "$stage" || :
         if [ -c /dev/kmsg ]; then
             echo "<5>J72t Android: $stage" >/dev/kmsg || :
         fi
@@ -167,6 +229,7 @@ else
     "$bb" mount -t devtmpfs devtmpfs /dev
     "$bb" mount -t sysfs sysfs /sys
     "$bb" mount -t proc proc /proc
+    panel_status recovery-check || :
     start_status serial || stop_status || :
     progress recovery-check
     if [ -f /orchard/return ]; then

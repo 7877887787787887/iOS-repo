@@ -1,5 +1,31 @@
 # J72t iPad Android 16 build and runtime audit
 
+## Physical panel trial and separate Orchard entry
+
+At 02:33:44 UTC on December 27 the installed system requested kexec.
+The Pi lost USB at 02:33:48. No early marker or Android USB appeared.
+DFU appeared at 02:37:18, before the five-minute deadline. The next
+observations were Recovery, m1n1 and Omarchy at 02:37:45. The previous
+journal stopped during shutdown and pstore was empty. This trial does
+not establish the last instruction executed or automatic recovery.
+
+Orchard's RAM restart helper refuses a registered NVMe controller.
+Its S8003 H9P shutdown code describes no storage handover. The installed
+system had nvme0 active. The live audit now returns a failure for
+incompatible restart sources even if the files pass verification.
+
+The panel ramdisk passed twenty pixel pattern checks using the packaged
+ARM64 BusyBox. The isolated VKMS guest reached first and second stage,
+enforcing SELinux, SurfaceFlinger and adbd. Orchard kernel and init
+returned after 302.6 and 303.6 seconds. No Android boot completion was
+observed. The VM does not expose the physical ADBE panel.
+
+After recovery a separate optional entry was added. The initial
+whole-disk reader failed validation and the installer removed its new
+files. With direct reads the Orchard reader accepted both entries twice.
+The original loader config, entry, kernel, DTB and initrd hashes were
+preserved. No fresh boot of the new entry has been verified.
+
 ## Live hardware comparison and staged graphics follow-up
 
 On December 27 UTC the J72t running Omarchy passed the expanded
