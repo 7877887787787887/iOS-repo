@@ -34,13 +34,28 @@ def check(reader, trial, pin):
     require = c["require"]
     kernel = (trial / "linux").read_bytes()
     initrd = (trial / "initrd").read_bytes()
+    dual = runpy.run_path(str(Path(__file__).with_name("bind-h4-dual.py")))
+    launch = pin == dual["LAUNCH_INITRD"]
     builtin = pin == t["BUILTIN_INITRD"]
     service = pin in (t["SERVICE_INITRD"], t["ADBE_INITRD"])
     h4 = pin == t["ADBE_INITRD"] and t["sha"](kernel) == t["H4_TIMER"]
     expected = t["H4_TIMER"] if h4 else t["SERVICE_TIMER"] if service else t["BUILTIN_TIMER"] if builtin else t["DEV_TIMER"]
+    if launch:
+        expected = dual["KERNEL"]
+        require(t["sha"](reader.read_bytes()) == "5845af8d5d3a6ac1c33e8d1ae50d52346593edf53e426a2e110d8b5e3d785e21",
+                "Unexpected Orchard reference reader")
     hashes, files, _ = c["verify_inputs"](kernel, initrd, expected, pin)
     check_kernel_config(kernel, require)
-    t["check_tools"](kernel, files["orchard/return"], True, builtin=builtin, service=service, h4=h4)
+    if launch:
+        image = gzip.decompress(kernel)
+        require(hashes == dual["LAUNCH"] and dual["CHECK"] in files["j72t-preinit"] and
+                files["images.sha256"] == (trial / "images.sha256").read_bytes() and
+                t["sha"](files["orchard/return"]) == t["HELPER"] and
+                all(x in image for x in (b"J72t dual timed trial enabled for 420 seconds",
+                                         b"420-dual", b"j72t_renew", b"android_usb")),
+                "Unexpected launch recovery or image binding")
+    else:
+        t["check_tools"](kernel, files["orchard/return"], True, builtin=builtin, service=service, h4=h4)
     require(t["sha"](files["orchard/Image"]) == t["ORCHARD_IMAGE"], "Wrong recovery kernel")
     stage = c["image_root"](files["j72t-preinit"], hashes)
     require(stage.name == c["stage_name"](hashes), "Missing staged pair")
@@ -50,8 +65,11 @@ def check(reader, trial, pin):
     args = (trial / "required-args.txt").read_text("ascii").strip()
     console = "console=null" if h4 else "console=tty0 fbcon=nodefer loglevel=7"
     timeout = 420 if service else 300
+    cpu_timer = "nr_cpus=2 j72t_return=420-dual" if launch else f"nr_cpus=1 j72t_return={timeout}"
+    if launch:
+        console = "console=null"
     require(args == "rdinit=/j72t-preinit androidboot.hardware=j72t androidboot.fstab_suffix=j72t "
-            f"nr_cpus=1 j72t_return={timeout} {console} j72t.usbtrace=1",
+            f"{cpu_timer} {console} j72t.usbtrace=1",
             "Unexpected trial options")
     r = runpy.run_path(str(reader))
     # The staged image folder is NOT an arm64 root partition. Model a

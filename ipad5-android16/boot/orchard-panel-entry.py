@@ -11,7 +11,7 @@ def require(ok, reason):
     if not ok: raise RuntimeError(reason)
 require(digest('boot_reader.py')=='5845af8d5d3a6ac1c33e8d1ae50d52346593edf53e426a2e110d8b5e3d785e21','Wrong Orchard reader')
 r=runpy.run_path("boot_reader.py")
-def read_boot(name):
+def read_boot(name, *, details=False):
     size=int((Path("/sys/class/block") / name / "queue/logical_block_size").read_text())
     # A cached whole-disk read can miss a just-synced partition write.
     import mmap
@@ -21,6 +21,9 @@ def read_boot(name):
             return buf[:count]
         parts,fat,entries=r['read_boot'](r['Disk'](block,size),'s8003-j72t.dtb')
         default=r['default_entry'](entries,r['loader_default'](fat))
+        if details:
+            roots = {str(p.guid) for p in parts if p.type_guid == r["ROOT_ARM64"]}
+            return default, entries, roots, r["loader_default"](fat)
         return default,entries
 
 boot = Path('/boot')
@@ -206,7 +209,67 @@ def main(mode, kind='panel'):
         os.sync()
         raise
 
+def simulate_launch(stream):
+    """Validate new payloads in memory. This path never calls the entry writer."""
+    sizes = {"linux": 11251509, "initrd": 14934793, "s8003-j72t.dtb": 54509,
+             "images.sha256": 154, "required-args.txt": 137, "HOST-ONLY.txt": 41}
+    listing = stream.read(470)
+    require(hashlib.sha256(listing).hexdigest() ==
+            "7374c43ab7eaf48661f2344eedad72454d5648ac130c237776ebbd3f7da2ca58",
+            "Wrong launch trial")
+    files = {}
+    for row in listing.decode("ascii").splitlines():
+        pin, name = row.split()
+        data = stream.read(sizes[name])
+        require(hashlib.sha256(data).hexdigest() == pin, "Bad launch " + name)
+        files[name] = data
+    require(not stream.read(1) and files.keys() == sizes.keys(), "Unexpected launch stream")
+    # The installed single-core H4 trial and every existing sibling must still verify.
+    main("--verify", "h4")
+    disk = subprocess.check_output(["findmnt", "-nro", "SOURCE", "/"], text=True).strip()
+    original, entries, roots, pattern = read_boot(Path(disk).name.removesuffix("p3"), details=True)
+    require(original and original.id.startswith("omarchy-a-") and original.root in roots
+            and not any(e.problems for e in entries), "Unexpected live boot inventory")
+    tag = "dev-j72t-android-65acc02e"
+    require(len(entries) < r["MAX_ENTRIES"] and all(e.id.lower() != tag for e in entries)
+            and not os.path.lexists(boot / tag) and not os.path.lexists(boot / "loader/entries" / (tag + ".conf"))
+            and not os.path.lexists("/j72t-android-stage-65f9956e"), "Launch path or entry collision")
+    require(shutil.disk_usage(boot).free > sum(sizes.values()) + (64 << 20)
+            and shutil.disk_usage("/").free > 1409286144 + 134217728 + (256 << 20), "Storage headroom")
+    board = "s8003-j72t.dtb"
+    blobs = {f"/{tag}/{n}": files[n] for n in ("linux", "initrd", board)}
+
+    class Pending:
+        def file(self, path):
+            if path not in blobs:
+                raise r["BootDiskError"]("Missing launch payload")
+            return [], len(blobs[path])
+
+    text = (f"title Android 16 J72t H4 dual 420s\nversion 7.3.0-rc1-j72t-android-dev16k\n"
+            f"sort-key zz-j72t-trial\narchitecture aa64\nlinux /{tag}/linux\n"
+            f"initrd /{tag}/initrd\ndevicetree /{tag}/{board}\n"
+            f"options root=PARTUUID={original.root} ro rootflags=noload "
+            + files["required-args.txt"].decode("ascii"))
+
+    def parse(content, allowed, device):
+        entry = r["parse_entry"](tag, content)
+        r["validate"](entry, Pending(), allowed, device)
+        return entry
+
+    future = parse(text, roots, board)
+    require(not future.problems and future.root == original.root, "Reader rejected trial")
+    require(parse(text, set(), board).problems and parse(text, roots, "s8000-j72s.dtb").problems
+            and parse(text.replace("/initrd", "/missing"), roots, board).problems,
+            "Invalid simulated trial accepted")
+    ordered = r["sort_entries"]([*entries, future])
+    require(r["default_entry"](ordered, pattern).id == original.id, "Default would change")
+    print(f"PASS {len(entries)} live entries plus one in-memory launch candidate, unchanged default")
+    print("PASS board, root, missing payload controls and storage space. No install or boot.")
+
 if __name__=='__main__':
+    if sys.argv[1:] == ['--simulate-launch']:
+        simulate_launch(sys.stdin.buffer)
+        sys.exit(0)
     import argparse
     parser = argparse.ArgumentParser(description=__doc__)
     group = parser.add_mutually_exclusive_group()

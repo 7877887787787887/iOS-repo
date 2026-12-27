@@ -132,6 +132,26 @@ preload and driver overrides. The VM still needs virtual devices and
 the virtual vendor adaptations. Keep the launch package private and
 offline. Neither a physical return nor panel presentation is verified.
 
+Check the actual two-core kernel configuration and Orchard parser with
+the pinned reference reader. Then, on the Pi with the trusted boot
+scripts, SSH alias `ipad`, libfdt and fdtget available, compare the
+candidate to an already running Omarchy session.
+
+    python3 -B test-orchard-android.py "$READER" "$LAUNCH/trial" 65acc02e1d3533b42a787e50c2f33a06d51082d126c306d4b316eaa97a44986c
+    python3 -I -B test-h4-live.py "$LAUNCH" "$LIVE_H4_VALIDATION_DIRECTORY"
+
+The second argument to the live test points at the existing private
+single-core H4 validation directory on the tablet, including its pinned
+boot_reader.py. The preflight uses noninteractive sudo for read-only
+inspection. It verifies the Android images on the Pi and checks the
+launch archive's filesystem binding against the tablet root. It
+compares boot and live memory properties and validates the installed
+H4 entry. It streams the launch payloads to RAM and models an extra
+entry against the current root partitions and default selection.
+The simulated file lookups cover presence and size only. The check
+does not allocate FAT extents, stage the Android pair, select an
+entry, load a kernel or reboot. Run it again after a session change.
+
 To exercise the two-core package on the KVM host, put the verified
 offline files under `trial` and the bound ADBE images under `pair`
 in a private directory. Set `J72T_VM_PACKAGE` to its absolute path.

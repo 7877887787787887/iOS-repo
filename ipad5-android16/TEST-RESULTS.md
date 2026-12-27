@@ -118,6 +118,27 @@ alternating at idle. The isolated Android linker warned that its
 generated configuration was absent. The display tests need a separate
 runtime check of composition, frame delivery, touch and stability.
 
+### Physical J72t launch preflight on 2026-12-27
+
+The new launch package passed embedded kernel configuration and
+Orchard parser checks. The previous single-core H4 profile also passed.
+A damaged listing, truncated stream, extra byte and modified kernel
+were rejected before live inventory checks. Twelve RAM boot unit tests
+passed.
+
+The Pi checked the launch pair and archive. On the running tablet
+the original boot FDT and live memory properties agreed, including
+the 18 MiB NVMe HMB reservation outside RAM and the PCIe link to it.
+Both CPUs were possible and online. Namespace layout, partition start
+and size and the private filesystem binding matched. Boot space was
+185 MiB free and root space was 44 GiB free. The new stage was absent.
+
+The reader validated 14 installed entries and an additional in-memory
+candidate. The modeled default remained Omarchy. Wrong board, absent
+root and missing payload checks failed as expected. The boot session
+identity was unchanged. The images stayed on the Pi. This did not
+test actual FAT placement, hardware startup, panel output or recovery.
+
 ### Physical PRIME lifetime check on 2026-12-27
 
 With the original Omarchy driver active, two unprivileged processes
