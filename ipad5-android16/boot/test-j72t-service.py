@@ -130,6 +130,16 @@ class Trial(unittest.TestCase):
         self.assertFalse((self.port / "out").exists())
         self.assertEqual(image.read_bytes(), b"unrelated")
 
+    def test_h4_vm_updates_are_private(self):
+        image = self.port / "system.img"
+        image.write_bytes(b"original")
+        with self.assertRaisesRegex(ValueError, "disposable VM"):
+            product["img"]["panel_properties"](image)
+        stage = runpy.run_path(str(here / "staged-software-display.py"))
+        with self.assertRaisesRegex(ValueError, "ADBE guest"):
+            stage["prepare"](image, image, b"", adbe="no", panel_props=True)
+        self.assertEqual(image.read_bytes(), b"original")
+
     def test_software_display(self):
         self.assertIn(b"service.sf.prime_shader_cache=0\n",
                       product["rendering"](b"debug.renderengine.backend=skiavkthreaded\n"))

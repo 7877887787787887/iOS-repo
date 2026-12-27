@@ -120,6 +120,48 @@ runtime check of composition, frame delivery, touch and stability.
 
 ### ARM64 KVM responsiveness
 
+#### H4 panel profile with the physical system graphics properties
+
+The updated allocator probe ran on the physical J72t under the original
+Omarchy kernel. The driver advertised only XR24. It accepted all three
+1536 × 2048 XR24 controls and rejected native AR24 for the same handles
+and pitches three times with EINVAL. The new native-format check failed
+as expected on this kernel. The private registrations and handles were
+released. The panel stayed enabled and connected. The new H4 kernel
+and its actual panel scanout still need a cold test.
+
+Runs 33–37 used the exact system build.prop from the 91d64777 trial,
+including the disabled shader warmup. The guest retains its own virtual
+hardware, two CPUs, 2 GiB of memory, fresh data and two fps animation.
+All five passed the retained-record exit scan. The time budget starts
+before QEMU launches and excludes host preparation. Each home time
+requires both the Launcher3 activity event and a matching AR24 frame.
+
+| Run | Boot property (s) | Home confirmed (s) | Follow-up |
+| --- | ---: | ---: | --- |
+| 33 | 23.263 | 29.487 | Independent sample at 29.541 s, Gallery opened and Home returned |
+| 34 | 22.944 | 29.451 | Independent sample at 29.371 s, swipe opened the drawer, Settings opened |
+| 35 | 23.621 | 35.176 | Independent sample at 35.159 s, Android reported 9260 ms for launcher display |
+| 36 | 22.991 | 29.213 | Automated drawer and Home checks passed |
+| 37 | 23.695 | 34.772 | Verified archive inputs, automated checks passed, report returned 1 for missing the speed target |
+
+The median home time was 29.487 s. Three of five runs met the target.
+The guest reported 5508 ms for launcher display in run 33. Observer
+latency cannot explain the entire delay in run 35. The host's literal
+event search changed after run 34. A full RAM pass took about 1.0 s
+with the new search and 2.5 s with the previous search on the same
+guest. Both matched the same two candidate tags.
+
+The automated test confirms the exact app grid and then the reappearance
+of the launcher dock on subsequent updates. The first sampled changes
+after swiping were 202.9 and 30.5 ms. Home took 1139.0 and 980.8 ms for
+the first sampled change. Animation and other updates can influence
+these timings. The hardware touchscreen and accelerated rendering remain
+unverified. The private three-file H4 extension has SHA-256
+`67713f1c628522ec6f333126241fb30bc1c88155dadabea6a83f39dda4d1ff72`.
+
+#### Earlier virtual display comparisons
+
 The new full-size VKMS tests use the staged ADBE allocator, BGRA
 compositor and a simulated single-plane display with the H4 timings.
 The hardware advertises XR24. The above offscreen test explicitly

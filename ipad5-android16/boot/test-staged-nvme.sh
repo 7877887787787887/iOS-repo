@@ -44,6 +44,7 @@ if [[ ${1:-} == --vm-entry || ${1:-} == --vm-dual || ${1:-} == --vm-six || ${1:-
     [[ $# == 6 ]] || { echo "Entry simulation needs VKMS and the VM vendor" >&2; exit 2; }
     extended=(--vm-entry)
     limit=2400
+    if [[ -n ${J72T_VM_H4_CHECK:-} ]]; then limit=110; fi
 fi
 [[ $# -ge 4 && $# -le 6 ]] || { echo "Usage: $0 [--vm-entry|--vm-dual|--vm-six|--vm-j72t|--vm-timed-entry] PRIVATE_TRIAL PAIR PCI_MODULE TRUSTED_INITRD_SHA256 [VKMS_MODULE [VM_VENDOR]]" >&2; exit 2; }
 if [[ -n ${J72T_VM_ADBE:-} ]]; then
@@ -214,7 +215,8 @@ if sys.argv[7]:
                        tablet=bool(os.environ.get("J72T_VM_TOUCH")),
                        interactive=os.environ.get("J72T_VM_INTERACTIVE") == "1",
                        motion=os.environ.get("J72T_VM_MOTION") == "1",
-                       adbe=os.environ.get("J72T_VM_ADBE"))
+                       adbe=os.environ.get("J72T_VM_ADBE"),
+                       panel_props=os.environ.get("J72T_VM_PANEL_PROPS") == "1")
     if os.environ.get("J72T_VM_MOTION") == "1":
         helpers = runpy.run_path(str(src / "responsive-images.py"))
         require(hashes["system.img"] == helpers["SYSTEM"], "Unexpected VM system")
@@ -229,6 +231,10 @@ if sys.argv[7]:
             require(os.environ.get("J72T_VM_ADBE"), "Expected ADBE trial")
             updated = runpy.run_path(str(src / "vm-boot-dots.py"))["install"](root / "system.img", helpers["digest"],
                 int(os.environ["J72T_VM_DOTS"]))
+        if os.environ.get("J72T_VM_PANEL_PROPS") == "1":
+            require(os.environ.get("J72T_VM_ADBE"), "Expected ADBE panel profile")
+            updated = helpers["panel_properties"](root / "system.img")
+            print("VM only: verified J72t H4 system graphics properties")
         fix = (src / "trace-dev-detach.sh").read_bytes().replace(b"\r\n", b"\n")
         require(sha(fix) == "961ec6043638a2ae07f6057935e5acab1c643afeec3c9a6fe16e00c43c273b79",
                 "Unknown devtmpfs cleanup")
@@ -439,6 +445,14 @@ if [[ ${J72T_VM_DIAG:-0} == 1 ]]; then
     wake+=(-no-shutdown -qmp unix:state.sock,server=on,wait=off)
     echo "VM diagnostics enabled, inspect state.sock before stopping the test"
 fi
+if [[ -n ${J72T_VM_H4_CHECK:-} ]]; then
+    [[ -f adbe-preview && -f touch-enabled && -f input-enabled &&
+       ${J72T_VM_DIAG:-0} == 1 && ${J72T_VM_PANEL_PROPS:-0} == 1 &&
+       $J72T_VM_H4_CHECK == /* && ! -e $J72T_VM_H4_CHECK && ! -L $J72T_VM_H4_CHECK &&
+       -z ${VM_SWITCH_INPUTS:-} ]]
+    touch h4-selftest
+    echo "VM H4 app drawer and Home required"
+fi
 boot=(-initrd guest.gz -append "$(cat args)")
 if [[ -n ${VM_SWITCH_INPUTS:-} ]]; then
     source "$src/prepare-android-switch-vm.sh"
@@ -461,10 +475,12 @@ timeout -k 4 "$limit" qemu-system-aarch64 -machine "$machine",memory-backend=ram
     -object memory-backend-file,id=ram,size=2048M,mem-path=ram,share=on "${cpu[@]}" \
     -no-reboot "${wake[@]}" -kernel Image -dtb virt.dtb "${boot[@]}" "${disks[@]}" || status=$?
 [[ $status == 124 || $status == 0 ]] || { kill "$observer" 2>/dev/null || true; exit "$status"; }
-wait "$observer"
+observed=0
+wait "$observer" || observed=$?
 if [[ ${J72T_VM_HOME:-0} == 1 ]]; then
     python3 -B "$src/read-vm-logd.py" --check-exit ram
 fi
+if (( observed )); then exit "$observed"; fi
 if [[ $ipad_vm == 1 ]]; then
     echo "Observed VM boot completion and Launcher3 display. The physical iPad requires separate testing."
 elif (( ${#extended[@]} )); then

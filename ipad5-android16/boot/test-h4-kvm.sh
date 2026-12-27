@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# Run the private responsive VM archive plus H4 files on ARM64 KVM.
+set -euo pipefail
+umask 077
+[[ $# == 2 && $(uname -m) == aarch64 && -r /dev/kvm && -w /dev/kvm ]] || {
+    echo "Expected an ARM64 KVM host and two extracted directories, RESPONSIVE_VM H4_FILES" >&2
+    exit 2
+}
+src=$(dirname "$(realpath -e "$0")")
+base=$(realpath -e "$1")
+panel=$(realpath -e "$2")
+cd "$panel"
+sha256sum -c - <<'HASH'
+ad08da87c17c9432e673c81bd472b041ed0f77a23221190abb1a4066ba08d1eb  vkms.ko
+9d703d3846e8ec4f541b119265ae4f1c42fa6c814ddea78bb2381e0286079765  j72t-bgra-engine
+56d08ffbb9427607b9da0586e6e608f5cda6abe6ea918780d2f1fd54d9e555cd  j72t-adbe-local.so
+HASH
+cd "$base"
+echo '4eafd4bc43e591d00fcde74ebfcc666018e0e74404bb487bd9e60504c85978fb  SHA256SUMS' | sha256sum -c -
+sha256sum --quiet -c SHA256SUMS
+results=$(mktemp -d "$PWD/h4-result-XXXXXXXX")
+echo "Private results $results"
+unset VM_CHUNK_CHECK VM_SWITCH_INPUTS ANS_VM_BUILD J72T_VM_INTERACTIVE J72T_VM_HOLD_DEV
+export J72T_VM_ACCEL=kvm J72T_VM_KMS_ALLOCATOR=1 J72T_VM_HOME=1 J72T_VM_INPUT=1
+export J72T_VM_TOUCH="$PWD/j72t-vm-touch.ko" J72T_VM_RESTORE="$PWD/verify-images"
+export VM_PL061="$PWD/gpio-pl061.ko" VM_DISPLAY_DONOR="$PWD/overlays"
+export J72T_VM_MOTION=1 J72T_VM_SETTINGS=1 J72T_VM_DIAG=1 J72T_VM_PANEL_PROPS=1
+export J72T_VM_ADBE="$panel/j72t-adbe-local.so" J72T_VM_BGRA="$panel/j72t-bgra-engine"
+export J72T_VM_DOTS=2 J72T_VM_H4_CHECK="$results/touch"
+bash "$src/test-staged-nvme.sh" --vm-j72t trial pair pci/pci-host-generic.ko \
+    40e0d80b9fcfad1133544820d26e2f2ac60abb7d6cc5d5d8285616934709fa47 \
+    "$panel/vkms.ko" vm-vendor.img 2>&1 | tee "$results/guest.log"
+python3 -B "$src/report-j72t-vm.py" "$results/guest.log"

@@ -66,9 +66,11 @@ mount namespace, read-only images and a short-lived low-privilege process.
     J72T_TEST_VENDOR=staged-adbe bash test-orchard-allocator.sh --gralloc-ipc GRALLOC_IPC
     J72T_TEST_VENDOR=staged-adbe bash test-orchard-allocator.sh --adbe-buffers LOCAL_GRAPHICS/adbe-buffers
 
-The last test forces XRGB for three private framebuffer registrations.
-It cannot establish that the original allocator format is accepted. It
-leaves plane selection to the running system. Validate the independent
+The last test compares XR24 and the allocator's native AR24 on the same
+three private buffers. It fails if any native registration is rejected.
+The stock XR24-only Omarchy kernel is expected to fail this check.
+The probe leaves plane selection to the running system. A successful
+registration still needs a physical presentation test. Validate the independent
 Orchard entry and its original default with the reviewed boot reader
 before a one-time test. The Pi selector consumes a short-lived request
 once. The default remains Omarchy.
@@ -138,6 +140,27 @@ asleep VM use `python3 wake-staged.py PRIVATE_GUEST_DIRECTORY`.
 This requires the mapped GPIO wake key, and never targets the tablet.
 
 ### ARM64 KVM and interactive home test
+
+For the automated H4 test, extract the private responsive VM archive
+and the H4 extension to separate user-only directories. Use an ARM64 KVM
+host with the QEMU environment below. From this source directory run
+
+    bash test-h4-kvm.sh RESPONSIVE_VM H4_FILES
+
+The extension holds three VM inputs. Use the H4 VKMS module as
+`vkms.ko`, the BGRA SurfaceFlinger as `j72t-bgra-engine` and the local
+ADBE allocator as `j72t-adbe-local.so`. The launcher checks their hashes,
+the responsive archive manifest and all inputs. It mirrors the physical
+trial's system graphics properties and uses the VM-only two fps animation.
+The stopwatch starts just before launching QEMU. Host preparation is
+excluded. Each run restores blank data and starts the kernel.
+
+The automatic run saves a log, touch timings and three PNGs inside a
+new private result directory. It swipes up from the launcher, checks
+the app icon grid and taps Home. The host closes only the disposable
+QEMU guest through its local control socket and scans retained crash
+records. A nonzero exit can mean the time target was missed even when
+both touch checks passed. Read the report for details.
 
 For the H4 regression test use the same full-resolution interactive
 inputs below, with the new module built using `--j72t-h4` in place of

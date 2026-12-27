@@ -18,7 +18,7 @@ def digest(data):
 
 
 def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, home=False, tablet=False,
-            interactive=False, motion=False, adbe=None):
+            interactive=False, motion=False, adbe=None, panel_props=False):
     def check(ok, detail):
         if not ok:
             raise ValueError(detail)
@@ -59,6 +59,9 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
     if motion:
         check(home and tablet, "Short motion requires the input profile")
     vm_props = read("/build.prop", donor).splitlines()
+    if panel_props:
+        check(adbe, "Panel properties require the ADBE guest")
+        vm_props = [line for line in vm_props if line.startswith(b"ro.hw_timeout_multiplier=")]
     props += b"\n".join(line for line in vm_props if line.startswith((
         b"ro.hw_timeout_multiplier=", b"debug.renderengine.backend=",
         b"debug.hwui.renderer=", b"debug.sf.prime_shader_cache."))) + b"\n"

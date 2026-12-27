@@ -44,6 +44,8 @@ def evaluate(log):
         missing.append("native signal scan")
     if "VM exit scan required" in lines and "VM exit scan finished" not in lines:
         missing.append("VM exit scan")
+    if "VM H4 app drawer and Home required" in lines and "VM H4 app drawer and Home verified" not in lines:
+        missing.append("H4 touch round trip")
     if missing:
         return "Awaiting evidence for " + ", ".join(missing), 2
     duration = max(seen[key] for key in required)

@@ -89,6 +89,30 @@ ORIGINAL = "116fd2bed39610a6566c0b524a5d1cb493c36d7d6f39715337e1bb4a29003192"
 TOUCH = "4334d52f166ea1cda67f742d1cf88b0902a859bb1b93e191224fef3565c73f60"
 
 
+def rendering(props):
+    old = b"debug.renderengine.backend=skiavkthreaded\n"
+    check(props.count(old) == 1 and b"debug.hwui.renderer=" not in props
+          and b"service.sf.prime_shader_cache=" not in props, "Conflicting renderer")
+    return props.replace(old, b"debug.renderengine.backend=skiaglthreaded\n"
+                         b"debug.hwui.renderer=skiagl\nservice.sf.prime_shader_cache=0\n")
+
+
+def panel_properties(image):
+    # Use the same SurfaceFlinger and HWUI defaults as the S8003 service pair.
+    check(image.resolve().parent.parent == Path.cwd() / "fs" and Path.cwd().parent == Path("/dev/shm")
+          and Path.cwd().name.startswith("j72t-staged-"), "Only edit disposable VM copies")
+
+    def apply(data):
+        out = rendering(data)
+        check(hashlib.sha256(out).hexdigest() == "8222f749328efe1d9d4bcbc4968e72aded8d79293f798d5319925e6a95acb2e8",
+              "H4 system properties differ")
+        return out
+
+    update(image, "/system/build.prop", "system_file",
+           "78844e728ff186afed30efaa9d81f4e55d6081698b9b41ffbbfe678471e7bb45", apply, mode="0600")
+    return digest(image)
+
+
 def vm_settings(image, apk):
     check(image.resolve().parent.parent == Path.cwd() / "fs" and Path.cwd().parent == Path("/dev/shm")
           and Path.cwd().name.startswith("j72t-staged-"), "Only edit disposable VM copies")

@@ -22,12 +22,7 @@ UPDATES = {
 }
 
 
-def rendering(props):
-    old = b"debug.renderengine.backend=skiavkthreaded\n"
-    check(props.count(old) == 1 and b"debug.hwui.renderer=" not in props
-          and b"service.sf.prime_shader_cache=" not in props, "Conflicting renderer")
-    return props.replace(old, b"debug.renderengine.backend=skiaglthreaded\n"
-                         b"debug.hwui.renderer=skiagl\nservice.sf.prime_shader_cache=0\n")
+rendering = img["rendering"]
 
 
 def driver_prop(props):

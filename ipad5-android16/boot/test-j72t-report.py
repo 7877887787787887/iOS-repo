@@ -105,6 +105,11 @@ class BootReport(unittest.TestCase):
             self.assertEqual(evaluate(complete + f"31.2s observed {event} via logd")[1], 1)
         self.assertIn("29.999s", evaluate(complete.replace("29.9", "29.999"))[0])
 
+    def test_touch_confirmation_required_when_enabled(self):
+        log = header + "VM H4 app drawer and Home required\n" + events + home
+        self.assertEqual(evaluate(log)[1], 2)
+        self.assertEqual(evaluate(log + "VM H4 app drawer and Home verified\n")[1], 0)
+
     def test_fault(self):
         self.assertEqual(evaluate(header + events + home + "30.0s observed Zygote termination")[1], 1)
 

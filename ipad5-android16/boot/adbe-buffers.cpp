@@ -7,11 +7,12 @@
 #include <sys/ioctl.h>
 #include <unistd.h>
 #include <cstdio>
+#include <cerrno>
 
 struct Buffer {
     native_handle_t *native = nullptr;
     drm_prime_handle dma{};
-    drm_mode_fb_cmd2 fb{};
+    drm_mode_fb_cmd2 fb{}, native_fb{};
 };
 
 static bool allocate(cros_gralloc_driver &drv, int display, Buffer &buf, bool target) {
@@ -48,7 +49,17 @@ static bool allocate(cros_gralloc_driver &drv, int display, Buffer &buf, bool ta
         return false;
     }
     buf.fb = fb;
-    return true;
+    // Same fd, stride, handle, geometry and flags. Vary only the fourcc.
+    // Keep both registrations alive until all three allocations have run.
+    fb.fb_id = 0;
+    fb.pixel_format = h->format;
+    if (ioctl(display, DRM_IOCTL_MODE_ADDFB2, &fb) != 0) {
+        if (errno == EINVAL) return true;
+        perror("ADBE native ADDFB2");
+        return false;
+    }
+    buf.native_fb = fb;
+    return fb.fb_id && fb.fb_id != buf.fb.fb_id;
 }
 
 int main() {
@@ -65,7 +76,12 @@ int main() {
             break;
         }
     }
+    unsigned int accepted = 0;
     for (auto &buf : buffers) {
+        if (buf.native_fb.fb_id) {
+            ++accepted;
+            if (ioctl(display, DRM_IOCTL_MODE_RMFB, &buf.native_fb.fb_id)) ok = false;
+        }
         if (buf.fb.fb_id && ioctl(display, DRM_IOCTL_MODE_RMFB, &buf.fb.fb_id)) ok = false;
         if (buf.dma.handle) {
             drm_gem_close gem{};
@@ -80,5 +96,8 @@ int main() {
     }
     close(display);
     if (!ok) return 4;
+    if (accepted == 3) puts("ADBE native AR24 registered 3/3");
+    else if (accepted == 0) puts("ADBE native AR24 rejected 3/3 EINVAL");
+    else return 5;
     puts("PASS SystemUI 1536x48 import and three simultaneous ADBE 1536x2048 framebuffers released");
 }

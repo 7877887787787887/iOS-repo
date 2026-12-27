@@ -47,6 +47,15 @@ class TestFrame(unittest.TestCase):
                 self.assertFalse(check(fmt, pixel * (384 * 512)))
         self.assertFalse(check("AR24", b""))
 
+    def test_h4_input_boundaries(self):
+        h4 = runpy.run_path(str(Path(__file__).with_name("h4-input-check.py")))
+        for pixel in (bytes(3), bytes([255, 255, 255])):
+            self.assertFalse(h4["drawer"]("AR24", pixel * (384 * 512)))
+        self.assertFalse(h4["drawer"]("AB24", bytes(384 * 512 * 3)))
+        self.assertFalse(h4["drawer"]("AR24", b""))
+        with self.assertRaisesRegex(ValueError, "private H4 test"):
+            h4["run"](Path.cwd(), Path("unused"))
+
     def test_light_animation(self):
         import io
         import zipfile

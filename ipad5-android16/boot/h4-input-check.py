@@ -1,0 +1,84 @@
+"""Exercise only a disposable, unlocked H4 KVM guest. Keep frame samples private."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import runpy
+import socket
+import sys
+import time
+
+here = Path(__file__).parent
+vk = runpy.run_path(str(here / "read-vkms-preview.py"))
+measure = runpy.run_path(str(here / "measure-vm-tap.py"))["run"]
+command = runpy.run_path(str(here / "capture-vm-frame.py"))["command"]
+DRAWER = "d32fd465c78d516a573a6b672cbca90ee156a0454cbc8dea91f88199cba6a59c"
+
+
+def drawer(fmt, rgb):
+    # Both rows of icons and labels were identical in two reviewed portrait boots.
+    if fmt != "AR24" or len(rgb) != 384*512*3:
+        return False
+    region = b"".join(rgb[(384*y+50)*3:(384*y+330)*3] for y in range(73, 194))
+    return hashlib.sha256(region).hexdigest() == DRAWER
+
+
+def check(work, output):
+    def expect(name, match, previous=0):
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            seq, _, fmt, _, rgb = vk["snapshot"](work)
+            if seq > previous and match(fmt, rgb):
+                with (output / (name + ".png")).open("xb") as out:
+                    out.write(vk["png"](rgb))
+                return seq
+            time.sleep(.08)
+        raise RuntimeError("No new matching frame for " + name)
+
+    seq = expect("home", vk["launcher_sample"])
+    # Give the launcher time to attach touch listeners after its first frame.
+    time.sleep(.5)
+    stats = {}
+    for name, action, match in (
+        ("drawer", (184, 392, 150, 3, 115), drawer),
+        ("return", (302, 498, 65, 3, None), vk["launcher_sample"]),
+    ):
+        result = measure(work, *action)
+        seq = expect(name, match, seq)
+        stats[name] = result
+        print("VM touch", name, json.dumps(result, sort_keys=True), flush=True)
+    with (output / "input.json").open("x") as out:
+        json.dump(stats, out, indent=2)
+    print("VM H4 app drawer and Home verified", flush=True)
+
+
+def run(work, destination):
+    work = work.resolve(strict=True)
+    endpoint = work / "state.sock"
+    if (work.parent != Path("/dev/shm") or not re.fullmatch("j72t-staged-[a-zA-Z0-9]{8}", work.name)
+            or work.stat().st_uid != os.getuid() or work.stat().st_mode & 0o077
+            or not all((work / flag).is_file() for flag in
+                       ("adbe-preview", "touch-enabled", "input-enabled", "preview-enabled", "h4-selftest"))
+            or endpoint.is_symlink() or not endpoint.is_socket() or endpoint.stat().st_uid != os.getuid()):
+        raise ValueError("Expected a private H4 test VM with a dedicated QMP endpoint")
+    with socket.socket(socket.AF_UNIX) as sock:
+        sock.settimeout(5)
+        sock.connect(str(endpoint))
+        with sock.makefile("rwb", buffering=0) as stream:
+            if "QMP" not in json.loads(stream.readline()):
+                raise RuntimeError("Bad greeting")
+            command(stream, "qmp_capabilities")
+            if not command(stream, "query-status")["running"]:
+                raise RuntimeError("VM already stopped")
+            try:
+                destination.mkdir(mode=0o700)
+                check(work, destination)
+            finally:
+                # Allow the harness to scan retained logd data before guest RAM is released.
+                command(stream, "quit")
+
+
+if __name__ == "__main__":
+    os.umask(0o077)
+    run(Path.cwd(), Path(sys.argv[1]))

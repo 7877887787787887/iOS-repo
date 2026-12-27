@@ -252,6 +252,10 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                         for event in sorted(set(decoder["native_faults"](ram))):
                             print(f"{time.monotonic()-start:.3f}s observed {event} via logd", flush=True)
                         print("VM native signal scan finished", flush=True)
+                        if (path.parent / "h4-selftest").is_file():
+                            import os
+                            runner = runpy.run_path(str(Path(__file__).with_name("h4-input-check.py")))
+                            runner["run"](path.parent, Path(os.environ["J72T_VM_H4_CHECK"]))
                     if "boot completed" not in seen:
                         print("Android boot completion was not observed. Only the return path passed.", flush=True)
                     return

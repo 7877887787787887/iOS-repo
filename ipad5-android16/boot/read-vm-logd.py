@@ -13,21 +13,22 @@ TAGS = (b"DEBUG", b"RenderEngine", b"J72tHome", b"ArtService", b"SystemServer", 
 FILTER = re.compile(rb"boot|fatal|exception|failed|failure|crash|launcher|systemui|system server|preload|system_server|watchdog|displayed|start services|animation file|startingsystem|ready|StartSystem", re.I)
 
 
+# Searching a zero-heavy mmap for a tag ending in zero costs several seconds
+# per pass on the Pi. A literal regular expression can skip by its first byte.
+WINDOW_TAG = struct.pack("<IBBBiB", 30009, 3, 4, 0, 0, 0)
+WINDOW_RECORD = re.compile(re.escape(WINDOW_TAG))
+
+
 def displayed_windows(mem, begin=0, end=None):
     # Android 16 ActivityMetricsLogger.logAppDisplayed writes event 30009
     # before the text log. Read only user 0 and the two known components.
-    prefix = struct.pack("<IBBBiB", 30009, 3, 4, 0, 0, 0)
+    prefix = WINDOW_TAG
     components = (b"com.android.settings/.FallbackHome",
                   b"com.android.launcher3/.uioverrides.QuickstepLauncher")
     if end is None:
         end = len(mem)
-    pos = max(HEADER.size, begin)
-    while True:
-        pos = mem.find(prefix, pos, end)
-        if pos < 0:
-            return
-        start = pos - HEADER.size
-        pos += 1
+    for match in WINDOW_RECORD.finditer(mem, max(HEADER.size, begin), end):
+        start = match.start() - HEADER.size
         fields = HEADER.unpack_from(mem, start)
         uid, pid, tid, seq, _, nsec, length = fields
         if not (uid == 1000 and 0 < pid < 4194304 and 0 < tid < 4194304
