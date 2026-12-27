@@ -54,11 +54,16 @@ def check(work, output):
             key = "return" if x == 302 else "back"
             actions.append((f"drawer{index}", actions[0][1], drawer))
             actions.append((f"{key}{index}", (x, 498, 65, 3, None), vk["launcher_sample"]))
+    if os.environ.get("J72T_VM_SWIPE_TEST") == "1":
+        for index in range(1, 4):
+            actions.append((f"open{index}", actions[0][1], drawer))
+            actions.append((f"close{index}", (184, 213, 150, 3, 445), vk["launcher_sample"]))
     for name, action, match in actions:
         result = measure(work, *action)
         seq = expect(name, match, seq)
         stats[name] = result
-        print("VM touch", name, json.dumps(result, sort_keys=True), flush=True)
+        channel = "VM swipe" if name.startswith(("open", "close")) else "VM touch"
+        print(channel, name, json.dumps(result, sort_keys=True), flush=True)
     with (output / "input.json").open("x") as out:
         json.dump(stats, out, indent=2)
     print("VM H4 app drawer and Home verified", flush=True)

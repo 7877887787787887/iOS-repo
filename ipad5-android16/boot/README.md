@@ -57,6 +57,14 @@ JIT permissions with SELinux enforcing. SwiftShader uses the CPU for
 rendering. A PowerVR render node alone does not demonstrate accelerated
 Android composition.
 
+To check graphics queue support in the running Omarchy session, use
+`python3 -IB probe-orchard-queues.py` as the unprivileged tablet user
+with render node access. The probe checks the J72t S8003 board identity
+and uses the installed PowerVR Mesa driver. It creates a Vulkan device,
+checks two queue handles and releases the device without presenting a
+frame or submitting work. The Linux result cannot attest to Android's
+Vulkan HAL.
+
 To check the existing staged pair under Omarchy, run
 `check-orchard-pair.sh --adbe` as root, then use the project allocator
 harness with the pinned ARM64 probes. Each invocation uses a private
@@ -217,6 +225,22 @@ duration from Android Settings at boot completion in the disposable H4
 guest. The report requires a separate confirmation marker after reading
 the setting back. A missing or failed confirmation invalidates the
 comparison. Neither option changes the tablet.
+
+The H4 input timing files record three separate host intervals from
+the start of the injected gesture. `first_commit_ms` is the first new
+coherent VKMS sample seen by the observer. It may be unrelated to the
+gesture. `nav_ms` measures the first change of at least 32 sampled
+green values by at least five levels in the bottom 28 preview rows.
+`first_ms` keeps the original main content measurement. The areas
+are sampled from the same committed frame. Only the full screen checks
+establish that the action reached the requested destination.
+
+Set `J72T_VM_SWIPE_TEST=1` to add three app drawer open and close
+cycles with vertical swipes. This leaves the regular Home tap in place.
+The report requires a new matching frame after each action. The
+optional `--jit 1 --short-spin` builder variant below limits Marl's
+idle worker polling loop to a nominal 50 microseconds per invocation.
+It is a separate VM experiment and keeps the same display resolution.
 
 For the H4 regression test use the same full-resolution interactive
 inputs below, with the new module built using `--j72t-h4` in place of

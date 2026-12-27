@@ -94,7 +94,7 @@ def driver_sources(out):
     verified(out / name, "c3244ca7d529ea7fe7f1e7a29aa8019d6f5c0abbb80fb4b2cf89716a81e72cc5")
 
 
-def generate(commands, out, jit=2):
+def generate(commands, out, jit=2, short_spin=False):
     log = verified(commands, "0272f241811f1d449084f44639b04ad213393e2c8111a251e998a0012f19976c")
     out = out.absolute()
     check(out.parent.is_dir() and not out.is_symlink() and not any(c in str(out) for c in " $\n:"),
@@ -102,6 +102,13 @@ def generate(commands, out, jit=2):
     out.mkdir(mode=0o700, exist_ok=True)
     check(out.stat().st_uid == os.getuid() and not out.stat().st_mode & 0o077, "Private build required")
     driver_sources(out)
+    if short_spin:
+        scheduler = verified(Path("external/swiftshader/third_party/marl/src/scheduler.cpp"),
+                             "325fc74c964c8e44c7f4b07c962012516f81b7102cc487919c86c5a2695669d5")
+        wait = "constexpr auto duration = std::chrono::milliseconds(1);"
+        check(scheduler.count(wait) == 1, "Unexpected worker polling loop")
+        write(out / "scheduler.cpp", scheduler.replace(
+            wait, "constexpr auto duration = std::chrono::microseconds(50);"))
     pragma = verified(Path("external/swiftshader/src/Reactor/Pragma.cpp"),
                       "5622ec2b3345bcabd829b0ffcac4621b6bc0026dacdb14b9b247431aaa4065ba")
     check(pragma.count("int optimizationLevel = 2;") == 1, "Unknown JIT level")
@@ -127,7 +134,8 @@ def generate(commands, out, jit=2):
         argv = [a.replace("out-j72t/", str(out) + "/") for a in argv]
         # Produce native objects and bound link memory on a 16 GiB host.
         if source.name in ("VkDeviceMemoryExternalAndroid.cpp", "VkPhysicalDevice.cpp") or (
-                source.name == "Pragma.cpp" and jit != 2):
+                source.name == "Pragma.cpp" and jit != 2) or (
+                source.name == "scheduler.cpp" and lib == "swiftshader_marl" and short_spin):
             argv[-1:] = ["-I" + str(source.parent), str(out / source.name)]
             source = out / source.name
         if lib == "vulkan.pastel":
@@ -151,5 +159,6 @@ if __name__ == "__main__":
     parser.add_argument("commands", type=Path)
     parser.add_argument("build", type=Path)
     parser.add_argument("--jit", choices=[1, 2], type=int, default=2)
+    parser.add_argument("--short-spin", action="store_true")
     args = parser.parse_args()
-    generate(args.commands, args.build, args.jit)
+    generate(args.commands, args.build, args.jit, args.short_spin)

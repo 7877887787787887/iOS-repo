@@ -474,6 +474,7 @@ if [[ -n ${J72T_VM_H4_CHECK:-} ]]; then
        -z ${VM_SWITCH_INPUTS:-} ]]
     touch h4-selftest
     echo "VM H4 app drawer and Home required"
+    if [[ ${J72T_VM_SWIPE_TEST:-0} == 1 ]]; then echo "VM drawer swipe test required"; fi
     if [[ ${J72T_VM_NAV_TEST:-0} == 1 ]]; then echo "VM repeated navigation required"; fi
 fi
 boot=(-initrd guest.gz -append "$(cat args)")

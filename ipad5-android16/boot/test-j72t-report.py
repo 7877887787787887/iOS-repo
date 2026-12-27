@@ -34,6 +34,26 @@ class ExitScan(unittest.TestCase):
         self.assertEqual(evaluate(log + rows)[1], 0)
         self.assertEqual(evaluate(log + rows + "30.2s observed animator setting failed\n")[1], 1)
 
+    def test_swipe_round_trips(self):
+        log = (self.run_log + "VM exit scan finished\nVM H4 app drawer and Home verified\n"
+               "VM drawer swipe test required\n")
+        names = "open1 close1 open2 close2 open3 close3".split()
+        rows = "".join("VM swipe " + name + " {}\n" for name in names)
+        for invalid in ("", rows.replace("close3", "open3"), rows + rows):
+            self.assertEqual(evaluate(log + invalid)[1], 2)
+        self.assertEqual(evaluate(log + rows)[1], 0)
+
+    def test_navigation_channels(self):
+        report = module["navigation"]
+        row = ('VM touch return {"x":302,"y":498,"first_commit_ms":170,'
+               '"nav_ms":185,"first_ms":801}')
+        self.assertIn("170.0 / 185.0 / 800.0", report([row, row.replace("801", "799")])[0])
+        self.assertIn("unconfirmed", report([row.replace("185", "null")])[0])
+        for bad in (row.replace("185", "160"), row.replace("801", "NaN"),
+                    row.replace("302", "268"), row.replace("170", "null")):
+            with self.assertRaises(ValueError):
+                report([bad])
+
     def test_retained_display_phase(self):
         detect = decoder["last_display_event"]
         tag = b"SystemServerTiming"

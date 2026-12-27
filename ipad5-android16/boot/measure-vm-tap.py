@@ -15,7 +15,7 @@ vk = runpy.run_path(str(here / "read-vkms-preview.py"))
 command = runpy.run_path(str(here / "capture-vm-frame.py"))["command"]
 
 
-def screen(window):
+def screen(window, *, include_nav=False):
     # Avoid PNG compression and format conversion while timing. Ignore
     # clock and navigation areas. Sample the green channel every 4 pixels.
     header = vk["HEADER"]
@@ -26,8 +26,10 @@ def screen(window):
     if (magic, w, h) != (b"J72V", 384, 512) or fmt not in (b"AB24", b"XB24", b"XR24", b"AR24"):
         raise ValueError("Unexpected preview")
     data = window[header.size+32*1536+1:header.size+460*1536:16]
+    if include_nav:
+        nav = window[header.size+484*1536+1:header.size+512*1536:4]
     if before == window[:header.size]:
-        return seq, data
+        return (seq, data, nav) if include_nav else (seq, data)
     return None
 
 
@@ -36,10 +38,11 @@ def measure(stream, window, x, y, hold, duration, swipe_to=None):
         raise ValueError("Invalid point, duration or hold time")
     if swipe_to is not None and (not 0 <= swipe_to < 512 or hold < 100 or swipe_to == y):
         raise ValueError("Use a different end row and hold >=100 ms for swipes")
-    base = screen(window)
+    base = screen(window, include_nav=True)
     if base is None:
         raise RuntimeError("No stable preview")
-    seq, original = base
+    seq, original, nav = base
+    nav_changes = []
     move = [dict(type="abs", data=dict(axis=a, value=round(v * 32767 / n)))
             for a, v, n in (("x", x, 383), ("y", y, 511))]
     down, up = [dict(type="btn", data=dict(button="left", down=state)) for state in (True, False)]
@@ -62,17 +65,22 @@ def measure(stream, window, x, y, hold, duration, swipe_to=None):
                 held = False
                 release = time.monotonic()-start
             if int.from_bytes(window[:4], "little") != seq:
-                current = screen(window)
+                current = screen(window, include_nav=True)
                 if current and current[0] != seq:
-                    seq, data = current
-                    changes.append((time.monotonic()-start, data))
+                    seq, data, strip = current
+                    elapsed = time.monotonic() - start
+                    changes.append((elapsed, data))
+                    nav_changes.append((elapsed, strip))
             time.sleep(0.001)
     finally:
         if held:
             command(stream, "input-send-event", events=[up])
     if held:
         raise RuntimeError("Input release missed the deadline")
-    return summarize(x, y, release, duration, original, changes, swipe_to)
+    report = summarize(x, y, release, duration, original, changes, swipe_to)
+    report["first_commit_ms"] = round(changes[0][0] * 1000, 1) if changes else None
+    report["nav_ms"] = summarize(x, y, release, duration, nav, nav_changes, swipe_to)["first_ms"]
+    return report
 
 
 def summarize(x, y, release, duration, original, changes, swipe_to):

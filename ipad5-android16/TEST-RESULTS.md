@@ -120,6 +120,46 @@ runtime check of composition, frame delivery, touch and stability.
 
 ### ARM64 KVM responsiveness
 
+#### Physical queue creation and VM response on 2026-12-27
+
+The unprivileged Linux queue probe ran on the live S8003 J72t under
+Omarchy. Mesa identified PowerVR Apple A9. Family 0 reported flags
+0x7 and two queues. A logical device created with two queues returned
+two distinct non-null handles. No GPU commands were submitted. The
+driver warned of nonconformance and an unfinished compressed border
+color path. After cleanup the panel was still connected and the GPU
+returned to runtime suspend. This does not validate Android composition.
+
+The physical GPU clock table listed 340, 474, 550 and 723 MHz with
+the simple_ondemand governor. Lightning reported an SDP connection
+with 500 mA maximum and input limit. Battery status was discharging
+at 80 percent. No settings were changed.
+
+Runs 51 and 52 used the full portrait guest and GL with JIT level 1.
+The first commit is a coherent new VKMS sample after injecting input.
+It does not prove the app responded. Navigation and content changes
+are measured independently. Both guests passed all five round trips
+and the exit scan. The times below are medians across three Home taps.
+
+| Run | Worker polling budget | Home visible (s) | First commit (ms) | Navigation (ms) | Content (ms) |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 51 | 50 µs | 33.591 | 109.0 | 358.0 | 851.0 |
+| 52 | 1 ms | 28.087 | 106.4 | 355.6 | 864.6 |
+
+The shorter worker polling trial missed the time target. It did not
+show a clear latency advantage. The VM retains the normal worker
+policy. The visible delay extends well beyond the first observed
+display commit, but the samples cannot attribute it to a specific
+Android service or rendering operation.
+
+Run 53 reached a visible launcher in 28.163 s. The normal Home tap
+first changed content after 950.2 ms. Three additional downward swipes
+from the blank middle of the open drawer produced content changes
+after 140.9, 144.1 and 146.3 ms. The median large change was 275.4 ms
+and the median last change was 691.3 ms. The three swipe cycles
+and exit scan passed. Gesture progress is different from Home button
+dispatch. This test does not demonstrate a reduction in button latency.
+
 #### Repeated navigation on 2026-12-27
 
 Runs 48 and 50 used GL, the private level 1 CPU driver and a fresh H4

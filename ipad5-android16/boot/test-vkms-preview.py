@@ -60,6 +60,17 @@ class TestOverlap(unittest.TestCase):
 
 
 class TestFrame(unittest.TestCase):
+    def test_navigation_region_is_independent(self):
+        screen = runpy.run_path(str(Path(__file__).with_name("measure-vm-tap.py")))["screen"]
+        raw = bytearray(frame())
+        seq, body, nav = screen(raw, include_nav=True)
+        self.assertEqual(len(nav), 384*28)
+        raw[header.size + 498*1536 + 302*4 + 1] = 222
+        self.assertEqual(screen(raw), (seq, body))
+        self.assertNotEqual(screen(raw, include_nav=True)[2], nav)
+        raw[0] = 3
+        self.assertIsNone(screen(raw, include_nav=True))
+
     def test_response_samples(self):
         timing = runpy.run_path(str(Path(__file__).with_name("measure-vm-tap.py")))
         self.assertIsNone(timing["screen"](frame(seq=3)))

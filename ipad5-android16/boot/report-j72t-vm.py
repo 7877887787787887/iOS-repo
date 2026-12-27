@@ -1,5 +1,7 @@
 """Read one J72t profile run. Report observed wall time including preinit."""
+import json
 import re
+from statistics import median
 import sys
 from pathlib import Path
 
@@ -10,6 +12,36 @@ REQUIRED = ("Android kernel", "two processors", "portrait modeset", "virtual dis
             "boot completed", "Launcher3 activity displayed")
 FAULTS = {"system_server fatal signal", "Bluetooth fatal signal", "native process fatal signal",
           "Zygote termination", "SurfaceFlinger termination", "repeated graphics failures"}
+
+
+def navigation(lines):
+    """Separate sampled commit, button-area change and main content change."""
+    taps = {"Home": [], "Back": []}
+    for line in lines:
+        if not line.startswith(("VM touch return", "VM touch back")):
+            continue
+        _, _, name, payload = line.split(" ", 3)
+        data = json.loads(payload)
+        if "first_commit_ms" not in data:
+            return []  # Older captures sampled the content area only.
+        key = "Home" if name.startswith("return") else "Back"
+        if data.get("x") != (302 if key == "Home" else 268) or data.get("y") != 498:
+            raise ValueError("Unexpected navigation coordinates")
+        values = tuple(data[k] for k in ("first_commit_ms", "nav_ms", "first_ms"))
+        commit, nav, first = values
+        if (any(type(t) not in (int, float) or not 0 <= t <= 3000
+                for t in ((commit, first) if nav is None else values))
+                or commit > first or (nav is not None and commit > nav)):
+            raise ValueError("Invalid sampled timing")
+        taps[key].append(values)
+    rows = []
+    for key, samples in taps.items():
+        if samples:
+            times = [f"{median(col):.1f}" if None not in col else "unconfirmed"
+                     for col in zip(*samples)]
+            rows.append(f"{key} ({len(samples)} taps) median ms, first commit / navigation / content = "
+                        + " / ".join(times))
+    return rows
 
 
 def evaluate(log):
@@ -55,6 +87,10 @@ def evaluate(log):
         if gestures != ["drawer", "return", "drawer2", "return2", "drawer3", "back3",
                         "drawer4", "return4", "drawer5", "back5"] or "VM H4 app drawer and Home verified" not in lines:
             missing.append("five navigation round trips")
+    if "VM drawer swipe test required" in lines:
+        swipes = [line.split()[2] for line in lines if line.startswith("VM swipe ") and len(line.split()) > 2]
+        if swipes != ["open1", "close1", "open2", "close2", "open3", "close3"] or "VM H4 app drawer and Home verified" not in lines:
+            missing.append("three drawer swipe round trips")
     if missing:
         return "Awaiting evidence for " + ", ".join(missing), 2
     duration = max(seen[key] for key in required)
@@ -66,6 +102,10 @@ def evaluate(log):
 
 
 if __name__ == "__main__":
-    report, code = evaluate(Path(sys.argv[1]).read_text())
+    text = Path(sys.argv[1]).read_text()
+    report, code = evaluate(text)
+    if "VM repeated navigation required" in text and "VM H4 app drawer and Home verified" in text:
+        for line in navigation(text.splitlines()):
+            print(line)
     print(report)
     sys.exit(code)
