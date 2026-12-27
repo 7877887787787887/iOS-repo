@@ -18,7 +18,9 @@ def digest(data):
 
 
 ALL_QUEUES = "9311d42cd74281044178eef0b6493d75712691c1a1a8439c9f4e24a8b982a1eb"
+SWIZZLE = "c4f54e61f9872e75077c55c58b8604dff581ddf1b55aec8e2032f15888f850fe"
 VM_DRIVER_LEVELS = {
+    SWIZZLE: 1,
     ALL_QUEUES: 1,
     "d495feb95ce5ec7d23dac5817a92f5f96949968e2d50f21c4b17484ff80bdc97": 1,
 }
@@ -35,6 +37,8 @@ def load_dual_driver(path):
     profile = "two queues for all clients" if key == ALL_QUEUES else "per-instance queues"
     print(f"VM only: verified {profile} and JIT level {level}")
     print("VM only: cross-queue semaphore fix")
+    if key == SWIZZLE:
+        print("VM only: full image RGBA/BGRA conversion enabled")
     return data
 
 

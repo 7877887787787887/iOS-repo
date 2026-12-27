@@ -120,6 +120,53 @@ runtime check of composition, frame delivery, touch and stability.
 
 ### ARM64 KVM responsiveness
 
+#### ARM64 full-image color conversion on 2026-12-27
+
+The offscreen queue probe uploaded a pattern with varying red, green,
+blue and alpha bytes, converted RGBA8 to BGRA8 using vkCmdBlitImage,
+and read it back into a sentinel-filled buffer. At 1536 × 2048, all
+3,145,728 pixels matched and all 393,216 row padding bytes survived.
+The reverse 1535 × 2047 test uses a width that leaves a three-pixel
+tail. All 3,142,145 pixels and 401,212 padding bytes passed. Both
+directions passed on the physical iPad's PowerVR Apple A9 with Mesa
+under Omarchy and on ARM64 Android SwiftShader. Mesa printed the
+nonconformance and compressed texture border warnings. Neither test
+used the display, the Android hardware composer or shared ADBE buffers.
+
+The optional software driver swaps four pixels per vector and handles
+remaining pixels individually. Two incremental builds in different
+private directories produced identical libraries after remapping the
+generated source paths. Both reused the same unchanged AOSP objects.
+The VM rejects the earlier path-dependent prototype.
+
+On a Pi 5 with two host cores allowed, five fresh Android linker
+processes per driver ran the full-size test in interleaved order.
+The median time from submission to fence completion was 40.237 ms for
+the per-instance driver and 9.876 ms with the optimized conversion.
+All ten passed. This includes upload, blit and readback, including
+first-use costs, and excludes the comparison loop. It does not measure
+frame rate. The isolated Android linker warned that the normal
+linker configuration was absent. Private dependencies were supplied.
+
+Run 67 used the prototype. The boot property arrived at 21.013 s and
+Home at 32.860 s. Both Settings returns and ART confirmation passed.
+No ActivityManager records survived the exit scan, so it was incomplete.
+
+On the J72t itself, the same Android Bionic probe, dependencies and
+software drivers ran unprivileged from a private temporary directory
+under Omarchy. Five interleaved fresh processes per driver measured a
+median 59.539 ms for the original and 11.278 ms for the optimized
+driver. All ten matched. A separate reverse run per driver matched in
+59.419 and 11.261 ms respectively. The temporary tablet files were
+removed and the display stayed connected. This measures A9 CPU work
+in SwiftShader separately from the native Mesa PowerVR tests above.
+
+Run 68 used the reproducible optimized library. The Android boot
+property appeared at 21.468 s and Home at 31.628 s. Both Settings
+returns, ART confirmation and the exit scan passed. The run missed
+the time target. No observation established whether the launcher
+exercised this particular operation. The driver remains opt-in.
+
 #### CPU affinity and guarded Settings on 2026-12-27
 
 The host CPU experiment puts the observer on CPU 0 and QEMU on

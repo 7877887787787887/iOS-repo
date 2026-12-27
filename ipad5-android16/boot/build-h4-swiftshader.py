@@ -101,7 +101,7 @@ def driver_sources(out, all_queues):
     verified(out / name, "c3244ca7d529ea7fe7f1e7a29aa8019d6f5c0abbb80fb4b2cf89716a81e72cc5")
 
 
-def generate(commands, out, jit=2, short_spin=False, all_queues=False):
+def generate(commands, out, jit=2, short_spin=False, all_queues=False, swizzle=False):
     log = verified(commands, "0272f241811f1d449084f44639b04ad213393e2c8111a251e998a0012f19976c")
     out = out.absolute()
     check(out.parent.is_dir() and not out.is_symlink() and not any(c in str(out) for c in " $\n:"),
@@ -109,6 +109,14 @@ def generate(commands, out, jit=2, short_spin=False, all_queues=False):
     out.mkdir(mode=0o700, exist_ok=True)
     check(out.stat().st_uid == os.getuid() and not out.stat().st_mode & 0o077, "Private build required")
     driver_sources(out, all_queues)
+    if swizzle:
+        blit = verified(Path("external/swiftshader/src/Device/Blitter.cpp"),
+                        "b462012898c995cbcae4538e7d56a766b7b9cb6b871f0d3d4b9e1ce76332a7fe")
+        point = "bool doFilter = (filter != VK_FILTER_NEAREST);"
+        check(blit.count(point) == 1, "Unexpected blit layout")
+        patch = verified(Path(__file__).with_name("h4-swizzle.inc"),
+                         "342023592f4a491ea6d93dfdea25c48244970a968266d7e04f509c33e85ba46e")
+        write(out / "Blitter.cpp", blit.replace(point, patch.lstrip() + "\n\t" + point))
     if short_spin:
         scheduler = verified(Path("external/swiftshader/third_party/marl/src/scheduler.cpp"),
                              "325fc74c964c8e44c7f4b07c962012516f81b7102cc487919c86c5a2695669d5")
@@ -141,12 +149,15 @@ def generate(commands, out, jit=2, short_spin=False, all_queues=False):
         argv = [a.replace("out-j72t/", str(out) + "/") for a in argv]
         # Produce native objects and bound link memory on a 16 GiB host.
         if source.name in ("VkDeviceMemoryExternalAndroid.cpp", "VkPhysicalDevice.cpp", "VkSemaphore.cpp") or (
+                source.name == "Blitter.cpp" and swizzle) or (
                 source.name == "Pragma.cpp" and jit != 2) or (
                 source.name == "scheduler.cpp" and lib == "swiftshader_marl" and short_spin):
             argv[-1:] = ["-I" + str(source.parent), str(out / source.name)]
             source = out / source.name
         if lib == "vulkan.pastel":
             argv[-1:-1] = ["-ivfsoverlay", str(out / "overlay.json")]
+        if swizzle and source.parent == out:
+            argv[-1:-1] = [f"-ffile-prefix-map={out}=j72t-h4"]
         argv[-1:-1] = ["-g0", "-fno-lto"]
         target = obj.replace("out-j72t/", str(out) + "/")
         check(argv[argv.index("-MF") + 1] == target + ".d", "Unexpected dependency output")
@@ -168,5 +179,6 @@ if __name__ == "__main__":
     parser.add_argument("--jit", choices=[1, 2], type=int, default=2)
     parser.add_argument("--short-spin", action="store_true")
     parser.add_argument("--all-queues", action="store_true")
+    parser.add_argument("--swizzle", action="store_true")
     args = parser.parse_args()
-    generate(args.commands, args.build, args.jit, args.short_spin, args.all_queues)
+    generate(args.commands, args.build, args.jit, args.short_spin, args.all_queues, args.swizzle)

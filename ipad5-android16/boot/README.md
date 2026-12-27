@@ -76,6 +76,22 @@ independent fills and verifies both buffers. It then writes fresh
 patterns and exchanges halves across two queues using two binary
 semaphores and a final fence. No surface or display is acquired.
 
+Add `-DJ72T_BLIT` to the C build for a 1536 × 2048 RGBA to BGRA
+conversion. Add both `-DJ72T_BLIT` and `-DJ72T_BLIT_ODD` for a reverse
+1535 × 2047 blit that exercises the scalar remainder. The pitches in
+both host buffers are 6336 bytes. The test verifies alpha, color
+ordering, every visible pixel and every output padding byte. Timing
+starts before queue submission and stops after the fence. It includes
+upload, conversion and readback. The test does not measure scanout.
+
+For the Android software HAL, run the same `test-h4-queues.sh` with
+`J72T_BLIT=1` or `J72T_BLIT=reverse`. Use `--jit 1 --swizzle` on
+`build-h4-swiftshader.py` for the optimized per-instance queue
+configuration. The extra source is applied only to the private build.
+The fast path accepts full-size nearest, single-layer, single-sample
+2D UNORM copies between RGBA8 and BGRA8. Other blits still use the
+original routine. The VM checks the new library hash before use.
+
 To check the existing staged pair under Omarchy, run
 `check-orchard-pair.sh --adbe` as root, then use the project allocator
 harness with the pinned ARM64 probes. Each invocation uses a private
@@ -203,7 +219,9 @@ and 16 KiB alignment.
 On the KVM host, set `J72T_VM_DUAL_DRIVER` to the absolute path of that
 private library to exercise it on a disposable copy. The stager checks
 the original driver and the replacement digest. The staged VM allows
-only the two reviewed JIT level 1 builds with the binary semaphore fix.
+three reviewed JIT level 1 builds with the binary semaphore fix.
+These are the per-instance driver, its optimized color conversion
+variant and the all-client driver.
 Use `--all-queues` on both the generator and the queue test to exercise
 two queues for every client. The earlier JIT level 2 direct Vulkan
 trial produced a striped drawer. Its driver is no longer accepted.

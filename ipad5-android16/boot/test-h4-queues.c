@@ -11,6 +11,9 @@
 #define GET_PROC vkGetInstanceProcAddr
 #endif
 #include <stdint.h>
+#ifdef J72T_BLIT
+#include <time.h>
+#endif
 #include <stdio.h>
 #include <string.h>
 
@@ -115,7 +118,16 @@ int main(int argc, char **argv) {
     VkDeviceMemory memory[2];
     VkFence fences[2];
     const uint32_t pattern[] = {0x11223344, 0x97abcdef};
+#ifdef J72T_BLIT
+#ifdef J72T_BLIT_ODD
+    enum { WIDTH = 1535, HEIGHT = 2047, STRIDE = 1584 };
+#else
+    enum { WIDTH = 1536, HEIGHT = 2048, STRIDE = 1584 };
+#endif
+    const VkDeviceSize length = (VkDeviceSize)STRIDE * HEIGHT * 4;
+#else
     const VkDeviceSize length = 65536;
+#endif
     for (int i = 0; i < 2; ++i) {
         VkBufferCreateInfo bi = {.sType=VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
             .size=length, .usage=VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
@@ -197,7 +209,7 @@ int main(int argc, char **argv) {
     }
     OK(WaitForFences(device, 1, &fences[0], VK_TRUE, 5000000000ULL));
     OK(DeviceWaitIdle(device));
-    DestroyCommandPool(device, pool, NULL);
+
     for (int i = 0; i < 2; ++i) {
         void *mapped;
         OK(MapMemory(device, memory[i], 0, length, 0, &mapped));
@@ -209,11 +221,18 @@ int main(int argc, char **argv) {
         UnmapMemory(device, memory[i]);
         DestroySemaphore(device, sem[i], NULL);
         DestroyFence(device, fences[i], NULL);
+    }
+#ifdef J72T_BLIT
+#include "test-h4-blit.inc"
+#else
+    puts("PASS two distinct queues, independent fills and bidirectional semaphore relay, 262144 verified bytes");
+#endif
+    DestroyCommandPool(device, pool, NULL);
+    for (int i = 0; i < 2; ++i) {
         DestroyBuffer(device, buffers[i], NULL);
         FreeMemory(device, memory[i], NULL);
     }
     DestroyDevice(device, NULL);
     DestroyInstance(instance, NULL);
-    puts("PASS two distinct queues, independent fills and bidirectional semaphore relay, 262144 verified bytes");
     return 0;
 }
