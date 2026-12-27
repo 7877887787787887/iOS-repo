@@ -1,6 +1,7 @@
 # Sourced only in disposable VM workspaces. Creates the shared writable
 # ext4 and FAT guest, PID 1 pivot and guarded release sequence.
 mkdir -p {first,second}/{bin,proc,dev,sys} first/orchard
+install -m600 "$(dirname "${BASH_SOURCE[0]}")/ans-release.sh" first/ans-release.sh
 install -m755 "$helper" first/orchard/return
 install -m755 "$busybox" first/bin/busybox
 sha256sum -c - <<'SUMS'
@@ -79,6 +80,7 @@ if $bb grep -q '^j72t.ans=' cmdline; then
         /bin/unload
         test "$($bb cat /sys/kernel/kexec/loaded)" = 0
         echo UNLOADED-$($bb uname -r)-ANDROID
+        if [ -f fallback.Image ]; then $bb mv fallback.Image Image; fi
         $bb mv fallback.initrd initrd
         $bb mv fallback.args cmdline
         ./return load
@@ -107,7 +109,7 @@ else
     $bb mount -t vfat /dev/zram1 /disk/boot
     $bb cp /bin/busybox /disk/bin/
     $bb ln -s busybox /disk/bin/sh
-    $bb cp /pivot /release ./return /disk/
+    $bb cp /pivot /release /ans-release.sh ./return /disk/
     cd /
     echo "J72VM> switching root"
     for name in proc sys dev; do $bb mount -o move /$name /disk/$name; done
@@ -122,12 +124,11 @@ $bb grep -q '^/dev/zram0 / ext4 rw' /proc/mounts
 $bb grep -q '^/dev/zram1 /boot vfat rw' /proc/mounts
 echo WRITABLE-$($bb uname -r)-ROOT
 $bb mount -o remount,ro /boot
-$bb umount /boot
 $bb mount -t tmpfs -o size=12m,mode=0700 tmpfs /ram
 $bb mkdir -p /ram/bin /ram/old /ram/sys /ram/dev /ram/proc /ram/orchard
 $bb cp /bin/busybox /ram/bin/
 $bb ln -s busybox /ram/bin/sh
-$bb cp /release /return /ram/
+$bb cp /release /return /ans-release.sh /ram/
 $bb sync
 $bb mount -o remount,ro /
 for name in proc sys dev; do $bb mount -o move /$name /ram/$name; done
@@ -142,12 +143,19 @@ bb=/bin/busybox
 cd /
 # Retain a deliberate old-root reference. A busy unmount must not
 # count as a released disk, even though the current root is now tmpfs.
+. /ans-release.sh
 exec 8</old/pivot
-if $bb umount /old 2>/dev/null; then exit 1; fi
+exec 9</old/boot
+if release_old_mounts zram0 zram1 2>/dev/null; then exit 1; fi
+$bb grep -q '^/dev/zram1 /old/boot vfat ro' /proc/mounts
+echo BUSY-$($bb uname -r)-BOOT
+exec 9<&-
+if release_old_mounts zram0 zram1 2>/dev/null; then exit 1; fi
+if $bb grep -q ' /old/boot ' /proc/mounts; then exit 1; fi
 $bb grep -q '^/dev/zram0 /old ext4 ro' /proc/mounts
 echo BUSY-$($bb uname -r)-RETAINED
 exec 8<&-
-$bb umount /old
+release_old_mounts zram0 zram1
 # Reset fails with EBUSY if an opener still holds either device.
 for n in 0 1; do
     echo 1 >/sys/block/zram$n/reset

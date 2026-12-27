@@ -15,6 +15,12 @@ PINS = {
     "required-args.txt": "fb1ea309e40dd4be0ca739b2a3aee14eca5c8d9fe4b01281f465a3ac0b9aab93",
 }
 
+SENDER = {
+    "Image": "d84f1996eafe8b181707ab9d29186fcb37da3bd3add6c124aa150bf2e9e4a438",
+    "initrd": "f6495e58395b8f78696a544548d7e89b429cbe2941627f541e3d3cbac9b7f6b3",
+    "sender.args": "fb0633caca42350f484862023b2a661d2a7838e9e5acaef3cf6d498d16b9e51b",
+}
+
 RECEIVER = {
     "Image": "489ddba6e0ff2f56428e09d3d0fc67e4622a979c4029784699a91c7ba8326c15",
     "initrd": "c96a792c43f7d0e56fad767407bcec6484d5b1ac745926e8668e94d899f54b04",
@@ -56,14 +62,18 @@ def readonly(payload):
             yield file
 
 
-def main(folder, receiver=False):
+def main(folder, receiver=False, sender=False):
     require(os.uname().machine == "aarch64" and os.sysconf("SC_PAGE_SIZE") == 16384
             and os.uname().release == "7.3.0-rc1-orchard-apple-16k", "Wrong Orchard kernel")
     require(Path("/proc/device-tree/compatible").read_bytes().split(b"\0")[:2] ==
             [b"apple,j72t", b"apple,s8003"], "Wrong board")
     require(Path("/proc/sys/kernel/kexec_load_disabled").read_text().strip() == "0"
             and not Path("/run/systemd/shutdown/scheduled").exists(), "Load unavailable")
-    if receiver:
+    if sender:
+        args = verified(folder, "sender.args", SENDER).rstrip(b"\n")
+        kernel = verified(folder, "Image", SENDER)
+        initrd = verified(folder, "initrd", SENDER)
+    elif receiver:
         args = verified(folder, "receiver.args", RECEIVER).rstrip(b"\n")
         kernel = verified(folder, "Image", RECEIVER)
         initrd = verified(folder, "initrd", RECEIVER)
@@ -71,7 +81,7 @@ def main(folder, receiver=False):
         args = verified(folder, "required-args.txt").rstrip(b"\n")
         kernel = gzip.decompress(verified(folder, "linux"))
         initrd = verified(folder, "initrd")
-    require(kernel[56:60] == b"ARMd" and len(kernel) == 23894528, "Invalid Image")
+    require(kernel[56:60] == b"ARMd" and len(kernel) == (21322240 if sender else 23894528), "Invalid Image")
     syscall = ctypes.CDLL(None, use_errno=True).syscall
     syscall.restype = ctypes.c_long
     with readonly(kernel) as image, readonly(initrd) as ram:
@@ -94,7 +104,9 @@ def main(folder, receiver=False):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--receiver", action="store_true")
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--receiver", action="store_true")
+    group.add_argument("--sender", action="store_true")
     parser.add_argument("folder", type=Path)
     options = parser.parse_args()
-    main(options.folder, options.receiver)
+    main(options.folder, options.receiver, options.sender)

@@ -2,7 +2,7 @@
 # Compile isolated DART and NVMe objects. No device tree or boot partition writes.
 set -euo pipefail
 umask 077
-[[ $# == 4 || ( $# == 5 && $5 == --full ) ]] || { echo "Expected CANDIDATE SAVED_BUILD AOSP NEW_OUTPUT [--full]" >&2; exit 2; }
+[[ $# == 4 || ( $# == 5 && ( $5 == --full || $5 == --orchard ) ) ]] || { echo "Expected CANDIDATE SAVED_BUILD AOSP NEW_OUTPUT [--full|--orchard]" >&2; exit 2; }
 export full=${5:-}
 src=$(realpath -e "$1")/src
 saved=$(realpath -e "$2")
@@ -11,7 +11,17 @@ out=$(realpath -m "$4")
 here=$(dirname "$(realpath "$0")")
 export ARCH=arm64 LLVM=1 LOCALVERSION=-j72t-android-dev16k
 export PATH="$aosp/prebuilts/clang/host/linux-x86/clang-r547379/bin:/usr/bin:/usr/sbin:/bin"
+config=1e8f4b4cbad4610b71424bab4c47eac4edcd675f6efc13afd0e4d74474a6f96a
+if [[ $full == --orchard ]]; then
+    config=9d7e8d5a90c5e82bea799ebbd8582fb6c37d0c01ee4631686f0830d8889dac92
+    export LOCALVERSION=-orchard-j72t-ans-16k
+    export KBUILD_BUILD_TIMESTAMP="2026-12-27T00:00:00Z" KBUILD_BUILD_USER=orchard KBUILD_BUILD_HOST=j72t
+fi
 check_inputs() {
+    if [[ $full == --orchard ]]; then
+        [[ $(cat "$src/../REVISION") == e136b3fde9b50e4cb8b4f097bf4ecd7edf89c6df ]]
+        echo "89cc837bfe61a690ea84920c9ca489a462dc28d97191d31212208f9365f2461d  $src/kernel/reboot.c" | sha256sum -c -
+    fi
     if [[ $full == --full ]]; then
         [[ $(cat "$src/../REVISION") == e136b3fde9b50e4cb8b4f097bf4ecd7edf89c6df ]]
         echo "783764bdebeace63653dbf898287a10e11a7c928c9360a18c5d8958364f67eac  $saved/reboot.c" | sha256sum -c -
@@ -24,7 +34,7 @@ bcf5fa0a3cf7efaef0d9f906119eff35c3e4629d4368d1d5c19fc1bed53ebdb3  $src/arch/arm6
 4f8156711389a6af305f7b790f13a15e2d0373cf39b7747e1bc1bd79098d2123  $src/scripts/Makefile.asm-headers
 d8e800077a313ccac29f5d9c5cc3cd336e19a66335f38f717f0d394fbbbbaa2a  $src/drivers/iommu/apple-dart.c
 cdf7efdad582133104dfe6253ba15ad1d8e80c1697e7ce0c560640b30a64e839  $src/include/linux/apple-ans.h
-1e8f4b4cbad4610b71424bab4c47eac4edcd675f6efc13afd0e4d74474a6f96a  $saved/.config
+$config  $saved/.config
 HASH
 }
 check_inputs
@@ -72,13 +82,17 @@ for item in pci.c pci-apple-ans.c pci-internal.h; do
     mount --bind "$out/$item" "$src/drivers/nvme/host/$item"
 done
 make -s -C "$src" O="$out" olddefconfig
-if [[ $full == --full ]]; then
+if [[ -n $full ]]; then
     make -C "$src" O="$out" -j"$(nproc)" Image.gz modules
 fi
 make -s -C "$src" O="$out" -j8 kernel/kexec_core.o arch/arm64/kernel/machine_kexec_file.o drivers/iommu/apple-dart.o drivers/pci/controller/pcie-apple-h9p.o drivers/nvme/host/pci.o drivers/nvme/host/pci-apple-ans.o
 BUILD
 check_inputs
-cmp "$saved/.config" "$out/.config"
+if [[ $full == --orchard ]]; then
+    python3 -B "$here/check-orchard-sender.py" "$saved/.config" "$out"
+else
+    cmp "$saved/.config" "$out/.config"
+fi
 object="$out/drivers/iommu/apple-dart.o"
 llvm-nm "$object" | grep ' T apple_ans_dart_stop$'
 llvm-readelf -h "$object" | grep 'Machine:.*AArch64'

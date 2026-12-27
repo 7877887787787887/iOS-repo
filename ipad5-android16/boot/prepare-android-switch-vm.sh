@@ -1,11 +1,23 @@
 # Sourced from test-staged-nvme.sh in its VM-only scratch directory.
 # Reuse the release test with the actual staged Android guest as payload.
 build=$ANS_VM_BUILD
+if [[ -n ${ORCHARD_VM_SENDER:-} ]]; then
+    build=$(realpath -e "$ORCHARD_VM_SENDER")
+    python3 -B "$src/check-orchard-sender.py" "$build"
+fi
 helper=$(realpath -e "$VM_SWITCH_INPUTS/orchard/return")
 busybox=$(realpath -e "$VM_SWITCH_INPUTS/bin/busybox")
 clang=$(realpath -e "$VM_SWITCH_CLANG")
 source "$src/prepare-ans-guest.sh"
-cmp Image first/orchard/Image
+if [[ -n ${ORCHARD_VM_SENDER:-} ]]; then
+    # QEMU enters the Orchard build. The RAM loader opens the independently
+    # verified Android kernel as fd 3 and its matching guest archive as fd 4.
+    mv first/orchard/Image sender.Image
+    cp Image first/orchard/Image
+    mv sender.Image Image
+else
+    cmp Image first/orchard/Image
+fi
 cp guest.gz first/orchard/initrd
 cp args first/orchard/cmdline
 # Only the disposable guest loads rdinit. Keep the production helper's

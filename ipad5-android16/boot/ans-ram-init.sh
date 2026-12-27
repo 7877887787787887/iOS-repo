@@ -19,14 +19,23 @@ hold() {
     done
 }
 trap 'hold error' EXIT
-"$bb" mount -t devtmpfs devtmpfs /dev
-"$bb" mount -t proc proc /proc
-"$bb" mount -t sysfs sysfs /sys
+test "$$" = 1
+cd /
+after_pivot=0
+if [ "${1:-}" = --after-pivot ]; then
+    # A final RAM PID 1 must already own proc, sysfs and devtmpfs.
+    after_pivot=1
+    test -d /old
+    . /ans-release.sh
+else
+    "$bb" mount -t devtmpfs devtmpfs /dev
+    "$bb" mount -t proc proc /proc
+    "$bb" mount -t sysfs sysfs /sys
+fi
 exec >/dev/kmsg 2>&1
 for arg in $("$bb" cat /proc/cmdline); do
     case "$arg" in j72ram.id=*) tag="J72RAM-${arg#*=}" ;; esac
 done
-test "$$" = 1
 test "$("$bb" uname -r)" = 7.3.0-rc1-j72t-android-dev16k
 "$bb" grep -Eq '^[^ ]+ / (rootfs|tmpfs|ramfs) ' /proc/mounts || hold root
 dt=/proc/device-tree
@@ -44,7 +53,7 @@ done
 # even when PID 1 handles the child's exit status.
 "$bb" sh /memory-check "$dt" || hold memory
 ram_usb memory
-for mod in nvme nvme_core apple_aop apple_vxd powervr; do
+for mod in apple_aop apple_vxd powervr; do
     test ! -d "/sys/module/$mod" || hold modules
 done
 state=/sys/kernel/kexec/loaded
@@ -60,8 +69,18 @@ if "$bb" cat "$status" >/dev/null 2>&1; then hold access; fi
 echo "$tag VERIFIED"
 ram_usb verified
 ram_usb storage
-"$bb" insmod /storage/nvme-core.ko || hold core
-"$bb" insmod /storage/nvme.ko || hold driver
+if [ "$after_pivot" = 1 ]; then
+    cd /
+    "$bb" sh /storage-check || hold topology
+    # No lazy or forced unmount. Keep a busy root intact.
+    release_old_mounts nvme0n1p3 nvme0n1p2 || hold mounts
+    ram_usb unmounted
+    cd /receiver
+else
+    test ! -d /sys/module/nvme && test ! -d /sys/module/nvme_core || hold modules
+    "$bb" insmod /storage/nvme-core.ko || hold core
+    "$bb" insmod /storage/nvme.ko || hold driver
+fi
 test -d /sys/module/nvme && test -d /sys/module/nvme_core || hold driver
 echo "$tag DRIVERS"
 load-android 3<Image 4<initrd || hold load

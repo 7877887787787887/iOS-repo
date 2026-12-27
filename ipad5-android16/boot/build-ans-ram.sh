@@ -10,7 +10,13 @@ busybox=$(realpath -e "$3")
 clang=$(realpath -e "$4")
 out=$(realpath -m "$5")
 [[ ! -e $out ]]
-python3 -B "$here/check-ans-kernel.py" "$build"
+orchard=0
+if [[ -f "$build/orchard-sender.sha256" ]]; then
+    python3 -B "$here/check-orchard-sender.py" "$build"
+    orchard=1
+else
+    python3 -B "$here/check-ans-kernel.py" "$build"
+fi
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 cd "$work"
@@ -22,6 +28,7 @@ for option in USB_DWC2 USB_GADGET USB_LIBCOMPOSITE USB_F_ACM USB_CONFIGFS_ACM PH
     grep -qx "CONFIG_${option}=y" "$build/.config"
 done
 install -m600 "$here/ans-ram-status.sh" first/ram-status
+install -m600 "$here/ans-release.sh" first/ans-release.sh
 cp "$here/j72t-preinit" preinit
 echo '31fd01c7852184b5534bac24e90b575fdf12f86d0d5d4a6fada664cc2b915162  preinit' | sha256sum -c -
 sed -n '/^start_status() {/,/^clean_ext4() {/ { /^clean_ext4() {/!p; }' preinit >first/usb-functions
@@ -44,6 +51,10 @@ CHECK
 grep -qx 'stop_status() {' first/usb-functions
 grep -qx 'check_memory() {' first/memory-check
 install -m755 "$here/ans-ram-init.sh" first/init
+if [[ $orchard == 1 ]]; then
+    sed -i 's/7.3.0-rc1-j72t-android-dev16k/7.3.0-rc1-orchard-j72t-ans-16k/' first/init
+    grep -Fq '7.3.0-rc1-orchard-j72t-ans-16k' first/init
+fi
 grep -q ' t j72t_ans_status_show$' "$build/System.map"
 install -m600 "$here/ans-ram-storage.sh" first/storage-check
 mkdir first/storage
@@ -57,8 +68,20 @@ cp "$pair"/{Image,initrd,receiver.args,SHA256SUMS,HOST-ONLY.txt,s8003-j72t.dtb} 
     cd first/receiver
     echo 'baa86a582d7556505b2c7ddf717bbbe94ff2a980d56daec123229e9c3a3ee2e2  SHA256SUMS' | sha256sum -c -
     sha256sum -c SHA256SUMS
-    cmp Image "$build/arch/arm64/boot/Image"
-    cp Image HOST-ONLY.txt s8003-j72t.dtb ../../result/
+    if [[ $orchard == 1 ]]; then
+        cp "$build/arch/arm64/boot/Image" ../../result/Image
+        python3 -B - "$here" "$build" <<'TREE'
+from pathlib import Path
+import runpy, sys
+tool = runpy.run_path(str(Path(sys.argv[1]) / "prepare-ans-pair.py"))
+tool["make_tree"](Path(sys.argv[2]), Path("../../result/s8003-j72t.dtb"))
+TREE
+        cmp s8003-j72t.dtb ../../result/s8003-j72t.dtb
+        cp HOST-ONLY.txt ../../result/
+    else
+        cmp Image "$build/arch/arm64/boot/Image"
+        cp Image HOST-ONLY.txt s8003-j72t.dtb ../../result/
+    fi
 )
 tr '\n' '\0' <first/receiver/receiver.args >cmd.bin
 source "$here/compile-vm-loader.sh"

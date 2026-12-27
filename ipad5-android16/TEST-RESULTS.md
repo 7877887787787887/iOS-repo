@@ -1,5 +1,52 @@
 # J72t iPad Android 16 build and runtime audit
 
+## RAM filesystem release and Android trial, 2026-12-27
+
+The updated RAM initrd digest is
+f6495e58395b8f78696a544548d7e89b429cbe2941627f541e3d3cbac9b7f6b3.
+The physical iPad accepted and unloaded this pair without switching.
+All seven RAM VM checks passed. A separate VM kept the boot volume
+and root busy in turn. Both refused unmount before the open references
+were closed. After the normal unmounts both disk resets succeeded and
+the guest booted a second kernel. With the same release helper and
+the Android trial, the VM reported recovery armed at 8.5 s, injected
+failure at 34.5 s and Orchard init at 40.3 s. The physical PID 1 path
+has not run. The installed kernel cannot initiate this handoff.
+
+A separate timed run without the injected fault used the rebuilt
+Orchard kernel and the previous guest release sequence. Android reached
+first stage at 34.3 s, second stage and enforcing SELinux at 35.3 s,
+SurfaceFlinger at 100.4 s and adbd at 110.4 s. SurfaceFlinger terminated
+at 122.4 s. RenderEngine reported no Vulkan physical device in QEMU.
+The timer returned to Orchard kernel at 306.7 s and init at 307.7 s.
+Android boot completion was never observed. These are VM observations only.
+
+## Orchard outgoing kernel rebuild, 2026-12-27
+
+The J72t's 7.3.0-rc1-orchard-apple-16k configuration was rebuilt against
+the pinned e136b3f candidate with Clang 20 in place of Debian Clang 19.
+The only active configuration differences were compiler metadata and the
+CC_CAN_LINK probe. All 209 installed module paths matched. The new
+7.3.0-rc1-orchard-j72t-ans-16k kernel contains the handoff functions,
+16 KiB pages and unmodified Orchard reboot logic. The PowerVR G10P
+missing prototype warning and the existing simple-bus unit address
+warning remain. The stock J72t DTB still matches e7a0a0c4 byte for byte.
+
+The compressed kernel SHA-256 is
+2e61e0179ae54028ca1c1e1ccc15f0cea7bc113851faf27eefdedb9ab4f778da.
+The RAM initrd SHA-256 is
+15cbd95ba07a59d4e2004304a09959ef375474de0a7c01ad652a49c31071c9bb.
+Both load-only files were accepted on the live iPad. The kexec slot
+went from empty to loaded and back to empty. Omarchy remained running.
+
+Seven RAM guest checks passed. The ordinary swap, missing controller
+refusal and fallback after unloading the dual-core Android receiver
+passed in QEMU. In the separate chained VM, Android preinit appeared
+at 6.7 s and its kexec marker and recovery at 8.7 s. The injected data
+attachment failure appeared at 33.7 s, followed by Orchard init at
+38.1 s. This tests ordinary guest kexec and recovery with virtual disks.
+Physical execution, storage handoff and the home screen remain unverified.
+
 ## Live receiver load and unload, 2026-12-27
 
 The physical J72t accepted the swap5 Image (489ddba6), initrd (c96a792c)

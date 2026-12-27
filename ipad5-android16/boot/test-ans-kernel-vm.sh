@@ -5,7 +5,13 @@ umask 077
 [[ $# == 4 || $# == 5 ]] || { echo "Expected FULL_BUILD HELPER BUSYBOX CLANG_BIN [ANS_PAIR]" >&2; exit 2; }
 build=$(realpath -e "$1")
 here=$(dirname "$(realpath "$0")")
-python3 -B "$here/check-ans-kernel.py" "$build"
+orchard=0
+if [[ -f "$build/orchard-sender.sha256" ]]; then
+    python3 -B "$here/check-orchard-sender.py" "$build"
+    orchard=1
+else
+    python3 -B "$here/check-ans-kernel.py" "$build"
+fi
 helper=$(realpath -e "$2")
 busybox=$(realpath -e "$3")
 clang=$(realpath -e "$4")
@@ -32,7 +38,12 @@ for mode in "${modes[@]}"; do
         (cd "$pair"
          echo 'baa86a582d7556505b2c7ddf717bbbe94ff2a980d56daec123229e9c3a3ee2e2  SHA256SUMS' | sha256sum -c -
          sha256sum -c SHA256SUMS)
-        cmp first/orchard/Image "$pair/Image"
+        if [[ $orchard == 1 ]]; then
+            mv first/orchard/Image first/orchard/fallback.Image
+            cp "$pair/Image" first/orchard/Image
+        else
+            cmp first/orchard/Image "$pair/Image"
+        fi
         mv first/orchard/initrd first/orchard/fallback.initrd
         mv first/orchard/cmdline first/orchard/fallback.args
         source "$here/compile-ans-unload.sh"
@@ -48,7 +59,7 @@ for mode in "${modes[@]}"; do
     truncate -s 768M ram
     timeout -k 3 90 qemu-system-aarch64 -machine virt,gic-version=3,memory-backend=ram \
         -object memory-backend-file,id=ram,size=768M,mem-path=ram,share=on \
-        "${args[@]}" -kernel first/orchard/Image -initrd guest.gz -dtb virt.dtb \
+        "${args[@]}" -kernel "$build/arch/arm64/boot/Image" -initrd guest.gz -dtb virt.dtb \
         -append "$start" &
     guest=$!
     result=0
@@ -65,7 +76,8 @@ with open("ram", "rb") as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) a
         forbidden = b"Run /j72t-preinit as init process"
         markers.extend([b"UNLOADED-" + release + b"-ANDROID", second])
     if sys.argv[1] == "ordinary":
-        markers.extend([b"WRITABLE-" + release + b"-ROOT", b"BUSY-" + release + b"-RETAINED",
+        markers.extend([b"WRITABLE-" + release + b"-ROOT", b"BUSY-" + release + b"-BOOT",
+                        b"BUSY-" + release + b"-RETAINED",
                         b"RELEASED-" + release + b"-BOTH"])
     seen = set()
     deadline = time.monotonic() + 96

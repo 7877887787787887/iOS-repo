@@ -31,6 +31,55 @@ Apple storage shutdown or prove recovery on the tablet. Keep
 this pair offline. The outgoing kernel needs the same handoff support,
 an independent RAM root and clean release of storage and active drivers.
 
+### Orchard outgoing kernel
+
+Use a separate private input directory containing the uncompressed
+/proc/config.gz from the matching live J72t release and its modules.order
+and initrd from /usr/lib/modules/7.3.0-rc1-orchard-apple-16k. Name the
+uncompressed config .config. Checksums bind these inputs to this device
+build. Use the same pinned candidate and AOSP Clang bin as below.
+
+```bash
+bash build-ans-dart.sh "$candidate" "$input" "$aosp" "$sender" --orchard
+python3 -B check-orchard-sender.py "$sender"
+bash package-orchard-sender.sh "$sender" "$input/initrd" "$clang" "$work/normal"
+bash build-ans-ram.sh "$sender" "$pair" "$busybox" "$clang" "$work/ram"
+python3 -B test-ans-ram.py "$work/ram"
+bash test-ans-kernel-vm.sh "$sender" "$helper" "$busybox" "$clang" "$pair"
+```
+
+The Orchard profile leaves the original reboot code in place. It has its
+own release and rebuilds all 209 modules because the installed configuration
+has no module version CRCs. The normal bundle uses the stock board tree
+and original Orchard init with matching storage modules. The RAM diagnostic
+uses the experimental DTB with both opt-ins and an embedded Android receiver
+with its own kernel and drivers. The diagnostic checks and releases the
+receiver without executing it. Keep both bundles on the host. Neither
+changes a running kernel. The physical load-only test accepts --sender
+and a verified RAM directory for this exact build.
+
+For the chained dual failure test set ORCHARD_VM_SENDER to the Orchard
+output, leaving ANS_VM_BUILD pointing to the Android receiver. The guest
+starts with the Orchard kernel, releases synthetic storage, then uses
+ordinary kexec for the Android VM. No Apple DMA transition is simulated.
+
+### Releasing the old filesystems
+
+The RAM diagnostic has an optional --after-pivot path for a final PID 1
+already running from RAM on the Orchard sender. The caller must have
+moved proc, dev and sys, stopped services, released excluded drivers,
+and remounted the old filesystems read-only. The helper checks mount
+device numbers and refuses aliases, nested mounts or a busy filesystem.
+It unmounts the old boot volume before the old root. It never forces or
+lazily detaches a filesystem. This path does not initiate a pivot, change
+a desktop session, install a shutdown hook or execute the receiver.
+
+The guest mounts writable ext4 and FAT on two disposable zram devices.
+It pivots into tmpfs, keeps one open reference on each device, verifies
+both individual refusals and closes the references in sequence. The same
+release helper must succeed before both zram resets and guest kexec.
+This exercises release logic only. It cannot certify a physical transfer.
+
 ### RAM-only sender rehearsal
 
 Use the same full kernel, verified receiver directory, ARM64 BusyBox
