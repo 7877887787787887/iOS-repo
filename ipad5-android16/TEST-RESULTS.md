@@ -1,5 +1,32 @@
 # J72t iPad Android 16 build and runtime audit
 
+## PowerVR recovery staged on J72t, 2026-12-27
+
+The single-core timed VM used the pinned 7f0a3c10 ramdisk and 5584243c
+vendor with virtual PCI and VKMS support. First stage appeared at 30.2 s,
+second stage and enforcing SELinux at 31.2 s. SurfaceFlinger started
+at 123.4 s. RenderEngine found no physical Vulkan device and aborted.
+The five-minute deadline and kexec start were observed in the guest log.
+Orchard kernel appeared at 302.4 s and Orchard init at 303.4 s. No Android
+boot completion or installed Omarchy desktop was observed in the VM.
+
+The independent image pair passed on-device checksums, read-only inventory
+and hardware mapping checks. Seven firmware files matched the installed
+system. Duplicate staging and use of the new manifest with the old USB
+entry were rejected. With the new staged files the Android loader rejected
+the missing driver control, selected PowerVR and passed the 1536 by 2048
+offscreen grid, sync fd, DMA-BUF and two-process RGBA/BGRA transfer checks.
+Zero GPU faults were recorded. Mesa nonconformance and missing generated
+linker configuration warnings remain.
+
+The additional dev-j72t-android-7f0a3c10 entry is titled Android 16 J72t
+PowerVR recovery. The Orchard reader accepted all seven entries and
+preserved the original files and Omarchy default. Both USB and PowerVR
+profiles passed separate readback. The kernel and ramdisk loaded and
+unloaded on the J72t and matched the installed files byte for byte.
+No on-device kernel execution, hardware recovery or Android desktop
+has been verified. No test loops or temporary payload copies remain.
+
 ## Chained Android entry and recovery in QEMU, 2026-12-27
 
 The first trial left two kernel logs in guest memory. The observer

@@ -4,19 +4,25 @@ set -euo pipefail
 [[ $EUID == 0 ]]
 [[ $(tr '\0' '\n' </proc/device-tree/compatible | head -2) == $'apple,j72t\napple,s8003' ]]
 [[ $(findmnt -n -o FSTYPE -T /run) == tmpfs ]]
-[[ $# == 0 || ( $# == 1 && ( $1 == --combined || $1 == --fixed-composer ) ) ]]
+[[ $# == 0 || ( $# == 1 && ( $1 == --combined || $1 == --fixed-composer || $1 == --pvr-recovery ) ) ]]
 exec unshare --mount --propagation private bash -se -- "$@" <<'CHECK'
 set -euo pipefail
 base=/j72t-android-stage-b00be207
 if [[ ${1:-} == --combined ]]; then base=/j72t-android-stage-5a8935f7-1a98dccd; fi
 if [[ ${1:-} == --fixed-composer ]]; then base=/j72t-android-stage-5a8935f7-98d32674; fi
+if [[ ${1:-} == --pvr-recovery ]]; then base=/j72t-android-stage-5a8935f7-5584243c; fi
 [[ $(realpath -e "$base") == "$base" && $(stat -c '%u:%a' "$base") == 0:700 ]]
 [[ $(findmnt -no SOURCE -T "$base") == "$(findmnt -no SOURCE /)" ]]
 cd "$base"
 for file in system.img vendor.img; do
     [[ -f $file && ! -L $file && $(stat -c '%u:%a' "$file") == 0:400 ]]
 done
-if [[ ${1:-} == --fixed-composer ]]; then
+if [[ ${1:-} == --pvr-recovery ]]; then
+sha256sum -c - <<'SUMS'
+5a8935f7c48250e65c362e7b33e062870f3a35d2e1ef2145f644b4015259bfae  system.img
+5584243cb3a261ca2e71c10063d1681e9a9adf1c645f4507d2d05697a2e3238a  vendor.img
+SUMS
+elif [[ ${1:-} == --fixed-composer ]]; then
 sha256sum -c - <<'SUMS'
 5a8935f7c48250e65c362e7b33e062870f3a35d2e1ef2145f644b4015259bfae  system.img
 98d32674324b52833557a7c9eb48f31edde54a80555ca445e74f4362b4d24ab3  vendor.img
@@ -75,7 +81,10 @@ for file in system/system/etc/selinux/plat_sepolicy.cil vendor/etc/selinux/vendo
     [[ -s $file && ! -L $file ]] || { echo "Missing $file"; exit 1; }
 done
 echo "PASS J72t identity, USB controller and package inventory only"
-if [[ ${1:-} == --fixed-composer ]]; then
+if [[ ${1:-} == --pvr-recovery ]]; then
+    echo '45cd687d1794ad4f5b971558883d5b805526952606b4ae26bb843f981e734dba  vendor/lib64/libminigbm_gralloc.so' |sha256sum -c -
+fi
+if [[ ${1:-} == --fixed-composer || ${1:-} == --pvr-recovery ]]; then
     echo 'fddd5330d3deec37c995763a817a72cf88ef152635600c4a88273549e40884a8  vendor/bin/hw/android.hardware.composer.hwc3-service.drm' |sha256sum -c -
     trap 'echo "Hardware comparison stopped at line $LINENO" >&2' ERR
     [[ $(getconf PAGESIZE) == 16384 && $(uname -m) == aarch64 ]]
@@ -140,7 +149,7 @@ if [[ ${1:-} == --fixed-composer ]]; then
     [[ -r /sys/class/power_supply/battery/capacity && -r /sys/class/power_supply/lightning/online ]]
     echo "PASS Wi-Fi firmware, speaker codec, sensor drivers and power nodes. Inventory only."
 fi
-if [[ ${1:-} == --combined || ${1:-} == --fixed-composer ]]; then
+if [[ ${1:-} == --combined || ${1:-} == --fixed-composer || ${1:-} == --pvr-recovery ]]; then
     for file in vendor/apex/com.android.hardware.{gatekeeper.nonsecure,keymint.rust_nonsecure}.apex \
         vendor/etc/fstab.j72t vendor/etc/init/init.j72t.fs.rc vendor/bin/hw/android.hardware.power-service.j72t; do
         [[ -s $file && ! -L $file ]] || { echo "Missing $file"; exit 1; }

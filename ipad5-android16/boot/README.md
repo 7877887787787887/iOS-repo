@@ -295,6 +295,38 @@ the staged VM recovery tests without a graphics donor. The original
 single-core trial kernel stays in the bundle. The dual-core VM test
 substitutes its own kernel and matching storage modules in the guest.
 
+### Separate J72t PowerVR recovery entry
+
+The host archive is private and cannot be used directly as a boot
+volume. The physical profile is limited to the single-core kernel,
+the 7f0a3c10 ramdisk and the 5584243c vendor. Never use VM overlays,
+the synthetic disk, guest boot arguments or the experimental sender
+kernel here. The recovery timer requests a return after 300 seconds.
+An early hang can still require manual recovery.
+
+On the matching Omarchy system use a new root-owned mode 0700 tmpfs
+directory containing the pinned reader, vendor.img, images.sha256,
+required-args.txt, linux, initrd and s8003-j72t.dtb. From there run
+the following scripts as root, with `src` pointing to this directory
+of repository scripts.
+
+```bash
+bash "$src/stage-orchard-pvr.sh"
+bash "$src/check-orchard-pair.sh" --pvr-recovery
+python3 -B "$src/orchard-panel-entry.py" --pvr-recovery --check
+```
+
+Staging copies the existing system image and new vendor independently
+and refuses an existing destination. It requires more than 3 GiB free.
+For offscreen graphics checks set `J72T_TEST_VENDOR=staged-pvr` for
+the packaged-size and gralloc-ipc probes. The explicit entry operation
+`--pvr-recovery --add` adds dev-j72t-android-7f0a3c10 alongside the
+prior profiles. Use `--pvr-recovery --verify` for direct readback.
+Neither selects the entry. To retire it remove only its own loader
+entry first, then its three payload files and empty boot directory.
+Only after retiring the entry can the independent image pair under
+/j72t-android-stage-5a8935f7-5584243c be removed.
+
 The separate test-j72t-load.py rehearsal loads and immediately unloads
 the pinned kernel and initrd on the matching running Orchard release.
 It temporarily occupies the kexec slot. It refuses a preloaded slot

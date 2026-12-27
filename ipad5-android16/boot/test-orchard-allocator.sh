@@ -21,7 +21,10 @@ esac
 [[ $# == 1 ]] || { echo "Usage: $0 [--fixed-composer|--vulkan|--offscreen|--sync|--shader|--loader|--shared|--export|--pvr-bo|--panel-size|--allocator-size|--packaged-size|--gralloc-roundtrip|--gralloc-ipc] TRUSTED_INIT_PROBE" >&2; exit 2; }
 probe=$(realpath -e "$1")
 candidate=
-if [[ $variant == packaged || $variant == roundtrip || $variant == ipc ]]; then
+if [[ ${J72T_TEST_VENDOR:-} == staged-pvr ]]; then
+    [[ $variant == packaged || $variant == roundtrip || $variant == ipc || $variant == loader ]]
+    candidate=staged-pvr
+elif [[ $variant == packaged || $variant == roundtrip || $variant == ipc ]]; then
     candidate=$(realpath -e "${J72T_TEST_VENDOR:?supply a temporary copy of the experimental vendor image}")
     [[ -f $candidate && $(stat -c %s "$candidate") == 100663296 ]]
     [[ $(findmnt -n -o FSTYPE -T "$candidate") == tmpfs ]]
@@ -36,6 +39,9 @@ case "$2" in
     fixed|vulkan|offscreen|sync|shader|loader|shared|export|pvrbo|panel|allocation|packaged|roundtrip|ipc) vendor=98d32674324b52833557a7c9eb48f31edde54a80555ca445e74f4362b4d24ab3 ;;
     *) exit 2 ;;
 esac
+if [[ $3 == staged-pvr ]]; then
+    vendor=5584243cb3a261ca2e71c10063d1681e9a9adf1c645f4507d2d05697a2e3238a
+fi
 cd "/j72t-android-stage-5a8935f7-${vendor:0:8}"
 test "$(stat -c '%u:%a' .)" = 0:700
 test "$(tr '\0' '\n' </proc/device-tree/compatible|head -2)" = $'apple,j72t\napple,s8003'
@@ -68,15 +74,19 @@ attach(){
  findmnt -n -o SOURCE,FSTYPE,OPTIONS "$2"
 }
 attach system.img "$root"
-if [[ $2 == packaged || $2 == roundtrip || $2 == ipc ]]; then
+if [[ $3 == staged-pvr ]]; then
+    attach vendor.img "$root/vendor"
+elif [[ $2 == packaged || $2 == roundtrip || $2 == ipc ]]; then
     # Copy into root-owned scratch before verification to prevent later changes.
     head -c 100663296 "$3" > "$dir/vendor.img"
     chmod 0400 "$dir/vendor.img"
     echo "5584243cb3a261ca2e71c10063d1681e9a9adf1c645f4507d2d05697a2e3238a  $dir/vendor.img" |sha256sum -c -
     attach "$dir/vendor.img" "$root/vendor"
-    echo "45cd687d1794ad4f5b971558883d5b805526952606b4ae26bb843f981e734dba  $root/vendor/lib64/libminigbm_gralloc.so" |sha256sum -c -
 else
     attach vendor.img "$root/vendor"
+fi
+if [[ -n $3 ]]; then
+    echo "45cd687d1794ad4f5b971558883d5b805526952606b4ae26bb843f981e734dba  $root/vendor/lib64/libminigbm_gralloc.so" |sha256sum -c -
 fi
 mount -t tmpfs -o size=2m,nodev,nosuid tmpfs "$root/apex"
 mount -t proc -o nosuid,nodev,noexec,ro proc "$root/proc"
