@@ -2,6 +2,13 @@
 # Cross-build a driver-only check against the exact Android 16 libraries.
 set -euo pipefail
 umask 077
+extra=()
+pin=7c323cc9708329dda888a5cbc7cea4759925781e6a0261b4ca9e8233120ce3ee
+if [[ ${1:-} == --offscreen ]]; then
+    shift
+    extra=(-DTEST_OFFSCREEN)
+    pin=80b175776d7ee6f8c7743549e0f6fc7776a74b0a0dc2048078cdeb007e605264
+fi
 here=$(dirname "$(realpath "$0")")
 aosp=$(realpath "${1:?AOSP checkout}")
 pair=$(realpath "${2:?verified combined image directory}")
@@ -30,11 +37,12 @@ flags=(-target aarch64-linux-android36 -fPIE -O2 -nostdinc++ -nostdlibinc -D__BI
     -isystem bionic/libc/include -isystem bionic/libc/kernel/uapi/asm-arm64
     -isystem bionic/libc/kernel/uapi -isystem bionic/libc/kernel/android/scsi -isystem bionic/libc/kernel/android/uapi)
 "$bin/bin/clang" "${flags[@]}" -fno-stack-protector -c "$crt/crtbegin.c" -o "$tmp/crt.o"
-"$bin/bin/clang" "${flags[@]}" -Wall -Werror -Ihardware/libhardware/include -Isystem/core/libsystem/include -Isystem/core/libcutils/include -Iframeworks/native/vulkan/include -Iexternal/vulkan-headers/include -c "$here/vulkan-init.c" -o "$tmp/probe.o"
+"$bin/bin/clang" "${flags[@]}" "${extra[@]}" -Wall -Werror -Ihardware/libhardware/include -Isystem/core/libsystem/include -Isystem/core/libcutils/include -Iframeworks/native/vulkan/include -Iexternal/vulkan-headers/include -c "$here/vulkan-init.c" -o "$tmp/probe.o"
 "$bin/bin/clang" -target aarch64-linux-android36 -fuse-ld=lld -nostdlib -pie \
     -Wl,-z,max-page-size=16384,-z,now,-z,relro,--no-undefined,--dynamic-linker=/system/bin/linker64 \
     "$tmp"/{crt.o,probe.o,libdl.so,libc.so} -o "$tmp/probe"
 readelf -d "$tmp/probe" |grep NEEDED
-echo "7c323cc9708329dda888a5cbc7cea4759925781e6a0261b4ca9e8233120ce3ee  $tmp/probe" |sha256sum -c -
+sha256sum "$tmp/probe"
+echo "$pin  $tmp/probe" |sha256sum -c -
 install -m 700 "$tmp/probe" "$out"
 sha256sum "$out"

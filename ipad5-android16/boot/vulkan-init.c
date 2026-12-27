@@ -1,8 +1,11 @@
-// Query the pinned Android Vulkan HAL. No display modeset or queue submission.
+// Query the pinned Android Vulkan HAL. Optional offscreen render test, no display modeset.
 #include <dlfcn.h>
 #include <hardware/hwvulkan.h>
 #include <stdio.h>
 #include <string.h>
+#ifdef TEST_OFFSCREEN
+#include "vulkan-offscreen.h"
+#endif
 
 int main(void) {
     void *lib = dlopen("/vendor/lib64/hw/vulkan.j72s.so", RTLD_NOW | RTLD_LOCAL);
@@ -48,6 +51,9 @@ int main(void) {
     } else {
         fprintf(stderr, "Vulkan enumeration returned %d count %u\n", result, count);
     }
+#ifdef TEST_OFFSCREEN
+    if (status == 0) status = offscreen(dev->GetInstanceProcAddr, instance, gpu);
+#endif
     destroy(instance, NULL);
     return status;
 }

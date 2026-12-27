@@ -3,10 +3,11 @@
 set -euo pipefail
 variant=original
 case ${1:-} in
+    --offscreen) variant=offscreen; shift ;;
     --vulkan) variant=vulkan; shift ;;
     --fixed-composer) variant=fixed; shift ;;
 esac
-[[ $# == 1 ]] || { echo "Usage: $0 [--fixed-composer|--vulkan] TRUSTED_INIT_PROBE" >&2; exit 2; }
+[[ $# == 1 ]] || { echo "Usage: $0 [--fixed-composer|--vulkan|--offscreen] TRUSTED_INIT_PROBE" >&2; exit 2; }
 probe=$(realpath -e "$1")
 sudo -n unshare --mount --propagation private --net --ipc --pid --fork --kill-child bash -se -- "$probe" "$variant" <<'TEST'
 set -euo pipefail
@@ -15,7 +16,7 @@ ulimit -c 0
 test "$(findmnt -n -o FSTYPE -T /tmp)" = tmpfs
 case "$2" in
     original) vendor=1a98dccd1d599d770ac16c66a74c3b23706b1d072fa5305bf721203e4800a33d ;;
-    fixed|vulkan) vendor=98d32674324b52833557a7c9eb48f31edde54a80555ca445e74f4362b4d24ab3 ;;
+    fixed|vulkan|offscreen) vendor=98d32674324b52833557a7c9eb48f31edde54a80555ca445e74f4362b4d24ab3 ;;
     *) exit 2 ;;
 esac
 cd "/j72t-android-stage-5a8935f7-${vendor:0:8}"
@@ -73,8 +74,11 @@ test -f "$1"
 test "$(stat -c %s "$1")" -lt 1048576
 install -m 0555 "$1" "$root/data/allocator-init"
 pin=697884b56951755b9fb5ff7047b43392a1d979369a3f926b2e79a0130624e78c
-if [[ $2 == vulkan ]]; then
+if [[ $2 == vulkan || $2 == offscreen ]]; then
     pin=7c323cc9708329dda888a5cbc7cea4759925781e6a0261b4ca9e8233120ce3ee
+    if [[ $2 == offscreen ]]; then
+        pin=80b175776d7ee6f8c7743549e0f6fc7776a74b0a0dc2048078cdeb007e605264
+    fi
     # Reproduce the existing opt-in in this disposable process only.
     grep -Fxq '    export PVR_I_WANT_A_BROKEN_VULKAN_DRIVER 1' "$root/vendor/etc/init/init.j72s.modules.rc"
     export PVR_I_WANT_A_BROKEN_VULKAN_DRIVER=1
@@ -90,8 +94,11 @@ done
 groups=$(stat -c %g /dev/dri/card1),$(stat -c %g /dev/dri/renderD128)
 LD_LIBRARY_PATH="$lib" timeout -k 1 5 setpriv --no-new-privs chroot \
     --userspec=65534:65534 --groups="$groups" "$root" /system/bin/linker64 /data/allocator-init >"$dir/result"
-if [[ $2 == vulkan ]]; then
+if [[ $2 == vulkan || $2 == offscreen ]]; then
     grep -F 'Android Vulkan device PowerVR' "$dir/result"
+    if [[ $2 == offscreen ]]; then
+        grep -Fx 'PASS offscreen RGBA 4096 pixels' "$dir/result"
+    fi
 else
     grep -Fx DRIVER_INITIALIZED "$dir/result"
 fi

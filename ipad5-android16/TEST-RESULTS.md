@@ -1,5 +1,23 @@
 # J72t iPad Android 16 build and runtime audit
 
+## Physical Android Vulkan offscreen test, 2026-12-27
+
+On J72t in Omarchy, the isolated ARM64 Android probe loaded the fixed
+vendor Vulkan HAL and identified PowerVR Apple A9. Two separate runs
+completed the render pass, transfer and fence wait and matched every
+RGBA channel at all 4,096 pixels. The expected output was 713 opaque
+yellow pixels at the specified offset and 3,383 opaque blue pixels.
+The GPU fault counter was zero before and after. Omarchy also used
+the GPU during the test, so total job counts cannot measure probe speed.
+
+The original enumeration-only binary rebuilt byte for byte and passed
+again. The test still needs the explicit library path and the vendor's
+experimental Mesa opt-in. The linker warned about the missing generated
+configuration and Mesa warned of nonconformance. This establishes a
+limited offscreen color attachment and readback path. It does not test
+application shaders, Android window surfaces, compositor presentation,
+the native Android boot or the physical screen. Omarchy stayed running.
+
 ## Init handoff diagnostics, 2026-12-27
 
 The recording of the storage trial showed the first-stage-init checkpoint

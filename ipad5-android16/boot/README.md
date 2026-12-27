@@ -37,6 +37,17 @@ No persistent GPU setting changes. To test the allocator separately use
 `bash test-orchard-allocator.sh --fixed-composer ALLOCATOR_PROBE`.
 Both programs require the corresponding pinned probe binary.
 
+For the optional offscreen test, use
+`bash build-vulkan-init.sh --offscreen AOSP FIXED_PAIR NEW_BINARY`
+and `bash test-orchard-allocator.sh --offscreen NEW_BINARY` on the
+corresponding machines. This variant submits one graphics command buffer
+to the experimental driver. Run it when the tablet is idle. It clears a
+64 by 64 RGBA8 attachment blue and a 31 by 23 rectangle at (7, 13)
+yellow, copies it into a coherent buffer and checks every channel.
+It waits at most two seconds for the fence. The outer process timeout
+also bounds driver initialization. It does not present to a screen,
+change display modes or run SurfaceFlinger.
+
 ### Storage diagnostics
 
 Add `--storage-trace` alongside `--verifier` when building the private

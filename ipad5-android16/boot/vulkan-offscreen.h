@@ -1,0 +1,196 @@
+// Included only in the offscreen test. The caller owns the Vulkan instance.
+#include <stdlib.h>
+#define LOAD(name) PFN_vk##name name = (PFN_vk##name)get(instance, "vk" #name); \
+    if (!name) { fprintf(stderr, "Missing vk%s\n", #name); return 8; }
+#define CHECK(call) do { VkResult r = (call); if (r != VK_SUCCESS) { \
+    fprintf(stderr, "%s returned %d\n", #call, r); goto cleanup; } } while (0)
+
+static int offscreen(PFN_vkGetInstanceProcAddr get, VkInstance instance, VkPhysicalDevice gpu) {
+    LOAD(GetPhysicalDeviceQueueFamilyProperties)
+    LOAD(GetPhysicalDeviceMemoryProperties)
+    LOAD(GetPhysicalDeviceFormatProperties)
+    LOAD(CreateDevice)
+    LOAD(DestroyDevice)
+    LOAD(GetDeviceQueue)
+    LOAD(CreateImage)
+    LOAD(DestroyImage)
+    LOAD(CreateImageView)
+    LOAD(DestroyImageView)
+    LOAD(GetImageMemoryRequirements)
+    LOAD(BindImageMemory)
+    LOAD(CreateBuffer)
+    LOAD(DestroyBuffer)
+    LOAD(GetBufferMemoryRequirements)
+    LOAD(BindBufferMemory)
+    LOAD(AllocateMemory)
+    LOAD(FreeMemory)
+    LOAD(MapMemory)
+    LOAD(UnmapMemory)
+    LOAD(CreateRenderPass)
+    LOAD(DestroyRenderPass)
+    LOAD(CreateFramebuffer)
+    LOAD(DestroyFramebuffer)
+    LOAD(CreateCommandPool)
+    LOAD(DestroyCommandPool)
+    LOAD(AllocateCommandBuffers)
+    LOAD(BeginCommandBuffer)
+    LOAD(EndCommandBuffer)
+    LOAD(CmdBeginRenderPass)
+    LOAD(CmdClearAttachments)
+    LOAD(CmdEndRenderPass)
+    LOAD(CmdCopyImageToBuffer)
+    LOAD(CmdPipelineBarrier)
+    LOAD(CreateFence)
+    LOAD(DestroyFence)
+    LOAD(QueueSubmit)
+    LOAD(WaitForFences)
+
+    enum { width = 64, height = 64, size = width * height * 4 };
+    const VkFormat format = VK_FORMAT_R8G8B8A8_UNORM;
+    VkFormatProperties formats;
+    GetPhysicalDeviceFormatProperties(gpu, format, &formats);
+    if (!(formats.optimalTilingFeatures & VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT)) return 9;
+    uint32_t count = 16, family = 0;
+    VkQueueFamilyProperties queues[16];
+    GetPhysicalDeviceQueueFamilyProperties(gpu, &count, queues);
+    while (family < count && !(queues[family].queueFlags & VK_QUEUE_GRAPHICS_BIT)) ++family;
+    if (family == count) return 10;
+    VkPhysicalDeviceMemoryProperties memory;
+    GetPhysicalDeviceMemoryProperties(gpu, &memory);
+    const float priority = 0.5f;
+    VkDeviceQueueCreateInfo queueInfo = {.sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO,
+        .queueFamilyIndex = family, .queueCount = 1, .pQueuePriorities = &priority};
+    VkDeviceCreateInfo deviceInfo = {.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO,
+        .queueCreateInfoCount = 1, .pQueueCreateInfos = &queueInfo};
+    VkDevice device = VK_NULL_HANDLE;
+    VkImage image = VK_NULL_HANDLE;
+    VkImageView view = VK_NULL_HANDLE;
+    VkRenderPass pass = VK_NULL_HANDLE;
+    VkFramebuffer fb = VK_NULL_HANDLE;
+    VkBuffer buffer = VK_NULL_HANDLE;
+    VkDeviceMemory allocations[2] = {0};
+    VkCommandPool pool = VK_NULL_HANDLE;
+    VkFence fence = VK_NULL_HANDLE;
+    VkQueue queue;
+    int status = 11;
+    CHECK(CreateDevice(gpu, &deviceInfo, NULL, &device));
+    GetDeviceQueue(device, family, 0, &queue);
+    VkImageCreateInfo imageInfo = {.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
+        .imageType = VK_IMAGE_TYPE_2D, .format = format, .extent = {width, height, 1},
+        .mipLevels = 1, .arrayLayers = 1, .samples = VK_SAMPLE_COUNT_1_BIT,
+        .tiling = VK_IMAGE_TILING_OPTIMAL,
+        .usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT};
+    CHECK(CreateImage(device, &imageInfo, NULL, &image));
+    VkBufferCreateInfo bufferInfo = {.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
+        .size = size, .usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT};
+    CHECK(CreateBuffer(device, &bufferInfo, NULL, &buffer));
+    VkMemoryRequirements req[2];
+    GetImageMemoryRequirements(device, image, &req[0]);
+    GetBufferMemoryRequirements(device, buffer, &req[1]);
+    for (unsigned n = 0; n < 2; n++) {
+        VkMemoryPropertyFlags flags = n ? VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+            VK_MEMORY_PROPERTY_HOST_COHERENT_BIT : 0;
+        uint32_t type = 0;
+        for (; type < memory.memoryTypeCount; type++)
+            if ((req[n].memoryTypeBits & (1u << type)) &&
+                (memory.memoryTypes[type].propertyFlags & flags) == flags) break;
+        if (type == memory.memoryTypeCount) { fprintf(stderr, "No memory type %u\n", n); goto cleanup; }
+        VkMemoryAllocateInfo alloc = {.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
+            .allocationSize = req[n].size, .memoryTypeIndex = type};
+        CHECK(AllocateMemory(device, &alloc, NULL, &allocations[n]));
+    }
+    CHECK(BindImageMemory(device, image, allocations[0], 0));
+    CHECK(BindBufferMemory(device, buffer, allocations[1], 0));
+    VkImageViewCreateInfo viewInfo = {.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
+        .image = image, .viewType = VK_IMAGE_VIEW_TYPE_2D, .format = format,
+        .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1}};
+    CHECK(CreateImageView(device, &viewInfo, NULL, &view));
+    VkAttachmentDescription color = {.format = format, .samples = VK_SAMPLE_COUNT_1_BIT,
+        .loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR, .storeOp = VK_ATTACHMENT_STORE_OP_STORE,
+        .stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE, .stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE,
+        .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED, .finalLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL};
+    VkAttachmentReference ref = {0, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL};
+    VkSubpassDescription subpass = {.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS,
+        .colorAttachmentCount = 1, .pColorAttachments = &ref};
+    VkSubpassDependency dep = {0, VK_SUBPASS_EXTERNAL, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+        VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_ACCESS_TRANSFER_READ_BIT, 0};
+    VkRenderPassCreateInfo passInfo = {.sType = VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO,
+        .attachmentCount = 1, .pAttachments = &color, .subpassCount = 1, .pSubpasses = &subpass,
+        .dependencyCount = 1, .pDependencies = &dep};
+    CHECK(CreateRenderPass(device, &passInfo, NULL, &pass));
+    VkFramebufferCreateInfo fbInfo = {.sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO,
+        .renderPass = pass, .attachmentCount = 1, .pAttachments = &view,
+        .width = width, .height = height, .layers = 1};
+    CHECK(CreateFramebuffer(device, &fbInfo, NULL, &fb));
+    VkCommandPoolCreateInfo poolInfo = {.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO,
+        .queueFamilyIndex = family};
+    CHECK(CreateCommandPool(device, &poolInfo, NULL, &pool));
+    VkCommandBufferAllocateInfo cmdInfo = {.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO,
+        .commandPool = pool, .level = VK_COMMAND_BUFFER_LEVEL_PRIMARY, .commandBufferCount = 1};
+    VkCommandBuffer cmd;
+    CHECK(AllocateCommandBuffers(device, &cmdInfo, &cmd));
+    VkCommandBufferBeginInfo begin = {.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
+        .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT};
+    CHECK(BeginCommandBuffer(cmd, &begin));
+    VkClearValue blue = {.color.float32 = {0, 0, 1, 1}};
+    VkRenderPassBeginInfo render = {.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO,
+        .renderPass = pass, .framebuffer = fb, .renderArea.extent = {width, height},
+        .clearValueCount = 1, .pClearValues = &blue};
+    CmdBeginRenderPass(cmd, &render, VK_SUBPASS_CONTENTS_INLINE);
+    VkClearAttachment yellow = {.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
+        .clearValue.color.float32 = {1, 1, 0, 1}};
+    VkClearRect rect = {.rect = {{7, 13}, {31, 23}}, .layerCount = 1};
+    CmdClearAttachments(cmd, 1, &yellow, 1, &rect);
+    CmdEndRenderPass(cmd);
+    VkBufferImageCopy copy = {.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1},
+        .imageExtent = {width, height, 1}};
+    CmdCopyImageToBuffer(cmd, image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, buffer, 1, &copy);
+    VkMemoryBarrier barrier = {.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
+        .srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT, .dstAccessMask = VK_ACCESS_HOST_READ_BIT};
+    CmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT,
+                       0, 1, &barrier, 0, NULL, 0, NULL);
+    CHECK(EndCommandBuffer(cmd));
+    VkFenceCreateInfo fenceInfo = {.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
+    CHECK(CreateFence(device, &fenceInfo, NULL, &fence));
+    VkSubmitInfo submit = {.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO,
+        .commandBufferCount = 1, .pCommandBuffers = &cmd};
+    CHECK(QueueSubmit(queue, 1, &submit, fence));
+    VkResult waited = WaitForFences(device, 1, &fence, VK_TRUE, 2000000000ULL);
+    if (waited != VK_SUCCESS) {
+        fprintf(stderr, "Fence failed %d\n", waited);
+        // Never destroy in-flight resources. End the isolated probe.
+        _Exit(12);
+    }
+    void *mapped;
+    CHECK(MapMemory(device, allocations[1], 0, size, 0, &mapped));
+    const unsigned char *pixels = mapped;
+    unsigned bad = 0;
+    for (unsigned y = 0; y < height; y++) for (unsigned x = 0; x < width; x++) {
+        const unsigned char *p = pixels + 4 * (y * width + x);
+        unsigned v = (x >= 7 && x < 38 && y >= 13 && y < 36) ? 255 : 0;
+        if (p[0] != v || p[1] != v || p[2] != 255 - v || p[3] != 255) {
+            if (!bad) fprintf(stderr, "First mismatch %u,%u RGBA %u %u %u %u\n",
+                              x, y, p[0], p[1], p[2], p[3]);
+            bad++;
+        }
+    }
+    UnmapMemory(device, allocations[1]);
+    if (bad) fprintf(stderr, "%u pixel mismatches\n", bad);
+    else { puts("PASS offscreen RGBA 4096 pixels"); status = 0; }
+cleanup:
+    if (device) {
+        if (fence) DestroyFence(device, fence, NULL);
+        if (pool) DestroyCommandPool(device, pool, NULL);
+        if (fb) DestroyFramebuffer(device, fb, NULL);
+        if (pass) DestroyRenderPass(device, pass, NULL);
+        if (view) DestroyImageView(device, view, NULL);
+        if (buffer) DestroyBuffer(device, buffer, NULL);
+        if (image) DestroyImage(device, image, NULL);
+        for (unsigned i = 0; i < 2; i++)
+            if (allocations[i]) FreeMemory(device, allocations[i], NULL);
+        DestroyDevice(device, NULL);
+    }
+    return status;
+}
+#undef LOAD
+#undef CHECK
