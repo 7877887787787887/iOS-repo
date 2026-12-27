@@ -30,7 +30,24 @@ def replace(raw, changes):
     return gzip.compress(raw, mtime=0)
 
 
-def build(source, dev, archive, vendor, output):
+def add_verifier(initrd, helper):
+    require(sha(helper) == checks["FAST_VERIFIER"], "Unexpected verifier")
+    raw = gzip.decompress(initrd)
+    modes = {}
+    before, end = tools["entries"](raw, modes)
+    name = "bin/verify-images"
+    require(name not in before and b"/bin/verify-images /images.sha256" in before["j72t-preinit"],
+            "Incompatible preinit")
+    raw = raw[:end] + tools["record"](0x70000201, name, 0o100755, helper) + raw[end:]
+    raw += bytes(-len(raw) % 512)
+    after_modes = {}
+    after, _ = tools["entries"](raw, after_modes)
+    require(after == {**before, name: helper} and after_modes == {**modes, name: 0o100755},
+            "Unexpected verifier archive change")
+    return gzip.compress(raw, mtime=0)
+
+
+def build(source, dev, archive, vendor, output, verifier=None):
     require(not output.exists() and not output.is_symlink(), "Choose a new private directory")
     kernel = (dev / "linux").read_bytes()
     board = tools["BOARD"]
@@ -61,9 +78,15 @@ def build(source, dev, archive, vendor, output):
     changes["images.sha256"] = manifest
     template = Path(__file__).with_name("j72t-preinit").read_bytes().replace(b"\r\n", b"\n")
     require(sha(template) == checks["TRACE_PREINIT"], "Wrong panel preinit")
+    if verifier:
+        template = template.replace(b'"$bb" sha256sum -c /images.sha256',
+                                    b'/bin/verify-images /images.sha256')
+        require(sha(template) == checks["FAST_PREINIT"], "Wrong accelerated preinit")
     changes["j72t-preinit"] = template.replace(b"j72t-android", new_name)
     require(checks["image_root"](changes["j72t-preinit"], hashes).name.encode() == new_name, "Wrong stage")
     rebuilt = replace(gzip.decompress(initrd), changes)
+    if verifier:
+        rebuilt = add_verifier(rebuilt, verifier.read_bytes())
     checks["verify_inputs"](kernel, rebuilt, tools["DEV_TIMER"], sha(rebuilt))
     with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
         trial = Path(tmp) / "trial"
@@ -85,5 +108,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("source", "development", "archive", "vendor", "output"):
         parser.add_argument(name, type=Path)
+    parser.add_argument("--verifier", type=Path, help="Pinned static ARM64 SHA-256 verifier")
     args = parser.parse_args()
-    build(args.source, args.development, args.archive, args.vendor, args.output)
+    build(args.source, args.development, args.archive, args.vendor, args.output, args.verifier)

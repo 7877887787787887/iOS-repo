@@ -5,13 +5,15 @@ set -euo pipefail
 umask 077
 extended=()
 limit=385
-if [[ ${1:-} == --vm-entry ]]; then
+cores=1
+if [[ ${1:-} == --vm-entry || ${1:-} == --vm-dual ]]; then
+    if [[ $1 == --vm-dual ]]; then cores=2; fi
     shift
     [[ $# == 6 ]] || { echo "Entry simulation needs VKMS and the VM vendor" >&2; exit 2; }
     extended=(--vm-entry)
     limit=1440
 fi
-[[ $# -ge 4 && $# -le 6 ]] || { echo "Usage: $0 PRIVATE_TRIAL PAIR PCI_MODULE TRUSTED_INITRD_SHA256 [VKMS_MODULE [VM_VENDOR]]" >&2; exit 2; }
+[[ $# -ge 4 && $# -le 6 ]] || { echo "Usage: $0 [--vm-entry|--vm-dual] PRIVATE_TRIAL PAIR PCI_MODULE TRUSTED_INITRD_SHA256 [VKMS_MODULE [VM_VENDOR]]" >&2; exit 2; }
 display=
 donor=
 if [[ $# -ge 5 ]]; then display=$(realpath -e "$5"); fi
@@ -25,7 +27,7 @@ trap 'rm -rf -- "$tmp"' EXIT
 cd "$tmp"
 echo "Private guest: $tmp"
 mkdir -p extra fs
-python3 -B - "$src" "$trial" "$pair" "$pci" "$4" "$display" "$donor" <<'PY'
+python3 -B - "$src" "$trial" "$pair" "$pci" "$4" "$display" "$donor" "$cores" <<'PY'
 import runpy, shutil, sys, uuid
 from pathlib import Path
 src, trial, pair, pci = map(Path, sys.argv[1:5])
@@ -88,22 +90,33 @@ if sys.argv[6]:
             "Wrong display module")
     Path("extra/vkms.ko").write_bytes(data)
     script = script.replace(hook, b'    "$bb" insmod /vkms.ko\n'+hook)
+if sys.argv[8] == "2":
+    require(dev and sys.argv[7], "Two CPUs are limited to the disposable graphics VM")
+    cpu_guard = b'cat /sys/devices/system/cpu/possible)" = 0 ]'
+    require(script.count(cpu_guard) == 1, "Unexpected CPU guard")
+    script = script.replace(cpu_guard, cpu_guard.replace(b"= 0 ]", b"= 0-1 ]"))
 Path("extra/j72t-preinit").write_bytes(script)
 Path("extra/j72t-preinit").chmod(0o755)
 PY
 (cd extra; find . | cpio --quiet -o -H newc --owner=0:0 | gzip -1 >>../guest.gz)
 truncate -s 120G disk1
 sgdisk -n 1:2048:4095 -n 2:4096:8191 -n 3:94799872:249999359 -c 3:omarchy-a \
-    -t 3:b921b045-1df0-41c3-af44-4c6f280d3fae disk1 >/dev/null
+    -t 3:8305 disk1 >/dev/null
 if (( ${#extended[@]} )); then
     # Change only QEMU's ephemeral command line. Leave the pinned trial intact.
     guid=$(LC_ALL=C sgdisk -i 3 disk1 | awk '/Partition unique GUID:/ {print tolower($4)}')
     [[ $guid =~ ^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ ]]
     line=$(cat args)
+    if [[ $cores == 2 ]]; then
+        line=${line/nr_cpus=1/nr_cpus=2}
+        echo "VM only: both virtual CPUs enabled, no physical return test"
+    fi
     printf 'root=PARTUUID=%s ro rootflags=noload %s\n' "$guid" "${line/ j72t_return=300/}" >args
     echo "VM-only cold entry simulation with synthetic partition and ${limit}s host deadline"
 fi
 mkfs.ext4 -q -F -b 4096 -d fs -U "$(cat uuid)" -E offset=$((94799872*512)) disk1 524288
+# The filesystem image now owns an independent copy of both files.
+rm -- "$tmp"/fs/j72t-android-stage-*/system.img "$tmp"/fs/j72t-android-stage-*/vendor.img
 for n in {2..7}; do truncate -s 8M disk$n; done
 cpu=(-cpu neoverse-n1 -smp 2 -m 2048 -nodefaults -display none -nic none)
 qemu-system-aarch64 -machine virt,gic-version=3,dumpdtb=virt.dtb "${cpu[@]}"
@@ -115,6 +128,9 @@ disks=(-device nvme,id=ctrl,serial=trial)
 for n in {1..7}; do
     disks+=(-drive file=disk$n,if=none,id=d$n,format=raw,snapshot=on -device nvme-ns,drive=d$n,bus=ctrl,nsid=$n)
 done
+# Parse the entire wait and cleanup path before starting the long guest.
+# The Windows checkout may be replaced while WSL is waiting for QEMU.
+{
 touch ram
 python3 -B "$src/observe-staged.py" "$((limit-3))" ${display:+--vkms} "${extended[@]}" &
 observer=$!
@@ -129,3 +145,5 @@ if (( ${#extended[@]} )); then
 else
     echo "Orchard kernel and init only. No installed Omarchy root in this isolated guest."
 fi
+exit 0
+}

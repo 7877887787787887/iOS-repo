@@ -23,17 +23,24 @@ def read_boot(name):
         default=r['default_entry'](entries,r['loader_default'](fat))
         return default,entries
 
-entry_id = 'dev-j72t-android-6f10b115'
 boot = Path('/boot')
-directory = boot / entry_id
-entry = boot / 'loader/entries' / (entry_id + '.conf')
-pins = {
+base_pins = {
     'linux': 'e04ab87d32fdd6acb734d4a824899c460cddaa9085973ca579de16034b7dd9f8',
     'initrd': '6f10b115d15d3fbc01e19a55b3b8792351baaa5280e5b4975c5f0cf97e453dca',
     's8003-j72t.dtb': 'e7a0a0c4d77849ea73e15e35b755aec563d57eaa8ba56d6138c898f351189358',
 }
 
-def main(mode):
+fast_pin = '40e0d80b9fcfad1133544820d26e2f2ac60abb7d6cc5d5d8285616934709fa47'
+
+def profile(fast):
+    pins = dict(base_pins)
+    if fast:
+        pins['initrd'] = fast_pin
+    name = 'dev-j72t-android-' + pins['initrd'][:8]
+    return name, boot / name, boot / 'loader/entries' / (name + '.conf'), pins
+
+def main(mode, fast=False):
+    entry_id, directory, entry, pins = profile(fast)
     require(mode in ('--check','--add','--verify'), 'Choose --check, --add or --verify')
     require(Path('/proc/device-tree/compatible').read_bytes().split(b'\0')[:2] ==
             [b'apple,j72t', b'apple,s8003'], 'Wrong device')
@@ -56,23 +63,39 @@ def main(mode):
         require(digest(name)==pin,'Bad input '+name)
     original, entries = read_boot(disk_name)
     require(original and original.id.startswith('omarchy-a-') and not original.problems,'Wrong default')
-    require(len(entries)==(2 if mode=='--verify' else 1),'Check current boot entries')
+    other_id, other_dir, other_entry, other_pins = profile(not fast)
+    expected = {original.id}
+    if mode=='--verify':
+        expected.add(entry_id)
+    if fast or (mode=='--verify' and other_entry.exists()):
+        expected.add(other_id)
+    require(len(entries)==len(expected) and {e.id for e in entries}==expected and
+            not any(e.problems for e in entries), 'Check current boot entries')
     token = original.root
     require(token and token.lower()==subprocess.check_output(
         ['blkid','-s','PARTUUID','-o','value','/dev/'+disk_name+'p3'],text=True).strip().lower(),'Unexpected root')
     args = Path('required-args.txt').read_text().strip()
-    text = (f"title Android 16 J72t trial\nversion 7.3.0-rc1-j72t-android-dev16k\n"
+    def config_text(entry_id, accelerated):
+        title = 'Android 16 J72t fast trial' if accelerated else 'Android 16 J72t trial'
+        return (f"title {title}\nversion 7.3.0-rc1-j72t-android-dev16k\n"
             f"sort-key zz-j72t-trial\narchitecture aa64\nlinux /{entry_id}/linux\n"
             f"initrd /{entry_id}/initrd\ndevicetree /{entry_id}/s8003-j72t.dtb\n"
             f"options root=PARTUUID={token} ro rootflags=noload {args}\n")
+    text = config_text(entry_id, fast)
     config=boot/'loader/loader.conf'
     pattern = config.read_text().strip()
     require(pattern.startswith('default omarchy-a-') and pattern.endswith('-*') and
             original.id.startswith(pattern[8:-1]),'Unexpected default pattern')
     protected = [config,boot/'loader/entries'/(original.id+'.conf')]
     protected.extend(boot/original.get(key).lstrip('/') for key in ['linux','initrd','devicetree'])
+    require(digest(protected[-1])==pins['s8003-j72t.dtb'],'Different installed DTB')
+    if other_id in expected:
+        require(other_entry.read_text()==config_text(other_id, not fast),'Unexpected sibling entry')
+        protected.append(other_entry)
+        for name, pin in other_pins.items():
+            require(digest(other_dir/name)==pin, 'Unexpected sibling payload')
+            protected.append(other_dir/name)
     before = [digest(f) for f in protected]
-    require(before[-1]==pins['s8003-j72t.dtb'],'Different installed DTB')
     if mode!='--verify':
         require(not directory.exists() and not entry.exists(),'Entry collision')
         require(shutil.disk_usage(boot).free>64*1024**2,'Insufficient free space')
@@ -104,11 +127,12 @@ def main(mode):
             os.sync()
         require(entry.read_text()==text,'Different trial entry')
         after, entries=read_boot(disk_name)
-        require(len(entries)==2 and not any(e.problems for e in entries) and
-                any(e.id==entry_id for e in entries),'Trial did not validate: '+str([(e.id==entry_id, e.problems) for e in entries]))
+        expected.add(entry_id)
+        require(len(entries)==len(expected) and not any(e.problems for e in entries) and
+                {e.id for e in entries}==expected,'Trial did not validate')
         require(after and after.id==original.id and before==[digest(f) for f in protected],
                 'Existing installation changed')
-        print('PASS Orchard reader accepted both entries. Original files and Omarchy default preserved.')
+        print('PASS Orchard reader accepted all entries. Original files and Omarchy default preserved.')
     except BaseException:
         for path in reversed(created):
             path.unlink()
@@ -118,4 +142,11 @@ def main(mode):
         raise
 
 if __name__=='__main__':
-    main(sys.argv[1] if len(sys.argv)==2 else '--check')
+    import argparse
+    parser = argparse.ArgumentParser(description=__doc__)
+    group = parser.add_mutually_exclusive_group()
+    for mode in ('--check', '--add', '--verify'):
+        group.add_argument(mode, action='store_const', const=mode, dest='mode')
+    parser.add_argument('--fast', action='store_true')
+    args = parser.parse_args()
+    main(args.mode or '--check', args.fast)

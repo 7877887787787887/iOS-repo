@@ -1,5 +1,30 @@
 # J72t first-stage trial
 
+### Faster startup experiment
+
+On an ARM64 build host with gcc 12, Python 3 and Debian libssl-dev
+3.0.22, run `bash build-verify-images.sh /private/work/verify-images`
+from this directory. The build runs positive and negative tests and
+compares the executable against the reviewed digest. Toolchain or library
+changes can alter the digest. Review and retest before accepting a new pin.
+Pass `--verifier /private/work/verify-images` to merge-orchard-trial.py
+with a fresh output directory. The optional executable checks both files
+against the same manifest on every boot. Recovery hashes still use BusyBox.
+
+For the disposable extended VM only, substitute `--vm-dual` for
+`--vm-entry` below. It enables both virtual CPUs and checks their
+expected topology in the guest overlay. The physical timer requires one
+possible CPU. Never copy the VM overlay or VM arguments to the tablet.
+
+With the original trial already installed, run orchard-panel-entry.py
+from the fast trial directory with the pinned reader and `--fast --check`.
+The separate `--fast --add` operation adds dev-j72t-android-40e0d80b.
+Use `--fast --verify` to verify both trials and the Omarchy default.
+To retire only the fast trial, remove its matching .conf first, then
+its own three payload files and directory. Neither variant selects
+itself. Use a clean shutdown before a cold trial. A live NVMe handoff
+can hang and automatic return remains unverified on this hardware.
+
 For a disposable graphics test, pass VKMS and then a reference vendor
 image as the last two arguments to `test-staged-nvme.sh`. The helper
 checks the software driver digest and changes the guest copy and guest

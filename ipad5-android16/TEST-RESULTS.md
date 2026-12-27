@@ -1,5 +1,36 @@
 # J72t iPad Android 16 build and runtime audit
 
+## Startup comparison and physical staging
+
+Elapsed seconds to first observation in separate QEMU runs using the
+same staged images with the disposable software graphics overlay.
+Structured log events can lag by a polling interval. Runs overlapped
+on the host. Individual timings are observations, not guarantees.
+
+| Observation | One CPU | Two CPUs | Two CPUs with new verifier |
+| --- | ---: | ---: | ---: |
+| First-stage init | 69.5 | 86.3 | 40.4 |
+| SELinux enforcing | 76.5 | 93.3 | 46.4 |
+| Second-stage init | 76.5 | 94.3 | 47.4 |
+| Launcher3 process | 778.0 | 420.2 | pending |
+| Boot animation stopping | 778.0 | 435.9 | pending |
+| Init boot-complete action | 789.0 | 434.2 | pending |
+
+The original 780-second timeout would have missed the single-CPU
+completion by nine seconds. A running Launcher3 process alone does
+not establish a displayed or focused home activity.
+
+On the physical J72t under Omarchy the prior BusyBox image check took
+18.797 seconds. The new static ARM64 tool took 2.794 and 2.267 seconds,
+then 2.729 seconds when extracted from the packaged initrd. These are
+cached component tests. A minimal chroot passed good fixtures and
+rejected a modified vendor fixture. The Pi rebuild matched byte for byte.
+Only j72t-preinit and bin/verify-images changed in the unpacked archive.
+The real Orchard reader validated all three entries after the separate
+fast trial was added. Omarchy remained the default. Both physical trials
+retain the one-CPU requirement and 300-second timer. Physical Android
+startup, visible UI and successful return still require a cold trial.
+
 ## Extended cold-entry VM test
 
 The first 780-second guest mounted the test partition read-only as

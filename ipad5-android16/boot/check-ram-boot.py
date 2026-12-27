@@ -128,6 +128,11 @@ def verify_inputs(kernel, initrd, kernel_sha, initrd_sha):
             "Missing private Omarchy partition binding")
     for name in ("init", "j72t-preinit", "restore-volatile", "bin/busybox"):
         require(modes.get(name) == 0o100755 and files[name], f"Missing executable {name}")
+    if b"/bin/verify-images" in files["j72t-preinit"] or "bin/verify-images" in files:
+        require(modes.get("bin/verify-images") == 0o100755 and
+                hashlib.sha256(files["bin/verify-images"]).hexdigest() == FAST_VERIFIER and
+                files["j72t-preinit"].count(b"\n/bin/verify-images /images.sha256\n") == 1,
+                "Unexpected accelerated image verification")
     for name in ("storage/nvme-core.ko", "storage/nvme.ko"):
         require(modes.get(name) == 0o100600 and files[name], f"Missing storage module {name}")
     mounts = files.get("fstab.j72t", b"").splitlines()
@@ -304,6 +309,8 @@ BASE_PREINIT = "204f1bcbd136d3124b23fad99343d77d7d91217923622de182b5070e5b5b3a72
 SERIAL_PREINIT = "613230a263a92564748200bde7abd9391d66fbce4f2d09a09a46979de39e1c12"
 USB_PREINIT = "76eea3a6e8e9f962a2e9627267ed52ab3a6ba55e015e1ac73c3fa30f8f984434"
 TRACE_PREINIT = "31fd01c7852184b5534bac24e90b575fdf12f86d0d5d4a6fada664cc2b915162"
+FAST_PREINIT = "4707b52485d8e51e5a202fe270bd656934a37ea694a222f008363d6de0223461"
+FAST_VERIFIER = "f02c0e9afed2c161a88292b4285908dbdac962afa7bc1bf91bac819e5b281183"
 
 
 def stage_name(hashes):
@@ -322,7 +329,7 @@ def image_root(script, hashes):
     name = stage_name(hashes)
     original = script.replace(name.encode(), b"j72t-android")
     require(script.count(name.encode()) == 4 and hashlib.sha256(original).hexdigest() in
-            (BASE_PREINIT, SERIAL_PREINIT, USB_PREINIT, TRACE_PREINIT),
+            (BASE_PREINIT, SERIAL_PREINIT, USB_PREINIT, TRACE_PREINIT, FAST_PREINIT),
             "Unexpected staged first stage")
     return Path("/") / name
 
