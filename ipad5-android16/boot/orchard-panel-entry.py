@@ -32,15 +32,20 @@ base_pins = {
 
 fast_pin = '40e0d80b9fcfad1133544820d26e2f2ac60abb7d6cc5d5d8285616934709fa47'
 
-def profile(fast):
+profiles = {
+    'panel': (base_pins['initrd'], 'Android 16 J72t trial'),
+    'fast': (fast_pin, 'Android 16 J72t fast trial'),
+    'storage': ('eb48b5ab092f970af1ef35190a5846bb7030f4d0c540ccee11b2d0ca28690139', 'Android 16 J72t storage trace'),
+}
+
+def profile(kind):
     pins = dict(base_pins)
-    if fast:
-        pins['initrd'] = fast_pin
+    pins['initrd'] = profiles[kind][0]
     name = 'dev-j72t-android-' + pins['initrd'][:8]
     return name, boot / name, boot / 'loader/entries' / (name + '.conf'), pins
 
-def main(mode, fast=False):
-    entry_id, directory, entry, pins = profile(fast)
+def main(mode, kind='panel'):
+    entry_id, directory, entry, pins = profile(kind)
     require(mode in ('--check','--add','--verify'), 'Choose --check, --add or --verify')
     require(Path('/proc/device-tree/compatible').read_bytes().split(b'\0')[:2] ==
             [b'apple,j72t', b'apple,s8003'], 'Wrong device')
@@ -63,25 +68,30 @@ def main(mode, fast=False):
         require(digest(name)==pin,'Bad input '+name)
     original, entries = read_boot(disk_name)
     require(original and original.id.startswith('omarchy-a-') and not original.problems,'Wrong default')
-    other_id, other_dir, other_entry, other_pins = profile(not fast)
     expected = {original.id}
     if mode=='--verify':
         expected.add(entry_id)
-    if fast or (mode=='--verify' and other_entry.exists()):
-        expected.add(other_id)
+    siblings = []
+    for other in profiles:
+        if other == kind:
+            continue
+        name, folder, conf, hashes = profile(other)
+        if list(profiles).index(other) < list(profiles).index(kind) or (mode=='--verify' and conf.exists()):
+            expected.add(name)
+            siblings.append((other, name, folder, conf, hashes))
     require(len(entries)==len(expected) and {e.id for e in entries}==expected and
             not any(e.problems for e in entries), 'Check current boot entries')
     token = original.root
     require(token and token.lower()==subprocess.check_output(
         ['blkid','-s','PARTUUID','-o','value','/dev/'+disk_name+'p3'],text=True).strip().lower(),'Unexpected root')
     args = Path('required-args.txt').read_text().strip()
-    def config_text(entry_id, accelerated):
-        title = 'Android 16 J72t fast trial' if accelerated else 'Android 16 J72t trial'
+    def config_text(entry_id, variant):
+        title = profiles[variant][1]
         return (f"title {title}\nversion 7.3.0-rc1-j72t-android-dev16k\n"
             f"sort-key zz-j72t-trial\narchitecture aa64\nlinux /{entry_id}/linux\n"
             f"initrd /{entry_id}/initrd\ndevicetree /{entry_id}/s8003-j72t.dtb\n"
             f"options root=PARTUUID={token} ro rootflags=noload {args}\n")
-    text = config_text(entry_id, fast)
+    text = config_text(entry_id, kind)
     config=boot/'loader/loader.conf'
     pattern = config.read_text().strip()
     require(pattern.startswith('default omarchy-a-') and pattern.endswith('-*') and
@@ -89,8 +99,8 @@ def main(mode, fast=False):
     protected = [config,boot/'loader/entries'/(original.id+'.conf')]
     protected.extend(boot/original.get(key).lstrip('/') for key in ['linux','initrd','devicetree'])
     require(digest(protected[-1])==pins['s8003-j72t.dtb'],'Different installed DTB')
-    if other_id in expected:
-        require(other_entry.read_text()==config_text(other_id, not fast),'Unexpected sibling entry')
+    for other, other_id, other_dir, other_entry, other_pins in siblings:
+        require(other_entry.read_text()==config_text(other_id, other),'Unexpected sibling entry')
         protected.append(other_entry)
         for name, pin in other_pins.items():
             require(digest(other_dir/name)==pin, 'Unexpected sibling payload')
@@ -147,6 +157,8 @@ if __name__=='__main__':
     group = parser.add_mutually_exclusive_group()
     for mode in ('--check', '--add', '--verify'):
         group.add_argument(mode, action='store_const', const=mode, dest='mode')
-    parser.add_argument('--fast', action='store_true')
+    variants = parser.add_mutually_exclusive_group()
+    for kind in ('fast', 'storage'):
+        variants.add_argument('--'+kind, action='store_const', const=kind, dest='variant')
     args = parser.parse_args()
-    main(args.mode or '--check', args.fast)
+    main(args.mode or '--check', args.variant or 'panel')

@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# Cross-build a driver-only check against the exact Android 16 libraries.
+set -euo pipefail
+umask 077
+here=$(dirname "$(realpath "$0")")
+aosp=$(realpath "${1:?AOSP checkout}")
+pair=$(realpath "${2:?verified combined image directory}")
+out=$(realpath -m "${3:?new output file}")
+[[ ! -e $out && ! -L $out ]]
+(cd "$pair"; sha256sum -c - <<'SUMS'
+5a8935f7c48250e65c362e7b33e062870f3a35d2e1ef2145f644b4015259bfae  system.img
+98d32674324b52833557a7c9eb48f31edde54a80555ca445e74f4362b4d24ab3  vendor.img
+SUMS
+)
+tmp=$(mktemp -d)
+trap 'rm -rf -- "$tmp"' EXIT
+cd "$tmp"
+debugfs -R 'dump /system/apex/com.android.runtime.apex runtime.apex' "$pair/system.img"
+python3 - <<'PY'
+import zipfile
+with zipfile.ZipFile("runtime.apex") as z:
+    z.extract("apex_payload.img")
+PY
+debugfs -R 'dump /lib64/bionic/libc.so libc.so' apex_payload.img
+debugfs -R 'dump /lib64/bionic/libdl.so libdl.so' apex_payload.img
+cd "$aosp"
+bin=prebuilts/clang/host/linux-x86/clang-r547379
+crt=bionic/libc/arch-common/bionic
+flags=(-target aarch64-linux-android36 -fPIE -O2 -nostdinc++ -nostdlibinc -D__BIONIC_NO_PAGE_SIZE_MACRO
+    -isystem bionic/libc/include -isystem bionic/libc/kernel/uapi/asm-arm64
+    -isystem bionic/libc/kernel/uapi -isystem bionic/libc/kernel/android/scsi -isystem bionic/libc/kernel/android/uapi)
+"$bin/bin/clang" "${flags[@]}" -fno-stack-protector -c "$crt/crtbegin.c" -o "$tmp/crt.o"
+"$bin/bin/clang" "${flags[@]}" -Wall -Werror -Ihardware/libhardware/include -Isystem/core/libsystem/include -Isystem/core/libcutils/include -Iframeworks/native/vulkan/include -Iexternal/vulkan-headers/include -c "$here/vulkan-init.c" -o "$tmp/probe.o"
+"$bin/bin/clang" -target aarch64-linux-android36 -fuse-ld=lld -nostdlib -pie \
+    -Wl,-z,max-page-size=16384,-z,now,-z,relro,--no-undefined,--dynamic-linker=/system/bin/linker64 \
+    "$tmp"/{crt.o,probe.o,libdl.so,libc.so} -o "$tmp/probe"
+readelf -d "$tmp/probe" |grep NEEDED
+echo "7c323cc9708329dda888a5cbc7cea4759925781e6a0261b4ca9e8233120ce3ee  $tmp/probe" |sha256sum -c -
+install -m 700 "$tmp/probe" "$out"
+sha256sum "$out"

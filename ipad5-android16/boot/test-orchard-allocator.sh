@@ -1,14 +1,24 @@
 #!/usr/bin/env bash
 # Isolate the packaged Android allocator on the J72t under Omarchy. No Binder access.
 set -euo pipefail
-[[ $# == 1 ]] || { echo "Usage: $0 TRUSTED_INIT_PROBE" >&2; exit 2; }
+variant=original
+case ${1:-} in
+    --vulkan) variant=vulkan; shift ;;
+    --fixed-composer) variant=fixed; shift ;;
+esac
+[[ $# == 1 ]] || { echo "Usage: $0 [--fixed-composer|--vulkan] TRUSTED_INIT_PROBE" >&2; exit 2; }
 probe=$(realpath -e "$1")
-sudo -n unshare --mount --propagation private --net --ipc --pid --fork --kill-child bash -se -- "$probe" <<'TEST'
+sudo -n unshare --mount --propagation private --net --ipc --pid --fork --kill-child bash -se -- "$probe" "$variant" <<'TEST'
 set -euo pipefail
 umask 077
 ulimit -c 0
 test "$(findmnt -n -o FSTYPE -T /tmp)" = tmpfs
-cd /j72t-android-stage-5a8935f7-1a98dccd
+case "$2" in
+    original) vendor=1a98dccd1d599d770ac16c66a74c3b23706b1d072fa5305bf721203e4800a33d ;;
+    fixed|vulkan) vendor=98d32674324b52833557a7c9eb48f31edde54a80555ca445e74f4362b4d24ab3 ;;
+    *) exit 2 ;;
+esac
+cd "/j72t-android-stage-5a8935f7-${vendor:0:8}"
 test "$(stat -c '%u:%a' .)" = 0:700
 test "$(tr '\0' '\n' </proc/device-tree/compatible|head -2)" = $'apple,j72t\napple,s8003'
 for image in system.img vendor.img; do
@@ -16,9 +26,9 @@ for image in system.img vendor.img; do
 done
 [[ $(basename "$(readlink -f /sys/class/drm/card1/device/driver)") == apple-adbe ]]
 [[ $(basename "$(readlink -f /sys/class/drm/renderD128/device/driver)") == powervr ]]
-sha256sum -c - <<'SUMS'
+sha256sum -c - <<SUMS
 5a8935f7c48250e65c362e7b33e062870f3a35d2e1ef2145f644b4015259bfae  system.img
-1a98dccd1d599d770ac16c66a74c3b23706b1d072fa5305bf721203e4800a33d  vendor.img
+$vendor  vendor.img
 SUMS
 dir=$(mktemp -d /tmp/j72t-real.XXXXXXXX)
 root=$dir/root
@@ -62,7 +72,15 @@ chmod 755 "$root/data" "$root/dev" "$root/apex"
 test -f "$1"
 test "$(stat -c %s "$1")" -lt 1048576
 install -m 0555 "$1" "$root/data/allocator-init"
-echo "697884b56951755b9fb5ff7047b43392a1d979369a3f926b2e79a0130624e78c  $root/data/allocator-init" |sha256sum -c -
+pin=697884b56951755b9fb5ff7047b43392a1d979369a3f926b2e79a0130624e78c
+if [[ $2 == vulkan ]]; then
+    pin=7c323cc9708329dda888a5cbc7cea4759925781e6a0261b4ca9e8233120ce3ee
+    # Reproduce the existing opt-in in this disposable process only.
+    grep -Fxq '    export PVR_I_WANT_A_BROKEN_VULKAN_DRIVER 1' "$root/vendor/etc/init/init.j72s.modules.rc"
+    export PVR_I_WANT_A_BROKEN_VULKAN_DRIVER=1
+    mount -t sysfs -o ro,nodev,nosuid,noexec sysfs "$root/sys"
+fi
+echo "$pin  $root/data/allocator-init" |sha256sum -c -
 mkdir -m 755 "$root/dev/dri"
 for name in card1 renderD128; do
     test -c "/dev/dri/$name"
@@ -72,5 +90,9 @@ done
 groups=$(stat -c %g /dev/dri/card1),$(stat -c %g /dev/dri/renderD128)
 LD_LIBRARY_PATH="$lib" timeout -k 1 5 setpriv --no-new-privs chroot \
     --userspec=65534:65534 --groups="$groups" "$root" /system/bin/linker64 /data/allocator-init >"$dir/result"
-grep -Fx DRIVER_INITIALIZED "$dir/result"
+if [[ $2 == vulkan ]]; then
+    grep -F 'Android Vulkan device PowerVR' "$dir/result"
+else
+    grep -Fx DRIVER_INITIALIZED "$dir/result"
+fi
 TEST

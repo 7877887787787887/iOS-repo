@@ -1,5 +1,52 @@
 # J72t iPad Android 16 build and runtime audit
 
+## Physical fast trial and follow-up diagnostics, 2026-12-27 UTC
+
+On the second cold start Orchard reported starting Android 16 J72t fast
+trial. The Pi saw the diagnostic ACM interface on the physical tablet.
+At 03:27:20 the tablet reported recovery armed and storage drivers starting.
+At 03:27:21 it reached storage protection, filesystem check and image check.
+At 03:27:24 it reached image mounts and temporary storage. The preceding
+system and vendor digest checks and read-only loop checks therefore passed.
+USB disconnected at 03:27:30 and Omarchy reappeared at 03:27:32. SSH
+confirmed the Orchard kernel. No five-minute timeout had elapsed.
+
+The last recorded marker precedes creation of temporary storage. It does
+not identify the failing command. No final failure or first-stage marker
+was captured, and no pstore record was available. Repeating the packaged
+restore operation in a private RAM mount on the iPad took 5.313 seconds
+and verified both data and metadata. That test did not run Android init.
+
+The separate storage trace trial retains the fast trial kernel and image
+pair. The installed Orchard reader accepted all four entries with the
+Omarchy default preserved. The packaged ARM64 shell passed six simulated
+failure cases and a simulated success. In a one-CPU guest using the
+unmodified vendor image, virtual NVMe and VKMS, first-stage init appeared
+at 33.3 seconds and second-stage init and enforcing SELinux at 34.3 seconds.
+adbd appeared at 116.4 seconds. Vulkan RenderEngine initialization
+aborted in the virtual display environment. SurfaceFlinger and Zygote
+terminated at 139.4 seconds. The Orchard kernel and init appeared at
+301.6 and 302.6 seconds. Only the timed return passed.
+
+On a subsequent physical storage trace boot Orchard selected
+dev-j72t-android-eb48b5ab. USB diagnostics started at 13:08:49 UTC.
+At 13:08:54 restore-templates appeared. At 13:08:59 the Pi received
+attach-data, attach-metadata, verify-writable, detach-volatile and
+first-stage-init. USB disconnected at 13:09:00. Omarchy reappeared at
+13:09:02 and the Orchard kernel was confirmed over SSH. The one-time
+selection was removed and the original default checked. The last marker
+precedes gadget teardown, unmounting proc, sysfs and devtmpfs, and exec
+of /init. The log cannot distinguish those steps from an early Android
+reboot. The five-minute timer does not explain this short return.
+
+Under Omarchy the pinned Android allocator initialized against the fixed
+vendor pair. An isolated Android HAL query without the vendor environment
+returned zero devices. Reproducing the experimental Mesa opt-in found in
+the actual vendor init file returned one PowerVR Apple A9 device twice.
+The test uses an explicit library path in a private namespace. The linker
+warned about missing generated configuration and Mesa warned about Vulkan
+nonconformance. Neither Binder nor rendering nor presentation was tested.
+
 ## Startup comparison and physical staging
 
 Elapsed seconds to first observation in separate QEMU runs using the
@@ -41,10 +88,9 @@ rejected a modified vendor fixture. The Pi rebuild matched byte for byte.
 Only j72t-preinit and bin/verify-images changed in the unpacked archive.
 The real Orchard reader validated all three entries after the separate
 fast trial was added. Omarchy remained the default. Both physical trials
-retain the one-CPU requirement and 300-second timer. Physical Android
-startup, visible UI and successful return still require a cold trial.
-During the physical restart the Pi automatically selected the existing
-Omarchy default. The Android trial was never selected. The fast initrd
+retain the one-CPU requirement and 300-second timer.
+During the first physical restart the Pi automatically selected the existing
+Omarchy default. That attempt did not select Android. The fast initrd
 digest still matched after the tablet returned to Omarchy.
 
 ## Extended cold-entry VM test

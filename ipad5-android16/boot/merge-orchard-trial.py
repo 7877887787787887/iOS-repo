@@ -47,7 +47,31 @@ def add_verifier(initrd, helper):
     return gzip.compress(raw, mtime=0)
 
 
-def build(source, dev, archive, vendor, output, verifier=None):
+def trace_storage(template):
+    """Add RAM setup checkpoints to the pinned accelerated trial only."""
+    require(sha(template) == checks["FAST_PREINIT"], "Unexpected storage trace input")
+    for anchor, stage in (
+        (b'"$bb" sh /restore-volatile ', b"restore-templates"),
+        (b'"$bb" losetup /dev/loop2 ', b"attach-data"),
+        (b'"$bb" losetup /dev/loop3 ', b"attach-metadata"),
+        (b'for dev in /dev/loop2 ', b"verify-writable"),
+        (b'"$bb" umount -l /volatile', b"detach-volatile"),
+    ):
+        require(template.count(anchor) == 1, "Unexpected storage hook")
+        template = template.replace(anchor, b"progress " + stage + b"\n" + anchor)
+    # The Pi samples the diagnostic ACM interface every 200 ms. Give it
+    # three opportunities to read the last frame before USB teardown.
+    end = b'\n        fi\n    }\n    early_failure()'
+    require(template.count(end) == 1, "Unexpected status hook")
+    template = template.replace(end, b'''
+            case "$stage" in
+                first-stage-init|failed-*) "$bb" usleep 600000 || : ;;
+            esac''' + end)
+    return template
+
+
+def build(source, dev, archive, vendor, output, verifier=None, storage_trace=False):
+    require(not storage_trace or verifier, "Storage trace requires the verified fast trial")
     require(not output.exists() and not output.is_symlink(), "Choose a new private directory")
     kernel = (dev / "linux").read_bytes()
     board = tools["BOARD"]
@@ -82,6 +106,9 @@ def build(source, dev, archive, vendor, output, verifier=None):
         template = template.replace(b'"$bb" sha256sum -c /images.sha256',
                                     b'/bin/verify-images /images.sha256')
         require(sha(template) == checks["FAST_PREINIT"], "Wrong accelerated preinit")
+        if storage_trace:
+            template = trace_storage(template)
+            require(sha(template) == checks["STORAGE_PREINIT"], "Wrong storage trace")
     changes["j72t-preinit"] = template.replace(b"j72t-android", new_name)
     require(checks["image_root"](changes["j72t-preinit"], hashes).name.encode() == new_name, "Wrong stage")
     rebuilt = replace(gzip.decompress(initrd), changes)
@@ -109,5 +136,7 @@ if __name__ == "__main__":
     for name in ("source", "development", "archive", "vendor", "output"):
         parser.add_argument(name, type=Path)
     parser.add_argument("--verifier", type=Path, help="Pinned static ARM64 SHA-256 verifier")
+    parser.add_argument("--storage-trace", action="store_true", help="Trace temporary storage over USB")
     args = parser.parse_args()
-    build(args.source, args.development, args.archive, args.vendor, args.output, args.verifier)
+    build(args.source, args.development, args.archive, args.vendor, args.output, args.verifier,
+          args.storage_trace)

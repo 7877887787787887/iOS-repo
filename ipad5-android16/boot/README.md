@@ -1,5 +1,35 @@
 # J72t first-stage trial
 
+### Physical graphics probes
+
+Use `bash build-vulkan-init.sh AOSP FIXED_PAIR NEW_BINARY` to cross-build
+the Android 16 query from the pinned runtime libraries. On the paired
+Omarchy tablet run `bash test-orchard-allocator.sh --vulkan NEW_BINARY`.
+This reads the staged fixed images and exposes the display and render
+nodes to a non-root process in an isolated namespace. It checks the
+packaged Mesa opt-in before reproducing it locally for enumeration.
+No persistent GPU setting changes. To test the allocator separately use
+`bash test-orchard-allocator.sh --fixed-composer ALLOCATOR_PROBE`.
+Both programs require the corresponding pinned probe binary.
+
+### Storage diagnostics
+
+Add `--storage-trace` alongside `--verifier` when building the private
+ramdisk with merge-orchard-trial.py. Run `python3 test-storage-trace.py INITRD`
+with qemu-aarch64 on PATH. The test substitutes simulated storage commands.
+The optional diagnostic trial uses `orchard-panel-entry.py --storage`
+with the same check, add and verify modes as the fast trial. It checks
+the existing panel and fast entries before adding a separate entry,
+dev-j72t-android-eb48b5ab. It leaves the default unchanged.
+
+Run `watch-j72t.py PORT --early --seconds 600` on the Pi with the current
+USB topology. The USB port can change between sessions. The extra markers
+precede template restore, data attachment, metadata attachment, writable
+loop verification and temporary mount detachment. The final marker and
+failure markers get a 600 ms delivery window when ACM is configured.
+The first-stage-init marker precedes USB teardown and execution of /init.
+Only a later Android event can establish that /init actually ran.
+
 ### Faster startup experiment
 
 On an ARM64 build host with gcc 12, Python 3 and Debian libssl-dev
