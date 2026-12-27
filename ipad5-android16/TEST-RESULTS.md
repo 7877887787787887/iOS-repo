@@ -1,5 +1,25 @@
 # J72t iPad Android 16 build and runtime audit
 
+## Chained Android entry and recovery in QEMU, 2026-12-27
+
+The first trial left two kernel logs in guest memory. The observer
+missed Orchard init while following the old Android log. The updated
+observer separates the logs. Eleven observer tests passed, including
+adjacent and separated logs in both address orders.
+
+The repeat dual-core VM run loaded the PowerVR trial through ordinary
+kexec after releasing writable zram filesystems. Android preinit appeared
+at 4.8 s and confirmed kexec entry and recovery arming at 6.8 s. The
+injected data attachment failure appeared at 32.8 s, return announcement
+at 35.8 s and Orchard kernel and init at 37.2 s. The separate refusal
+and busy disk tests also passed. The VM does not emulate Apple's storage
+handoff or contain an installed Omarchy root. The failure precedes
+Android first-stage init. This run cannot establish a working Android UI.
+
+The physical J72t passed the Orchard six-entry readback and staged image
+verification for the installed single-core 8e0edbdb USB recovery entry.
+Omarchy remained the default. This entry uses vendor 98d32674.
+
 ## Live kernel switch inspection and graphics IPC, 2026-12-27
 
 The physical J72t passed the PCIe, DART and 18 MiB HMB layout checks.

@@ -19,6 +19,20 @@ def event(tag, message, seq=1997):
 
 
 class StartupTests(unittest.TestCase):
+    def test_distinct_kernel_rings_after_switch(self):
+        start = observer["START"]
+        find = observer["find_boot_log"]
+        android = start + b"Kernel command line: root=PARTUUID=a rdinit=/j72t-preinit\0"
+        orchard = start + b"Kernel command line: root=PARTUUID=b rw rootwait\0Run /init as init process"
+        sender = start + b"Kernel command line: j72t-vm-switch\0Run /init as init process"
+        for order in ((sender, android, orchard), (orchard, sender, android)):
+            for gap in (b"\0", bytes(524288)):
+                ram = gap.join(order)
+                self.assertEqual(find(ram, False), ram.index(android))
+                self.assertEqual(find(ram, True), ram.index(orchard))
+        self.assertEqual(find(sender + android, True), -1)
+        self.assertEqual(find(orchard + sender, False), -1)
+
     def test_renderer_without_device(self):
         msg = b"init: Could not find any physical devices, bailing"
         rows = list(decoder["records"](event(b"RenderEngine", msg)))

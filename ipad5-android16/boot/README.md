@@ -43,6 +43,18 @@ digest. The extra guest archive replaces both NVMe modules. An optional
 sixth input to the dual timed test supplies the verified software
 graphics donor. It modifies only the VM copy of vendor.img.
 
+For a chained VM trial, set `ANS_VM_BUILD` as above and export
+`VM_SWITCH_CLANG` pointing to the Clang bin directory and
+`VM_SWITCH_INPUTS` pointing to a directory containing the pinned
+`bin/busybox` and `orchard/return` executables. Run the dual failure
+or dual timed profile of test-staged-nvme.sh. The first VM kernel
+loads the staged Android guest, switches to writable zram root and boot
+filesystems, then pivots back to RAM and releases both before kexec.
+The observer requires the second kernel's device-tree kexec marker
+before counting the switch. The guest uses ordinary kexec without
+Apple storage handoff and only the Android guest attaches virtual
+PCI storage. These generated sender files are for QEMU only.
+
 The first pass requires a kernel transition in progress, a DMA domain,
 contiguous stream maps, compatible hardware, valid stream masks and the
 board opt-in on every participating DART. The second pass disables DMA.

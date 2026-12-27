@@ -7,6 +7,7 @@ import time
 
 START = b"Booting Linux on physical CPU 0x0"
 EVENTS = (
+    ("kexec into Android", b"J72VM switched into Android"),
     ("virtual display", b"Initialized vkms"),
     ("Android kernel", b"rdinit=/j72t-preinit androidboot.hardware=j72t"),
     ("preinit", b"Run /j72t-preinit as init process"),
@@ -93,9 +94,25 @@ def orchard_log(log):
             b"rdinit=/j72t-preinit" not in log)
 
 
-def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=""):
+def find_boot_log(ram, orchard):
+    # kexec can leave the previous printk ring intact at a different address.
+    # Bound each search at the next ring so two kernels never share evidence.
+    pos = ram.find(START)
+    while pos >= 0:
+        end = ram.find(START, pos + 1, pos + 524288)
+        log = ram[pos:end if end >= 0 else pos + 524288]
+        matches = orchard_log(log) if orchard else b"rdinit=/j72t-preinit" in log
+        if matches:
+            return pos
+        pos = end if end >= 0 else ram.find(START, pos + 524288)
+    return -1
+
+
+def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery="", switch=False):
     seen = set()
     required = milestones(entry, vkms, recovery)
+    if switch:
+        required.add("kexec into Android")
     home_deadline = None
     if entry:
         decoder = runpy.run_path(str(Path(__file__).with_name("read-vm-logd.py")))
@@ -111,10 +128,15 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
         raise RuntimeError("Missing 2 GiB guest memory file")
     with path.open("rb") as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as ram:
         while path.exists() and time.monotonic() - start < timeout:
-            if offset < 0 or (not entry and ram[offset:offset+len(START)] != START):
-                offset = ram.find(START)
+            returning = not entry and "Android kernel" in seen and (
+                "return announcement" in seen or "return requested" in seen or
+                ("second stage" in seen and offset >= 0 and
+                 b"kexec_core: Starting new kernel" in ram[offset:offset+524288]))
+            if returning or offset < 0 or (not entry and ram[offset:offset+len(START)] != START):
+                offset = find_boot_log(ram, returning or (not entry and "second stage" in seen))
             if offset >= 0:
-                log = ram[offset:offset+524288]
+                end = ram.find(START, offset + 1, offset + 524288)
+                log = ram[offset:end if end >= 0 else offset + 524288]
                 orchard = not entry and orchard_log(log)
                 for name, marker in EVENTS:
                     if name.startswith("Orchard") != orchard or name in seen:
@@ -164,4 +186,5 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
 
 if __name__ == "__main__":
     observe(Path("ram"), int(sys.argv[1]), "--vkms" in sys.argv[2:], "--vm-entry" in sys.argv[2:],
+            switch="--switch" in sys.argv[2:],
             follow_home=True, recovery=next((a for a in sys.argv[2:] if a.startswith("--vm-") and a != "--vm-entry"), ""))

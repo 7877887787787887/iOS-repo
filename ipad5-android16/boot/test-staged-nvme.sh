@@ -58,6 +58,12 @@ trial=$(realpath "$1")
 pair=$(realpath "$2")
 pci=$(realpath "$3")
 src=$(dirname "$(realpath "$0")")
+if [[ -n ${VM_SWITCH_INPUTS:-} ]]; then
+    [[ -n ${ANS_VM_BUILD:-} && -n ${VM_SWITCH_CLANG:-} && $recovery == --vm-dual-* ]] || exit 2
+    VM_SWITCH_INPUTS=$(realpath -e "$VM_SWITCH_INPUTS")
+    VM_SWITCH_CLANG=$(realpath -e "$VM_SWITCH_CLANG")
+    observe_recovery+=(--switch)
+fi
 if [[ -n ${ANS_VM_BUILD:-} ]]; then
     [[ $recovery == --vm-dual-* ]] || exit 2
     ANS_VM_BUILD=$(realpath -e "$ANS_VM_BUILD")
@@ -168,6 +174,12 @@ if sys.argv[8] == "2":
     cpu_guard = b'cat /sys/devices/system/cpu/possible)" = 0 ]'
     require(script.count(cpu_guard) == 1, "Unexpected CPU guard")
     script = script.replace(cpu_guard, cpu_guard.replace(b"= 0 ]", b"= 0-1 ]"))
+if os.environ.get("VM_SWITCH_INPUTS"):
+    hook = b"    progress recovery-armed"
+    require(script.count(hook) == 1, "Missing recovery hook")
+    script = script.replace(hook, b"""    [ -e /proc/device-tree/chosen/linux,booted-from-kexec ]
+    echo 'J72VM switched into Android' >/dev/kmsg
+""" + hook)
 if mode.endswith("-failure"):
     marker = b"\nprogress attach-data\n"
     require(script.count(marker) == 1, "Unexpected recovery injection point")
@@ -191,7 +203,7 @@ if (( ${#extended[@]} || timed_entry )); then
     fi
     if (( ! timed_entry )); then line=${line/ j72t_return=300/}; fi
     printf 'root=PARTUUID=%s ro rootflags=noload %s\n' "$guid" "$line" >args
-    echo "VM-only cold entry simulation with synthetic partition and ${limit}s host deadline"
+    echo "VM-only entry simulation with synthetic partition and ${limit}s host deadline"
 fi
 mkfs.ext4 -q -F -b 4096 -d fs -U "$(cat uuid)" -E offset=$((94799872*512)) disk1 524288
 # The filesystem image now owns an independent copy of both files.
@@ -215,6 +227,11 @@ disks=(-device nvme,id=ctrl,serial=trial)
 for n in {1..7}; do
     disks+=(-drive file=disk$n,if=none,id=d$n,format=raw,snapshot=on -device nvme-ns,drive=d$n,bus=ctrl,nsid=$n)
 done
+boot=(-initrd guest.gz -append "$(cat args)")
+if [[ -n ${VM_SWITCH_INPUTS:-} ]]; then
+    source "$src/prepare-android-switch-vm.sh"
+    boot=(-initrd sender.gz -append j72t-vm-switch)
+fi
 # Parse the entire wait and cleanup path before starting the long guest.
 # The Windows checkout may be replaced while WSL is waiting for QEMU.
 {
@@ -224,7 +241,7 @@ observer=$!
 status=0
 timeout -k 4 "$limit" qemu-system-aarch64 -machine virt,gic-version=3,memory-backend=ram \
     -object memory-backend-file,id=ram,size=2048M,mem-path=ram,share=on "${cpu[@]}" \
-    -no-reboot "${wake[@]}" -kernel Image -dtb virt.dtb -initrd guest.gz -append "$(cat args)" "${disks[@]}" || status=$?
+    -no-reboot "${wake[@]}" -kernel Image -dtb virt.dtb "${boot[@]}" "${disks[@]}" || status=$?
 [[ $status == 124 || $status == 0 ]] || { kill "$observer" 2>/dev/null || true; exit "$status"; }
 wait "$observer"
 if (( ${#extended[@]} )); then
