@@ -17,11 +17,10 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
-SHORT_SPIN = "3ca29f380dcab17a78035922bd4132d4c80b2b5eb0fd867e14d2ca50afc11775"
+ALL_QUEUES = "9311d42cd74281044178eef0b6493d75712691c1a1a8439c9f4e24a8b982a1eb"
 VM_DRIVER_LEVELS = {
-    SHORT_SPIN: 1,
-    "f062094da27a1d107c4ecf4dcc2d1b186a63076a634ca2c1e909c5364c6c703a": 2,
-    "313853622744782b7a7ba9f5fd6df8cb9d95b06d45b4d0ee91559b8777070b28": 1,
+    ALL_QUEUES: 1,
+    "d495feb95ce5ec7d23dac5817a92f5f96949968e2d50f21c4b17484ff80bdc97": 1,
 }
 
 
@@ -33,9 +32,9 @@ def load_dual_driver(path):
     level = VM_DRIVER_LEVELS.get(key)
     if level is None:
         raise ValueError("Wrong VM queue driver")
-    print(f"VM only: verified per-instance queues and JIT level {level}")
-    if key == SHORT_SPIN:
-        print("VM only: Marl worker spin budget 50 us")
+    profile = "two queues for all clients" if key == ALL_QUEUES else "per-instance queues"
+    print(f"VM only: verified {profile} and JIT level {level}")
+    print("VM only: cross-queue semaphore fix")
     return data
 
 

@@ -120,6 +120,51 @@ runtime check of composition, frame delivery, touch and stability.
 
 ### ARM64 KVM responsiveness
 
+#### Binary semaphore and PowerVR transfer checks on 2026-12-27
+
+The C probe first filled two independent 64 KiB buffers on two
+queues and checked every 32-bit word. It then wrote new patterns on
+queue 0, copied half of the first buffer to the second on queue 1 and
+copied the other half back on queue 0. Two binary semaphores carried
+the dependencies. The host waited only on the last submission in this
+phase. Both buffers had to contain both new patterns in the right order.
+
+The unprivileged probe ran twice on the physical J72t under Omarchy
+using Mesa PowerVR Apple A9. Both runs passed, with 262,144 bytes
+checked per run and no mismatches. The display remained connected.
+Mesa warned about Vulkan conformance and incomplete support for
+compressed texture border colors. These tests cover offscreen transfers.
+They do not exercise Android composition, presentation or sampling.
+
+The old level 1 SwiftShader driver completed the independent fills
+but timed out twice on the dependent transfer. BinarySemaphore::wait
+held the semaphore mutex across internal.wait(). BinarySemaphore::signal
+needed that same mutex. The private build now releases the outer lock
+while the Marl event waits and reacquires it afterwards. External
+semaphores and timeline semaphores are unchanged. Both the per-instance
+and all-client builds passed ten consecutive isolated ARM64 Android
+runs apiece. The stager rejects the earlier experimental hashes.
+
+Run 54 used the patched per-instance driver and direct Vulkan HWUI.
+Launcher3 reported display at 28.635 s but the matching frame arrived
+at 31.294 s. The swipe failed. The last captured frame still showed
+Home. This run cannot confirm that the earlier stripe issue is fixed.
+
+Run 55 used GL with two queues for all clients. SurfaceFlinger started
+at 7.231 s and the portrait modeset followed at 8.379 s. The launcher
+appeared at 33.302 s. All five drawer round trips and the exit scan
+passed. The median Home content change took 962.2 ms. Earlier attempts
+with global two-queue support stalled before modesetting. This run
+also differs in JIT level, so the boot comparison alone does not
+isolate the effect of the mutex change.
+
+Run 56 used GL with the framework-only two-queue profile. The boot
+property appeared at 22.216 s, but Home was confirmed at 32.442 s.
+Launcher3 reported 9023 ms of activity startup. The normal Home tap
+and three swipe cycles passed along with the exit scan. The first
+Home content change took 975.2 ms. Both patched GL guests missed
+the timing goal. The original VM default remains unchanged.
+
 #### Physical queue creation and VM response on 2026-12-27
 
 The unprivileged Linux queue probe ran on the live S8003 J72t under

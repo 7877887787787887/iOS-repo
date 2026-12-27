@@ -210,7 +210,7 @@ vk_setting = os.environ.get("J72T_VM_DIRECT_VK", "0")
 require(vk_setting in ("0", "1") and (vk_setting == "0" or dual_driver),
         "Direct Vulkan requires the two-queue VM driver")
 if dual_driver:
-    print("VM only: testing the CPU driver with per-instance queues")
+    print("VM only: testing the CPU driver with two-queue support")
     require(sys.argv[7] and os.environ.get("J72T_VM_PANEL_PROPS") == "1"
             and os.environ.get("J72T_VM_ADBE"), "Expected a VM H4 panel")
 if os.environ.get("J72T_VM_NO_ANIM") == "1":

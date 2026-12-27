@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Usage from AOSP root: bash test-h4-queues.sh WORK RUNTIME ORIGINAL_HAL [TWO_QUEUE_HAL]
+# Usage from AOSP root: bash test-h4-queues.sh WORK RUNTIME ORIGINAL_HAL [TWO_QUEUE_HAL [--all-queues]]
 set -euo pipefail
 umask 077
 ulimit -c 0
-[[ $# == 3 || $# == 4 ]] || exit 2
+[[ $# == 3 || $# == 4 || ( $# == 5 && $5 == --all-queues ) ]] || exit 2
 src=$(dirname "$(realpath "$0")")
 work=$(realpath -e "$1")
 rt=$(realpath -e "$2")
@@ -24,10 +24,10 @@ flags=(-target aarch64-linux-android36 -fPIE -O2 -nostdinc++ -nostdlibinc -D__BI
 
 run() {
     timeout -k 2 24 qemu-aarch64 -E LD_LIBRARY_PATH="$lib:$rt/vendor/lib64:$rt/system/lib64" \
-        "$rt/linker64" "$work/queue-probe" "$1"
+        "$rt/linker64" "$work/queue-probe" "$@"
 }
 status=0
 run "$old" || status=$?
 [[ $status == 2 ]] || { echo "Unexpected single-queue control result $status" >&2; exit 1; }
 echo "PASS rejected single-queue control"
-if [[ $# == 4 ]]; then run "$(realpath -e "$4")"; fi
+if [[ $# -ge 4 ]]; then run "$(realpath -e "$4")" "${@:5}"; fi

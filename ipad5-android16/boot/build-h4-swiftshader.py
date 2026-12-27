@@ -55,7 +55,7 @@ def headers(out):
             invoke(tool, tools / "CHANGES", dst / "build-version.inc")
 
 
-def driver_sources(out):
+def driver_sources(out, all_queues):
     # The device already allocates, constructs, idles and destroys each requested
     # queue separately. Restrict the experiment to the reviewed implementation.
     vk = Path("external/swiftshader/src/Vulkan")
@@ -81,8 +81,15 @@ def driver_sources(out):
         std::strcmp(app->pEngineName, "android framework") == 0 &&
         std::strcmp(app->pApplicationName, "android framework") == 0;
 }""")
+    count = "2" if all_queues else "frameworkQueues ? 2 : 1"
     write(out / "VkPhysicalDevice.cpp", code.replace("properties.queueCount = 1;",
-                                                    "properties.queueCount = frameworkQueues ? 2 : 1;"))
+                                                    f"properties.queueCount = {count};"))
+    # A second queue must be able to acquire the semaphore mutex to
+    # signal the internal event. Marl events have their own wait lock.
+    semaphore = verified(vk / "VkSemaphore.cpp", "8998ea34274a7ca4e8b5ea612aa6785ffb30171cda08d5eafaedb1827e3b7a3c")
+    check(semaphore.count("internal.wait();") == 1, "Unexpected binary semaphore wait")
+    write(out / "VkSemaphore.cpp", semaphore.replace("internal.wait();",
+          "lock.unlock_no_tsa();\n\t\tinternal.wait();\n\t\tlock.lock_no_tsa();"))
     name = "VkDeviceMemoryExternalAndroid.cpp"
     code = verified(vk / name, "2b4ff83bc9aed8aa5e6b8b06e6587df23746de309cdcca5a12c4c05497eedcba")
     for old, new in (
@@ -94,14 +101,14 @@ def driver_sources(out):
     verified(out / name, "c3244ca7d529ea7fe7f1e7a29aa8019d6f5c0abbb80fb4b2cf89716a81e72cc5")
 
 
-def generate(commands, out, jit=2, short_spin=False):
+def generate(commands, out, jit=2, short_spin=False, all_queues=False):
     log = verified(commands, "0272f241811f1d449084f44639b04ad213393e2c8111a251e998a0012f19976c")
     out = out.absolute()
     check(out.parent.is_dir() and not out.is_symlink() and not any(c in str(out) for c in " $\n:"),
           "Use a new private build directory with a simple path")
     out.mkdir(mode=0o700, exist_ok=True)
     check(out.stat().st_uid == os.getuid() and not out.stat().st_mode & 0o077, "Private build required")
-    driver_sources(out)
+    driver_sources(out, all_queues)
     if short_spin:
         scheduler = verified(Path("external/swiftshader/third_party/marl/src/scheduler.cpp"),
                              "325fc74c964c8e44c7f4b07c962012516f81b7102cc487919c86c5a2695669d5")
@@ -133,7 +140,7 @@ def generate(commands, out, jit=2, short_spin=False):
         libraries.setdefault(lib, []).append(obj)
         argv = [a.replace("out-j72t/", str(out) + "/") for a in argv]
         # Produce native objects and bound link memory on a 16 GiB host.
-        if source.name in ("VkDeviceMemoryExternalAndroid.cpp", "VkPhysicalDevice.cpp") or (
+        if source.name in ("VkDeviceMemoryExternalAndroid.cpp", "VkPhysicalDevice.cpp", "VkSemaphore.cpp") or (
                 source.name == "Pragma.cpp" and jit != 2) or (
                 source.name == "scheduler.cpp" and lib == "swiftshader_marl" and short_spin):
             argv[-1:] = ["-I" + str(source.parent), str(out / source.name)]
@@ -160,5 +167,6 @@ if __name__ == "__main__":
     parser.add_argument("build", type=Path)
     parser.add_argument("--jit", choices=[1, 2], type=int, default=2)
     parser.add_argument("--short-spin", action="store_true")
+    parser.add_argument("--all-queues", action="store_true")
     args = parser.parse_args()
-    generate(args.commands, args.build, args.jit, args.short_spin)
+    generate(args.commands, args.build, args.jit, args.short_spin, args.all_queues)

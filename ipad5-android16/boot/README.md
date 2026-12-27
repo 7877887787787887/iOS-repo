@@ -65,6 +65,17 @@ checks two queue handles and releases the device without presenting a
 frame or submitting work. The Linux result cannot attest to Android's
 Vulkan HAL.
 
+For an offscreen transfer check, compile the shared C probe on an
+ARM64 glibc host with Vulkan headers and the loader development package.
+
+    gcc -O2 -std=c11 -D_POSIX_C_SOURCE=200809L -Wall -Wextra -Werror -Wl,-z,max-page-size=16384 -o check test-h4-queues.c -lvulkan
+
+Check the binary digest after transfer. Run `timeout -k 2 12 ./check`
+as the unprivileged tablet user on the J72t. The probe submits two
+independent fills and verifies both buffers. It then writes fresh
+patterns and exchanges halves across two queues using two binary
+semaphores and a final fence. No surface or display is acquired.
+
 To check the existing staged pair under Omarchy, run
 `check-orchard-pair.sh --adbe` as root, then use the project allocator
 harness with the pinned ARM64 probes. Each invocation uses a private
@@ -181,7 +192,7 @@ qemu-aarch64 on PATH, run
 COMMANDS is the original private Ninja compiler record. RUNTIME must
 contain linker64, runtime/lib64/bionic and the corresponding system
 and vendor libraries. ORIGINAL is the original BGRA software HAL. The
-generator works on private copies with a Clang header overlay. Only
+generator works on private copies with a Clang header overlay. By default only
 instances with the Android framework's exact app and engine names
 request the two-queue profile. ANGLE retains a single queue. Each
 instance owns its own settings. The builder pins the queue source,
@@ -191,8 +202,11 @@ and 16 KiB alignment.
 
 On the KVM host, set `J72T_VM_DUAL_DRIVER` to the absolute path of that
 private library to exercise it on a disposable copy. The stager checks
-the original driver and the replacement digest. The alternate build
-with `--jit 2` and `J72T_VM_DIRECT_VK=1` reproduced drawer corruption.
+the original driver and the replacement digest. The staged VM allows
+only the two reviewed JIT level 1 builds with the binary semaphore fix.
+Use `--all-queues` on both the generator and the queue test to exercise
+two queues for every client. The earlier JIT level 2 direct Vulkan
+trial produced a striped drawer. Its driver is no longer accepted.
 Keep direct Vulkan off for normal runs. The checker saves the last
 sample when the expected screen is missing and flags the periodic
 horizontal stripes observed on this guest. Never export these guest
@@ -238,9 +252,9 @@ establish that the action reached the requested destination.
 Set `J72T_VM_SWIPE_TEST=1` to add three app drawer open and close
 cycles with vertical swipes. This leaves the regular Home tap in place.
 The report requires a new matching frame after each action. The
-optional `--jit 1 --short-spin` builder variant below limits Marl's
+optional `--jit 1 --short-spin` builder variant limits Marl's
 idle worker polling loop to a nominal 50 microseconds per invocation.
-It is a separate VM experiment and keeps the same display resolution.
+That old experimental driver is excluded from the current VM allowlist.
 
 For the H4 regression test use the same full-resolution interactive
 inputs below, with the new module built using `--j72t-h4` in place of
