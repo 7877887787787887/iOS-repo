@@ -47,6 +47,8 @@ def property_events(log):
     for label, marker in (("SurfaceFlinger", b"J72VM-surfaceflinger-running"),
                           ("boot completed", b"J72VM-boot-finished"),
                           ("animator duration scale verified zero", b"J72VM-animator-zero"),
+                          ("Settings ART verified", b"J72VM-settings-prebuilt"),
+                          ("Settings ART failed", b"J72VM-settings-art-error"),
                           ("animator setting failed", b"J72VM-animator-error")):
         if b"\xff\xff?" + marker + b"\0" in log:
             yield label
@@ -268,6 +270,11 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                             import os
                             runner = runpy.run_path(str(Path(__file__).with_name("h4-input-check.py")))
                             runner["run"](path.parent, Path(os.environ["J72T_VM_H4_CHECK"]))
+                            if os.environ.get("J72T_VM_SETTINGS_ART"):
+                                final = ram[offset:end if end >= 0 else offset + 524288]
+                                for event in set(property_events(final)) - seen:
+                                    if event.startswith("Settings ART "):
+                                        print(f"{time.monotonic()-start:.3f}s observed {event}", flush=True)
                     if "boot completed" not in seen:
                         print("Android boot completion was not observed. Only the return path passed.", flush=True)
                     return

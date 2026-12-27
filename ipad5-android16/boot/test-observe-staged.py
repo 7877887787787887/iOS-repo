@@ -19,6 +19,12 @@ def event(tag, message, seq=1997):
 
 
 class StartupTests(unittest.TestCase):
+    def test_art_status_markers(self):
+        parse = observer["property_events"]
+        self.assertEqual(list(parse(b"failed write J72VM-settings-prebuilt\0")), [])
+        self.assertEqual(list(parse(b"\xff\xff?J72VM-settings-prebuilt\0")), ["Settings ART verified"])
+        self.assertEqual(list(parse(b"\xff\xff?J72VM-settings-art-error\0")), ["Settings ART failed"])
+
     def test_distinct_kernel_rings_after_switch(self):
         start = observer["START"]
         find = observer["find_boot_log"]

@@ -214,6 +214,10 @@ preload = gl_setting == "1"
 require(gl_setting in ("0", "1") and (not preload or (
         vk_setting == "0" and sys.argv[7] and os.environ.get("J72T_VM_PANEL_PROPS") == "1"
         and os.environ.get("J72T_VM_ADBE"))), "GL preload requires the VM H4 GL profile")
+compiled = os.environ.get("J72T_VM_SETTINGS_ART")
+if compiled is not None:
+    require(compiled and sys.argv[7] and os.environ.get("J72T_VM_SETTINGS") == "1"
+            and os.environ.get("J72T_VM_H4_CHECK"), "Expected automated Settings VM")
 if dual_driver:
     print("VM only: testing the CPU driver with two-queue support")
     require(sys.argv[7] and os.environ.get("J72T_VM_PANEL_PROPS") == "1"
@@ -234,13 +238,17 @@ if sys.argv[7]:
                        adbe=os.environ.get("J72T_VM_ADBE"),
                        panel_props=os.environ.get("J72T_VM_PANEL_PROPS") == "1",
                        dual_driver=dual_driver,
+                       settings_probe=bool(compiled and os.environ.get("J72T_VM_SETTINGS_TEST") == "1"),
                        reduced_motion=os.environ.get("J72T_VM_NO_ANIM") == "1")
     if os.environ.get("J72T_VM_MOTION") == "1":
         helpers = runpy.run_path(str(src / "responsive-images.py"))
         require(hashes["system.img"] == helpers["SYSTEM"], "Unexpected VM system")
         updated = helpers["regular_back"](root / "system.img")
         if os.environ.get("J72T_VM_SETTINGS") == "1":
-            updated = helpers["vm_settings"](root / "system.img", Path(os.environ["VM_DISPLAY_DONOR"]) / "Settings.apk")
+            updated = helpers["vm_settings"](root / "system.img", Path(os.environ["VM_DISPLAY_DONOR"]) / "Settings.apk",
+                                             compiled=Path(compiled) if compiled else None)
+            if compiled:
+                print("VM only: verified guarded Settings ARM64 odex and vdex")
             print("VM only: guard missing Bluetooth hearing aid controller")
         if os.environ.get("J72T_VM_BGRA"):
             updated = helpers["vm_bgra"](root / "system.img", Path(os.environ["J72T_VM_BGRA"]))
@@ -248,7 +256,7 @@ if sys.argv[7]:
         if os.environ.get("J72T_VM_DOTS"):
             require(os.environ.get("J72T_VM_ADBE"), "Expected ADBE trial")
             updated = runpy.run_path(str(src / "vm-boot-dots.py"))["install"](root / "system.img", helpers["digest"],
-                int(os.environ["J72T_VM_DOTS"]))
+                int(os.environ["J72T_VM_DOTS"]), compiled=bool(compiled))
         if os.environ.get("J72T_VM_PANEL_PROPS") == "1":
             require(os.environ.get("J72T_VM_ADBE"), "Expected ADBE panel profile")
             direct_vk = vk_setting == "1"
@@ -481,7 +489,10 @@ if [[ -n ${J72T_VM_H4_CHECK:-} ]]; then
        -z ${VM_SWITCH_INPUTS:-} ]]
     touch h4-selftest
     echo "VM H4 app drawer and Home required"
-    if [[ ${J72T_VM_SETTINGS_TEST:-0} == 1 ]]; then echo "VM Settings round trip required"; fi
+    if [[ ${J72T_VM_SETTINGS_TEST:-0} == 1 ]]; then
+        echo "VM Settings round trip required"
+        if [[ -n ${J72T_VM_SETTINGS_ART:-} ]]; then echo "VM Settings ART confirmation required"; fi
+    fi
     if [[ ${J72T_VM_SWIPE_TEST:-0} == 1 ]]; then echo "VM drawer swipe test required"; fi
     if [[ ${J72T_VM_NAV_TEST:-0} == 1 ]]; then echo "VM repeated navigation required"; fi
 fi
@@ -490,6 +501,25 @@ if [[ -n ${VM_SWITCH_INPUTS:-} ]]; then
     source "$src/prepare-android-switch-vm.sh"
     boot=(-initrd sender.gz -append j72t-vm-switch)
 fi
+observer_affinity=()
+guest_affinity=()
+case ${J72T_VM_SPLIT_CPUS:-0} in
+    0) ;;
+    1)
+        [[ -f h4-selftest && ${J72T_VM_ACCEL:-} == kvm ]] || exit 2
+        python3 -B - <<'CHECK_CPUS'
+import os
+if not set(range(4)).issubset(os.sched_getaffinity(0)):
+    raise SystemExit("Split H4 test requires host CPUs 0 through 3")
+CHECK_CPUS
+        observer_affinity=(taskset -c 0)
+        guest_affinity=(taskset -c 1-3)
+        "${observer_affinity[@]}" true
+        "${guest_affinity[@]}" true
+        echo "VM host CPU 0 for observation, 1-3 for QEMU"
+        ;;
+    *) exit 2 ;;
+esac
 # Parse the entire wait and cleanup path before starting the long guest.
 # The Windows checkout may be replaced while WSL is waiting for QEMU.
 {
@@ -500,10 +530,10 @@ if [[ ${J72T_VM_HOME:-0} == 1 ]]; then
     python3 -c 'import time; print(time.monotonic_ns())' > clock-start
     extended+=(--timed-home "--start-ns=$(cat clock-start)")
 fi
-python3 -B "$src/observe-staged.py" "$((limit-3))" ${display:+--vkms} "${extended[@]}" "${observe_recovery[@]}" &
+"${observer_affinity[@]}" python3 -B "$src/observe-staged.py" "$((limit-3))" ${display:+--vkms} "${extended[@]}" "${observe_recovery[@]}" &
 observer=$!
 status=0
-timeout -k 4 "$limit" qemu-system-aarch64 -machine "$machine",memory-backend=ram \
+timeout -k 4 "$limit" "${guest_affinity[@]}" qemu-system-aarch64 -machine "$machine",memory-backend=ram \
     -object memory-backend-file,id=ram,size=2048M,mem-path=ram,share=on "${cpu[@]}" \
     -no-reboot "${wake[@]}" -kernel Image -dtb virt.dtb "${boot[@]}" "${disks[@]}" || status=$?
 [[ $status == 124 || $status == 0 ]] || { kill "$observer" 2>/dev/null || true; exit "$status"; }

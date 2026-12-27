@@ -127,6 +127,40 @@ class TestFrame(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "private H4 test"):
             h4["run"](Path.cwd(), Path("unused"))
 
+    def test_touch_baseline(self):
+        from unittest.mock import patch
+        timing = runpy.run_path(str(Path(__file__).with_name("measure-vm-tap.py")))
+        baseline = timing["baseline"]
+        expected = (6, b"buttons", b"navigation")
+        with patch.dict(baseline.__globals__, {"screen": lambda *a, **k: next(copies)}):
+            copies = iter([None, None, expected])
+            self.assertEqual(baseline(None), expected)
+        with patch.object(timing["time"], "monotonic", side_effect=[0, 0.251]):
+            with self.assertRaisesRegex(RuntimeError, "No stable preview"):
+                baseline(frame(seq=3))
+
+    def test_settings_pair(self):
+        import hashlib
+        helpers = runpy.run_path(str(Path(__file__).with_name("responsive-images.py")))
+        read = helpers["settings_art"]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            expected = {"odex": b"compiled", "vdex": b"verified"}
+            for ext, content in expected.items():
+                helpers["SETTINGS_ART"][ext] = ("unused", hashlib.sha256(content).hexdigest())
+                with self.assertRaisesRegex(ValueError, "Missing Settings ART"):
+                    read(root)
+                (root / ("Settings." + ext)).write_bytes(content)
+            self.assertEqual(read(root), expected)
+            file = root / "Settings.vdex"
+            file.write_bytes(b"stale")
+            with self.assertRaisesRegex(ValueError, "Unexpected Settings ART"):
+                read(root)
+            file.unlink()
+            file.symlink_to(root / "Settings.odex")
+            with self.assertRaisesRegex(ValueError, "Missing Settings ART"):
+                read(root)
+
     def test_light_animation(self):
         import io
         import zipfile

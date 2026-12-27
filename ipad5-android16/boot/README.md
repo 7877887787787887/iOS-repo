@@ -254,6 +254,39 @@ region check verifies the list, followed by another Home frame check.
 The list excludes the lower tutorial area. A pass does not establish
 that a tutorial was dismissed or that every control responds.
 
+For a Pi with CPUs 0 through 3 available, `J72T_VM_SPLIT_CPUS=1`
+pins the observer to host CPU 0 and restricts QEMU to host CPUs 1–3.
+This is an optional H4 KVM experiment. Android still gets two vCPUs.
+The affinity applies only to the test processes.
+
+The guarded Settings APK differs from the original, so the default
+VM preparation removes its stale odex and vdex. To rebuild both for
+that exact APK, use the paired Android 16 host compiler, extracted
+system tree and the audit directory containing one
+`*/javalib/<name>.jar` match per APEX boot jar. Extract the original
+speed odex from the fixed system image into a new private directory.
+Run on Linux with absolute paths and a new output directory.
+
+    debugfs -R "dump /system_ext/priv-app/Settings/oat/arm64/Settings.odex $PRIVATE/ref.odex" "$PAIR/system.img"
+    python3 -B "$BOOT/build-vm-settings-art.py" \
+        "$AOSP/prebuilts/module_sdk/art/current/host-exports/x86_64/bin/dex2oat64" \
+        "$SYSTEM_TREE" "$AUDIT/payloads" "$PRIVATE/ref.odex" \
+        "$OVERLAYS/Settings.apk" "$PRIVATE/settings-art"
+
+The compiler uses CMC, the original class loader context and the
+two matching boot images. The builder rejects an imageless fallback
+and checks both output digests. Copy only the pair to a private
+directory on the Pi and set `J72T_VM_SETTINGS_ART` to its absolute
+path for the H4 test. The stager checks the original files, reads
+back both replacements, checks filesystem labels and verifies the
+resulting image before installing the boot animation. This changes
+only the disposable guest. When the compiled pair and Settings test
+are both selected, a guest shell queries the Settings compiler status
+25 seconds after the boot property. The report requires a separate
+kernel marker for ARM64 primary ABI with speed and prebuilt status.
+This verifies package compilation status. Individual executed methods
+are outside the scope of the check.
+
 The H4 input timing files record three separate host intervals from
 the start of the injected gesture. `first_commit_ms` is the first new
 coherent VKMS sample seen by the observer. It may be unrelated to the

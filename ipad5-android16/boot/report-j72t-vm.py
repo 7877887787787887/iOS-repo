@@ -69,6 +69,10 @@ def evaluate(log):
     missing = [name for name in required if name not in seen]
     faults.extend(line.removeprefix("VM runtime failure: ") for line in lines
                   if line.startswith("VM runtime failure: "))
+    if "Settings ART failed" in seen:
+        faults.append("Settings ART readback failed")
+    if "VM Settings ART confirmation required" in lines and "Settings ART verified" not in seen:
+        missing.append("Settings ART confirmation")
     if "animator setting failed" in seen:
         faults.append("animator setting failed")
     if faults:

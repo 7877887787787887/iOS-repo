@@ -33,15 +33,25 @@ def screen(window, *, include_nav=False):
     return None
 
 
+def baseline(window):
+    # A compositor update can overlap the first copy. Never inject a tap
+    # until the sequence is even and unchanged across both sample regions.
+    deadline = time.monotonic() + 0.25
+    while True:
+        sample = screen(window, include_nav=True)
+        if sample is not None:
+            return sample
+        if time.monotonic() >= deadline:
+            raise RuntimeError("No stable preview")
+        time.sleep(0.002)
+
+
 def measure(stream, window, x, y, hold, duration, swipe_to=None, *, match=None):
     if not (0 <= x < 384 and 0 <= y < 512 and 20 <= hold <= 160 and 1 <= duration <= 15):
         raise ValueError("Invalid point, duration or hold time")
     if swipe_to is not None and (not 0 <= swipe_to < 512 or hold < 100 or swipe_to == y):
         raise ValueError("Use a different end row and hold >=100 ms for swipes")
-    base = screen(window, include_nav=True)
-    if base is None:
-        raise RuntimeError("No stable preview")
-    seq, original, nav = base
+    seq, original, nav = baseline(window)
     nav_changes = []
     move = [dict(type="abs", data=dict(axis=a, value=round(v * 32767 / n)))
             for a, v, n in (("x", x, 383), ("y", y, 511))]

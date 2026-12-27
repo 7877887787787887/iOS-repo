@@ -34,6 +34,13 @@ class ExitScan(unittest.TestCase):
         self.assertEqual(evaluate(log + rows)[1], 0)
         self.assertEqual(evaluate(log + rows + "30.2s observed animator setting failed\n")[1], 1)
 
+    def test_art_confirmation(self):
+        log = self.run_log + "VM exit scan finished\nVM Settings ART confirmation required\n"
+        self.assertEqual(evaluate(log)[1], 2)
+        log += "76.0s observed Settings ART verified\n"
+        self.assertEqual(evaluate(log)[1], 0)
+        self.assertEqual(evaluate(log + "77.0s observed Settings ART failed\n")[1], 1)
+
     def test_settings_round_trip(self):
         log = self.run_log + "VM exit scan finished\nVM H4 app drawer and Home required\nVM Settings round trip required\n"
         rows = "".join("VM app " + name + " {}\n" for name in

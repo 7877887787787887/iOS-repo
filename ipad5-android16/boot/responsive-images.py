@@ -129,7 +129,26 @@ def panel_properties(image, *, direct_vk=False, preload=False):
     return digest(image)
 
 
-def vm_settings(image, apk):
+SETTINGS_ART = {
+    "odex": ("8f28c7d631a788ee3c3a093970fd3e509f092b6478276153a11929c072d7cda4",
+             "ed44dee3a1370b5ba590f57045f7c5d40aec6f2e6926757e0a90ebfda8e838b3"),
+    "vdex": ("941e19e51e8d2b547cc7ad1939b9149b1078e334c622450562815f0a7778e19a",
+             "df3755eee826f3e224ace67375fcaf1c0bc6dd9f3e23aa70af4cb30ad50b56f2"),
+}
+
+
+def settings_art(directory):
+    result = {}
+    for ext, (_, pin) in SETTINGS_ART.items():
+        file = directory / ("Settings." + ext)
+        check(file.is_file() and not file.is_symlink(), "Missing Settings ART file")
+        data = file.read_bytes()
+        check(hashlib.sha256(data).hexdigest() == pin, "Unexpected Settings ART file")
+        result[ext] = data
+    return result
+
+
+def vm_settings(image, apk, *, compiled=None):
     check(image.resolve().parent.parent == Path.cwd() / "fs" and Path.cwd().parent == Path("/dev/shm")
           and Path.cwd().name.startswith("j72t-staged-"), "Only edit disposable VM copies")
     check(apk.is_file() and not apk.is_symlink(), "Expected a regular Settings APK")
@@ -137,9 +156,13 @@ def vm_settings(image, apk):
     check(hashlib.sha256(data).hexdigest() == "ff7b3dc7d81286f29fac08a8899aa45f5a71a2357b6867f44c6cd4283329444a",
           "Unexpected VM Settings")
     folder = "/system_ext/priv-app/Settings/"
+    art = settings_art(compiled) if compiled is not None else {}
+    oat = folder + "oat/arm64/Settings."
     update(image, folder + "Settings.apk", "system_file",
            "6abe4a35a6b03493ffc017a7199b278438ed770590b226633fe3f9aa44304f4e",
-           lambda _: data, [folder + "oat/arm64/Settings." + ext for ext in ("odex", "vdex")])
+           lambda _: data, [] if art else [oat + ext for ext in SETTINGS_ART])
+    for ext, content in art.items():
+        update(image, oat + ext, "system_file", SETTINGS_ART[ext][0], lambda _, blob=content: blob)
     return digest(image)
 
 

@@ -120,6 +120,54 @@ runtime check of composition, frame delivery, touch and stability.
 
 ### ARM64 KVM responsiveness
 
+#### CPU affinity and guarded Settings on 2026-12-27
+
+The host CPU experiment puts the observer on CPU 0 and QEMU on
+CPUs 1–3. Both masks were checked in procfs. The guest retains
+two vCPUs, 2048 MiB memory, SELinux enforcing, full portrait output,
+the patched per-instance two-queue driver and early GL request.
+
+Run 61 reached the Android boot property at 22.459 s, Launcher3 at
+29.053 s and the AR24 Home frame at 29.060 s. Three swipe cycles and
+the Home return passed. There was no host throttling indication.
+
+The original Settings compilation was for a different APK. The
+disposable guest removes it when installing the Bluetooth fix.
+The first new compilation used CC and fell back to imageless mode.
+The CMC build matched both boot image checksums and the shared
+libraries in the original header. The final build also matches the
+original /system/system_ext package location. A separate clean build
+reproduced both expected digests. Run 62 stopped before QEMU when
+the animation installer rejected the new image. The stager now checks
+a distinct pre-animation digest when both ART files are present.
+
+Run 63 reached the boot property at 20.994 s and confirmed Home at
+27.736 s. The first and second Settings menu samples took 4704.3 and
+2649.6 ms. Both Home returns and the exit scan passed. Run 64 used
+the same system digest. The property appeared at 21.161 s, but the
+launcher frame arrived at 32.221 s. The first input baseline was
+unavailable, so this run supplies no input result. The host now
+retries an incoherent baseline for up to 250 ms before injecting
+any event. A persistent failure aborts the test.
+
+Run 65 confirmed Home at 29.148 s. It sampled the Settings list at
+4219.1 ms and 2692.0 ms and verified both returns. Android's ART dump
+reported ARM64 primary ABI with speed compilation and prebuilt origin.
+The final guest memory scan did not find a retained ActivityManager
+record, so the result remains incomplete. This absence alone cannot
+establish an ActivityManager crash. Replaying the log through the
+reporter still requires exit evidence.
+
+Run 66 repeated the same options. The boot property appeared at
+21.331 s, Launcher3 at 27.837 s and the AR24 frame at 27.843 s.
+Settings matched in 4954.5 ms and 2137.6 ms. Both returns, ART
+readback and the final crash scan passed. The post-input ART marker
+was read at 75.931 s. That timestamp includes the test gestures.
+Three of the four boots with the rebuilt system reached Home under
+30 s, with a median of 28.496 s. Run 65 lacks exit evidence and
+run 64 missed the timing goal. The results do not establish a
+consistent reduction in application latency or physical boot time.
+
 #### Early GL context and Settings trials on 2026-12-27
 
 Runs 57–59 requested early HWUI context creation with the same patched

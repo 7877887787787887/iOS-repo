@@ -39,11 +39,14 @@ def load_dual_driver(path):
 
 
 def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, home=False, tablet=False,
-            interactive=False, motion=False, adbe=None, panel_props=False, dual_driver=None, reduced_motion=False):
+            interactive=False, motion=False, adbe=None, panel_props=False, dual_driver=None, reduced_motion=False,
+            settings_probe=False):
     def check(ok, detail):
         if not ok:
             raise ValueError(detail)
 
+    if settings_probe:
+        check(panel_props and adbe, "Settings probe requires H4")
     if reduced_motion:
         check(panel_props and adbe, "Motion test requires H4")
     if adbe:
@@ -155,6 +158,16 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
                        b'    write /dev/kmsg J72VM-animator-zero\n\n'
                        b'on property:debug.j72vm.motion=failed\n'
                        b'    write /dev/kmsg J72VM-animator-error\n')
+        if settings_probe:
+            marker += (b'\non property:sys.boot_completed=1\n'
+                       b'    exec_background u:r:shell:s0 shell shell -- /system/bin/sh -c "'
+                       b'sleep 25; cmd package art dump com.android.settings | '
+                       b"grep -F 'arm64: [status=speed] [reason=prebuilt] [primary-abi]' >/dev/null && "
+                       b'setprop debug.j72vm.art confirmed || setprop debug.j72vm.art failed"\n\n'
+                       b'on property:debug.j72vm.art=confirmed\n'
+                       b'    write /dev/kmsg J72VM-settings-prebuilt\n\n'
+                       b'on property:debug.j72vm.art=failed\n'
+                       b'    write /dev/kmsg J72VM-settings-art-error\n')
         files.append(("/etc/init/j72vm-clock.rc", marker, "vendor_configs_file"))
     if display_donor:
         # Import only reviewed resources from the retained VM.
