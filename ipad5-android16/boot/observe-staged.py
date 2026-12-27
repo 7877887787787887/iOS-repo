@@ -47,6 +47,10 @@ def property_events(log):
     for label, marker in (("SurfaceFlinger", b"J72VM-surfaceflinger-running"),
                           ("boot completed", b"J72VM-boot-finished"),
                           ("animator duration scale verified zero", b"J72VM-animator-zero"),
+                          ("fallback overlay enabled", b"J72VM-fallback-enabled"),
+                          ("fallback overlay failed", b"J72VM-fallback-error"),
+                          ("system log retention verified", b"J72VM-retention-4m"),
+                          ("system log retention failed", b"J72VM-retention-error"),
                           ("Settings ART verified", b"J72VM-settings-prebuilt"),
                           ("Settings ART failed", b"J72VM-settings-art-error"),
                           ("animator setting failed", b"J72VM-animator-error")):
@@ -278,7 +282,7 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                             if os.environ.get("J72T_VM_SETTINGS_ART"):
                                 final = ram[offset:end if end >= 0 else offset + 524288]
                                 for event in set(property_events(final)) - seen:
-                                    if event.startswith("Settings ART "):
+                                    if event.startswith(("Settings ART ", "fallback overlay ")):
                                         print(f"{time.monotonic()-start:.3f}s observed {event}", flush=True)
                     if "boot completed" not in seen:
                         print("Android boot completion was not observed. Only the return path passed.", flush=True)

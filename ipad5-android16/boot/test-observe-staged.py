@@ -19,6 +19,18 @@ def event(tag, message, seq=1997):
 
 
 class StartupTests(unittest.TestCase):
+    def test_retention_markers(self):
+        parse = observer["property_events"]
+        self.assertEqual(list(parse(b"failed write J72VM-retention-4m\0")), [])
+        self.assertEqual(list(parse(b"\xff\xff?J72VM-retention-4m\0")), ["system log retention verified"])
+        self.assertEqual(list(parse(b"\xff\xff?J72VM-retention-error\0")), ["system log retention failed"])
+
+    def test_fallback_markers(self):
+        parse = observer["property_events"]
+        self.assertEqual(list(parse(b"failed write J72VM-fallback-enabled\0")), [])
+        self.assertEqual(list(parse(b"\xff\xff?J72VM-fallback-enabled\0")), ["fallback overlay enabled"])
+        self.assertEqual(list(parse(b"\xff\xff?J72VM-fallback-error\0")), ["fallback overlay failed"])
+
     def test_art_status_markers(self):
         parse = observer["property_events"]
         self.assertEqual(list(parse(b"failed write J72VM-settings-prebuilt\0")), [])

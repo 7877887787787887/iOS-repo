@@ -214,6 +214,9 @@ preload = gl_setting == "1"
 require(gl_setting in ("0", "1") and (not preload or (
         vk_setting == "0" and sys.argv[7] and os.environ.get("J72T_VM_PANEL_PROPS") == "1"
         and os.environ.get("J72T_VM_ADBE"))), "GL preload requires the VM H4 GL profile")
+retain = os.environ.get("J72T_VM_RETAIN_SYSTEM", "0")
+require(retain in ("0", "1") and (retain == "0" or (sys.argv[7] and os.environ.get("J72T_VM_H4_CHECK"))),
+        "Expected automated H4 VM retention test")
 trace_cpu = os.environ.get("J72T_VM_CPU_TRACE", "0")
 require(trace_cpu in ("0", "1") and (trace_cpu == "0" or (
         sys.argv[7] and os.environ.get("J72T_VM_H4_CHECK") and os.environ.get("J72T_VM_ADBE"))),
@@ -244,7 +247,8 @@ if sys.argv[7]:
                        adbe=os.environ.get("J72T_VM_ADBE"),
                        panel_props=os.environ.get("J72T_VM_PANEL_PROPS") == "1",
                        dual_driver=dual_driver,
-                       cpu_trace=trace_cpu == "1",
+                       cpu_trace=trace_cpu == "1", retain_system=retain == "1",
+                       fallback=os.environ.get("J72T_VM_FALLBACK_APK"),
                        settings_probe=bool(compiled and os.environ.get("J72T_VM_SETTINGS_TEST") == "1"),
                        reduced_motion=os.environ.get("J72T_VM_NO_ANIM") == "1")
     if os.environ.get("J72T_VM_MOTION") == "1":
@@ -499,9 +503,11 @@ if [[ -n ${J72T_VM_H4_CHECK:-} ]]; then
        -z ${VM_SWITCH_INPUTS:-} ]]
     touch h4-selftest
     echo "VM H4 app drawer and Home required"
+    if [[ ${J72T_VM_RETAIN_SYSTEM:-0} == 1 ]]; then echo "VM system log retention required"; fi
     if [[ ${J72T_VM_CPU_TRACE:-0} == 1 ]]; then echo "VM diagnostic CPU trace requested"; fi
     if [[ ${J72T_VM_SETTINGS_TEST:-0} == 1 ]]; then
         echo "VM Settings round trip required"
+        if [[ -n ${J72T_VM_FALLBACK_APK:-} ]]; then echo "VM fallback confirmation required"; fi
         if [[ -n ${J72T_VM_SETTINGS_ART:-} ]]; then echo "VM Settings ART confirmation required"; fi
     fi
     if [[ ${J72T_VM_SWIPE_TEST:-0} == 1 ]]; then echo "VM drawer swipe test required"; fi

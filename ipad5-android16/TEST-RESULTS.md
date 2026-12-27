@@ -120,6 +120,40 @@ runtime check of composition, frame delivery, touch and stability.
 
 ### ARM64 KVM responsiveness
 
+#### Temporary Home and log retention on 2026-12-27
+
+The portrait H4 KVM trials used 1536 × 2048, 2 GiB RAM, two virtual
+CPUs, early GL, split host affinity, precompiled Settings and the
+per-instance SwiftShader queues with semaphore relay. Two independent
+builds of the single-style Settings overlay matched byte for byte.
+It requests an opaque background for temporary Home. A captured
+Launcher3 frame still showed the regular wallpaper and dock.
+
+| Run | Boot property (s) | Launcher frame (s) | System log | Exit check |
+| --- | ---: | ---: | --- | --- |
+| 74 | 20.790 | 26.751 | Default | Incomplete |
+| 75 | 21.146 | 27.152 | Default | Incomplete |
+| 76 | 20.838 | 26.489 | 4 MiB | Passed |
+| 77 | 21.233 | 27.184 | 4 MiB | Passed |
+
+Runs 74 and 75 lacked retained ActivityManager evidence at exit.
+The cause of the missing records remains unconfirmed. Runs 76 and 77
+read back the increased system buffer size at 7.396 and 7.787 seconds.
+The timer excludes host preparation and the later input tests.
+The earlier runs 63–66 without the overlay ranged from 27.736 to
+32.221 seconds. This small sample cannot isolate the overlay's effect.
+
+Both complete runs verified overlay activation, Settings ART, drawer
+and Home navigation, two Settings round trips and the final scan.
+From injected tap to sampled Settings list the first opens took
+5065.9 and 4385.5 ms. Repeat opens took 2535.9 and 2719.2 ms.
+These delays remain visible even with Home under 30 seconds.
+
+The physical H4 boot entry still uses one core for recovery. Its
+kernel, initrd and J72t device tree matched the staged checksums
+under Omarchy. These tests did not switch the iPad to Android or
+exercise the physical panel, input or automatic return.
+
 #### SurfaceFlinger CPU usage on 2026-12-27
 
 Run 69 exposed only the diagnostic shell's processes and lacked a

@@ -52,6 +52,22 @@ class ExitScan(unittest.TestCase):
                          [(1104, "surfaceflinger", "J72tSFWorker", 66.8, 0),
                           (1107, "com.android.launcher3", "RenderThread", 17.5, -4)])
 
+    def test_retention_confirmation(self):
+        log = self.run_log + "VM exit scan finished\nVM system log retention required\n"
+        self.assertEqual(evaluate(log)[1], 2)
+        self.assertEqual(evaluate(log + "43.0s observed temporary fallback screen\n")[1], 2)
+        log += "76.0s observed system log retention verified\n"
+        self.assertEqual(evaluate(log)[1], 0)
+        self.assertEqual(evaluate(log + "77.0s observed system log retention failed\n")[1], 1)
+
+    def test_fallback_confirmation(self):
+        log = self.run_log + "VM exit scan finished\nVM fallback confirmation required\n"
+        self.assertEqual(evaluate(log)[1], 2)
+        self.assertEqual(evaluate(log + "43.0s observed temporary fallback screen\n")[1], 2)
+        log += "76.0s observed fallback overlay enabled\n"
+        self.assertEqual(evaluate(log)[1], 0)
+        self.assertEqual(evaluate(log + "77.0s observed fallback overlay failed\n")[1], 1)
+
     def test_art_confirmation(self):
         log = self.run_log + "VM exit scan finished\nVM Settings ART confirmation required\n"
         self.assertEqual(evaluate(log)[1], 2)

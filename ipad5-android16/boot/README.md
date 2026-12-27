@@ -298,6 +298,46 @@ matching private driver via `J72T_VM_DUAL_DRIVER`. For a separate
 layer reuse trial use `J72T_VM_CACHE_LAYERS=1` together with
 `J72T_VM_PRELOAD_GL=1`. Both experiments are optional.
 
+For the temporary Settings home window, build the code-free overlay
+on the development host with the guarded Settings APK and an unused
+output directory.
+
+    bash "$BOOT/build-vm-fallback.sh" "$AOSP" "$GUARDED_APK" "$PRIVATE/fallback"
+
+Copy J72tVmfallback.apk to the private test directory. Set
+`J72T_VM_FALLBACK_APK` to the absolute path on the Pi alongside
+`J72T_VM_SETTINGS_TEST=1` and `J72T_VM_SETTINGS_ART`. The overlay
+contains a single style for Settings FallbackHome. It uses a dark
+opaque background without requesting wallpaper while the temporary
+window exists. The regular launcher theme, boot animation and Android
+unlock decision remain unchanged. The VM checks the digest, vendor
+file label and Android overlay manager status for user 0. A missing
+or negative status prevents a pass. Home timing still requires the
+real QuickstepLauncher display record and corresponding AR24 frame.
+
+For automated H4 runs, set `J72T_VM_RETAIN_SYSTEM=1` to resize the
+guest system log to 4 MiB when SurfaceFlinger starts. The guest
+checks the size through logcat. A missing readback makes the run
+incomplete and a negative readback fails it. This only changes the
+volatile test guest. The final scan still needs a retained system UID
+ActivityManager entry and checks for crash and display failures.
+It cannot prove that every earlier log entry survived compression.
+
+To reproduce the portrait trial from a fresh shell with KVM access
+and QEMU configured, use absolute paths. DRIVER points to the
+per-instance queue build with semaphore relay and JIT level 1.
+ART_DIR contains the matching Settings artifacts. OVERLAY points
+to the signed APK above. Use the original extracted archive and
+the matching H4 directory.
+
+    J72T_VM_OVERLAP=1 J72T_VM_DIRECT_VK=0 J72T_VM_DUAL_DRIVER="$DRIVER" \
+    J72T_VM_SETTINGS_TEST=1 J72T_VM_PRELOAD_GL=1 J72T_VM_SPLIT_CPUS=1 \
+    J72T_VM_SETTINGS_ART="$ART_DIR" J72T_VM_FALLBACK_APK="$OVERLAY" \
+    J72T_VM_RETAIN_SYSTEM=1 bash "$BOOT/test-h4-kvm.sh" "$RESPONSIVE_VM" "$H4_FILES"
+
+Measure from guest start through the verified launcher frame.
+Host preparation and the later tap and exit checks are timed separately.
+
 The guarded Settings APK differs from the original, so the default
 VM preparation removes its stale odex and vdex. To rebuild both for
 that exact APK, use the paired Android 16 host compiler, extracted

@@ -69,6 +69,14 @@ def evaluate(log):
     missing = [name for name in required if name not in seen]
     faults.extend(line.removeprefix("VM runtime failure: ") for line in lines
                   if line.startswith("VM runtime failure: "))
+    if "fallback overlay failed" in seen:
+        faults.append("fallback overlay readback failed")
+    if "VM fallback confirmation required" in lines and "fallback overlay enabled" not in seen:
+        missing.append("fallback overlay confirmation")
+    if "system log retention failed" in seen:
+        faults.append("system log retention failed")
+    if "VM system log retention required" in lines and "system log retention verified" not in seen:
+        missing.append("system log retention verification")
     if "Settings ART failed" in seen:
         faults.append("Settings ART readback failed")
     if "VM Settings ART confirmation required" in lines and "Settings ART verified" not in seen:

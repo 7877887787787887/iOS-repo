@@ -33,9 +33,9 @@ def exercise(original, donor, manifest, overlays=None, home=False, system=None):
                 continue
             raise AssertionError("Accepted unexpected preload profile")
 
-    def reject(path, source, reason):
+    def reject(path, source, reason, **options):
         try:
-            prepare(path, source, manifest)
+            prepare(path, source, manifest, **options)
         except ValueError as error:
             if reason in str(error):
                 return
@@ -47,6 +47,8 @@ def exercise(original, donor, manifest, overlays=None, home=False, system=None):
             os.chdir(tmp)
             path = Path("fs/trial/vendor.img")
             path.parent.mkdir(parents=True)
+            reject(original, donor, "Fallback overlay requires guarded H4 Settings", fallback=donor)
+            reject(original, donor, "Log retention requires H4", retain_system=True)
             reject(original, donor, "disposable guest")
             path.symlink_to(original)
             reject(path, donor, "symlink")

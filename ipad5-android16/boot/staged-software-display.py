@@ -48,11 +48,15 @@ def load_dual_driver(path):
 
 def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, home=False, tablet=False,
             interactive=False, motion=False, adbe=None, panel_props=False, dual_driver=None, reduced_motion=False,
-            settings_probe=False, cpu_trace=False):
+            settings_probe=False, cpu_trace=False, fallback=None, retain_system=False):
     def check(ok, detail):
         if not ok:
             raise ValueError(detail)
 
+    if fallback is not None:
+        check(settings_probe and display_donor, "Fallback overlay requires guarded H4 Settings")
+    if retain_system:
+        check(panel_props and adbe, 'Log retention requires H4')
     if cpu_trace:
         check(panel_props and adbe, "CPU trace requires H4")
     if settings_probe:
@@ -168,6 +172,16 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
                        b'    write /dev/kmsg J72VM-animator-zero\n\n'
                        b'on property:debug.j72vm.motion=failed\n'
                        b'    write /dev/kmsg J72VM-animator-error\n')
+        if retain_system:
+            marker += (b'\non property:init.svc.surfaceflinger=running\n'
+                       b'    exec_background u:r:shell:s0 shell shell log -- /system/bin/sh -c "'
+                       b'logcat -b system -G 4194304 && logcat -b system -g | '
+                       b"grep -F 'system: ring buffer is 4 MiB (' >/dev/null && "
+                       b'setprop debug.j72vm.retention confirmed || setprop debug.j72vm.retention failed"\n\n'
+                       b'on property:debug.j72vm.retention=confirmed\n'
+                       b'    write /dev/kmsg J72VM-retention-4m\n\n'
+                       b'on property:debug.j72vm.retention=failed\n'
+                       b'    write /dev/kmsg J72VM-retention-error\n')
         if settings_probe:
             marker += (b'\non property:sys.boot_completed=1\n'
                        b'    exec_background u:r:shell:s0 shell shell -- /system/bin/sh -c "'
@@ -178,6 +192,16 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
                        b'    write /dev/kmsg J72VM-settings-prebuilt\n\n'
                        b'on property:debug.j72vm.art=failed\n'
                        b'    write /dev/kmsg J72VM-settings-art-error\n')
+        if fallback is not None:
+            marker += (b'\non property:sys.boot_completed=1\n'
+                       b'    exec_background u:r:shell:s0 shell shell -- /system/bin/sh -c "'
+                       b'sleep 26; cmd overlay list --user 0 com.android.settings | '
+                       b"grep -Fx '[x] org.j72t.vm.fallback' >/dev/null && "
+                       b'setprop debug.j72vm.fallback confirmed || setprop debug.j72vm.fallback failed"\n\n'
+                       b'on property:debug.j72vm.fallback=confirmed\n'
+                       b'    write /dev/kmsg J72VM-fallback-enabled\n\n'
+                       b'on property:debug.j72vm.fallback=failed\n'
+                       b'    write /dev/kmsg J72VM-fallback-error\n')
         if cpu_trace:
             marker += (b'\non property:sys.boot_completed=1\n'
                        b'    exec_background u:r:shell:s0 shell shell readproc -- /system/bin/sh -c "'
@@ -202,6 +226,13 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
               "Existing VM overlays")
         cmds += ["mkdir /overlay", "sif /overlay mode 040755",
                  "ea_set -f vendor_overlay_file /overlay security.selinux"]
+        if fallback is not None:
+            overlay = Path(fallback)
+            check(overlay.is_file() and not overlay.is_symlink(), "Expected fallback APK")
+            payload = overlay.read_bytes()
+            check(digest(payload) == "11d2303be7084d20459a6e73f455f92a4daa4dea9b6db63c66fd95d4cd283be8",
+                  "Unexpected fallback APK")
+            files.append(("/overlay/J72tVmfallback.apk", payload, "vendor_overlay_file"))
         for suffix, expected in pins.items():
             path = f"/overlay/J72tVm{suffix}.apk"
             source = Path(display_donor)
