@@ -63,6 +63,13 @@ with TemporaryDirectory() as temp:
     expect("Omarchy")
     usb("05ac", "1227", "")
     expect("DFU")
+    for name in ("m1n1 uartproxy", "m1n1 uartproxy j72t-b36a3d69"):
+        usb("1209", "316d", name)
+        expect("m1n1 USB proxy descriptor (board unverified)")
+    usb("1209", "316d", "another device")
+    expect("Other USB device")
+    usb("05ac", "1014", "m1n1 uartproxy")
+    expect("Apple USB")
     usb("18d1", "4ee7", "Other")
     expect("Other USB device")
     usb("18d1", "4ee7", "iPad 5 Android")

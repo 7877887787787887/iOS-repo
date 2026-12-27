@@ -1,5 +1,26 @@
 # J72t iPad Android 16 build and runtime audit
 
+## Proxy build and NVMe receiver test, 2026-12-27
+
+Two chainloading-enabled ARM64 Pi builds from OrchardLinux/m1n1
+b36a3d698ea77b4e14a8ebe89549eed8716e3705 produced identical binaries
+with SHA-256 bac6f4346cecf0f19681214534c6ff2e1d1a13863b0fe4895ef704b0d7f23f90.
+USB initialization, uartproxy, boot manager, NVMe and kernel boot
+symbols were present. The USB observer passed descriptor tests on
+both hosts. The physical port still reported Omarchy.
+
+Two identical offline Android receiver builds verified 108 kernel
+modules and 3,260 versioned imports from 41 Android vendor modules.
+The receiver ramdisk starts with digest c96a792c and its DTB c3df1fe5.
+The first receiver VM run timed out without the ordinary ARM64 VM
+arguments. Restoring them passed the three guest tests. The ordinary
+kernel switch succeeded after both synthetic disks were released.
+Both the minimal and full Android receiver requests were refused with
+ENODEV on the guest lacking Apple storage. The original kernel remained
+alive. This does not test a successful physical storage transition.
+The physical J72t still lacks both outgoing DT flags and five required
+symbols. No change to its boot selection or running kernel was made.
+
 ## PowerVR recovery staged on J72t, 2026-12-27
 
 The single-core timed VM used the pinned 7f0a3c10 ramdisk and 5584243c

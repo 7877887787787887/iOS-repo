@@ -60,7 +60,7 @@ test -d /sys/module/nvme
 echo MODULES-$($bb uname -r)-LOADED
 cd /orchard
 if [ -x /bin/load-android ]; then
-    $bb grep -qx 'j72t-vm-switch' /proc/cmdline
+    $bb grep -qE '^j72t-vm-switch( |$)' /proc/cmdline
     [ ! -e /proc/device-tree/chosen/linux,booted-from-kexec ]
     /bin/load-android 3<Image 4<initrd
 else

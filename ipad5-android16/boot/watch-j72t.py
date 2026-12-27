@@ -156,6 +156,8 @@ def probe(port, root=Path("/sys/bus/usb/devices"), run=adb):
     if before is None:
         return "USB absent"
     _, vid, pid, product = before
+    if (vid, pid) == ("1209", "316d") and re.fullmatch(r"m1n1 uartproxy(?: [ -~]+)?", product):
+        return "m1n1 USB proxy descriptor (board unverified)"
     if vid == "05ac":
         return {"1227": "DFU", "1281": "Recovery", "1014": "Omarchy" if product == "Omarchy"
                 else "Apple USB"}.get(pid, "Apple USB")

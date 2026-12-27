@@ -1,5 +1,33 @@
 # J72t first-stage trial
 
+### Orchard proxy and experimental Android receiver
+
+On the ARM64 Pi, `bash build-orchard-proxy.sh M1N1_CHECKOUT NEW_OUTPUT`
+builds a standalone proxy from OrchardLinux/m1n1 revision b36a3d69.
+Use native GCC, binutils, Rust with aarch64-unknown-none-softfloat and
+the locked Cargo dependencies in the local cache. The build uses the
+local source revision, which differs from the launcher's cached recipe.
+It does not append a kernel or autoboot directive. The output stays on
+the host. A running Omarchy USB gadget cannot become the bootloader
+by copying this binary. The Pi observer recognizes the m1n1 USB product
+string and IDs but cannot establish board identity from them.
+
+Use `python3 -B prepare-ans-pair.py FULL_KERNEL_BUILD PVR_BUNDLE NEW_OUTPUT`
+to assemble the offline receiver. The builder checks the pinned kernel
+manifest, vendor module imports and initial recovery files. It creates
+a J72t DTB enabling both storage handoff properties, replaces both
+storage modules in the ramdisk and adjusts its CPU guard and timer
+arguments for the experimental dual-core kernel. The static DTB still
+needs bootloader memory fixups. No installed entries are changed.
+
+Pass that output as the optional fifth argument to test-ans-kernel-vm.sh.
+In addition to the ordinary switch and refusal tests, it loads the
+actual receiver via kexec_file_load. QEMU retains its own virtual DTB
+and must reject the Apple handoff before shutting devices down.
+This cannot exercise Apple storage shutdown or prove recovery. Keep
+this pair offline. The outgoing kernel needs the same handoff support,
+an independent RAM root and clean release of storage and active drivers.
+
 ### Experimental NVMe handoff component
 
 The offline DART test targets the e136b3f Orchard source. It follows
