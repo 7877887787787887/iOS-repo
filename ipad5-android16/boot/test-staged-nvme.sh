@@ -184,6 +184,11 @@ if package_home:
     require(not mode and sys.argv[12] == "1" and not sys.argv[7] and sys.argv[8] == "2",
             "Expected packaged portrait H4")
 direct_init = os.getenv("J72T_VM_DIRECT_INIT", "0")
+bound_launch = os.getenv("J72T_VM_BOUND_LAUNCH", "0")
+require(bound_launch in ("0", "1") and (bound_launch == "0" or
+        (direct_init == "1" and os.getenv("J72T_VM_PACKAGE_DOTS", "0") == "0"
+         and os.getenv("J72T_VM_PRELOAD_GL", "0") == "0" and not os.getenv("J72T_VM_DUAL_DRIVER"))),
+        "Bound launch requires direct init without duplicate edits")
 require(direct_init in ("0", "1") and (direct_init == "0" or package_home or
         mode == "--vm-dual-service-failure"), "Unexpected direct init profile")
 packaged = package_home or (mode == "--vm-dual-service-failure" and
@@ -192,7 +197,7 @@ if packaged:
     spec = runpy.run_path(str(src / "bind-h4-dual.py"))
     expected_initrd = spec["DUAL_INITRD"]
     if direct_init == "1":
-        expected_initrd = spec["DIRECT_INITRD"]
+        expected_initrd = spec["LAUNCH_INITRD" if bound_launch == "1" else "DIRECT_INITRD"]
         print("VM only: direct init after verified cleanup")
     require(sys.argv[5] == expected_initrd and sha(linux) == spec["KERNEL"]
             and (package_home or sys.argv[11] == spec["KERNEL"]) and not os.getenv("ANS_VM_BUILD")
@@ -205,7 +210,8 @@ if dev:
     require(sha((trial / tool["BOARD"]).read_bytes()) == tool["ORCHARD_DTB"], "Orchard DTB mismatch")
 hashes, files, needed = c["verify_inputs"](linux, initrd, timer, sys.argv[5])
 if packaged:
-    require(hashes == spec["service"]["ADBE"] and sha(files["orchard/return"]) == tool["HELPER"]
+    expected_pair = spec["LAUNCH"] if bound_launch == "1" else spec["service"]["ADBE"]
+    require(hashes == expected_pair and sha(files["orchard/return"]) == tool["HELPER"]
             and spec["CHECK"] in files["j72t-preinit"], "Unexpected H4 recovery package")
 else:
     tool["check_tools"](linux, files["orchard/return"], dev)
@@ -425,6 +431,11 @@ if sys.argv[6]:
     vkms = Path(sys.argv[6])
     require(dev and vkms.is_file() and vkms.name == "vkms.ko", "Expected development VKMS module")
     data = vkms.read_bytes()
+    if mode == "--vm-dual-service-failure" and packaged and sha(data) == (
+            "ad08da87c17c9432e673c81bd472b041ed0f77a23221190abb1a4066ba08d1eb"):
+        # The H4 preview module rejects probe without this reserved region,
+        # even in a recovery guest which never reads the preview.
+        Path("recovery-preview").touch()
     if sys.argv[12] == "1":
         interactive = os.environ.get("J72T_VM_INTERACTIVE") == "1"
         if interactive:
@@ -588,8 +599,8 @@ fdtput -t s virt.dtb / compatible apple,j72t apple,s8003 apple,arm-platform linu
 node=/reserved-memory/nvme-hmb@0
 fdtput -p -t x virt.dtb "$node" reg 8 7ee00000 0 1200000
 fdtput virt.dtb "$node" no-map
-if [[ -f preview-enabled ]]; then
-    [[ $ipad_vm == 1 ]]
+if [[ -f preview-enabled || -f recovery-preview ]]; then
+    [[ $ipad_vm == 1 || ( $recovery == --vm-dual-service-failure && -f recovery-preview ) ]]
     fdtput -t i virt.dtb /reserved-memory '#address-cells' 2
     fdtput -t i virt.dtb /reserved-memory '#size-cells' 2
     fdtput virt.dtb /reserved-memory ranges

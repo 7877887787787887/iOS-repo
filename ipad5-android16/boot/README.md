@@ -110,6 +110,28 @@ failure test, set `J72T_VM_DIRECT_INIT=1` and replace the initrd hash
 with `39fdd299bd62e59d804f946e6bca2e365794951a633b37c27663a2bf4cf4c350`.
 The default command still requires the original initrd.
 
+To bind the two-fps startup animation and early GL request into their
+own offline package, use that verified direct trial as the first input.
+The builder needs debugfs, e2fsck and free temporary RAM storage. It
+retains the original physical vendor image, kernel, device tree, recovery
+helpers, USB tracing and timer. It changes the system digest and the
+four matching stage paths in preinit. No synthetic device overlays
+or experimental CPU driver are included in the output.
+
+    python3 -B build-h4-launch.py "$DIRECT_TRIAL" "$ADBE_PAIR" "$LAUNCH"
+    python3 -B test-h4-dual.py "$LAUNCH/trial"
+    python3 -B test-storage-trace.py "$LAUNCH/trial/initrd"
+    python3 -B test-panel-rows.py "$LAUNCH/trial/initrd"
+
+For the failure test above use `$LAUNCH/trial` and `$LAUNCH/pair`,
+export `J72T_VM_DIRECT_INIT=1 J72T_VM_BOUND_LAUNCH=1` and supply
+`65acc02e1d3533b42a787e50c2f33a06d51082d126c306d4b316eaa97a44986c`
+as the initrd digest. For the virtual navigation profile below set
+the same two flags and `J72T_VM_PACKAGE="$LAUNCH"`. Omit the dots,
+preload and driver overrides. The VM still needs virtual devices and
+the virtual vendor adaptations. Keep the launch package private and
+offline. Neither a physical return nor panel presentation is verified.
+
 To exercise the two-core package on the KVM host, put the verified
 offline files under `trial` and the bound ADBE images under `pair`
 in a private directory. Set `J72T_VM_PACKAGE` to its absolute path.

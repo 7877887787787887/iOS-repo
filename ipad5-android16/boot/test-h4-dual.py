@@ -11,7 +11,8 @@ tools = runpy.run_path(str(Path(__file__).with_name("bind-h4-dual.py")))
 sha = tools["sha"]
 trial = Path(sys.argv[1])
 listing = (trial / "SHA256SUMS").read_bytes()
-direct = sha(listing) == "cd50ac79c268b262cef69a3135e0c51cf4ef8108cc1cffc2ef1420993bdd99bb"
+launch = sha(listing) == tools['LAUNCH_LIST']
+direct = launch or sha(listing) == "cd50ac79c268b262cef69a3135e0c51cf4ef8108cc1cffc2ef1420993bdd99bb"
 assert direct or sha(listing) == "50f358ec249d32359078fc77f4209cf8df00e51a4603b279a51def665fd78d1c"
 for line in listing.decode().splitlines():
     pin, name = line.split("  ")
@@ -26,7 +27,7 @@ if direct:
         pass
     else:
         raise AssertionError("Accepted repeated init edit")
-pins = tools["service"]["ADBE"]
+pins = tools["LAUNCH"] if launch else tools["service"]["ADBE"]
 image_root = tools["c"]["image_root"]
 assert image_root(script, pins).name == tools["c"]["stage_name"](pins)
 for changed, pair in ((script + b" ", pins), (script, {**pins, "vendor.img": "0" * 64}),

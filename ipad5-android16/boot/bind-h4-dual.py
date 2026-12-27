@@ -9,6 +9,9 @@ import tempfile
 service = runpy.run_path(str(Path(__file__).with_name("bind-service.py")))
 merge, t, c = (service[k] for k in ("merge", "t", "c"))
 require, sha = t["require"], t["sha"]
+LAUNCH_INITRD = "65acc02e1d3533b42a787e50c2f33a06d51082d126c306d4b316eaa97a44986c"
+LAUNCH = {**service["ADBE"], "system.img": "65f9956e2abb3115c7c4b9b95f9e715f8208dd1bc3b1522aaf0e567104bc2f91"}
+LAUNCH_LIST = "7374c43ab7eaf48661f2344eedad72454d5648ac130c237776ebbd3f7da2ca58"
 DIRECT_INITRD = "39fdd299bd62e59d804f946e6bca2e365794951a633b37c27663a2bf4cf4c350"
 DUAL_INITRD = "ea703e58237a08a473065a8c194cfe35e2b49a1d1d61d53c1730de595e138495"
 BASE = "971142b1f2510c1bfa2830aed7e48d150caed60faf72eefee132239c7e57bf38"

@@ -45,6 +45,10 @@ if [[ -n ${J72T_VM_PACKAGE:-} ]]; then
         1) pin=39fdd299bd62e59d804f946e6bca2e365794951a633b37c27663a2bf4cf4c350 ;;
         *) exit 2 ;;
     esac
+    if [[ ${J72T_VM_BOUND_LAUNCH:-0} == 1 ]]; then
+        [[ ${J72T_VM_DIRECT_INIT:-0} == 1 ]] || exit 2
+        pin=65acc02e1d3533b42a787e50c2f33a06d51082d126c306d4b316eaa97a44986c
+    fi
     bash "$src/test-staged-nvme.sh" --vm-j72t "$J72T_VM_PACKAGE/trial" "$J72T_VM_PACKAGE/pair" \
         pci/pci-host-generic.ko "$pin" \
         "$panel/vkms.ko" 2>&1 | tee "$results/guest.log"

@@ -336,6 +336,12 @@ def image_root(script, hashes):
     if b"j72t-android-stage-" not in script:
         return Path("/j72t-android")
     name = stage_name(hashes)
+    if hashlib.sha256(script).hexdigest() == "b60da734fe5ce53de3a53c5db9cf52d3159b7b8f4e79591f7f16c0e88f5fc219":
+        require(hashes == {
+            "system.img": "65f9956e2abb3115c7c4b9b95f9e715f8208dd1bc3b1522aaf0e567104bc2f91",
+            "vendor.img": "8aefed483b76bc23e75d1df80025a9ee9fb39cc7c013a138c6b5a1ce38debbad",
+        } and script.count(name.encode()) == 4, "Unexpected H4 launch image")
+        return Path("/") / name
     if hashlib.sha256(script).hexdigest() in {
         "d4e4d09b62c4b79d5427ef4cdfca6d89e381f68ea20eb30accde4ddc642efc48",
         "719392642b7d93a98dbef63a8d60a309fd2e16d61deff6fd0e9f8b7a35ca4cc6",

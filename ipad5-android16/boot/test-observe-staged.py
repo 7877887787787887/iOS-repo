@@ -78,6 +78,15 @@ class StartupTests(unittest.TestCase):
         self.assertFalse(observer["orchard_log"](args + b" nr_cpus=1 j72t_return=300"))
         self.assertTrue(observer["orchard_log"](b"Kernel command line: root=PARTUUID=fixture rw rootwait"))
 
+    def test_early_driver_return_does_not_pass_storage_injection(self):
+        profile = "--vm-dual-service-failure"
+        wanted = observer["milestones"](False, True, profile)
+        events = dict(observer["EVENTS"])
+        self.assertTrue({"failed data attachment", "virtual display", "return announcement",
+                         "Orchard init"} <= wanted)
+        self.assertNotIn("failed storage drivers", wanted)
+        self.assertNotIn(events["failed data attachment"], events["failed storage drivers"])
+
     def test_return_does_not_prove_android_completion(self):
         wanted = observer["milestones"](False, False)
         self.assertTrue({"Orchard kernel", "Orchard init"} <= wanted)

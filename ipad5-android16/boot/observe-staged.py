@@ -19,6 +19,7 @@ EVENTS = (
     ("dual service timer", b"J72t dual timed trial enabled for 420 seconds"),
     ("dual recovery timer", b"J72t dual timed trial enabled for 300 seconds"),
     ("armed recovery", b"J72t Android: recovery-armed"),
+    ("failed storage drivers", b"J72t Android: failed-storage-drivers"),
     ("failed data attachment", b"J72t Android: failed-attach-data"),
     ("return announcement", b"J72t Android: return-orchard"),
     ("storage identity", b"J72t board, nonzero HMB and Omarchy partition identity matched"),

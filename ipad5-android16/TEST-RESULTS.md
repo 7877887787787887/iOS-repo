@@ -139,6 +139,44 @@ verify the replacement H4 driver on hardware.
 
 ### ARM64 KVM responsiveness
 
+#### Offline launch package on 2026-12-27
+
+The desktop and ARM64 host each reproduced the system image with
+two-fps startup dots and early GL preload from the physical ADBE pair.
+They reproduced the same trial listing, including its new recovery
+archive. The physical vendor digest remained unchanged. Both ext4
+checks passed on each host with a last-write time warning of less
+than a day. Negative image and preinit checks and 17 CPU and timer
+cases passed on each. Desktop fixtures also covered cleanup, dispatch,
+USB timing and panel rows.
+
+Run 104 booted that system image directly in KVM. Virtual input,
+launcher and display configuration, temporary Home overlay, larger
+blank data, missing Bluetooth HCI and other VM device changes still
+apply in the disposable guest. The packaged graphics drivers remained
+in use. First stage appeared at 2.397 s, Android completion at 20.183 s,
+Launcher3 at 25.211 s and visible AR24 Home at 25.428 s. The first
+drawer change took 34.6 ms and major change 348.3 ms. Settings matched
+at 4223.6 ms and 1752.8 ms. Navigation, ART, overlay and exit checks
+passed. This does not prove startup timing on the iPad.
+
+Run 105 repeated the same profile. Android completion was observed
+at 20.277 s and Home at 26.808 s. The first major drawer change took
+216.4 ms. Settings matched at 4032.2 ms and 2044.7 ms. Navigation,
+ART, overlay and exit checks passed again.
+
+The first desktop recovery test returned before the intended fault
+and failed the display and data-attachment milestones. The H4 preview
+module requires a dedicated no-map window, which the failure guest
+had omitted. The harness now supplies the same 1 MiB reservation at
+0x90000000 for the pinned H4 preview module in packaged dual-service
+failure tests. The virtual NVMe HMB reservation was unchanged.
+The rerun saw display initialization and armed recovery at 4.220 s,
+failed data attachment at 29.270 s, return announcement at 32.290 s
+and Orchard kernel and init at 34.248 s. This covers an injected
+pre-dispatch failure in emulation. Physical storage, USB reconnection
+and the installed Omarchy desktop remain outside the test.
+
 #### Packaged H4 conversion driver comparison on 2026-12-27
 
 Runs 102–103 repeated the direct profile with the SWIZZLE CPU driver
