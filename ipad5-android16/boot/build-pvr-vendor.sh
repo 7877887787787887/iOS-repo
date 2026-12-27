@@ -1,0 +1,138 @@
+#!/usr/bin/env bash
+# Build the J72t Android 16 PowerVR allocator without a retained Soong output.
+set -euo pipefail
+umask 077
+export LC_ALL=C
+b=$(dirname "$(realpath "$0")")
+a=$(realpath -e "${1:?AOSP checkout}")
+pair=$(realpath -e "${2:?fixed Android image pair}")
+d=$(realpath -m "${3:?new private output directory}")
+mkdir "$d"
+mkdir "$d"/{lib,src,gen,obj}
+cd "$a"
+(cd "$pair"; sha256sum -c - <<'SUMS'
+5a8935f7c48250e65c362e7b33e062870f3a35d2e1ef2145f644b4015259bfae  system.img
+98d32674324b52833557a7c9eb48f31edde54a80555ca445e74f4362b4d24ab3  vendor.img
+SUMS
+)
+dump(){
+    debugfs -R "dump $2 \"$3\"" "$1" 2>>"$d/debugfs.log"
+    test -s "$3"
+}
+dump "$pair/vendor.img" /lib64/libminigbm_gralloc.so "$d/orig.so"
+for f in libcutils libdmabufheap libdrm libgralloctypes libc++; do
+    dump "$pair/vendor.img" "/lib64/$f.so" "$d/lib/$f.so"
+done
+for f in liblog libnativewindow libsync; do
+    dump "$pair/system.img" "/system/lib64/$f.so" "$d/lib/$f.so"
+done
+dump "$pair/system.img" /system/apex/com.android.runtime.apex "$d/runtime.apex"
+python3 -c 'import zipfile,sys;zipfile.ZipFile(sys.argv[1]+"/runtime.apex").extract("apex_payload.img",sys.argv[1])' "$d"
+for f in libc libm libdl; do
+    dump "$d/apex_payload.img" "/lib64/bionic/$f.so" "$d/lib/$f.so"
+done
+git -C external/minigbm archive 10d2dbeec1d248e7a040ecab225a075caa34b2bf |tar -xC "$d/src"
+(
+    cd "$d/src"
+    for i in minigbm-adbe minigbm-adbe-bgra; do
+        git apply --no-index "$a/device/apple/j72t-port/android-stage/$i.patch"
+    done
+    for i in layers master; do
+        git apply --no-index "$b/../j72t-ui-product/android-stage/minigbm-adbe-$i.patch"
+    done
+    bash "$b/../j72t-ui-product/scripts/stage-pvr-allocator.sh" "$PWD" 1 j72t_ui
+)
+aidl=hardware/interfaces/graphics/common/aidl/aidl_api/android.hardware.graphics.common/6
+prebuilts/build-tools/linux-x86/bin/aidl --lang=ndk --structured --stability vintf --version=6 -I"$aidl" -h "$d/gen" -o "$d/gen" "$aidl"/android/hardware/graphics/common/{BlendMode,Cta861_3,Dataspace,Smpte2086,XyColor}.aidl
+tc=prebuilts/clang/host/linux-x86/clang-r547379
+cc=$tc/bin/clang
+flags=(-target aarch64-linux-android36 -O2 -fPIC -ffunction-sections -fdata-sections -fstack-protector-strong -D_FORTIFY_SOURCE=2
+    -DANDROID -D__ANDROID_VENDOR__ -D__ANDROID_VNDK__ -D__ANDROID_VENDOR_API__=202504
+    -D__BIONIC_NO_PAGE_SIZE_MACRO -DANDROID_API_LEVEL=36 -D_FILE_OFFSET_BITS=64 -D_GNU_SOURCE=1 -DNDEBUG -DHAS_DMABUF_SYSTEM_HEAP -nostdlibinc
+    -I"$d/gen" -I"$d/src" -Iexternal/libdrm/include/drm
+    -isystem external/libdrm
+    -isystem system/core/libcutils/include
+    -isystem system/core/libsystem/include
+    -isystem system/core/libutils/include
+    -isystem system/logging/liblog/include
+    -isystem system/core/libsync/include
+    -isystem system/memory/libdmabufheap/include
+    -isystem hardware/libhardware/include
+    -isystem frameworks/native/libs/nativewindow/include
+    -isystem frameworks/native/libs/nativebase/include
+    -isystem frameworks/native/libs/arect/include
+    -isystem frameworks/native/libs/binder/ndk/include_ndk
+    -isystem frameworks/native/libs/binder/ndk/include_cpp
+    -isystem frameworks/native/libs/binder/ndk/include_platform
+    -isystem bionic/libc/include
+    -isystem bionic/libc/kernel/uapi/asm-arm64
+    -isystem bionic/libc/kernel/uapi
+    -isystem bionic/libc/kernel/android/scsi
+    -isystem bionic/libc/kernel/android/uapi)
+cxx=(-std=gnu++20 -fvisibility-inlines-hidden
+    -isystem system/libbase/include -Wno-invalid-offsetof
+    -isystem system/memory/libion/kernel-headers -fno-exceptions -fno-rtti -nostdinc++
+    -isystem "$tc/android_libc++/platform/aarch64/include/c++/v1"
+    -isystem "$tc/include/c++/v1")
+for f in "$d"/src/{amdgpu,backend_mock,drv,drv_array_helpers,drv_helpers,dumb_driver,i915,mediatek,msm,rockchip,vc4,virtgpu,virtgpu_cross_domain,virtgpu_virgl,xe}.c; do
+    "$cc" -std=gnu23 "${flags[@]}" -c "$f" -o "$d/obj/$(basename "$f" .c).o"
+done
+for f in "$d"/src/cros_gralloc/cros_gralloc_{driver,buffer,helpers}.cc; do
+    "$cc" "${cxx[@]}" "${flags[@]}" -c "$f" -o "$d/obj/$(basename "$f" .cc).o"
+done
+crt=bionic/libc/arch-common/bionic
+"$cc" "${flags[@]}" -fno-stack-protector -c "$crt/crtbegin_so.c" -o "$d/begin.o"
+"$cc" "${flags[@]}" -Ibionic/libc -c "$crt/crtend_so.S" -o "$d/end.o"
+readelf --dyn-syms -W "$d/orig.so" | awk 'BEGIN{print "{ global:"} $7!="UND" && ($5=="GLOBAL" || $5=="WEAK"){print $8 ";"} END{print "local: *; };"}' > "$d/exports.map"
+"$cc" -Wl,--version-script="$d/exports.map" \
+    -target aarch64-linux-android36 -fuse-ld=lld -nostdlib -shared \
+    -Wl,-soname,libminigbm_gralloc.so,-z,max-page-size=16384,-z,now,-z,relro,--no-undefined,--gc-sections,--build-id=sha1 \
+    -o "$d/libminigbm_gralloc.so" "$d/begin.o" "$d"/obj/*.o \
+    "$tc/lib/clang/20/lib/linux/libclang_rt.builtins-aarch64-android.a" \
+    -Wl,--exclude-libs,ALL,-z,separate-code \
+    "$d"/lib/{libcutils,libdmabufheap,libdrm,libgralloctypes,liblog,libnativewindow,libsync,libc++,libc,libm,libdl}.so "$d/end.o"
+"$tc/bin/llvm-strip" --strip-all "$d/libminigbm_gralloc.so"
+cd "$d"
+so=libminigbm_gralloc.so
+for f in orig.so "$so"; do
+    readelf --dyn-syms -W "$f" | awk '$7!="UND" && ($5=="GLOBAL" || $5=="WEAK") {print $8,$4,$5,($4=="OBJECT"?$3:"")}' | LC_ALL=C sort > "$f.abi"
+    readelf -dW "$f" | awk '/NEEDED|SONAME/{print $2,$NF}' > "$f.deps"
+done
+cmp orig.so.deps "$so.deps"
+cmp orig.so.abi "$so.abi"
+readelf -Wl "$so" | awk '$1=="LOAD" {n++;if ($NF!="0x4000") exit 1} END{if(n<3) exit 1}'
+cp --reflink=auto "$pair/vendor.img" vendor.img
+printf 'u:object_r:same_process_hal_file:s0\0' >label
+# Preserve the pinned source inode time and restore its original SELinux label.
+debugfs -w -f - vendor.img <<'CMDS'
+set_current_time @1798137056
+rm /lib64/libminigbm_gralloc.so
+write libminigbm_gralloc.so /lib64/libminigbm_gralloc.so
+sif /lib64/libminigbm_gralloc.so mode 0100644
+sif /lib64/libminigbm_gralloc.so uid 0
+sif /lib64/libminigbm_gralloc.so gid 0
+ea_set -f label /lib64/libminigbm_gralloc.so security.selinux
+CMDS
+debugfs -R 'stat /lib64/libminigbm_gralloc.so' vendor.img >metadata
+grep -E 'Type: regular +Mode: +0644' metadata
+grep -q 'mtime: 0x6b2d64e0:' metadata
+grep -E 'User: +0 +Group: +0' metadata
+debugfs -R 'ea_get -f recovered.label /lib64/libminigbm_gralloc.so security.selinux' vendor.img
+cmp label recovered.label
+dump vendor.img /lib64/libminigbm_gralloc.so recovered.so
+cmp "$so" recovered.so
+e2fsck -fn vendor.img
+sha256sum "$so" vendor.img |tee SHA256SUMS
+cd "$a"
+"$cc" "${flags[@]}" -fno-stack-protector -c bionic/libc/arch-common/bionic/crtbegin.c -o "$d/probe-crt.o"
+"$cc" "${cxx[@]}" "${flags[@]}" -mno-outline-atomics -c "$b/gralloc-roundtrip.cpp" -o "$d/probe.o"
+"$cc" -target aarch64-linux-android36 -fuse-ld=lld -nostdlib -pie \
+    -Wl,-z,max-page-size=16384,-z,now,-z,relro,--no-undefined,--dynamic-linker=/system/bin/linker64 \
+    "$d"/{probe-crt.o,probe.o,libminigbm_gralloc.so,lib/libcutils.so,lib/libc++.so,lib/libc.so} -o "$d/gralloc-roundtrip"
+sha256sum "$d/gralloc-roundtrip"
+(cd "$d"; sha256sum -c - <<'SUMS'
+5584243cb3a261ca2e71c10063d1681e9a9adf1c645f4507d2d05697a2e3238a  vendor.img
+45cd687d1794ad4f5b971558883d5b805526952606b4ae26bb843f981e734dba  libminigbm_gralloc.so
+c75dfbd5b8a3a3b6d98f61b3e7326127b8038e0fd4bd7ac8ef51060f79c260fc  gralloc-roundtrip
+SUMS
+)

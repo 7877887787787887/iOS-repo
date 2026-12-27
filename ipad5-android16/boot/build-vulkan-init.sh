@@ -5,7 +5,12 @@ umask 077
 extra=()
 libs=()
 pin=7c323cc9708329dda888a5cbc7cea4759925781e6a0261b4ca9e8233120ce3ee
-if [[ ${1:-} == --allocator-size ]]; then
+if [[ ${1:-} == --packaged-size ]]; then
+    shift
+    extra=(-DTEST_OFFSCREEN -DTEST_SHADER -DTEST_SYNC -DTEST_LOADER -DTEST_SHARED -DTEST_PANEL_SIZE
+        -Iexternal/minigbm -Iexternal/libdrm/include/drm)
+    pin=26ae8da3353261d6dcdf00007c4164ae65e97c3eadd610e3d379a26e45d0b92a
+elif [[ ${1:-} == --allocator-size ]]; then
     shift
     extra=(-DTEST_OFFSCREEN -DTEST_SHADER -DTEST_SYNC -DTEST_LOADER -DTEST_SHARED -DTEST_ALLOCATOR -DTEST_PANEL_SIZE
         -Iexternal/minigbm -Iexternal/libdrm/include/drm)

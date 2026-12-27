@@ -1,5 +1,28 @@
 # J72t iPad Android 16 build and runtime audit
 
+## Rebuilt PowerVR vendor image on the physical J72t, 2026-12-27
+
+Three independent builds produced the same 96 MiB ext4 image with
+SHA-256 `5584243cb3a261ca2e71c10063d1681e9a9adf1c645f4507d2d05697a2e3238a`.
+All five read-only e2fsck passes completed. The two extracted trees had
+521 entries each. Only lib64/libminigbm_gralloc.so changed in the content
+comparison, including 41 unchanged kernel modules. The unprivileged
+extraction could not reproduce ownership. The allocator's inode and
+SELinux label were verified directly in the image. Its 159 global and
+two weak exports matched by name, binding, type and data object size.
+
+The packaged allocator passed two full 1536 by 2048 Vulkan grid checks
+and two C++ gralloc tests under Omarchy. Each gralloc test requested
+metadata, allocated RGBA app and BGRA scanout buffers, cloned the
+handles, wrote each pixel, released the original, imported the clone
+and verified 3,145,728 pixels per format. The GPU fault counter stayed
+at zero. The temporary tablet copy was removed after testing.
+
+These results cover private buffers in an isolated Android process.
+The generated linker configuration was absent and Mesa warned about
+nonconformance. Binder, SurfaceFlinger, panel presentation, Android
+SELinux enforcement and boot recovery with this image remain unverified.
+
 ## Full-resolution PowerVR and experimental allocator, 2026-12-27
 
 The tablet reported 1536 by 2048. Direct PowerVR allocation and the

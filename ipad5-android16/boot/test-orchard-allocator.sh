@@ -4,6 +4,8 @@ set -euo pipefail
 variant=original
 case ${1:-} in
     --shared) variant=shared; shift ;;
+    --gralloc-roundtrip) variant=roundtrip; shift ;;
+    --packaged-size) variant=packaged; shift ;;
     --allocator-size) variant=allocation; shift ;;
     --panel-size) variant=panel; shift ;;
     --pvr-bo) variant=pvrbo; shift ;;
@@ -15,16 +17,22 @@ case ${1:-} in
     --vulkan) variant=vulkan; shift ;;
     --fixed-composer) variant=fixed; shift ;;
 esac
-[[ $# == 1 ]] || { echo "Usage: $0 [--fixed-composer|--vulkan|--offscreen|--sync|--shader|--loader|--shared|--export|--pvr-bo|--panel-size|--allocator-size] TRUSTED_INIT_PROBE" >&2; exit 2; }
+[[ $# == 1 ]] || { echo "Usage: $0 [--fixed-composer|--vulkan|--offscreen|--sync|--shader|--loader|--shared|--export|--pvr-bo|--panel-size|--allocator-size|--packaged-size|--gralloc-roundtrip] TRUSTED_INIT_PROBE" >&2; exit 2; }
 probe=$(realpath -e "$1")
-sudo -n unshare --mount --propagation private --net --ipc --pid --fork --kill-child bash -se -- "$probe" "$variant" <<'TEST'
+candidate=
+if [[ $variant == packaged || $variant == roundtrip ]]; then
+    candidate=$(realpath -e "${J72T_TEST_VENDOR:?supply a temporary copy of the experimental vendor image}")
+    [[ -f $candidate && $(stat -c %s "$candidate") == 100663296 ]]
+    [[ $(findmnt -n -o FSTYPE -T "$candidate") == tmpfs ]]
+fi
+sudo -n unshare --mount --propagation private --net --ipc --pid --fork --kill-child bash -se -- "$probe" "$variant" "$candidate" <<'TEST'
 set -euo pipefail
 umask 077
 ulimit -c 0
 test "$(findmnt -n -o FSTYPE -T /tmp)" = tmpfs
 case "$2" in
     original) vendor=1a98dccd1d599d770ac16c66a74c3b23706b1d072fa5305bf721203e4800a33d ;;
-    fixed|vulkan|offscreen|sync|shader|loader|shared|export|pvrbo|panel|allocation) vendor=98d32674324b52833557a7c9eb48f31edde54a80555ca445e74f4362b4d24ab3 ;;
+    fixed|vulkan|offscreen|sync|shader|loader|shared|export|pvrbo|panel|allocation|packaged|roundtrip) vendor=98d32674324b52833557a7c9eb48f31edde54a80555ca445e74f4362b4d24ab3 ;;
     *) exit 2 ;;
 esac
 cd "/j72t-android-stage-5a8935f7-${vendor:0:8}"
@@ -59,7 +67,16 @@ attach(){
  findmnt -n -o SOURCE,FSTYPE,OPTIONS "$2"
 }
 attach system.img "$root"
-attach vendor.img "$root/vendor"
+if [[ $2 == packaged || $2 == roundtrip ]]; then
+    # Copy into root-owned scratch before verification to prevent later changes.
+    head -c 100663296 "$3" > "$dir/vendor.img"
+    chmod 0400 "$dir/vendor.img"
+    echo "5584243cb3a261ca2e71c10063d1681e9a9adf1c645f4507d2d05697a2e3238a  $dir/vendor.img" |sha256sum -c -
+    attach "$dir/vendor.img" "$root/vendor"
+    echo "45cd687d1794ad4f5b971558883d5b805526952606b4ae26bb843f981e734dba  $root/vendor/lib64/libminigbm_gralloc.so" |sha256sum -c -
+else
+    attach vendor.img "$root/vendor"
+fi
 mount -t tmpfs -o size=2m,nodev,nosuid tmpfs "$root/apex"
 mount -t proc -o nosuid,nodev,noexec,ro proc "$root/proc"
 mount -t tmpfs -o size=1m,nosuid,noexec tmpfs "$root/dev"
@@ -82,9 +99,13 @@ test -f "$1"
 test "$(stat -c %s "$1")" -lt 1048576
 install -m 0555 "$1" "$root/data/allocator-init"
 pin=697884b56951755b9fb5ff7047b43392a1d979369a3f926b2e79a0130624e78c
-if [[ $2 != original && $2 != fixed ]]; then
+if [[ $2 == roundtrip ]]; then
+    pin=c75dfbd5b8a3a3b6d98f61b3e7326127b8038e0fd4bd7ac8ef51060f79c260fc
+elif [[ $2 != original && $2 != fixed ]]; then
     pin=7c323cc9708329dda888a5cbc7cea4759925781e6a0261b4ca9e8233120ce3ee
-    if [[ $2 == allocation ]]; then
+    if [[ $2 == packaged ]]; then
+        pin=26ae8da3353261d6dcdf00007c4164ae65e97c3eadd610e3d379a26e45d0b92a
+    elif [[ $2 == allocation ]]; then
         pin=421205bd6ce623ccbadeb82f3dd033394703798aafa7cc48e42536509691c662
     elif [[ $2 == panel ]]; then
         pin=2cde2218fc3f4726a047d95f8f3fa724f54a6a34cadd372648c6122e781ead5d
@@ -116,7 +137,7 @@ for name in card1 renderD128; do
     mount --bind "/dev/dri/$name" "$root/dev/dri/$name"
 done
 groups=$(stat -c %g /dev/dri/card1),$(stat -c %g /dev/dri/renderD128)
-if [[ $2 == loader || $2 == shared || $2 == export || $2 == pvrbo || $2 == panel || $2 == allocation ]]; then
+if [[ $2 == loader || $2 == shared || $2 == export || $2 == pvrbo || $2 == panel || $2 == allocation || $2 == packaged ]]; then
     # Bionic's read-only pre-split property area, scoped to the private
     # /dev tmpfs. Supply only the loader selector. No property daemon.
     lib=/apex/com.android.runtime/lib64/bionic:/system/lib64:/vendor/lib64:/vendor/lib64/hw
@@ -154,13 +175,13 @@ PY
             grep -Fx 'PASS missing driver refused' "$dir/result"
         else
             grep -Fx 'PASS Android loader selected staged PowerVR HAL' "$dir/result"
-            if [[ $2 == panel || $2 == allocation ]]; then
+            if [[ $2 == panel || $2 == allocation || $2 == packaged ]]; then
                 grep -Fx 'PASS full grid 1536x2048 3145728 pixels' "$dir/result"
             else
                 grep -Fx 'PASS vertex and fragment shaders clipped grid 4096 pixels' "$dir/result"
             fi
             grep -Fx 'PASS Android Vulkan sync fd export import and queue wait' "$dir/result"
-            if [[ $2 == shared || $2 == export || $2 == pvrbo || $2 == panel || $2 == allocation ]]; then
+            if [[ $2 == shared || $2 == export || $2 == pvrbo || $2 == panel || $2 == allocation || $2 == packaged ]]; then
                 grep -Fx 'PASS Android minigbm ADBE DMA-BUF Vulkan readback' "$dir/result"
             fi
         fi
@@ -179,6 +200,8 @@ if [[ $2 == vulkan || $2 == offscreen || $2 == sync || $2 == shader ]]; then
     elif [[ $2 == offscreen ]]; then
         grep -Fx 'PASS offscreen RGBA 4096 pixels' "$dir/result"
     fi
+elif [[ $2 == roundtrip ]]; then
+    grep -Fx 'PASS gralloc RGBA and BGRA metadata clone release reimport 3145728 pixels each' "$dir/result"
 else
     grep -Fx DRIVER_INITIALIZED "$dir/result"
 fi

@@ -227,6 +227,40 @@ and RGBX render layers without scanout. It requires access to the
 PowerVR render node and does not change the native panel formats.
 Run the layer test on the AOSP checkout to check both ARM ABIs.
 
+### Private PowerVR vendor image
+
+From this directory on Linux, use the pinned AOSP checkout with the
+J72t port and the fixed system and vendor pair. The output directory
+must be new. Keep it private because it contains extracted device files.
+
+```bash
+bash build-pvr-vendor.sh "$aosp" "$pair" "$new_output"
+bash build-vulkan-init.sh --packaged-size "$aosp" "$pair" "$new_output/grid"
+```
+
+This path generates the version 6 graphics AIDL headers, compiles
+the ARM64 allocator and links against the libraries from the images.
+It replaces one file in a copy of the fixed ext4 vendor image. The
+library export list, dependencies, alignment, mode, owner, SELinux
+label, file contents and image checksums must pass. It requires
+e2fsprogs, Git, Python 3 and standard Linux build utilities.
+
+On the J72t under Omarchy, use the existing verified fixed pair and a
+temporary copy of the candidate vendor image on tmpfs. Allow space for
+an additional 96 MiB private copy. Supply the two binaries built above.
+
+```bash
+export J72T_TEST_VENDOR="$temporary_vendor"
+bash test-orchard-allocator.sh --packaged-size "$grid"
+bash test-orchard-allocator.sh --gralloc-roundtrip "$roundtrip"
+```
+
+The first mode uses the packaged allocator without substituting a
+backend in the process. The second uses the C++ allocation interface
+to release and reimport cloned app and compositor handles. Both mount
+the candidate read-only. This image has no validated boot archive
+or recovery binding. Keep the fixed boot pair unchanged.
+
 Use `bash build-vulkan-init.sh AOSP FIXED_PAIR NEW_BINARY` to cross-build
 the Android 16 query from the pinned runtime libraries. On the paired
 Omarchy tablet run `bash test-orchard-allocator.sh --vulkan NEW_BINARY`.
