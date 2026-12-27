@@ -9,6 +9,7 @@ import tempfile
 service = runpy.run_path(str(Path(__file__).with_name("bind-service.py")))
 merge, t, c = (service[k] for k in ("merge", "t", "c"))
 require, sha = t["require"], t["sha"]
+DIRECT_INITRD = "39fdd299bd62e59d804f946e6bca2e365794951a633b37c27663a2bf4cf4c350"
 DUAL_INITRD = "ea703e58237a08a473065a8c194cfe35e2b49a1d1d61d53c1730de595e138495"
 BASE = "971142b1f2510c1bfa2830aed7e48d150caed60faf72eefee132239c7e57bf38"
 KERNEL = "7325b5681056368d4bbca65af459992f832ad65a77fd30cc8516c45f9393c0b1"
@@ -22,7 +23,13 @@ CHECK = b'''        [ "$("$bb" cat /sys/devices/system/cpu/possible)" = 0-1 ]
 '''
 
 
-def prepare(src, kernel, pair):
+def direct_init(script):
+    tail = b'echo "J72t handoff: cleanup complete, executing Android init next"\n"$bb" sleep 2\nexec /init\n'
+    require(script.endswith(tail) and script.count(tail) == 1, "Unexpected init dispatch")
+    return script[:-len(tail)] + tail.replace(b'"$bb" sleep 2\n', b"")
+
+
+def prepare(src, kernel, pair, *, direct=False):
     listing = (src / "SHA256SUMS").read_bytes()
     require(sha(listing) == BASE, "Expected original H4 trial")
     payload = {}
@@ -53,22 +60,24 @@ def prepare(src, kernel, pair):
             old.index(ARMED) < old.index(b"progress storage-drivers"), "Unexpected recovery order")
     # Load the verified return image before testing secondary CPU and timer state.
     script = old.replace(CPU, b"").replace(ARMED, CHECK + ARMED)
+    if direct:
+        script = direct_init(script)
     payload["initrd"] = merge["replace"](gzip.decompress(payload["initrd"]), {"j72t-preinit": script})
     args = payload["required-args.txt"]
     require(args.count(b"nr_cpus=1 j72t_return=420 ") == 1, "Wrong H4 arguments")
     payload["required-args.txt"] = args.replace(b"nr_cpus=1 j72t_return=420 ",
                                                  b"nr_cpus=2 j72t_return=420-dual ")
     after, files, _ = c["verify_inputs"](payload["linux"], payload["initrd"], KERNEL,
-                                         DUAL_INITRD)
+                                         DIRECT_INITRD if direct else DUAL_INITRD)
     require(c["image_root"](script, hashes).name == c["stage_name"](hashes), "Wrong H4 stage")
     require(after == hashes and files == {**members, "j72t-preinit": script},
             "Unexpected dual recovery contents")
     return payload
 
 
-def build(src, kernel, pair, output):
+def build(src, kernel, pair, output, *, direct=False):
     require(not output.exists() and not output.is_symlink(), "Expected unused output")
-    payload = prepare(src, kernel, pair)
+    payload = prepare(src, kernel, pair, direct=direct)
     with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
         trial = Path(tmp) / "trial"
         trial.mkdir(mode=0o700)
@@ -82,6 +91,9 @@ def build(src, kernel, pair, output):
 
 if __name__ == "__main__":
     os.umask(0o077)
+    direct = sys.argv[1:2] == ["--direct-init"]
+    if direct:
+        del sys.argv[1]
     if len(sys.argv) != 5:
         raise SystemExit("Expected ORIGINAL_H4 DUAL_IMAGE_GZ ADBE_PAIR NEW_DIRECTORY")
-    build(*(Path(a).absolute() for a in sys.argv[1:]))
+    build(*(Path(a).absolute() for a in sys.argv[1:]), direct=direct)

@@ -2,14 +2,19 @@
 # Resource-only overlay for the temporary Android Settings home activity.
 set -euo pipefail
 umask 077
-[[ $# == 3 ]] || { echo "Usage: $0 AOSP GUARDED_SETTINGS_APK NEW_DIR" >&2; exit 2; }
+[[ $# == 3 ]] || { echo "Usage: $0 AOSP SETTINGS_APK NEW_DIR" >&2; exit 2; }
 a=$(realpath -e "$1")
 apk=$(realpath -e "$2")
 mkdir "$3"
 cd "$3"
 export PATH="$a/prebuilts/jdk/jdk21/linux-x86/bin:$a/prebuilts/sdk/tools/linux/bin:/usr/bin:/bin"
 export TZ=UTC
-echo "ff7b3dc7d81286f29fac08a8899aa45f5a71a2357b6867f44c6cd4283329444a  $apk" |sha256sum -c -
+# Both pinned Settings builds use the same platform signer and resource ID.
+case $(sha256sum < "$apk" | cut -d ' ' -f1) in
+    ff7b3dc7d81286f29fac08a8899aa45f5a71a2357b6867f44c6cd4283329444a) echo "Guarded Settings" ;;
+    6abe4a35a6b03493ffc017a7199b278438ed770590b226633fe3f9aa44304f4e) echo "Packaged Settings" ;;
+    *) echo "Unknown Settings APK" >&2; exit 2 ;;
+esac
 aapt2 dump resources "$apk" >target.txt
 grep -F '0x7f150183 style/FallbackHome' target.txt
 cat >AndroidManifest.xml <<'XML'

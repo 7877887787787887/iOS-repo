@@ -183,11 +183,18 @@ package_home = bool(os.getenv("J72T_VM_PACKAGE"))
 if package_home:
     require(not mode and sys.argv[12] == "1" and not sys.argv[7] and sys.argv[8] == "2",
             "Expected packaged portrait H4")
+direct_init = os.getenv("J72T_VM_DIRECT_INIT", "0")
+require(direct_init in ("0", "1") and (direct_init == "0" or package_home or
+        mode == "--vm-dual-service-failure"), "Unexpected direct init profile")
 packaged = package_home or (mode == "--vm-dual-service-failure" and
-                            sys.argv[5] == "ea703e58237a08a473065a8c194cfe35e2b49a1d1d61d53c1730de595e138495")
+                            (direct_init == "1" or sys.argv[5] == "ea703e58237a08a473065a8c194cfe35e2b49a1d1d61d53c1730de595e138495"))
 if packaged:
     spec = runpy.run_path(str(src / "bind-h4-dual.py"))
-    require(sys.argv[5] == spec["DUAL_INITRD"] and sha(linux) == spec["KERNEL"]
+    expected_initrd = spec["DUAL_INITRD"]
+    if direct_init == "1":
+        expected_initrd = spec["DIRECT_INITRD"]
+        print("VM only: direct init after verified cleanup")
+    require(sys.argv[5] == expected_initrd and sha(linux) == spec["KERNEL"]
             and (package_home or sys.argv[11] == spec["KERNEL"]) and not os.getenv("ANS_VM_BUILD")
             and not os.getenv("VM_SWITCH_INPUTS"), "Expected unmodified dual H4 kernel")
 dev = packaged or sha(linux) == tool["DEV_TIMER"]
@@ -292,13 +299,19 @@ if dual_driver:
 if os.environ.get("J72T_VM_NO_ANIM") == "1":
     require(sys.argv[7] and os.environ.get("J72T_VM_H4_CHECK"), "Expected automated H4 motion trial")
     print("VM animator setting check required")
+package_overlay = os.environ.get("J72T_VM_FALLBACK_APK") if package_home else None
+if package_overlay is not None:
+    require(package_overlay and os.getenv("J72T_VM_PACKAGE_DEVICES") == "1"
+            and os.getenv("J72T_VM_SETTINGS_TEST") == "1",
+            "Packaged overlay requires the adapted Settings test")
 if package_home and os.getenv("J72T_VM_PACKAGE_DEVICES") == "1":
     prepare = runpy.run_path(str(src / "staged-software-display.py"))["prepare"]
     manifest = prepare(root / "vendor.img", Path(os.environ["VM_DISPLAY_DONOR"]).parent / "vm-vendor.img",
                        files["images.sha256"], display_donor=os.environ["VM_DISPLAY_DONOR"],
                        kms_allocator=True, home=True, tablet=True, motion=True,
                        adbe=os.environ["J72T_VM_ADBE"], panel_props=True, packaged=True,
-                       retain_system=retain == "1")
+                       retain_system=retain == "1", fallback=package_overlay,
+                       settings_probe=bool(package_overlay))
     if os.getenv("J72T_VM_PACKAGE_DOTS") == "1":
         helpers = runpy.run_path(str(src / "responsive-images.py"))
         updated = runpy.run_path(str(src / "vm-boot-dots.py"))["install"](
@@ -613,7 +626,9 @@ if [[ -n ${J72T_VM_H4_CHECK:-} ]]; then
     if [[ ${J72T_VM_SETTINGS_TEST:-0} == 1 ]]; then
         echo "VM Settings round trip required"
         if [[ -n ${J72T_VM_FALLBACK_APK:-} ]]; then echo "VM fallback confirmation required"; fi
-        if [[ -n ${J72T_VM_SETTINGS_ART:-} ]]; then echo "VM Settings ART confirmation required"; fi
+        if [[ -n ${J72T_VM_SETTINGS_ART:-} || ( -n ${J72T_VM_PACKAGE:-} && -n ${J72T_VM_FALLBACK_APK:-} ) ]]; then
+            echo "VM Settings ART confirmation required"
+        fi
     fi
     if [[ ${J72T_VM_SWIPE_TEST:-0} == 1 ]]; then echo "VM drawer swipe test required"; fi
     if [[ ${J72T_VM_NAV_TEST:-0} == 1 ]]; then echo "VM repeated navigation required"; fi

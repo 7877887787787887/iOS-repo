@@ -101,6 +101,15 @@ and display drivers and injects a failure at data attachment.
 This package has no physical installer entry. The one-core selector
 and renewal tool still target their original profiles.
 
+For a separate offline candidate, pass `--direct-init` before the
+four arguments to `bind-h4-dual.py`. That variant drops the fixed
+two-second pause after the last cleanup message. It preserves the
+return image, CPU checks, failure handlers and USB reporting delays.
+Use the same three tests above on the new directory. For the VM
+failure test, set `J72T_VM_DIRECT_INIT=1` and replace the initrd hash
+with `39fdd299bd62e59d804f946e6bca2e365794951a633b37c27663a2bf4cf4c350`.
+The default command still requires the original initrd.
+
 To exercise the two-core package on the KVM host, put the verified
 offline files under `trial` and the bound ADBE images under `pair`
 in a private directory. Set `J72T_VM_PACKAGE` to its absolute path.
@@ -139,6 +148,14 @@ compare with the tested ARM64 guest digest using the original ADBE
 system image as input.
 
     python3 -B test-h4-launch-image.py "$PACKAGE/pair/system.img"
+
+For the separate temporary Home style trial, build the overlay from
+the packaged Settings APK or the guarded APK as described below.
+Add `J72T_VM_FALLBACK_APK` with its absolute path to the timing run.
+The packaged profile keeps Settings unchanged and checks its prebuilt
+ART status and the active overlay at runtime. To compare dispatch
+without the diagnostic pause, point `J72T_VM_PACKAGE` at the package
+with the direct initrd and add `J72T_VM_DIRECT_INIT=1`.
 
 Use the previously verified ARM64 compositor from
 `build-vm-surfaceflinger.py` in the parent directory. This reuses its
@@ -391,14 +408,15 @@ layer reuse trial use `J72T_VM_CACHE_LAYERS=1` together with
 `J72T_VM_PRELOAD_GL=1`. Both experiments are optional.
 
 For the temporary Settings home window, build the code-free overlay
-on the development host with the guarded Settings APK and an unused
-output directory.
+on the development host with either pinned Settings APK and an
+unused output directory.
 
-    bash "$BOOT/build-vm-fallback.sh" "$AOSP" "$GUARDED_APK" "$PRIVATE/fallback"
+    bash "$BOOT/build-vm-fallback.sh" "$AOSP" "$SETTINGS_APK" "$PRIVATE/fallback"
 
 Copy J72tVmfallback.apk to the private test directory. Set
 `J72T_VM_FALLBACK_APK` to the absolute path on the Pi alongside
-`J72T_VM_SETTINGS_TEST=1` and `J72T_VM_SETTINGS_ART`. The overlay
+`J72T_VM_SETTINGS_TEST=1`. Only the separate guarded Settings
+profile requires `J72T_VM_SETTINGS_ART`. The overlay
 contains a single style for Settings FallbackHome. It uses a dark
 opaque background without requesting wallpaper while the temporary
 window exists. The regular launcher theme, boot animation and Android

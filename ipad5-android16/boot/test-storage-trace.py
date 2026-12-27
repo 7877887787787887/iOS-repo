@@ -108,6 +108,7 @@ fixture() {
 
 
 def check_cleanup(bb, tail):
+    direct = tail.endswith(b'Android init next"\nexec /init\n')
     # Stub all privileged actions. Run the real shell trap with the packaged ash.
     tail = tail.replace(b"[ -f /orchard/armed ]", b"true")
     tail = tail.replace(b"exec /orchard/return return", b"trap - EXIT; echo recovery; exit 33")
@@ -147,7 +148,8 @@ fixture() {
                                 capture_output=True, timeout=4)
         lines = result.stdout.decode().splitlines()
         if fail == "none" or (fail == "dev-unmount" and b"stage=dev-detach" in tail):
-            if result.returncode or lines[-2:] != ["delay 2", "android"]:
+            expected = ["android"] if direct else ["delay 2", "android"]
+            if result.returncode or lines[-len(expected):] != expected or (direct and "delay 2" in lines):
                 raise AssertionError(result)
         else:
             expected = restored + ["reconnect"]

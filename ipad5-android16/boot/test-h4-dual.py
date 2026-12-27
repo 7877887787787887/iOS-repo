@@ -11,12 +11,21 @@ tools = runpy.run_path(str(Path(__file__).with_name("bind-h4-dual.py")))
 sha = tools["sha"]
 trial = Path(sys.argv[1])
 listing = (trial / "SHA256SUMS").read_bytes()
-assert sha(listing) == "50f358ec249d32359078fc77f4209cf8df00e51a4603b279a51def665fd78d1c"
+direct = sha(listing) == "cd50ac79c268b262cef69a3135e0c51cf4ef8108cc1cffc2ef1420993bdd99bb"
+assert direct or sha(listing) == "50f358ec249d32359078fc77f4209cf8df00e51a4603b279a51def665fd78d1c"
 for line in listing.decode().splitlines():
     pin, name = line.split("  ")
     assert not (trial / name).is_symlink() and sha((trial / name).read_bytes()) == pin
 files, _ = tools["t"]["entries"](gzip.decompress((trial / "initrd").read_bytes()), {})
 script = files["j72t-preinit"]
+if direct:
+    assert script.endswith(b'Android init next"\nexec /init\n')
+    try:
+        tools["direct_init"](script)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("Accepted repeated init edit")
 pins = tools["service"]["ADBE"]
 image_root = tools["c"]["image_root"]
 assert image_root(script, pins).name == tools["c"]["stage_name"](pins)

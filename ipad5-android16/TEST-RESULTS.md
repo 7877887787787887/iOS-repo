@@ -120,6 +120,38 @@ runtime check of composition, frame delivery, touch and stability.
 
 ### ARM64 KVM responsiveness
 
+#### Packaged H4 handoff timing on 2026-12-27
+
+The packaged Settings APK matched the guarded build's platform
+certificate and FallbackHome style ID. Building the temporary Home
+overlay from each produced identical signed bytes. These runs kept
+the packaged Settings APK, the packaged graphics drivers and the
+virtual device adaptations from runs 95–96. All enabled the temporary
+background overlay in the guest.
+
+| Run | First stage | Boot property | Launcher3 activity time | Visible Home |
+| --- | ---: | ---: | ---: | ---: |
+| 97 | 4.321 s | 22.766 s | 8317 ms | 32.863 s |
+| 98 | 4.374 s | 22.498 s | 4952 ms | 29.011 s |
+| 99 | 2.459 s | 20.537 s | 8443 ms | 30.676 s |
+| 100 | 2.750 s | 20.352 s | 5530 ms | 26.716 s |
+
+For 99–100 a separate private initrd removed the two-second sleep
+after cleanup and before exec of Android init. Comparing all 66
+archive members confirmed identical modes and just that one line
+removed from preinit. The USB and failure delays were unchanged.
+The direct variant passed 17 CPU and timer cases, 8 simulated cleanup
+and init dispatch outcomes and the panel and recovery fixtures.
+The separate desktop failure guest reported data attachment failure
+at 31.279 s, return announcement at 34.282 s and Orchard init by
+36.317 s. This checks recovery before dispatch. It does not test
+the physical display or physical storage handoff.
+
+All four runs verified the app drawer, Home, Settings, overlay,
+prebuilt ART and final guest exit scan. Runs 97 and 99 missed the
+strict 30-second threshold. This sample demonstrates an earlier
+first stage without establishing consistent launcher timing.
+
 #### Packaged H4 Android userspace in KVM on 2026-12-27
 
 Run 91 retained both packaged Android images. The virtual board

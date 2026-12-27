@@ -339,6 +339,7 @@ def image_root(script, hashes):
     if hashlib.sha256(script).hexdigest() in {
         "d4e4d09b62c4b79d5427ef4cdfca6d89e381f68ea20eb30accde4ddc642efc48",
         "719392642b7d93a98dbef63a8d60a309fd2e16d61deff6fd0e9f8b7a35ca4cc6",
+        "f90d4941e6869946fc869d18961d63b84859e8f7cba95183bea45003f323bd43",
     }:
         require(hashes == {
             "system.img": "ef78dcf8b103b7d1103d892acce0c7a4e282a580db9ecb6eb2df3b2dbb8eb969",

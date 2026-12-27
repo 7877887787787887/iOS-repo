@@ -310,7 +310,7 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                                     print(f"VM CPU seq {seq} {process} {thread} {cpu}% nice {nice}", flush=True)
                             runner = runpy.run_path(str(Path(__file__).with_name("h4-input-check.py")))
                             runner["run"](path.parent, Path(os.environ["J72T_VM_H4_CHECK"]))
-                            if os.environ.get("J72T_VM_SETTINGS_ART"):
+                            if os.environ.get("J72T_VM_SETTINGS_ART") or os.environ.get("J72T_VM_FALLBACK_APK"):
                                 final = ram[offset:end if end >= 0 else offset + 524288]
                                 for event in set(property_events(final)) - seen:
                                     if event.startswith(("Settings ART ", "fallback overlay ")):
