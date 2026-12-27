@@ -42,7 +42,14 @@ if [[ ${1:-} == --vm-entry || ${1:-} == --vm-dual || ${1:-} == --vm-six || ${1:-
     if [[ $1 == --vm-six ]]; then cores=6; fi
     if [[ $1 == --vm-dual ]]; then cores=2; fi
     shift
-    [[ $# == 6 ]] || { echo "Entry simulation needs VKMS and the VM vendor" >&2; exit 2; }
+    if [[ -n ${J72T_VM_PACKAGE:-} ]]; then
+        [[ $# == 5 && $ipad_vm == 1 && -n ${J72T_VM_H4_CHECK:-} &&
+           ( -z ${J72T_VM_RESTORE:-} || ${J72T_VM_PACKAGE_DEVICES:-0} == 1 ) && -z ${J72T_VM_SERVICE_KERNEL:-} &&
+           ${J72T_VM_SINGLE_CPU:-0} == 0 ]] || exit 2
+        timed_entry=1
+    else
+        [[ $# == 6 ]] || { echo "Entry simulation needs VKMS and the VM vendor" >&2; exit 2; }
+    fi
     extended=(--vm-entry)
     limit=2400
     if [[ -n ${J72T_VM_H4_CHECK:-} ]]; then
@@ -172,10 +179,16 @@ sha = tool["sha"]
 linux = (trial / "linux").read_bytes()
 initrd = (trial / "initrd").read_bytes()
 mode = sys.argv[9]
-packaged = mode == "--vm-dual-service-failure" and sys.argv[5] == "ea703e58237a08a473065a8c194cfe35e2b49a1d1d61d53c1730de595e138495"
+package_home = bool(os.getenv("J72T_VM_PACKAGE"))
+if package_home:
+    require(not mode and sys.argv[12] == "1" and not sys.argv[7] and sys.argv[8] == "2",
+            "Expected packaged portrait H4")
+packaged = package_home or (mode == "--vm-dual-service-failure" and
+                            sys.argv[5] == "ea703e58237a08a473065a8c194cfe35e2b49a1d1d61d53c1730de595e138495")
 if packaged:
     spec = runpy.run_path(str(src / "bind-h4-dual.py"))
-    require(sha(linux) == sys.argv[11] == spec["KERNEL"] and not os.getenv("ANS_VM_BUILD")
+    require(sys.argv[5] == spec["DUAL_INITRD"] and sha(linux) == spec["KERNEL"]
+            and (package_home or sys.argv[11] == spec["KERNEL"]) and not os.getenv("ANS_VM_BUILD")
             and not os.getenv("VM_SWITCH_INPUTS"), "Expected unmodified dual H4 kernel")
 dev = packaged or sha(linux) == tool["DEV_TIMER"]
 timer = tool["DEV_TIMER"] if dev else tool["TIMER"]
@@ -256,10 +269,11 @@ require(vk_setting in ("0", "1") and (vk_setting == "0" or dual_driver),
 gl_setting = os.environ.get("J72T_VM_PRELOAD_GL", "0")
 preload = gl_setting == "1"
 require(gl_setting in ("0", "1") and (not preload or (
-        vk_setting == "0" and sys.argv[7] and os.environ.get("J72T_VM_PANEL_PROPS") == "1"
+        vk_setting == "0" and (sys.argv[7] or (package_home and os.getenv("J72T_VM_PACKAGE_DOTS") == "1"
+        and os.getenv("J72T_VM_PACKAGE_DEVICES") == "1")) and os.environ.get("J72T_VM_PANEL_PROPS") == "1"
         and os.environ.get("J72T_VM_ADBE"))), "GL preload requires the VM H4 GL profile")
 retain = os.environ.get("J72T_VM_RETAIN_SYSTEM", "0")
-require(retain in ("0", "1") and (retain == "0" or (sys.argv[7] and os.environ.get("J72T_VM_H4_CHECK"))),
+require(retain in ("0", "1") and (retain == "0" or ((sys.argv[7] or package_home) and os.environ.get("J72T_VM_H4_CHECK"))),
         "Expected automated H4 VM retention test")
 trace_cpu = os.environ.get("J72T_VM_CPU_TRACE", "0")
 require(trace_cpu in ("0", "1") and (trace_cpu == "0" or (
@@ -278,6 +292,30 @@ if dual_driver:
 if os.environ.get("J72T_VM_NO_ANIM") == "1":
     require(sys.argv[7] and os.environ.get("J72T_VM_H4_CHECK"), "Expected automated H4 motion trial")
     print("VM animator setting check required")
+if package_home and os.getenv("J72T_VM_PACKAGE_DEVICES") == "1":
+    prepare = runpy.run_path(str(src / "staged-software-display.py"))["prepare"]
+    manifest = prepare(root / "vendor.img", Path(os.environ["VM_DISPLAY_DONOR"]).parent / "vm-vendor.img",
+                       files["images.sha256"], display_donor=os.environ["VM_DISPLAY_DONOR"],
+                       kms_allocator=True, home=True, tablet=True, motion=True,
+                       adbe=os.environ["J72T_VM_ADBE"], panel_props=True, packaged=True,
+                       retain_system=retain == "1")
+    if os.getenv("J72T_VM_PACKAGE_DOTS") == "1":
+        helpers = runpy.run_path(str(src / "responsive-images.py"))
+        updated = runpy.run_path(str(src / "vm-boot-dots.py"))["install"](
+            root / "system.img", helpers["digest"], 2, packaged=True)
+        if preload:
+            helpers["update"](root / "system.img", "/system/build.prop", "system_file",
+                              "8222f749328efe1d9d4bcbc4968e72aded8d79293f798d5319925e6a95acb2e8",
+                              helpers["early_gl"], mode="0600")
+            updated = helpers["digest"](root / "system.img")
+            print("VM only: packaged early GL preload requested")
+        manifest = manifest.replace(hashes["system.img"].encode(), updated.encode())
+        with (root / "system.img").open("rb") as stream:
+            c["verify_image"](stream, c["manifest"](manifest)["system.img"], "VM-only system.img")
+        print("VM only: packaged Android with boot dots", updated)
+    Path("extra/images.sha256").write_bytes(manifest)
+    with (root / "vendor.img").open("rb") as stream:
+        c["verify_image"](stream, c["manifest"](manifest)["vendor.img"], "VM-only vendor.img")
 if sys.argv[7]:
     require(dev and sys.argv[6], "Software graphics requires VKMS")
     prepare = runpy.run_path(str(src / "staged-software-display.py"))["prepare"]
@@ -391,6 +429,10 @@ if sys.argv[6]:
                     "Expected reviewed portrait-only VKMS")
         require(((int.from_bytes(Path("Image").read_bytes()[24:32], "little") >> 1) & 3) == 2,
                 "Expected 16 KiB pages")
+        if package_home:
+            import subprocess
+            subprocess.run(["debugfs", "-R", "dump /build.prop build.prop", str(root/"vendor.img")],
+                           check=True)
         expected = b"ro.sf.lcd_density=160" if interactive else b"ro.sf.lcd_density=320"
         require(expected in Path("build.prop").read_bytes().splitlines(), "Wrong guest density")
     require(b"vermagic=7.3.0-rc1-j72t-android-dev16k " in data and b"name=vkms\0" in data,
@@ -470,7 +512,10 @@ if (( ${#extended[@]} || timed_entry )); then
     if (( ipad_vm )); then
         # No physical UDC in QEMU. Keep the tablet command line intact.
         line=${line/ j72t.usbtrace=1/}
-        if [[ ${J72T_VM_PANEL_PROPS:-0} == 1 ]]; then
+        if [[ -n ${J72T_VM_PACKAGE:-} ]]; then
+            [[ $line == *"nr_cpus=2 j72t_return=420-dual console=null"* ]]
+            echo "VM H4 service timer required"
+        elif [[ ${J72T_VM_PANEL_PROPS:-0} == 1 ]]; then
             [[ $line == *" console=tty0 fbcon=nodefer loglevel=7"* ]]
             line=${line/console=tty0 fbcon=nodefer loglevel=7/console=null}
         fi

@@ -15,6 +15,9 @@ def overlap_checks(script):
     mount = b'"$bb" mount -t tmpfs -o size=832m,nosuid,nodev,noexec tmpfs /volatile\n'
     restore = b'"$bb" sh /restore-volatile "$bb" /templates /volatile\n'
     verify = b'/bin/verify-images /images.sha256\n'
+    traced = b"progress temporary-storage\n" + mount + b"progress restore-templates\n"
+    if traced + restore in script:
+        mount = traced
     if (script.count(verify) != 1 or script.count(mount + restore) != 1
             or script.index(verify) > script.index(mount)):
         raise ValueError("Unknown VM verification order")
@@ -34,10 +37,11 @@ def stage(files, checks, helper, script):
     tool = helper.read_bytes()
     require(hashlib.sha256(tool).hexdigest() == checks["VOLATILE_VERIFIER"], "Wrong volatile verifier")
     restore = files["restore-volatile"]
-    require(hashlib.sha256(restore).hexdigest() == checks["ORIGINAL_RESTORE"], "Unknown restore script")
-    restore = restore.replace(b'    "$bb" sha256sum -c "$templates/$name.sha256"\n', b'')
-    restore += b'/bin/verify-images --volatile "$templates/data.sha256" "$templates/metadata.sha256"\n'
-    require(hashlib.sha256(restore).hexdigest() == checks["FAST_RESTORE"], "Wrong fast restore")
+    if hashlib.sha256(restore).hexdigest() != checks["FAST_RESTORE"]:
+        require(hashlib.sha256(restore).hexdigest() == checks["ORIGINAL_RESTORE"], "Unknown restore script")
+        restore = restore.replace(b'    "$bb" sha256sum -c "$templates/$name.sha256"\n', b'')
+        restore += b'/bin/verify-images --volatile "$templates/data.sha256" "$templates/metadata.sha256"\n'
+        require(hashlib.sha256(restore).hexdigest() == checks["FAST_RESTORE"], "Wrong fast restore")
     require(script.count(b"size=432m,") == 1, "Unknown tmpfs limit")
     checks["check_template"](files, "data", 384)
     changes = {}

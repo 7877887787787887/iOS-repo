@@ -13,7 +13,10 @@ def wake(work):
             or work.stat().st_uid != os.getuid() or work.stat().st_mode & 0o077):
         raise ValueError("Expected a private staged guest")
     args = (work / "args").read_text().split()
-    if "nr_cpus=2" not in args or any(s.startswith("j72t_return=") for s in args):
+    timers = [s for s in args if s.startswith("j72t_return=")]
+    service = timers == ["j72t_return=420-dual"] and all(
+        (work / name).is_file() for name in ("adbe-preview", "h4-selftest", "touch-enabled"))
+    if "nr_cpus=2" not in args or (timers and not service):
         raise ValueError("Expected the dual CPU guest")
     code = subprocess.check_output(["fdtget", "-t", "i", work / "virt.dtb",
                                     "/gpio-keys/poweroff", "linux,code"], text=True)

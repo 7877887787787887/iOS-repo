@@ -120,6 +120,45 @@ runtime check of composition, frame delivery, touch and stability.
 
 ### ARM64 KVM responsiveness
 
+#### Packaged H4 Android userspace in KVM on 2026-12-27
+
+Run 91 retained both packaged Android images. The virtual board
+supplied PCI, NVMe, VKMS and touch and omitted physical USB tracing.
+The display showed the Android wordmark, then the lock screen with
+a low storage notification. The guest slept and a virtual wake and
+swipe exposed Launcher3. A frame was captured manually. The automated
+observer missed the launcher event, and the exit scan found a Bluetooth
+fatal signal. This run was incomplete. The VM lacks Bluetooth HCI.
+
+Run 92 stopped before launch because the template progress markers
+interrupted the expected restore sequence. The stager now preserves
+those markers around the background restore and waits for both the
+restore and verification before attaching images.
+
+Runs 93–96 used the packaged CPU and service checks and the ADBE
+graphics binaries. Virtual input, Home and display overlays and
+timing diagnostics were added to the guest vendor copy. The VM
+omitted Bluetooth declarations and used blank 768 MiB temporary data.
+The physical pair and installed boot files were unchanged.
+
+| Run | System change | Boot property | Home frame |
+| --- | --- | ---: | ---: |
+| 93 | None | 26.843 s | 32.830 s |
+| 94 | Two fps boot dots | 22.234 s | 31.792 s |
+| 95 | Dots and early GL request | 22.487 s | 29.104 s |
+| 96 | Repeat of 95 | 22.729 s | 32.876 s |
+
+The shell wrapper changed during run 93, so the report was rerun
+on its saved log after the exit scan. Launch and report now parse
+together. Runs 95 and 96 verified unchanged Vulkan, allocator,
+composer, vendor properties and compiled policy digests. A desktop
+rebuild matched their system SHA-256
+`65f9956e2abb3115c7c4b9b95f9e715f8208dd1bc3b1522aaf0e567104bc2f91`.
+Android reported Launcher3 activity durations of 5971 and 8475 ms
+respectively. Boot completion varied by 242 ms but the observed Home
+frame varied by 3772 ms. The sub-30-second result remains inconsistent.
+These tests provide no physical panel or radio evidence.
+
 #### Offline H4 dual package on 2026-12-27
 
 The private package starts from the verified one-core H4 files and

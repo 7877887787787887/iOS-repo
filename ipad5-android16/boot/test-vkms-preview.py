@@ -40,6 +40,17 @@ class TestOverlap(unittest.TestCase):
                b'"$bb" sh /restore-volatile "$bb" /templates /volatile\n')
     change = staticmethod(runpy.run_path(str(Path(__file__).with_name("stage-vm-data.py")))["overlap_checks"])
 
+    def test_packaged_progress_preserved(self):
+        mount, restore = self.restore.splitlines(True)
+        traced = b"progress temporary-storage\n" + mount + b"progress restore-templates\n" + restore
+        script = self.change(self.verify + b"progress image-mounts\n" + traced + b"progress attach-data\n")
+        self.assertEqual(script.count(b"progress temporary-storage"), 1)
+        self.assertEqual(script.count(b"progress restore-templates"), 1)
+        self.assertLess(script.index(b"progress restore-templates"), script.index(b"restore_pid="))
+        self.assertLess(script.index(b'wait "$restore_pid"'), script.index(b"progress image-mounts"))
+        with self.assertRaises(ValueError):
+            self.change(self.verify + traced.replace(b"restore-templates", b"unknown"))
+
     def test_requires_both_before_attachment(self):
         script = self.change(self.verify + self.restore + b'echo attached\n')
         script = script.replace(b'/bin/verify-images', b'verify')

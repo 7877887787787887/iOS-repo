@@ -37,9 +37,11 @@ def animation(fps):
     return out.getvalue()
 
 
-def install(image, digest, fps, *, compiled=False):
+def install(image, digest, fps, *, compiled=False, packaged=False):
     expected = ("43135363e7a45cd06dc9f3011bee341c82e2bc3a443b15bebff8d0e6efb5b04d" if compiled else
                 "3c459f3eb1bc7a524fd37ca66576e477da4f6ba286bca03d2b026f2bc7988e3b")
+    if packaged:
+        expected = "ef78dcf8b103b7d1103d892acce0c7a4e282a580db9ecb6eb2df3b2dbb8eb969"
     work = Path.cwd()
     if not (work.parent == Path("/dev/shm") and work.name.startswith("j72t-staged-")
             and image.resolve().parent.parent == work / "fs" and image.name == "system.img"

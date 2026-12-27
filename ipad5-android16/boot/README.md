@@ -101,6 +101,45 @@ and display drivers and injects a failure at data attachment.
 This package has no physical installer entry. The one-core selector
 and renewal tool still target their original profiles.
 
+To exercise the two-core package on the KVM host, put the verified
+offline files under `trial` and the bound ADBE images under `pair`
+in a private directory. Set `J72T_VM_PACKAGE` to its absolute path.
+Use the original extracted responsive archive for the checked virtual
+PCI, touch and button modules and the H4 directory for VKMS.
+
+    J72T_VM_PACKAGE="$PACKAGE" J72T_VM_SPLIT_CPUS=1 J72T_VM_SETTINGS_TEST=1 \
+        bash "$BOOT/test-h4-kvm.sh" "$RESPONSIVE_VM" "$H4_FILES"
+
+With those flags the system and vendor images remain byte-identical.
+The harness supplies a virtual tree, disk identity, PCI, input and
+VKMS modules, shortens namespace polling and drops the physical USB
+trace argument. A fresh guest can stop at the Android lock screen.
+The profile has no virtual Bluetooth controller.
+
+Add `J72T_VM_PACKAGE_DEVICES=1 J72T_VM_RETAIN_SYSTEM=1` for automated
+navigation on a credential-free guest. This removes Bluetooth feature
+declarations in the disposable vendor copy, installs virtual input
+configuration, startup markers and the reviewed launcher and display
+overlays, and expands the blank data template to 768 MiB. The test
+checks the packaged graphics binaries, properties and compiled policy
+before and after editing. The system image remains unchanged unless
+`J72T_VM_PACKAGE_DOTS=1` selects a two-frame-per-second boot animation.
+That option also permits `J72T_VM_PRELOAD_GL=1` to request earlier
+GL context creation. Each edit is confined to a disposable copy.
+Use a clean shell without driver or Settings overrides from other tests.
+
+The full packaged VM timing run uses the following flags.
+
+    J72T_VM_PACKAGE="$PACKAGE" J72T_VM_PACKAGE_DEVICES=1 J72T_VM_PACKAGE_DOTS=1 \
+    J72T_VM_PRELOAD_GL=1 J72T_VM_RETAIN_SYSTEM=1 J72T_VM_SPLIT_CPUS=1 \
+    J72T_VM_SETTINGS_TEST=1 bash "$BOOT/test-h4-kvm.sh" "$RESPONSIVE_VM" "$H4_FILES"
+
+Reproduce the two system edits in a temporary RAM filesystem and
+compare with the tested ARM64 guest digest using the original ADBE
+system image as input.
+
+    python3 -B test-h4-launch-image.py "$PACKAGE/pair/system.img"
+
 Use the previously verified ARM64 compositor from
 `build-vm-surfaceflinger.py` in the parent directory. This reuses its
 Skia BGRA hardware-buffer mapping. The J72t build retains its display

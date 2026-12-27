@@ -48,7 +48,7 @@ def load_dual_driver(path):
 
 def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, home=False, tablet=False,
             interactive=False, motion=False, adbe=None, panel_props=False, dual_driver=None, reduced_motion=False,
-            settings_probe=False, cpu_trace=False, fallback=None, retain_system=False):
+            settings_probe=False, cpu_trace=False, fallback=None, retain_system=False, packaged=False):
     def check(ok, detail):
         if not ok:
             raise ValueError(detail)
@@ -72,7 +72,8 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
           and image.parent.parent == work / "fs" and image.name == "vendor.img"
           and image.stat().st_nlink == 1, "Expected a disposable guest copy")
     pin = digest(image.read_bytes())
-    check(pin in (VENDOR, FIXED_VENDOR) and manifest.count(pin.encode()) == 1,
+    allowed = ("8aefed483b76bc23e75d1df80025a9ee9fb39cc7c013a138c6b5a1ce38debbad",) if packaged else (VENDOR, FIXED_VENDOR)
+    check(pin in allowed and manifest.count(pin.encode()) == 1,
           "Unexpected native vendor")
     check(donor.is_file() and digest(donor.read_bytes()) == DONOR, "Unexpected VM donor")
     reserved = ("vulkan.pastel.so", "build.prop", "same_process_hal_file", "vendor_file",
@@ -87,42 +88,54 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
     def read(path, source=image):
         return run("debugfs", "-R", "cat " + path, source)
 
-    target = "/lib64/hw/vulkan.pastel.so"
-    driver = read(target, donor)
-    check(digest(driver) == DRIVER, "Wrong SwiftShader binary")
-    if dual_driver:
-        check(panel_props and adbe, "Two queues require the VM H4 panel")
-        driver = load_dual_driver(Path(dual_driver))
-    props = read("/build.prop")
-    check(props.count(b"\nro.hardware.vulkan=j72s\n") == 1, "Unexpected graphics properties")
-    props = props.replace(b"\nro.hardware.vulkan=j72s\n", b"\nro.hardware.vulkan=pastel\n")
-    if interactive:
-        check(home and tablet and props.count(b"\nro.sf.lcd_density=320\n") == 1, "Unexpected VM density")
-        props = props.replace(b"\nro.sf.lcd_density=320\n", b"\nro.sf.lcd_density=160\n")
-    if motion:
-        check(home and tablet, "Short motion requires the input profile")
-    vm_props = read("/build.prop", donor).splitlines()
-    if panel_props:
-        check(adbe, "Panel properties require the ADBE guest")
-        vm_props = [line for line in vm_props if line.startswith(b"ro.hw_timeout_multiplier=")]
-    props += b"\n".join(line for line in vm_props if line.startswith((
-        b"ro.hw_timeout_multiplier=", b"debug.renderengine.backend=",
-        b"debug.hwui.renderer=", b"debug.sf.prime_shader_cache."))) + b"\n"
-    # Match the offline reference VM's two SwiftShader JIT domains. Keep
-    # the J72t board rules and let enforcing Android init rebuild its policy.
-    cil = "/etc/selinux/vendor_sepolicy.cil"
-    compiled = "/etc/selinux/precompiled_sepolicy"
-    policy = read(cil)
-    rules = (b"(allow surfaceflinger self (process (execmem)))\n"
-             b"(allow bootanim self (process (execmem)))\n")
-    check(policy.endswith(b"\n") and read(cil, donor).endswith(rules),
-          "Unexpected VM graphics policy")
-    image.chmod(0o600)
-    run("resize2fs", image, "128M")
-    cmds = ["rm /lib64/hw/vulkan.j72s.so", "rm /build.prop"]
-    cmds += ["rm " + cil, "rm " + compiled]
-    files = [(target, driver, "same_process_hal_file"), ("/build.prop", props, "vendor_file"),
-             (cil, policy + rules, "vendor_configs_file")]
+    if packaged:
+        check(adbe and panel_props and not dual_driver, "Keep packaged H4 graphics drivers")
+        protected = ("/lib64/hw/vulkan.j72s.so", "/lib64/hw/vulkan.pastel.so",
+                     "/lib64/libminigbm_gralloc.so", "/bin/hw/android.hardware.composer.hwc3-service.drm",
+                     "/bin/hw/android.hardware.graphics.allocator-service.minigbm",
+                     "/etc/selinux/precompiled_sepolicy", "/build.prop")
+        original = {path: digest(read(path)) for path in protected}
+        check(digest(b"") not in original.values(), "Missing H4 graphics or policy input")
+        image.chmod(0o600)
+        cmds, files = [], []
+        print("VM only: packaged graphics, virtual touch and launcher overlays, no Bluetooth HCI")
+    else:
+        target = "/lib64/hw/vulkan.pastel.so"
+        driver = read(target, donor)
+        check(digest(driver) == DRIVER, "Wrong SwiftShader binary")
+        if dual_driver:
+            check(panel_props and adbe, "Two queues require the VM H4 panel")
+            driver = load_dual_driver(Path(dual_driver))
+        props = read("/build.prop")
+        check(props.count(b"\nro.hardware.vulkan=j72s\n") == 1, "Unexpected graphics properties")
+        props = props.replace(b"\nro.hardware.vulkan=j72s\n", b"\nro.hardware.vulkan=pastel\n")
+        if interactive:
+            check(home and tablet and props.count(b"\nro.sf.lcd_density=320\n") == 1, "Unexpected VM density")
+            props = props.replace(b"\nro.sf.lcd_density=320\n", b"\nro.sf.lcd_density=160\n")
+        if motion:
+            check(home and tablet, "Short motion requires the input profile")
+        vm_props = read("/build.prop", donor).splitlines()
+        if panel_props:
+            check(adbe, "Panel properties require the ADBE guest")
+            vm_props = [line for line in vm_props if line.startswith(b"ro.hw_timeout_multiplier=")]
+        props += b"\n".join(line for line in vm_props if line.startswith((
+            b"ro.hw_timeout_multiplier=", b"debug.renderengine.backend=",
+            b"debug.hwui.renderer=", b"debug.sf.prime_shader_cache."))) + b"\n"
+        # Match the offline reference VM's two SwiftShader JIT domains. Keep
+        # the J72t board rules and let enforcing Android init rebuild its policy.
+        cil = "/etc/selinux/vendor_sepolicy.cil"
+        compiled = "/etc/selinux/precompiled_sepolicy"
+        policy = read(cil)
+        rules = (b"(allow surfaceflinger self (process (execmem)))\n"
+                 b"(allow bootanim self (process (execmem)))\n")
+        check(policy.endswith(b"\n") and read(cil, donor).endswith(rules),
+              "Unexpected VM graphics policy")
+        image.chmod(0o600)
+        run("resize2fs", image, "128M")
+        cmds = ["rm /lib64/hw/vulkan.j72s.so", "rm /build.prop"]
+        cmds += ["rm " + cil, "rm " + compiled]
+        files = [(target, driver, "same_process_hal_file"), ("/build.prop", props, "vendor_file"),
+                 (cil, policy + rules, "vendor_configs_file")]
     # The VM has no Bluetooth HCI. Match the VM donor's capabilities
     # so Android does not repeatedly launch the physical adapter service.
     unsupported = ("/etc/permissions/android.hardware.bluetooth.xml",
@@ -130,7 +143,7 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
     for path in unsupported:
         check(read(path) and not read(path, donor), "Unexpected Bluetooth declarations")
         cmds.append("rm " + path)
-    if kms_allocator:
+    if kms_allocator and not packaged:
         # VKMS exposes a primary DRM node. When the allocator is first to open
         # it, hand DRM master back before Android's HWC tries to modeset.
         path = "/lib64/libminigbm_gralloc.so"
@@ -251,8 +264,12 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
     run("debugfs", "-w", "-f", "display.commands", image)
     image.chmod(0o400)
     run("e2fsck", "-fn", image)
-    check(b"/precompiled_sepolicy/" not in run("debugfs", "-R", "ls -p /etc/selinux", image),
-          "Stale compiled VM policy")
+    compiled = b"/precompiled_sepolicy/" in run("debugfs", "-R", "ls -p /etc/selinux", image)
+    check(compiled == packaged, "Unexpected compiled VM policy state")
+    if packaged:
+        check(all(digest(read(path)) == pin for path, pin in original.items()),
+              "Packaged graphics, policy or properties changed")
+        print("PASS packaged graphics, policy and property digests")
     for path, data, context in files:
         check(read(path) == data, "Guest readback mismatch")
         run("debugfs", "-R", f"ea_get -f {context}.check {path} security.selinux", image)

@@ -28,7 +28,25 @@ export J72T_VM_MOTION=1 J72T_VM_SETTINGS=1 J72T_VM_DIAG=1 J72T_VM_PANEL_PROPS=1
 export J72T_VM_ADBE="$panel/j72t-adbe-local.so" J72T_VM_BGRA="$panel/j72t-bgra-engine"
 export J72T_VM_OVERLAP="${J72T_VM_OVERLAP:-1}"
 export J72T_VM_DOTS=2 J72T_VM_H4_CHECK="$results/touch"
-bash "$src/test-staged-nvme.sh" --vm-j72t trial pair pci/pci-host-generic.ko \
-    40e0d80b9fcfad1133544820d26e2f2ac60abb7d6cc5d5d8285616934709fa47 \
-    "$panel/vkms.ko" vm-vendor.img 2>&1 | tee "$results/guest.log"
+# Parse launch and reporting together before waiting on the guest.
+{
+if [[ -n ${J72T_VM_PACKAGE:-} ]]; then
+    [[ $J72T_VM_PACKAGE == /* ]] || exit 2
+    if [[ ${J72T_VM_PACKAGE_DOTS:-0} != 0 ]]; then
+        [[ $J72T_VM_PACKAGE_DOTS == 1 && ${J72T_VM_PACKAGE_DEVICES:-0} == 1 ]] || exit 2
+    fi
+    case ${J72T_VM_PACKAGE_DEVICES:-0} in
+        0) unset J72T_VM_RESTORE ;;
+        1) export J72T_VM_PACKAGE_DEVICES=1 ;;
+        *) exit 2 ;;
+    esac
+    bash "$src/test-staged-nvme.sh" --vm-j72t "$J72T_VM_PACKAGE/trial" "$J72T_VM_PACKAGE/pair" \
+        pci/pci-host-generic.ko ea703e58237a08a473065a8c194cfe35e2b49a1d1d61d53c1730de595e138495 \
+        "$panel/vkms.ko" 2>&1 | tee "$results/guest.log"
+else
+    bash "$src/test-staged-nvme.sh" --vm-j72t trial pair pci/pci-host-generic.ko \
+        40e0d80b9fcfad1133544820d26e2f2ac60abb7d6cc5d5d8285616934709fa47 \
+        "$panel/vkms.ko" vm-vendor.img 2>&1 | tee "$results/guest.log"
+fi
 python3 -B "$src/report-j72t-vm.py" "$results/guest.log"
+}
