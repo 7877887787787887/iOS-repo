@@ -89,16 +89,28 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
         return run("debugfs", "-R", "cat " + path, source)
 
     if packaged:
-        check(adbe and panel_props and not dual_driver, "Keep packaged H4 graphics drivers")
+        check(adbe and panel_props, "Require packaged H4 panel")
         protected = ("/lib64/hw/vulkan.j72s.so", "/lib64/hw/vulkan.pastel.so",
                      "/lib64/libminigbm_gralloc.so", "/bin/hw/android.hardware.composer.hwc3-service.drm",
                      "/bin/hw/android.hardware.graphics.allocator-service.minigbm",
                      "/etc/selinux/precompiled_sepolicy", "/build.prop")
         original = {path: digest(read(path)) for path in protected}
         check(digest(b"") not in original.values(), "Missing H4 graphics or policy input")
-        image.chmod(0o600)
         cmds, files = [], []
-        print("VM only: packaged graphics, virtual touch and launcher overlays, no Bluetooth HCI")
+        if dual_driver:
+            target = "/lib64/hw/vulkan.pastel.so"
+            check(original[target] == DRIVER and
+                  read("/build.prop").splitlines().count(b"ro.hardware.vulkan=pastel") == 1,
+                  "Unexpected packaged SwiftShader input")
+            candidate = load_dual_driver(Path(dual_driver))
+            check(digest(candidate) == SWIZZLE, "Require the reviewed H4 conversion driver")
+            original[target] = SWIZZLE
+            cmds.append("rm " + target)
+            files.append((target, candidate, "same_process_hal_file"))
+            print("VM only: H4 conversion experiment with packaged policy and composer")
+        else:
+            print("VM only: packaged graphics, virtual touch and launcher overlays, no Bluetooth HCI")
+        image.chmod(0o600)
     else:
         target = "/lib64/hw/vulkan.pastel.so"
         driver = read(target, donor)
@@ -269,7 +281,8 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
     if packaged:
         check(all(digest(read(path)) == pin for path, pin in original.items()),
               "Packaged graphics, policy or properties changed")
-        print("PASS packaged graphics, policy and property digests")
+        print("PASS H4 conversion driver, companion graphics, policy and property digests"
+              if dual_driver else "PASS packaged graphics, policy and property digests")
     for path, data, context in files:
         check(read(path) == data, "Guest readback mismatch")
         run("debugfs", "-R", f"ea_get -f {context}.check {path} security.selinux", image)

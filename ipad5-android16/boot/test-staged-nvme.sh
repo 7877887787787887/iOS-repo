@@ -294,7 +294,10 @@ if compiled is not None:
             and os.environ.get("J72T_VM_H4_CHECK"), "Expected automated Settings VM")
 if dual_driver:
     print("VM only: testing the CPU driver with two-queue support")
-    require(sys.argv[7] and os.environ.get("J72T_VM_PANEL_PROPS") == "1"
+    if package_home:
+        require(preload and retain == "1" and os.getenv("J72T_VM_FALLBACK_APK")
+                and direct_init == "1", "Expected packaged H4 comparison profile")
+    require((sys.argv[7] or package_home) and os.environ.get("J72T_VM_PANEL_PROPS") == "1"
             and os.environ.get("J72T_VM_ADBE"), "Expected a VM H4 panel")
 if os.environ.get("J72T_VM_NO_ANIM") == "1":
     require(sys.argv[7] and os.environ.get("J72T_VM_H4_CHECK"), "Expected automated H4 motion trial")
@@ -309,7 +312,7 @@ if package_home and os.getenv("J72T_VM_PACKAGE_DEVICES") == "1":
     manifest = prepare(root / "vendor.img", Path(os.environ["VM_DISPLAY_DONOR"]).parent / "vm-vendor.img",
                        files["images.sha256"], display_donor=os.environ["VM_DISPLAY_DONOR"],
                        kms_allocator=True, home=True, tablet=True, motion=True,
-                       adbe=os.environ["J72T_VM_ADBE"], panel_props=True, packaged=True,
+                       adbe=os.environ["J72T_VM_ADBE"], panel_props=True, packaged=True, dual_driver=dual_driver,
                        retain_system=retain == "1", fallback=package_overlay,
                        settings_probe=bool(package_overlay))
     if os.getenv("J72T_VM_PACKAGE_DOTS") == "1":

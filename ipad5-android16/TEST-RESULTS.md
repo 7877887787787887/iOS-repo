@@ -139,6 +139,31 @@ verify the replacement H4 driver on hardware.
 
 ### ARM64 KVM responsiveness
 
+#### Packaged H4 conversion driver comparison on 2026-12-27
+
+Runs 102–103 repeated the direct profile with the SWIZZLE CPU driver
+in place of packaged pastel in the guest. The system image retained
+the run 101 digest. The test verified the replacement bytes and label,
+the remaining protected graphics binaries, compiled policy and vendor
+properties. The unmodified source vendor image retained its digest.
+A separate guard test rejected the all-client queue driver, a symlink
+and an incorrect size without mutating the copy.
+
+| Run | Driver | Boot property | Visible Home | First drawer change | Settings first / repeat |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 99 | Packaged | 20.537 s | 30.676 s | 194.2 ms | 3525.7 / 2377.9 ms |
+| 100 | Packaged | 20.352 s | 26.716 s | 91.2 ms | 4197.0 / 1428.0 ms |
+| 101 | Packaged | 20.317 s | 26.396 s | 77.4 ms | 4281.8 / 1374.6 ms |
+| 102 | SWIZZLE | 20.180 s | 26.079 s | 167.7 ms | 4275.7 / 2775.5 ms |
+| 103 | SWIZZLE | 20.256 s | 26.054 s | 116.6 ms | 4247.7 / 1406.2 ms |
+
+Both experimental guests passed the launcher frame, navigation,
+Settings ART, overlay and exit checks. Settings times measure a
+matched screen after simulated taps. Neither the small timing sample
+nor the isolated conversion benchmark establishes improved interaction
+latency. This library also changes queues and JIT behavior. It remains
+opt-in for KVM. No boot files were changed on the iPad.
+
 #### Packaged H4 handoff timing on 2026-12-27
 
 The packaged Settings APK matched the guarded build's platform

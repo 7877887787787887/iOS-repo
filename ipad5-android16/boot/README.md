@@ -157,6 +157,23 @@ ART status and the active overlay at runtime. To compare dispatch
 without the diagnostic pause, point `J72T_VM_PACKAGE` at the package
 with the direct initrd and add `J72T_VM_DIRECT_INIT=1`.
 
+For an opt-in driver comparison only, use that direct profile with
+the fallback overlay and set `J72T_VM_DUAL_DRIVER` to the absolute
+path of the reviewed SWIZZLE binary. The disposable vendor copy
+replaces only the active pastel library among the protected graphics
+and policy files. The original driver digest and selection property
+must match before the edit. Readback requires the SWIZZLE digest,
+the original SELinux label and unchanged companion digests. Leave
+the variable unset for baseline timings. The comparison driver also
+changes queue handling and JIT settings, so a timing difference
+cannot be attributed to pixel conversion alone.
+
+Exercise the rejection paths using a reviewed all-client queue driver
+as the disallowed candidate. Run from the ARM64 KVM host with debugfs
+on PATH and the original inputs.
+
+    python3 -B "$BOOT/test-h4-conversion-guard.py" "$PACKAGE" "$RESPONSIVE_VM/vm-vendor.img" "$ALL_QUEUES_DRIVER"
+
 Use the previously verified ARM64 compositor from
 `build-vm-surfaceflinger.py` in the parent directory. This reuses its
 Skia BGRA hardware-buffer mapping. The J72t build retains its display
