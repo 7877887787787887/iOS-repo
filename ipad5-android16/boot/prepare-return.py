@@ -39,17 +39,19 @@ BUILTIN_TIMER = "1a477ef0b5f78e28999cb141d066700c85c9ba33c550248be94bb3c57d87365
 BUILTIN_INITRD = "12beb16a3f08242c2ce64a05bb22f85dd145da4784ccb7f321245095dc250a8c"
 
 
+H4_TIMER = "91d64777e76181e80999b0377a490e84079c05fb9ce73854479f2de3fe844971"
 SERVICE_TIMER = "35847d97b19a2fee814bc235866ef98973171db753a11687e7743c6b55b99de2"
 ADBE_INITRD = "02173e7d92348100ad81f11d0e43a26e018467a6d89055623c945d2170bc6396"
 SERVICE_INITRD = "82a606a8980867d680c2a100e3872adadf6142a0b790dfe4f8dc3c8e95fd95dd"
 
 
-def check_tools(linux, helper, development=False, *, builtin=False, service=False):
+def check_tools(linux, helper, development=False, *, builtin=False, service=False, h4=False):
+    require(not h4 or service, "H4 requires service recovery")
     require(not service or (development and not builtin), "Expected separate service kernel")
     require(not builtin or development, "Built-in firmware is a development profile")
     expected = BUILTIN_TIMER if builtin else DEV_TIMER if development else TIMER
     if service:
-        expected = SERVICE_TIMER
+        expected = H4_TIMER if h4 else SERVICE_TIMER
     require(sha(linux) == expected and sha(helper) == HELPER,
             "Unexpected timer kernel or return helper")
     image = gzip.decompress(linux)

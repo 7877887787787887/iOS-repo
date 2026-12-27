@@ -12,6 +12,7 @@ EVENTS = (
     ("interactive modeset", b"J72VM active 768x1024 by "),
     ("portrait modeset", b"J72VM active 1536x2048 by "),
     ("virtual display", b"Initialized vkms"),
+    ("virtual display", b"Initialized adbe 1.0.0 for vkms on minor "),
     ("Android kernel", b"rdinit=/j72t-preinit androidboot.hardware=j72t"),
     ("preinit", b"Run /j72t-preinit as init process"),
     ("dual recovery timer", b"J72t dual timed trial enabled for 300 seconds"),
@@ -157,6 +158,9 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
     if switch:
         required.add("kexec into Android")
     home_deadline = None
+    preview = None
+    if (path.parent / "adbe-preview").is_file():
+        preview = runpy.run_path(str(Path(__file__).with_name("read-vkms-preview.py")))
     if entry:
         decoder = runpy.run_path(str(Path(__file__).with_name("read-vm-logd.py")))
         records = decoder["records"]
@@ -233,6 +237,17 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                         if portrait:
                             raise SystemExit("Missing Launcher3 display after portrait boot")
                         print("Boot complete. Launcher3 display remains unconfirmed.", flush=True)
+                    if preview:
+                        deadline = min(start + timeout - 3, time.monotonic() + 10)
+                        while time.monotonic() < deadline:
+                            _, _, fmt, _, rgb = preview["snapshot"](path.parent)
+                            if preview["launcher_sample"](fmt, rgb):
+                                print(f"{time.monotonic()-start:.3f}s observed AR24 launcher frame", flush=True)
+                                break
+                            time.sleep(0.05)
+                        else:
+                            print("VM runtime failure: missing AR24 launcher frame", flush=True)
+                            raise SystemExit(1)
                     if portrait:
                         for event in sorted(set(decoder["native_faults"](ram))):
                             print(f"{time.monotonic()-start:.3f}s observed {event} via logd", flush=True)

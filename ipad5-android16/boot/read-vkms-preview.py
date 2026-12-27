@@ -36,6 +36,25 @@ def sample(window):
     return seq // 2, fb, fmt.decode(), uptime / 1e9, rgb
 
 
+def launcher_sample(fmt, rgb):
+    """Heuristic for the fixed portrait VM image, alongside the logd activity event."""
+    if fmt != "AR24" or len(rgb) != WIDTH * HEIGHT * 3:
+        return False
+
+    def count(x, y, w, h, test):
+        return sum(test(*rgb[i:i+3]) for row in range(y, y + h)
+                   for i in range((row * WIDTH + x)*3, (row * WIDTH + x + w)*3, 3))
+
+    # White and blue dock icons, the dark gap between them and the navigation dots.
+    def white(r, g, b):
+        return min(r, g, b) > 224
+    return (count(83, 444, 27, 28, white) > 180
+            and count(127, 444, 27, 28, lambda r, g, b: b > 180 and b > r + 52) > 130
+            and count(214, 444, 28, 28, white) > 180
+            and count(160, 444, 42, 28, white) < 30
+            and count(260, 452, 84, 15, white) > 55)
+
+
 def png(rgb):
     def chunk(kind, data):
         return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))

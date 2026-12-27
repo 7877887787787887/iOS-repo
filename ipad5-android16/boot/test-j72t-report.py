@@ -12,9 +12,9 @@ events = "".join(f"{i}.0s observed {name}\n" for i, name in enumerate(module["RE
 home = "29.9s observed Launcher3 activity displayed via logd\n"
 
 
-def entry(msg, tag=b"AndroidRuntime", priority=6, uid=1000):
+def entry(msg, tag=b"AndroidRuntime", priority=6, uid=1000, seq=98):
     data = bytes([priority]) + tag + b"\0" + msg + b"\0"
-    return decoder["HEADER"].pack(uid, 225, 228, 98, 450, 904, len(data)) + data
+    return decoder["HEADER"].pack(uid, 225, 228, seq, 450, 904, len(data)) + data
 
 
 class ExitScan(unittest.TestCase):
@@ -37,6 +37,18 @@ class ExitScan(unittest.TestCase):
         self.check(bytes(1024), 2)
         self.check(self.uptime[:-1], 2)
         self.check(entry(b"Boot completed", tag=b"ActivityManager", uid=10999), 2)
+
+    def test_adbe_requires_visible_frame(self):
+        log = header + "VM only: J72t ADBE userspace, simulated XR24+AR24 plane at 1536x2048\n" + events + home
+        self.assertEqual(evaluate(log)[1], 2)
+        self.assertEqual(evaluate(log + "29.95s observed AR24 launcher frame\n")[1], 0)
+        self.assertEqual(evaluate(log + "30.01s observed AR24 launcher frame\n")[1], 1)
+        message = b"Client layer must be always usable by DRM/KMS"
+        self.check(self.uptime + entry(message, tag=b"drmhwc", uid=1003) * 3, 0)
+        self.check(self.uptime + b"".join(entry(message, tag=b"drmhwc", uid=1003, seq=i)
+                                         for i in (99, 100, 101)), 1)
+        self.check(self.uptime + entry(message, tag=b"drmhwc", uid=11000), 0)
+        self.check(self.uptime + entry(b"could not create drm fb -22", tag=b"drmhwc"), 0)
 
     def test_runtime_and_native(self):
         native = entry(b"Fatal signal 6 (SIGABRT) in tid 228 (bt), pid 225 (droid.bluetooth)",

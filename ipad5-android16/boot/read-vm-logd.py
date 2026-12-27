@@ -19,6 +19,8 @@ def displayed_windows(mem, begin=0, end=None):
     prefix = struct.pack("<IBBBiB", 30009, 3, 4, 0, 0, 0)
     components = (b"com.android.settings/.FallbackHome",
                   b"com.android.launcher3/.uioverrides.QuickstepLauncher")
+    if end is None:
+        end = len(mem)
     pos = max(HEADER.size, begin)
     while True:
         pos = mem.find(prefix, pos, end)
@@ -117,6 +119,15 @@ def check_exit(mem):
     # records again after input tests, before the temporary RAM file is removed.
     faults = set(native_faults(mem))
     faults.update(java_faults(mem))
+    # A first-frame rejection can be transient. Deduplicate retained copies.
+    rejected = set()
+    for uid, pid, seq, priority, message in text_entries(mem, b"drmhwc"):
+        if (uid in (1000, 1003) and priority >= 6
+                and b"Client layer must be always usable by DRM/KMS" in message):
+            rejected.add((pid, seq))
+            if len(rejected) >= 3:
+                faults.add("DRM repeatedly rejected the client layer")
+                break
     if not faults and not any(uid == 1000 for uid, *_ in text_entries(mem, b"ActivityManager")):
         print("No retained ActivityManager records for VM exit scan")
         return 2

@@ -40,6 +40,26 @@ class TestFrame(unittest.TestCase):
             data = code["png"](rgb)
             self.assertEqual(zlib.decompress(data[41:-16]), (b"\0" + pixel * 384) * 512)
 
+    def test_reject_empty_or_stale_primary(self):
+        check = code["launcher_sample"]
+        for fmt in ("XR24", "AR24"):
+            for pixel in (bytes(3), b"\xff" * 3, b"\x33\x44\xff"):
+                self.assertFalse(check(fmt, pixel * (384 * 512)))
+        self.assertFalse(check("AR24", b""))
+
+    def test_light_animation(self):
+        import io
+        import zipfile
+        make = runpy.run_path(str(Path(__file__).with_name("vm-boot-dots.py")))["animation"]
+        for fps in (2, 4):
+            with zipfile.ZipFile(io.BytesIO(make(fps))) as z:
+                self.assertEqual(z.read("desc.txt"), f"384 128 {fps}\np 0 0 part0\n".encode())
+                self.assertEqual(len(z.infolist()), 9)
+                self.assertTrue(all(i.compress_type == zipfile.ZIP_STORED for i in z.infolist()))
+                self.assertEqual(len({z.read(f"part0/{i:03}.png") for i in range(8)}), 8)
+        with self.assertRaises(ValueError):
+            make(0)
+
     def test_no_active_plane(self):
         for f in (frame(seq=0), frame(seq=3), frame(fb=0)):
             self.assertIsNone(sample(f))

@@ -2,6 +2,14 @@
 
 ### J72t ADBE and USB service trials
 
+The latest **experimental** one-time entry is `dev-j72t-android-91d64777`.
+Its ID comes from the kernel because the ramdisk is identical to the
+02173e7d trial. The latter uses an XR24-only kernel and should remain
+unselected. The H4 entry uses `console=null` to keep kernel messages
+off the panel. Linux logs, USB trace, preinit progress markers and the
+seven-minute recovery path remain enabled. Firmware or bootloader text
+can still appear. The physical home screen has yet to be confirmed.
+
 The physical profile targets the cellular J72t on S8003 only. Keep the
 private images, AOSP test binaries, device firmware, logs and recovery
 contents local. The Android system and vendor live in a separate directory
@@ -25,6 +33,21 @@ gadget state reader and a 420-second recovery deadline.
     python3 -B bind-service.py --adbe BUILTIN_TRIAL KERNEL_OUTPUT/build/arch/arm64/boot/Image.gz ADBE_PAIR ADBE_TRIAL
     python3 -B stage-responsive.py --adbe export SERVICE_PAIR ADBE_PAIR DELTA
 
+For the H4 entry, start with the verified service build and the same
+ADBE image pair. WORKSPACE contains native-e136b3f and aosp. The kernel
+builder restricts the opaque AR24 interpretation to the J72t S8003
+primary. Keep older entries intact. With the reviewed Orchard reader,
+validate the new trial first on the host and then on the tablet.
+
+    bash build-h4-panel.sh WORKSPACE KERNEL_OUTPUT H4_OUTPUT
+    python3 -B bind-service.py --h4 BUILTIN_TRIAL H4_OUTPUT/build/arch/arm64/boot/Image.gz ADBE_PAIR H4_TRIAL
+    python3 -B test-orchard-android.py BOOT_READER H4_TRIAL 02173e7d92348100ad81f11d0e43a26e018467a6d89055623c945d2170bc6396
+
+From the private H4 trial directory on the tablet, with boot_reader.py
+beside the verified payloads, use `orchard-panel-entry.py --h4 --check`
+before `--h4 --add`. Use `--h4 --verify` to recheck an existing installation.
+These checks protect the previous entries and do not arm the selector.
+
 Use the previously verified ARM64 compositor from
 `build-vm-surfaceflinger.py` in the parent directory. This reuses its
 Skia BGRA hardware-buffer mapping. The J72t build retains its display
@@ -43,7 +66,8 @@ mount namespace, read-only images and a short-lived low-privilege process.
     J72T_TEST_VENDOR=staged-adbe bash test-orchard-allocator.sh --gralloc-ipc GRALLOC_IPC
     J72T_TEST_VENDOR=staged-adbe bash test-orchard-allocator.sh --adbe-buffers LOCAL_GRAPHICS/adbe-buffers
 
-The last test registers and releases three private framebuffers. It
+The last test forces XRGB for three private framebuffer registrations.
+It cannot establish that the original allocator format is accepted. It
 leaves plane selection to the running system. Validate the independent
 Orchard entry and its original default with the reviewed boot reader
 before a one-time test. The Pi selector consumes a short-lived request
@@ -114,6 +138,28 @@ asleep VM use `python3 wake-staged.py PRIVATE_GUEST_DIRECTORY`.
 This requires the mapped GPIO wake key, and never targets the tablet.
 
 ### ARM64 KVM and interactive home test
+
+For the H4 regression test use the same full-resolution interactive
+inputs below, with the new module built using `--j72t-h4` in place of
+`--j72t-preview`. The `--j72t-xrgb` module models the older, failing
+XR24-only restriction. Set the existing home profile options plus
+
+    export J72T_VM_MOTION=1 J72T_VM_SETTINGS=1 J72T_VM_DIAG=1
+    export J72T_VM_ADBE=/absolute/path/to/LOCAL_GRAPHICS/libminigbm_gralloc.so
+    export J72T_VM_BGRA=/absolute/path/to/BGRA_SURFACEFLINGER
+
+The observer checks for a matching dock and navigation controls in a
+coherent AR24 sample after the activity event. This heuristic is specific
+to the default portrait VM image. A theme or layout change requires fresh
+review. The report includes the visual check in the 30 s budget. The
+exit scan rejects repeated client layer import failures. Keep the test
+under observation until the native scan finishes, then exit through QMP.
+
+Optionally set `J72T_VM_DOTS=4` or `J72T_VM_DOTS=2` for a low-cost
+startup animation in this guest. The helper accepts only the known
+disposable system image after the Settings and BGRA changes. It checks
+the resulting ZIP, mode and SELinux context. This leaves the original
+iPad trial unchanged.
 
 The private KVM archive contains the inputs for this configuration.
 Keep it off the tablet. Extract to a private Linux directory, load the

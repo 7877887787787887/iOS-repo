@@ -36,10 +36,11 @@ def check(reader, trial, pin):
     initrd = (trial / "initrd").read_bytes()
     builtin = pin == t["BUILTIN_INITRD"]
     service = pin in (t["SERVICE_INITRD"], t["ADBE_INITRD"])
-    expected = t["SERVICE_TIMER"] if service else t["BUILTIN_TIMER"] if builtin else t["DEV_TIMER"]
+    h4 = pin == t["ADBE_INITRD"] and t["sha"](kernel) == t["H4_TIMER"]
+    expected = t["H4_TIMER"] if h4 else t["SERVICE_TIMER"] if service else t["BUILTIN_TIMER"] if builtin else t["DEV_TIMER"]
     hashes, files, _ = c["verify_inputs"](kernel, initrd, expected, pin)
     check_kernel_config(kernel, require)
-    t["check_tools"](kernel, files["orchard/return"], True, builtin=builtin, service=service)
+    t["check_tools"](kernel, files["orchard/return"], True, builtin=builtin, service=service, h4=h4)
     require(t["sha"](files["orchard/Image"]) == t["ORCHARD_IMAGE"], "Wrong recovery kernel")
     stage = c["image_root"](files["j72t-preinit"], hashes)
     require(stage.name == c["stage_name"](hashes), "Missing staged pair")
@@ -47,9 +48,10 @@ def check(reader, trial, pin):
     tree = (trial / board).read_bytes()
     require(t["sha"](tree) == t["ORCHARD_DTB"] == c["DEV_DTB"], "Wrong DTB")
     args = (trial / "required-args.txt").read_text("ascii").strip()
+    console = "console=null" if h4 else "console=tty0 fbcon=nodefer loglevel=7"
     timeout = 420 if service else 300
     require(args == "rdinit=/j72t-preinit androidboot.hardware=j72t androidboot.fstab_suffix=j72t "
-            f"nr_cpus=1 j72t_return={timeout} console=tty0 fbcon=nodefer loglevel=7 j72t.usbtrace=1",
+            f"nr_cpus=1 j72t_return={timeout} {console} j72t.usbtrace=1",
             "Unexpected trial options")
     r = runpy.run_path(str(reader))
     # The staged image folder is NOT an arm64 root partition. Model a

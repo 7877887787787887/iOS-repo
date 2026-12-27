@@ -106,7 +106,10 @@ class Trial(unittest.TestCase):
         delta = runpy.run_path(str(here / "stage-responsive.py"))
         tools = runpy.run_path(str(here / "prepare-return.py"))
         selector = runpy.run_path(str(here / "select-touch-trial.py"))
-        self.assertEqual(selector["ENTRY"], "dev-j72t-android-" + tools["ADBE_INITRD"][:8])
+        self.assertEqual(selector["ENTRY"], "dev-j72t-android-" + tools["H4_TIMER"][:8])
+        self.assertNotEqual(tools["H4_TIMER"], tools["SERVICE_TIMER"])
+        with self.assertRaisesRegex(ValueError, "H4 requires service recovery"):
+            tools["check_tools"](b"", b"", True, h4=True)
         self.assertNotEqual(tools["ADBE_INITRD"], tools["SERVICE_INITRD"])
         for name, hashes in delta["ADBE"].items():
             self.assertEqual(hashes, (binding["SERVICE"][name], binding["ADBE"][name]))

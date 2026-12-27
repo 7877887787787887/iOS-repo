@@ -7,14 +7,15 @@ apple,j72t on S8003, with 16 KiB pages, Android 16 API 36 userdebug, one
 CPU for recovery, and SELinux enforcing. Raw logs, board IDs, firmware,
 partition images, kernels containing firmware and recovery payloads stay private.
 
-| Ramdisk prefix | Physical observation | Outcome |
+| Trial ID suffix | Physical observation | Outcome |
 | --- | --- | --- |
 | f5034846 | The /dev mount stayed busy after preinit | Early failure reported and Omarchy returned |
 | 66736250 | USB debugging, APEX ready, no GPU render node | 51 Vulkan initialization aborts in the capture |
 | c1e357f6 | Confirmed firmware path, SELinux labels, same absent render node | 56 Vulkan initialization aborts and the 300 s timer returned to Omarchy |
 | 12beb16a | PowerVR, Z2, BCM4355, audio and AOP initialized with built-in firmware | Android RescueParty requested a reboot after more graphics faults. The next observed USB identity was iPadOS |
 | 82a606a8 | Android framework reported completion around 53 s, launcher had no focus | SystemUI crashed on buffer import. A temporary allocator change exposed a Skia format failure. The next observed boot was Omarchy |
-| 02173e7d | Local ADBE allocator and BGRA SurfaceFlinger, USB recovery | Staged, read back and tested offscreen under Omarchy. Android panel output awaits a cold test |
+| 02173e7d | Local ADBE allocator and BGRA SurfaceFlinger, USB recovery | Staged and tested offscreen. Superseded by the H4 trial after the XR24-only guest failed |
+| 91d64777 | H4 kernel with XR24 and opaque AR24 on J72t S8003, quiet console, unchanged 02173e7d ramdisk | Added and verified under Omarchy. Original boot files and default matched. No cold test yet |
 
 For c1e357f6, the kernel reported PID 1 had stopped sharing filesystem
 state at 10.735 s. The exact touchscreen firmware path was visible to
@@ -118,6 +119,38 @@ generated configuration was absent. The display tests need a separate
 runtime check of composition, frame delivery, touch and stability.
 
 ### ARM64 KVM responsiveness
+
+The new full-size VKMS tests use the staged ADBE allocator, BGRA
+compositor and a simulated single-plane display with the H4 timings.
+The hardware advertises XR24. The above offscreen test explicitly
+registered XR24, while the actual Android composer passes AR24. Run 25
+on the XR24-only simulation logged Launcher3 at 39.439 s with no
+Android frame. DRM rejected the client layer. Runs 26 and 27 changed
+the allocator's output format and crashed in the software renderer.
+Those allocator modifications were discarded.
+
+Run 28 added opaque AR24 on the primary, preserving the byte layout
+and leaving the allocator unchanged. Samples showed the boot logo at
+guest 18.181 s, wallpaper at 30.789 s, launcher at 36.258 s and the
+app drawer after a swipe. In run 29 the host observer recorded boot
+completion at 28.719 s, Launcher3 at 36.003 s and matching dock and
+navigation pixels at 36.112 s. A separate sample at 36.151 s confirmed
+the launcher visually. Both guest exit scans passed. Real panel
+delivery and actual touchscreen input remain untested with this kernel.
+
+With a small VM-only animation, run 30 at 4 fps reached the completion
+property at 24.107 s. Wallpaper and navigation were visible at 29.918 s,
+then both launcher signals were confirmed by 31.255 s. Run 31 at 2 fps
+reached the property at 22.800 s. A separate frame at guest 30.176 s
+showed the launcher, while the host confirmed both signals by 31.097 s.
+Neither run met the complete 30 s target. The iPad keeps its original
+animation. Its recovery profile uses one CPU and physical devices.
+
+Run 32 repeated the 2 fps test. The completion property appeared at
+23.653 s. An independent sampler matched the dock at host 35.017 s.
+The observer corroborated the activity event and frame by 37.023 s.
+All three retained-record exit scans passed. Timing varies, so keep
+the animation experimental until further profiling.
 
 Run 23 used the exact ARM64 BGRA SurfaceFlinger from 02173e7d on a
 two-core 2 GiB guest with 16 KiB pages, portrait VKMS at 1536 × 2048,

@@ -5,7 +5,7 @@ umask 077
 base=$(realpath "${1:?Android workspace containing aosp and native-e136b3f}")
 saved=$(realpath "${2:?saved development kernel directory}")
 dest=$(realpath -m "${3:?new directory for vkms.ko}")
-[[ $# == 3 || ( $# == 4 && ( $4 == --j72t || $4 == --j72t-preview || $4 == --j72t-interactive ) ) ]]
+[[ $# == 3 || ( $# == 4 && ( $4 == --j72t || $4 == --j72t-preview || $4 == --j72t-xrgb || $4 == --j72t-h4 || $4 == --j72t-interactive ) ) ]]
 [[ ! -e $dest && ! -L $dest ]]
 src="$base/native-e136b3f/candidate/src"
 [[ $(cat "$base/native-e136b3f/candidate/REVISION") == e136b3fde9b50e4cb8b4f097bf4ecd7edf89c6df ]]
@@ -58,8 +58,40 @@ p.write_text(s.replace(marker, r"""	if (crtc->state->active && drm_atomic_crtc_n
 """ + marker))
 PATCH
 fi
-if [[ ${4:-} == --j72t-preview || ${4:-} == --j72t-interactive ]]; then
+if [[ ${4:-} == --j72t-preview || ${4:-} == --j72t-xrgb || ${4:-} == --j72t-h4 || ${4:-} == --j72t-interactive ]]; then
     cp "$(dirname "$(realpath "$0")")/vkms-preview.inc" "$out/vkms/"
+    if [[ $4 == --j72t-xrgb || $4 == --j72t-h4 ]]; then
+        # Mirror adbe_h4.c and the J72t's single XR24 plane. Limit this to
+        # the QEMU-only preview driver. GEM storage remains virtual.
+        python3 - "$out/vkms" "$4" <<'XRGB'
+from pathlib import Path
+import sys
+root = Path(sys.argv[1])
+def change(name, old, new):
+    p = root / name
+    text = p.read_text()
+    if text.count(old) != 1:
+        raise SystemExit("Unexpected VKMS source " + name)
+    p.write_text(text.replace(old, new))
+
+for option in ("cursor", "writeback"):
+    change("vkms_drv.c", f"static bool enable_{option} = true;", f"static bool enable_{option};")
+# The native composer and allocator select their ADBE path by DRM name.
+change("vkms_drv.c", ".name\t\t\t= DRIVER_NAME,", '.name = "adbe",')
+plane = (root / "vkms_plane.c").read_text()
+first = plane.index("static const u32 vkms_formats[] = {")
+last = plane.index("};", first)
+change("vkms_plane.c", plane[first:last],
+       "static const u32 vkms_formats[] = {\n\tDRM_FORMAT_XRGB8888,\n" +
+       ("\tDRM_FORMAT_ARGB8888,\n" if sys.argv[2] == "--j72t-h4" else ""))
+change("vkms_connector.c",
+       "mode = drm_cvt_mode(connector->dev, 1536, 2048, 60, false, false, false);",
+       """static const struct drm_display_mode panel = {
+        DRM_MODE_INIT(60, 1536, 2048, DRM_MODE_RES_MM(1536, 96ul), DRM_MODE_RES_MM(2048, 96ul))
+    };
+    mode = drm_mode_duplicate(connector->dev, &panel);""")
+XRGB
+    fi
     if [[ $4 == --j72t-interactive ]]; then
         # Quarter the software-rendered pixel count. Keep 384x512 samples.
         sed -i 's/drm_cvt_mode(connector->dev, 1536, 2048,/drm_cvt_mode(connector->dev, 768, 1024,/' "$out/vkms/vkms_connector.c"

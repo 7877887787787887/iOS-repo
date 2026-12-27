@@ -46,6 +46,11 @@ if [[ ${1:-} == --vm-entry || ${1:-} == --vm-dual || ${1:-} == --vm-six || ${1:-
     limit=2400
 fi
 [[ $# -ge 4 && $# -le 6 ]] || { echo "Usage: $0 [--vm-entry|--vm-dual|--vm-six|--vm-j72t|--vm-timed-entry] PRIVATE_TRIAL PAIR PCI_MODULE TRUSTED_INITRD_SHA256 [VKMS_MODULE [VM_VENDOR]]" >&2; exit 2; }
+if [[ -n ${J72T_VM_ADBE:-} ]]; then
+    [[ -n ${J72T_VM_BGRA:-} && ${J72T_VM_INTERACTIVE:-0} == 0 && ! -L $J72T_VM_ADBE ]] || exit 2
+    J72T_VM_ADBE=$(realpath -e "$J72T_VM_ADBE")
+    export J72T_VM_ADBE
+fi
 if [[ -n ${J72T_VM_BGRA:-} ]]; then
     [[ ${J72T_VM_MOTION:-0} == 1 && ${J72T_VM_KMS_ALLOCATOR:-0} == 1 && ! -L $J72T_VM_BGRA ]] || exit 2
     J72T_VM_BGRA=$(realpath -e "$J72T_VM_BGRA")
@@ -208,7 +213,8 @@ if sys.argv[7]:
                        home=os.environ.get("J72T_VM_HOME") == "1",
                        tablet=bool(os.environ.get("J72T_VM_TOUCH")),
                        interactive=os.environ.get("J72T_VM_INTERACTIVE") == "1",
-                       motion=os.environ.get("J72T_VM_MOTION") == "1")
+                       motion=os.environ.get("J72T_VM_MOTION") == "1",
+                       adbe=os.environ.get("J72T_VM_ADBE"))
     if os.environ.get("J72T_VM_MOTION") == "1":
         helpers = runpy.run_path(str(src / "responsive-images.py"))
         require(hashes["system.img"] == helpers["SYSTEM"], "Unexpected VM system")
@@ -219,6 +225,10 @@ if sys.argv[7]:
         if os.environ.get("J72T_VM_BGRA"):
             updated = helpers["vm_bgra"](root / "system.img", Path(os.environ["J72T_VM_BGRA"]))
             print("VM only: J72t ARM64 BGRA SurfaceFlinger, virtual display and allocator")
+        if os.environ.get("J72T_VM_DOTS"):
+            require(os.environ.get("J72T_VM_ADBE"), "Expected ADBE trial")
+            updated = runpy.run_path(str(src / "vm-boot-dots.py"))["install"](root / "system.img", helpers["digest"],
+                int(os.environ["J72T_VM_DOTS"]))
         fix = (src / "trace-dev-detach.sh").read_bytes().replace(b"\r\n", b"\n")
         require(sha(fix) == "961ec6043638a2ae07f6057935e5acab1c643afeec3c9a6fe16e00c43c273b79",
                 "Unknown devtmpfs cleanup")
@@ -274,6 +284,13 @@ if sys.argv[6]:
             require(sha(data) == "258f27fc7b07b2ec7c32192114259d3829df8a6c9317b5260a9786465ba13483",
                     "Expected the 768x1024 VKMS module")
             Path("preview-enabled").touch()
+        elif os.environ.get("J72T_VM_ADBE"):
+            profiles = {"f7bd3a068be5f93e105d9277d17547a10caa3dc64206a4e3d84e499bc265b7ea": "XR24",
+                        "ad08da87c17c9432e673c81bd472b041ed0f77a23221190abb1a4066ba08d1eb": "XR24+AR24"}
+            require(sha(data) in profiles, "Expected single-plane ADBE test VKMS")
+            Path("preview-enabled").touch()
+            Path("adbe-preview").touch()
+            print("VM only: J72t ADBE userspace, simulated", profiles[sha(data)], "plane at 1536x2048")
         elif sha(data) == "27e41d83928cbdc7a405abb10d1306cdd147bc8ce1e31dd4ecd66b6cf42828f2":
             Path("preview-enabled").touch()
         else:

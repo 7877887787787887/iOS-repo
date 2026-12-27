@@ -18,11 +18,13 @@ def digest(data):
 
 
 def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, home=False, tablet=False,
-            interactive=False, motion=False):
+            interactive=False, motion=False, adbe=None):
     def check(ok, detail):
         if not ok:
             raise ValueError(detail)
 
+    if adbe:
+        check(home and tablet and kms_allocator and motion and not interactive, "Wrong ADBE guest profile")
     work = Path.cwd()
     check(not image.is_symlink(), "Unexpected guest symlink")
     image = image.resolve()
@@ -91,6 +93,15 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
               "Wrong allocator pair")
         check(not Path("libminigbm_gralloc.so").exists() and not Path("libminigbm_gralloc.so").is_symlink(),
               "Occupied allocator path")
+        if adbe:
+            binary = Path(adbe)
+            check(binary.is_file() and not binary.is_symlink(), "Regular ADBE allocator required")
+            allocator = binary.read_bytes()
+            check(digest(allocator) == "56d08ffbb9427607b9da0586e6e608f5cda6abe6ea918780d2f1fd54d9e555cd",
+                  "Unexpected local allocator")
+            check(digest(read("/bin/hw/android.hardware.composer.hwc3-service.drm")) ==
+                  "fddd5330d3deec37c995763a817a72cf88ef152635600c4a88273549e40884a8",
+                  "Unexpected physical compositor")
         cmds.append("rm " + path)
         files.append((path, allocator, "same_process_hal_file"))
     if tablet:

@@ -19,6 +19,8 @@ def evaluate(log):
                      else name for name in REQUIRED)
     if lines.count(PROFILE) + lines.count(INTERACTIVE) != 1 or sum(line.startswith("Private guest: ") for line in lines) != 1:
         raise ValueError("Expected one J72t VM run")
+    if any(line.startswith("VM only: J72t ADBE userspace,") for line in lines):
+        required += ("AR24 launcher frame",)
     seen = {}
     last = 0.0
     for line in lines[lines.index(profile)+1:]:

@@ -131,6 +131,11 @@ class StartupTests(unittest.TestCase):
         header = decoder["HEADER"].pack(1000, 709, 710, 555, 88, 0, len(payload))
         parse = decoder["displayed_windows"]
         self.assertEqual(list(parse(header + payload)), [name.decode()])
+        # mmap.find rejects an explicit None end, unlike bytes.find.
+        import mmap
+        with mmap.mmap(-1, len(header + payload)) as ram:
+            ram[:] = header + payload
+            self.assertEqual(list(parse(ram)), [name.decode()])
         cache = set()
         # Include the tag split across two 16 MiB scan windows.
         chunk = 16 << 20

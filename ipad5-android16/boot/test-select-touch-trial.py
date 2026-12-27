@@ -3,7 +3,7 @@ import tempfile
 from pathlib import Path
 
 m = runpy.run_path(str(Path(__file__).with_name("select-touch-trial.py")))
-assert m["ENTRY"] == "dev-j72t-android-02173e7d"
+assert m["ENTRY"] == "dev-j72t-android-91d64777"
 for token, select in (("200", True), ("10", False), ("100", False), ("701", False), ("bad", False)):
     with tempfile.TemporaryDirectory() as tmp:
         d = Path(tmp)

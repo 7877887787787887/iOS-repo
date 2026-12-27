@@ -46,6 +46,7 @@ profiles = {
     'builtin': ('12beb16a3f08242c2ce64a05bb22f85dd145da4784ccb7f321245095dc250a8c', 'Android 16 J72t embedded firmware trial'),
     'service': ('82a606a8980867d680c2a100e3872adadf6142a0b790dfe4f8dc3c8e95fd95dd', 'Android 16 J72t USB service 420s'),
     'adbe': ('02173e7d92348100ad81f11d0e43a26e018467a6d89055623c945d2170bc6396', 'Android 16 J72t ADBE 420s'),
+    'h4': ('02173e7d92348100ad81f11d0e43a26e018467a6d89055623c945d2170bc6396', 'Android 16 J72t H4 420s'),
 }
 
 def profile(kind):
@@ -53,9 +54,11 @@ def profile(kind):
     pins['initrd'] = profiles[kind][0]
     if kind in ('service', 'adbe'):
         pins['linux'] = '35847d97b19a2fee814bc235866ef98973171db753a11687e7743c6b55b99de2'
+    if kind == 'h4':
+        pins['linux'] = '91d64777e76181e80999b0377a490e84079c05fb9ce73854479f2de3fe844971'
     if kind == 'builtin':
         pins['linux'] = '1a477ef0b5f78e28999cb141d066700c85c9ba33c550248be94bb3c57d873650'
-    name = 'dev-j72t-android-' + pins['initrd'][:8]
+    name = 'dev-j72t-android-' + pins['linux' if kind == 'h4' else 'initrd'][:8]
     return name, boot / name, boot / 'loader/entries' / (name + '.conf'), pins
 
 def main(mode, kind='panel'):
@@ -71,7 +74,8 @@ def main(mode, kind='panel'):
         require(subprocess.check_output(['findmnt','-nro','SOURCE',mount],text=True).strip()
                 == '/dev/'+disk_name+'p'+part, 'Unexpected mount')
     require(Path('/sys/kernel/kexec/loaded').read_text().strip()=='0','Kernel already armed')
-    args_pin = ('b2e3d30dcff51d5f0089cd9252e6ae78beba329ac84b8caac46b007e4c220473' if kind in ('service', 'adbe') else
+    args_pin = ('0fe109598a910701318d3c4ea81177d7c17b7b6a0601b754996316e50e526ce0' if kind == 'h4' else
+                'b2e3d30dcff51d5f0089cd9252e6ae78beba329ac84b8caac46b007e4c220473' if kind in ('service', 'adbe') else
                 'fb1ea309e40dd4be0ca739b2a3aee14eca5c8d9fe4b01281f465a3ac0b9aab93')
     require(digest('required-args.txt') == args_pin, 'Unexpected arguments')
     pvr = kind == 'pvr-recovery'
@@ -86,7 +90,7 @@ def main(mode, kind='panel'):
         manifest = '507cddff5c91ade654b173de4b3632af29702cda3337eebee64ddb04fb3c5461'
     if kind == 'service':
         manifest = '9ec9eb4413f062410af91fd8d2a7b22163049314ab2e9ec348a008a363af9083'
-    if kind == 'adbe':
+    if kind in ('adbe', 'h4'):
         manifest = '08ecc771054839ca8ae32071b74fca7d4db4d54dab901b6355e6b4544526aae5'
     require(digest('images.sha256') == manifest, 'Manifest mismatch')
     stage = Path('/j72t-android-stage-5a8935f7-' + ('5584243c' if pvr else '98d32674'))
@@ -98,7 +102,7 @@ def main(mode, kind='panel'):
         stage = Path('/j72t-android-stage-205e0e30')
     if kind == 'service':
         stage = Path('/j72t-android-stage-d2c6a2bc')
-    if kind == 'adbe':
+    if kind in ('adbe', 'h4'):
         stage = Path('/j72t-android-stage-ef78dcf8')
     for row in Path('images.sha256').read_text().splitlines():
         pin,name=row.split()
@@ -118,7 +122,7 @@ def main(mode, kind='panel'):
             continue
         name, folder, conf, hashes = profile(other)
         # The two XRGB trials are alternative successors of the same PowerVR entry.
-        if kind in ('responsive', 'responsive-cleanup', 'firmware', 'builtin', 'service', 'adbe') and other == 'opaque-scanout' and not conf.exists():
+        if kind in ('responsive', 'responsive-cleanup', 'firmware', 'builtin', 'service', 'adbe', 'h4') and other == 'opaque-scanout' and not conf.exists():
             require(not folder.exists(), 'Incomplete XRGB trial')
             continue
         if list(profiles).index(other) < list(profiles).index(kind) or (mode=='--verify' and conf.exists()):
@@ -132,9 +136,12 @@ def main(mode, kind='panel'):
     args = Path('required-args.txt').read_text().strip()
     def config_text(entry_id, variant):
         title = profiles[variant][1]
-        options = args.replace('j72t_return=420', 'j72t_return=300')
-        if variant in ('service', 'adbe'):
+        verbose = 'console=tty0 fbcon=nodefer loglevel=7'
+        options = args.replace('console=null', verbose).replace('j72t_return=420', 'j72t_return=300')
+        if variant in ('service', 'adbe', 'h4'):
             options = options.replace('j72t_return=300', 'j72t_return=420')
+        if variant == 'h4':
+            options = options.replace(verbose, 'console=null')
         return (f"title {title}\nversion 7.3.0-rc1-j72t-android-dev16k\n"
             f"sort-key zz-j72t-trial\narchitecture aa64\nlinux /{entry_id}/linux\n"
             f"initrd /{entry_id}/initrd\ndevicetree /{entry_id}/s8003-j72t.dtb\n"

@@ -4,7 +4,7 @@ import os
 import sys
 import time
 
-ENTRY = "dev-j72t-android-02173e7d"
+ENTRY = "dev-j72t-android-91d64777"
 BIN = "/home/pi/.local/bin/orchard"
 
 

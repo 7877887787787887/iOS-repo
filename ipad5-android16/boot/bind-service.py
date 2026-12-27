@@ -21,8 +21,8 @@ ADBE = {
 }
 
 
-def bind(src, kernel, pair, output, *, adbe=False):
-    selected = ADBE if adbe else SERVICE
+def bind(src, kernel, pair, output, *, adbe=False, h4=False):
+    selected = ADBE if adbe or h4 else SERVICE
     require(not output.exists() and not output.is_symlink(), "Output already exists")
     listing = (src / "SHA256SUMS").read_bytes()
     require(sha(listing) == "cf525f2f6d00be2fb9660ec452fbb26c1b1e7c4375a6431cc88a3d1bebbd04fd",
@@ -50,10 +50,14 @@ def bind(src, kernel, pair, output, *, adbe=False):
     payload["images.sha256"] = manifest
     args = payload["required-args.txt"].replace(b"j72t_return=300", b"j72t_return=420")
     require(sha(args) == "b2e3d30dcff51d5f0089cd9252e6ae78beba329ac84b8caac46b007e4c220473", "Timer arguments")
+    if h4:
+        args = args.replace(b"console=tty0 fbcon=nodefer loglevel=7", b"console=null")
+        require(sha(args) == "0fe109598a910701318d3c4ea81177d7c17b7b6a0601b754996316e50e526ce0", "H4 arguments")
     payload["required-args.txt"] = args
     hashes, checked, _ = c["verify_inputs"](payload["linux"], payload["initrd"],
-                                           t["SERVICE_TIMER"], t["ADBE_INITRD" if adbe else "SERVICE_INITRD"])
-    t["check_tools"](payload["linux"], checked["orchard/return"], True, service=True)
+                                           t["H4_TIMER" if h4 else "SERVICE_TIMER"],
+                                           t["ADBE_INITRD" if adbe or h4 else "SERVICE_INITRD"])
+    t["check_tools"](payload["linux"], checked["orchard/return"], True, service=True, h4=h4)
     require(hashes == selected and checked == {**members, **edits}
             and c["image_root"](checked["j72t-preinit"], hashes).name.encode() == after,
             "Changed recovery payload")
@@ -70,8 +74,9 @@ def bind(src, kernel, pair, output, *, adbe=False):
 if __name__ == "__main__":
     os.umask(0o077)
     adbe = sys.argv[1:2] == ["--adbe"]
-    if adbe:
+    h4 = sys.argv[1:2] == ["--h4"]
+    if adbe or h4:
         del sys.argv[1]
     if len(sys.argv) != 5:
         raise SystemExit("Expected BUILTIN_TRIAL SERVICE_IMAGE_GZ SERVICE_PAIR NEW_DIRECTORY")
-    bind(*(Path(x).absolute() for x in sys.argv[1:]), adbe=adbe)
+    bind(*(Path(x).absolute() for x in sys.argv[1:]), adbe=adbe, h4=h4)
