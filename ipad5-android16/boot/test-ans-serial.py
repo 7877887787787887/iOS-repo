@@ -35,7 +35,8 @@ ram_usb "$2"
         assert not select.select([master], [], [], 0.1)[0]
         state.write_text("configured\n")
         for marker in ("checking", "memory", "verified", "loaded", "released",
-                       "hold-complete", "hold-complete", "checking", "hold-memory"):
+                       "hold-complete", "hold-complete", "checking", "hold-memory",
+                       "hold-sampled", "hold-absent"):
             emit(marker)
             stages = []
             while not stages:
@@ -48,6 +49,10 @@ ram_usb "$2"
                 if first:
                     assert "loaded and released" in messages[0]
                 first = False
+            elif marker == "hold-sampled":
+                assert "No transfer attempted" in messages[0]
+            elif marker == "hold-absent":
+                assert "no matching controller" in messages[0]
             elif marker == "hold-memory":
                 assert "stopped at memory" in messages[0]
             else:

@@ -1,5 +1,25 @@
 # J72t iPad Android 16 build and runtime audit
 
+## Kernel storage snapshot and sender modules, 2026-12-27
+
+The experimental kernel now exposes a read-only PID 1 snapshot of its
+preflight. The private full5 build verified 108 modules, 7438 versioned
+imports and 41 Android vendor modules with 3260 imports. The compressed
+kernel digest is 76f7a2a2b8efa0a43662b5a7c38ee3244997b99908a2c2f00ed327bd03768da5.
+The swap5 receiver pairs it with the same c96a792c Android initrd.
+The ram7 sender initrd digest is
+b94f4654ec7331a53d1f04b8ccf2ed6671eabe47538e6f88983d63f9f081ac92.
+
+All seven ARM64 sender cases passed. The VM loaded both NVMe drivers,
+rejected a subprocess status read, reported EINVAL with an empty slot,
+ENODEV with the receiver loaded, and EINVAL again after release.
+The separate refusal, ordinary kexec and fallback trials passed.
+The Pi ran the ARM64 BusyBox serial and topology fixtures, including
+11 rejected layouts. The live iPad passed the shell topology check
+under Omarchy. Its running kernel lacks the new attribute and the
+positive kernel path has not been exercised on real storage. The
+physical kexec slot remained empty. No boot entries were changed.
+
 ## RAM sender USB diagnostics and HMB check, 2026-12-27
 
 The 26,943,586-byte diagnostic initrd SHA-256 was

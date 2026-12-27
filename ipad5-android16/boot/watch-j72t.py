@@ -220,7 +220,11 @@ class RecoveryWatch:
             elif stage.startswith("ram-hold-") and stage != self.ram_hold:
                 self.ram_hold = stage
                 reason = stage.removeprefix("ram-hold-")
-                if reason == "complete":
+                if reason == "sampled":
+                    yield "Storage snapshot passed. Android kernel released. No transfer attempted."
+                elif reason == "absent":
+                    yield "Storage preflight found no matching controller or incomplete namespaces. Android kernel released."
+                elif reason == "complete":
                     yield "RAM check passed. Android kernel loaded and released. Waiting in RAM."
                 else:
                     yield "RAM check stopped at " + reason + ". Android has not started."

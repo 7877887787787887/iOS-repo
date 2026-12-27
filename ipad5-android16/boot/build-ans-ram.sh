@@ -44,10 +44,18 @@ CHECK
 grep -qx 'stop_status() {' first/usb-functions
 grep -qx 'check_memory() {' first/memory-check
 install -m755 "$here/ans-ram-init.sh" first/init
+grep -q ' t j72t_ans_status_show$' "$build/System.map"
+install -m600 "$here/ans-ram-storage.sh" first/storage-check
+mkdir first/storage
+cp "$build/drivers/nvme/host/"{nvme-core,nvme}.ko first/storage/
+(
+    cd first/storage
+    sha256sum nvme-core.ko nvme.ko >SHA256SUMS
+)
 cp "$pair"/{Image,initrd,receiver.args,SHA256SUMS,HOST-ONLY.txt,s8003-j72t.dtb} first/receiver/
 (
     cd first/receiver
-    echo 'b7de3332bdb3fa6653307ee0b810be3cbd7f9ac215fb77cbdf2c37af0cc01708  SHA256SUMS' | sha256sum -c -
+    echo 'baa86a582d7556505b2c7ddf717bbbe94ff2a980d56daec123229e9c3a3ee2e2  SHA256SUMS' | sha256sum -c -
     sha256sum -c SHA256SUMS
     cmp Image "$build/arch/arm64/boot/Image"
     cp Image HOST-ONLY.txt s8003-j72t.dtb ../../result/

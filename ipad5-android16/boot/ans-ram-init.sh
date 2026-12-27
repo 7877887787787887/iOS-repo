@@ -1,5 +1,5 @@
 #!/bin/sh
-# Offline J72t sender rehearsal. No block mounts, module loading or reboot.
+# Offline J72t sender rehearsal. No block mounts or reboot.
 set -eu
 export PATH=/bin
 bb=/bin/busybox
@@ -51,14 +51,48 @@ state=/sys/kernel/kexec/loaded
 test "$("$bb" cat "$state")" = 0 || hold occupied
 cd /receiver
 "$bb" sha256sum -c SHA256SUMS || hold integrity
+status=/sys/kernel/kexec/j72t_ans_status
+# The kernel requires the initial process. read must run in this shell.
+IFS= read -r empty < "$status" || hold status
+test "$empty" = -22 || hold occupied
+if "$bb" cat "$status" >/dev/null 2>&1; then hold access; fi
+(cd /storage && "$bb" sha256sum -c SHA256SUMS) || hold integrity
 echo "$tag VERIFIED"
 ram_usb verified
+ram_usb storage
+"$bb" insmod /storage/nvme-core.ko || hold core
+"$bb" insmod /storage/nvme.ko || hold driver
+test -d /sys/module/nvme && test -d /sys/module/nvme_core || hold driver
+echo "$tag DRIVERS"
 load-android 3<Image 4<initrd || hold load
 test "$("$bb" cat "$state")" = 1 || hold missing
 echo "$tag LOADED"
 ram_usb loaded
+# Always unload, including when the snapshot is unavailable. Only retry
+# missing devices during bounded asynchronous namespace discovery.
+reason=status
+attempt=0
+while :; do
+    if ! IFS= read -r result < "$status"; then reason=status; break; fi
+    case "$result" in
+        0)
+            reason=topology
+            if "$bb" sh /storage-check; then reason=sampled; fi
+            break ;;
+        -19)
+            reason=absent
+            if [ "$attempt" -ge 30 ]; then break; fi
+            attempt=$((attempt + 1))
+            "$bb" usleep 100000 || break
+            ;;
+        -16) reason=busy; break ;;
+        *) reason=refused; break ;;
+    esac
+done
 unload || hold unload
 test "$("$bb" cat "$state")" = 0 || hold retained
 echo "$tag RELEASED"
 ram_usb released
-hold complete
+IFS= read -r empty < "$status" || hold status
+test "$empty" = -22 || hold retained
+hold "$reason"

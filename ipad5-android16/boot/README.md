@@ -44,7 +44,14 @@ python3 -B test-ans-ram.py "$work/ram"
 PID 1 runs from the initramfs and checks the board, storage properties,
 the runtime HMB size, RAM overlap, no-map and phandle binding,
 module exclusions and empty kexec slot. It verifies the embedded files,
-loads the receiver, checks the slot and unloads it. Every path ends in a
+loads both NVMe modules and loads the receiver. PID 1 reads
+`/sys/kernel/kexec/j72t_ans_status` using the shell builtin. A subprocess
+cannot perform this read. The kernel holds the kexec lock and calls the
+same preflight used at execution. The snapshot cannot prevent later disk
+opens or prove that shutdown will succeed. The sender retries ENODEV for
+up to 30 sleeps of 100 ms while namespaces appear. A zero result also
+requires the independent namespace, PCI identity and DMA checks. The
+sender unloads the receiver and checks the empty slot again. Every path ends in a
 diagnostic hold. Serial status uses the same CDC ACM functions as the
 Android preinit and repeats the hold reason for a late Pi connection.
 There is no storage mount, USB command service or kernel execution step. Keep this artifact off physical boot menus.
@@ -54,14 +61,18 @@ and property nodes. A fresh tag per run distinguishes runtime output
 from unexecuted script text. No physical DMA, NVMe or HMB validation
 occurs in this rehearsal. The test modifies only temporary copies for
 negative cases. The guest tests include a mismatched HMB reference
-and a reservation overlapping guest RAM.
+and a reservation overlapping guest RAM. With a valid synthetic tree
+the absent Apple endpoint must produce ENODEV and the slot must clear.
+Run `python3 -B test-ans-ram-storage.py ./busybox` on the ARM64 Pi for
+the independent topology fixtures.
 
 On the Pi run `python3 -B test-ans-serial.py ./busybox` with the pinned
 ARM64 BusyBox and `python3 -B test-watch-j72t.py`. The first test uses
 a pseudo-terminal to feed the sender's fragmented messages into the Pi
 reader. For a future trial use `python3 -B watch-j72t.py 3-1 --early --seconds 600`
-after confirming the paired USB path. The message `ram-hold-complete`
-means the kexec slot was cleared after loading. Android has not run.
+after confirming the paired USB path. The message `ram-hold-sampled` means the snapshot passed and the slot
+was cleared. `ram-hold-absent` means the Apple storage check returned
+ENODEV and the slot was cleared. Neither message indicates Android ran.
 
 ### Offscreen Android graphics checks
 

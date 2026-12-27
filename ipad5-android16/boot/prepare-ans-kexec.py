@@ -58,4 +58,7 @@ core = edit(core, anchor, """if (kexec_image->arch.j72t_ans)
 			for (;;)
 				cpu_relax();
 		}""")
+anchor = "static struct attribute *kexec_attrs[] = {"
+core = edit(core, anchor, (here / "j72t-ans-status.inc").read_text() +
+            "\n" + anchor + "\n\t&j72t_ans_status_attr.attr,")
 (out / "kexec_core.c").write_text(core)

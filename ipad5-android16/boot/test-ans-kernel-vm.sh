@@ -30,7 +30,7 @@ for mode in "${modes[@]}"; do
         # The VM lacks the Apple PCIe host. The real receiver must load,
         # then the outgoing kernel must refuse before device shutdown.
         (cd "$pair"
-         echo 'b7de3332bdb3fa6653307ee0b810be3cbd7f9ac215fb77cbdf2c37af0cc01708  SHA256SUMS' | sha256sum -c -
+         echo 'baa86a582d7556505b2c7ddf717bbbe94ff2a980d56daec123229e9c3a3ee2e2  SHA256SUMS' | sha256sum -c -
          sha256sum -c SHA256SUMS)
         cmp first/orchard/Image "$pair/Image"
         mv first/orchard/initrd first/orchard/fallback.initrd

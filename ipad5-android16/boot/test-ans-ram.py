@@ -67,11 +67,11 @@ def trial(case):
                         if re.search(prefix + rb"HOLD [a-z]+", ram) or re.search(rb"Kernel panic - not syncing: [A-Za-z]", ram):
                             break
                         time.sleep(0.25)
-                    events = re.findall(prefix + rb"(HOLD [a-z]+|VERIFIED|LOADED|RELEASED)", ram)
+                    events = re.findall(prefix + rb"(HOLD [a-z]+|VERIFIED|DRIVERS|LOADED|RELEASED)", ram)
                     reason = {"overlap": "memory", "binding": "memory", "malformed": "flags"}.get(case, case)
                     expected = [b"HOLD " + reason.encode()]
-                    if case == "complete":
-                        expected[:0] = [b"VERIFIED", b"LOADED", b"RELEASED"]
+                    if case == "absent":
+                        expected[:0] = [b"VERIFIED", b"DRIVERS", b"LOADED", b"RELEASED"]
                     if (proc.poll() is not None or set(events) != set(expected)
                             or ram.find(b"Run /j72t-preinit as init process") >= 0
                             or re.search(rb"Kernel panic - not syncing: [A-Za-z]", ram)):
@@ -84,5 +84,5 @@ def trial(case):
                     proc.wait()
 
 
-for scenario in ("complete", "binding", "overlap", "integrity", "malformed", "board", "flags"):
+for scenario in ("absent", "binding", "overlap", "integrity", "malformed", "board", "flags"):
     trial(scenario)
