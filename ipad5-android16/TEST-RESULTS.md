@@ -1,5 +1,22 @@
 # J72t iPad Android 16 build and runtime audit
 
+## Isolated DART build, 2026-12-27
+
+Compared Orchard's archived storage proposal at bfb58aa8 with kernel
+e136b3f. Sequential application to scratch copies of the storage drivers
+left conflicts in the PCIe H9P host, the Apple ANS header and the
+NVMe PCI driver. The scratch copies were excluded from the build.
+
+Compiled the separate J72t DART adaptation against the original pinned
+driver and saved configuration. The AArch64 object defined
+apple_ans_dart_stop. The original source, header and configuration
+passed their digest checks again after compilation. The host fixture
+ran the same routine with simulated devices under the undefined-behavior
+sanitizer. All twelve rejection cases produced zero simulated DMA writes.
+The DMA and DMA_FQ success cases visited three and one maps respectively.
+No device was quiesced, no live kernel was changed and no driver was
+installed. The iPad reported a live NVMe controller and Omarchy root.
+
 ## Recovery and faster startup trials, 2026-12-27
 
 Omarchy stayed running on the iPad. Both CPUs were online. The active

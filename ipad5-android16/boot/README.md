@@ -1,5 +1,33 @@
 # J72t first-stage trial
 
+### Experimental NVMe handoff component
+
+The offline DART test targets the e136b3f Orchard source. It follows
+the storage interface described in [Orchard's archived storage work](https://github.com/OrchardLinux/orchard/pull/105).
+The archived board changes target J71t. Keep them out of the J72t
+device tree. The current test compiles only an object and never starts
+a storage transition.
+
+Run the host fixture and then the isolated kernel build from this directory.
+Use the saved J72t configuration and an empty output path that does not
+exist yet. The build requires private Linux user and mount namespaces.
+
+```bash
+work=$(mktemp -d)
+gcc -std=c11 -Wall -Wextra -Werror -fsanitize=undefined -o "$work/test" test-ans-dart.c
+"$work/test"
+bash build-ans-dart.sh "$candidate" "$saved_build" "$aosp" "$work/build"
+```
+
+The first pass requires a kernel transition in progress, a DMA domain,
+contiguous stream maps, compatible hardware, valid stream masks and the
+board opt-in on every participating DART. The second pass disables DMA.
+The caller must have already stopped new requests, drained outstanding
+I/O, verified controller shutdown and retired NVMMU translations. No such
+caller is wired up here. The existing system-sleep callback powers the
+port off and cannot serve as a powered restart handoff. The PCIe host
+and NVMe callbacks require separate adaptation before integration.
+
 ### Fast restore and USB recovery experiment
 
 The following creates private offline test artifacts. Keep the installed
