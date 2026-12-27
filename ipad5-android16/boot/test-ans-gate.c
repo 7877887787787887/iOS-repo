@@ -32,7 +32,13 @@ struct device {
 struct class_dev_iter { int idx; };
 static struct device bridge = {.of_node=&host};
 static struct device ep = {.parent=&bridge,.vendor=0x106b,.device=0x2002,.class=0x018002};
-static struct device ns[2] = {{.parent=&ep},{.parent=&ep}};
+static struct device ns[8];
+static int count = 7, references;
+#define get_device(d) (references++, (d))
+#define put_device(d) do { if (d) references--; } while (0)
+#define READ_ONCE(x) (x)
+static struct gendisk *dead;
+#define disk_live(d) (assert((d)->open_mutex), (d) != dead)
 #define PCI_VENDOR_ID_APPLE 0x106b
 #define of_machine_is_compatible(n) true
 #define of_find_node_by_path(s) (strstr(s,"pcie") ? &host : &mock_dart)
@@ -41,7 +47,7 @@ static struct device ns[2] = {{.parent=&ep},{.parent=&ep}};
 #define j72t_ans_flag(n,s) true
 #define of_node_put(n) ((void)(n))
 #define class_dev_iter_init(it,c,d,t) ((it)->idx=0)
-#define class_dev_iter_next(it) ((it)->idx < 2 ? &ns[(it)->idx++] : NULL)
+#define class_dev_iter_next(it) ((it)->idx < count ? &ns[(it)->idx++] : NULL)
 #define class_dev_iter_exit(it) ((void)(it))
 #define dev_to_disk(d) (&(d)->disk)
 #define dev_is_pci(d) ((d)->vendor)
@@ -84,11 +90,14 @@ struct apple_h9p_pcie {
     struct hardware *hw;
     unsigned int num_ports, enabled_ports, pwrctrl_ports;
     bool pwrctrl_powered;
+    struct { bool ready, ans_stopped; } nvmmu;
     void *base_config;
 };
 static struct hardware hw = {1};
 static char config[4];
 static struct apple_h9p_pcie mock_pcie = {.hw=&hw,.num_ports=3,.enabled_ports=7,.base_config=config};
+static bool no_host;
+#define apple_ans_endpoint_host(d) (no_host ? NULL : &mock_pcie)
 static unsigned int powered;
 static bool cancelled;
 static struct platform_device platform;
@@ -127,6 +136,7 @@ static jmp_buf halted;
 static void kernel_restart_prepare(const char *arg) {
     assert(!strcmp(arg,"kexec reboot"));
     restarted++;
+    if (mode == SHARED_POWER) mock_pcie.pwrctrl_ports = 1;
     if (mode == REVERSED) apple_h9p_pcie_shutdown(&platform);
     if (mode != NO_CHILD) nvme_shutdown(&disk);
     if (mode == REPEAT) nvme_shutdown(&disk);
@@ -149,6 +159,36 @@ static void kernel_restart_prepare(const char *arg) {
 
 int main(void) {
     bool requested;
+    for (int i=0; i<8; i++) ns[i].parent = &ep;
+    mock_pcie.nvmmu.ready = true;
+    for (count=0; count<=8; count++) {
+        if (count == 7) continue;
+        assert(kernel_kexec() == -ENODEV && !restarted && !references);
+    }
+    count = 7;
+    struct device other = ep;
+    ns[6].parent = &other;
+    assert(kernel_kexec() == -ENODEV && !restarted && !references);
+    ns[6].parent = &ep;
+    dead = &ns[6].disk;
+    assert(kernel_kexec() == -EBUSY && !restarted && !references);
+    dead = NULL;
+    no_host = true;
+    assert(kernel_kexec() == -EBUSY && !restarted && !references);
+    no_host = false;
+    mock_pcie.nvmmu.ready = false;
+    assert(kernel_kexec() == -EBUSY && !restarted && !references);
+    mock_pcie.nvmmu.ready = true;
+    mock_pcie.nvmmu.ans_stopped = true;
+    assert(kernel_kexec() == -EBUSY && !restarted && !references);
+    mock_pcie.nvmmu.ans_stopped = false;
+    mock_pcie.pwrctrl_powered = true;
+    assert(kernel_kexec() == -EBUSY && !restarted && !references);
+    mock_pcie.pwrctrl_powered = false;
+    mock_pcie.pwrctrl_ports = 1;
+    assert(kernel_kexec() == -EBUSY && !restarted && !references);
+    mock_pcie.pwrctrl_ports = 0;
+    puts("PASS early refusal of wrong namespace count, split controller, dead disk, unavailable host, stopped translations and shared power");
     assert(!j72t_ans_request(NULL,&requested) && !requested);
     assert(!j72t_ans_request("rootwait",&requested) && !requested);
     assert(j72t_ans_request("j72t.ans=receive-v1x rootwait",&requested) == -EINVAL);
@@ -177,7 +217,7 @@ int main(void) {
     for (mode = GOOD; mode < END; mode++) {
         powered = 7;
         cancelled = false;
-        mock_pcie.pwrctrl_ports = mode == SHARED_POWER ? 1 : 0;
+        mock_pcie.pwrctrl_ports = 0;
         kexec_in_progress = false;
         restarted = transferred = j72t_gate = 0;
         if (!setjmp(halted)) {

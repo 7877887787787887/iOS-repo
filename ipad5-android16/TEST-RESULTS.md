@@ -1,5 +1,32 @@
 # J72t iPad Android 16 build and runtime audit
 
+## Early NVMe handoff checks, 2026-12-27
+
+The live iPad reported namespaces 1 through 7 on a single active
+106b:2002 controller, class 018002, with a dedicated DMA group.
+Both storage opt-ins and five sender functions were still missing.
+The writable root and boot partitions, ext4 PID 1 root and three
+active driver modules still prevent the live switch.
+
+The replacement kernel now rejects partial enumeration, split
+controllers, dead disks, unavailable hosts, stopped translations and
+shared power before device shutdown. The host fixtures also rejected
+a late power change. The private incremental build recompiled the
+PCIe host. A clean isolated build of all six affected ARM64 objects
+matched byte for byte after quoting the Kbuild wrapper search pattern.
+The original Orchard USB complex unit-address warning remains. No
+USB register address or installed device tree was changed.
+
+The new compressed kernel SHA-256 is
+375d737bddb35ad4a41c66bf6970ad430546f30e8318361b0b8f8f54e6a5b3fa.
+The 108 modules and versioned vendor imports passed again. The VM
+observer now samples the first kernel's log before memory reuse.
+Both refusal cases and ordinary kexec after disk release passed.
+The separate chained VM armed recovery at 9.1 s, reported the injected
+failure at 33.1 s and reached Orchard init at 38.5 s. The host stopped
+that guest after collecting the recovery markers. Physical NVMe handoff
+and Android boot completion remain unverified.
+
 ## Proxy build and NVMe receiver test, 2026-12-27
 
 Two chainloading-enabled ARM64 Pi builds from OrchardLinux/m1n1

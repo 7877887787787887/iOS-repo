@@ -30,7 +30,7 @@ for mode in "${modes[@]}"; do
         # The VM lacks the Apple PCIe host. The real receiver must load,
         # then the outgoing kernel must refuse before device shutdown.
         (cd "$pair"
-         echo '5faadedb228f9b4abcb6155749475d5665b0f4ae79ded56deac615c89e2a6fe2  SHA256SUMS' | sha256sum -c -
+         echo 'b7de3332bdb3fa6653307ee0b810be3cbd7f9ac215fb77cbdf2c37af0cc01708  SHA256SUMS' | sha256sum -c -
          sha256sum -c SHA256SUMS)
         cmp first/orchard/Image "$pair/Image"
         cp "$pair/initrd" first/orchard/initrd
@@ -42,29 +42,46 @@ for mode in "${modes[@]}"; do
     fi
     (cd first && find . | cpio -o -H newc --owner=0:0 | gzip -1 >../guest.gz)
     : >ram
+    truncate -s 768M ram
     timeout -k 3 90 qemu-system-aarch64 -machine virt,gic-version=3,memory-backend=ram \
         -object memory-backend-file,id=ram,size=768M,mem-path=ram,share=on \
         "${args[@]}" -kernel first/orchard/Image -initrd guest.gz -dtb virt.dtb \
-        -append "$start"
-    python3 - "$mode" "$build/include/config/kernel.release" <<'PY'
+        -append "$start" &
+    guest=$!
+    result=0
+    python3 - "$mode" "$build/include/config/kernel.release" "$guest" <<'PY' || result=$?
 from pathlib import Path
-import mmap, re, sys
+import mmap, re, sys, time
 release = Path(sys.argv[2]).read_bytes().strip()
 with open("ram", "rb") as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as ram:
     second = b"SECOND-" + release + b"-KEXEC"
     refused = b"REFUSAL-19-" + release + b"-ALIVE"
     required, forbidden = (second, refused) if sys.argv[1] == "ordinary" else (refused, second)
-    if sys.argv[1] == "receiver" and ram.find(b"Run /j72t-preinit as init process") >= 0:
-        raise SystemExit("Unexpected Android execution on unsupported hardware")
     markers = [b"MODULES-" + release + b"-LOADED", required]
     if sys.argv[1] == "ordinary":
         markers.extend([b"WRITABLE-" + release + b"-ROOT", b"BUSY-" + release + b"-RETAINED",
                         b"RELEASED-" + release + b"-BOTH"])
+    seen = set()
+    deadline = time.monotonic() + 96
+    while True:
+        alive = Path("/proc", sys.argv[3]).exists()
+        if ram.find(forbidden) >= 0:
+            raise SystemExit("Unexpected guest event " + forbidden.decode())
+        for marker in markers:
+            if marker not in seen and ram.find(marker) >= 0:
+                seen.add(marker)
+                print("PASS", marker.decode(), flush=True)
+        if not alive or time.monotonic() >= deadline:
+            break
+        time.sleep(0.1)
+    if sys.argv[1] == "receiver" and ram.find(b"Run /j72t-preinit as init process") >= 0:
+        raise SystemExit("Unexpected Android execution on unsupported hardware")
     for marker in markers:
-        if ram.find(marker) < 0 or ram.find(forbidden) >= 0:
+        if marker not in seen:
             for m in re.finditer(rb"(?:J72VM> |WRITABLE-7|RELEASED-7|insmod:|REFUSAL-[0-9]|Kernel panic - not syncing: Attempted|Orchard load failed:|mount: /|pivot_root: |switch_root: |/pivot: |/release: |/init: )[ -~]{1,120}", ram):
                 print(m.group().decode())
             raise SystemExit("Unexpected guest evidence for " + marker.decode())
-        print("PASS", marker.decode())
 PY
+    wait "$guest"
+    [[ $result == 0 ]] || exit "$result"
 done

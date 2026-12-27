@@ -21,6 +21,7 @@ a2be7b963555d24a31d685e90264a692ae31ef00e98fa2cc3acc3528c6d3ee3e  $src/kernel/ke
 27319186975ad04fb7d73dc61f6e0d2aa250f064318b8f90dfb2d88ecc4a286a  $src/arch/arm64/include/asm/kexec.h
 bcf5fa0a3cf7efaef0d9f906119eff35c3e4629d4368d1d5c19fc1bed53ebdb3  $src/arch/arm64/kernel/machine_kexec_file.c
 99dfe606ee8b383833e2ea791b99f7eae41e652415462210a389f2f1e02274ae  $src/drivers/pci/controller/pcie-apple-h9p.c
+4f8156711389a6af305f7b790f13a15e2d0373cf39b7747e1bc1bd79098d2123  $src/scripts/Makefile.asm-headers
 d8e800077a313ccac29f5d9c5cc3cd336e19a66335f38f717f0d394fbbbbaa2a  $src/drivers/iommu/apple-dart.c
 cdf7efdad582133104dfe6253ba15ad1d8e80c1697e7ce0c560640b30a64e839  $src/include/linux/apple-ans.h
 1e8f4b4cbad4610b71424bab4c47eac4edcd675f6efc13afd0e4d74474a6f96a  $saved/.config
@@ -28,6 +29,10 @@ HASH
 }
 check_inputs
 mkdir "$out"
+# Kbuild runs in the output directory alongside our generated test headers.
+# Keep its stale-wrapper search from expanding *.h in that directory.
+sed "s/-name \*\.h)/-name '*.h')/" "$src/scripts/Makefile.asm-headers" >"$out/Makefile.asm-headers"
+grep -Fq "find \$(obj) -name '*.h'" "$out/Makefile.asm-headers"
 cp "$saved/.config" "$out/.config"
 if [[ $full == --full ]]; then cp "$saved/reboot.c" "$out/reboot.c"; fi
 cp "$src/include/linux/apple-ans.h" "$out/apple-ans.h"
@@ -55,6 +60,7 @@ done
 export src out
 unshare -Ur -m bash -se <<'BUILD'
 mount --make-rprivate /
+mount --bind "$out/Makefile.asm-headers" "$src/scripts/Makefile.asm-headers"
 if [[ $full == --full ]]; then mount --bind "$out/reboot.c" "$src/kernel/reboot.c"; fi
 mount --bind "$out/kexec.h" "$src/arch/arm64/include/asm/kexec.h"
 mount --bind "$out/machine_kexec_file.c" "$src/arch/arm64/kernel/machine_kexec_file.c"

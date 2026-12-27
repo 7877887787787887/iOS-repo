@@ -12,7 +12,7 @@ boards = runpy.run_path(str(here / "check-ans-boards.py"))
 kernel = runpy.run_path(str(here / "check-ans-kernel.py"))
 pvr = runpy.run_path(str(here / "bind-pvr-recovery.py"))
 require, sha = pvr["require"], pvr["sha"]
-MANIFEST = "d04def3b2281bdf0421882fa5640fa925341d6ab75cdb7ba30483d05937646ee"
+MANIFEST = "0218a5a676a93b03dbf955ecf2d986dcaaf468644ca3deafaafc0bb31725266c"
 TRIAL = "2e5598b7ad2c73c148025f16d7100907b64b630895261376394d926e54e3916c"
 
 

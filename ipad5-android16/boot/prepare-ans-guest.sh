@@ -138,6 +138,9 @@ for n in 0 1; do
     [ "$($bb cat /sys/block/zram$n/disksize)" = 0 ]
 done
 echo RELEASED-$($bb uname -r)-BOTH
+# Leave a window for the VM observer to capture the first kernel's log.
+# The replacement kernel can reuse that memory immediately.
+$bb sleep 2
 : >/orchard/armed
 exec ./return return
 GUEST

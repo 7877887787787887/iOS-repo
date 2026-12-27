@@ -101,8 +101,10 @@ storage, shuts down secondary ports and rechecks storage power.
 
 The private ARM64 file loader records a canonical trial request at the
 start of the command line on the loaded image. Before shutting devices
-down, kernel_kexec checks both DT opt-ins and openers on the matching
-Apple storage namespaces. It requires PID 1 on tmpfs or ramfs and
+down, kernel_kexec checks both DT opt-ins and requires seven live disks
+on a single matching Apple endpoint with no openers. It checks host
+availability, NVMMU readiness and shared power before shutdown. Power
+is checked again at the host callback. It requires PID 1 on tmpfs or ramfs and
 rejects loaded powervr, apple_vxd and apple_aop modules. Their shutdown
 callbacks cannot certify completion to this gate. These checks are
 snapshots and cannot exclude later opens or new module loads.
@@ -140,7 +142,8 @@ return a nonzero status. A pass cannot establish driver support, release
 mounted filesystems or validate controller state during a transition.
 
 Use `python3 -B check-ans-boards.py --live-switch` on the iPad to include
-outgoing kernel symbols, loaded driver exclusions, PID 1's root filesystem,
+outgoing kernel symbols, namespace IDs 1 through 7, Apple PCI identity,
+DMA group isolation, loaded driver exclusions, PID 1's root filesystem,
 direct NVMe mounts and the kernel loading restriction. This read-only
 snapshot reports multiple blockers even when both device-tree flags are
 missing. It cannot see every open device or predict recovery. It never

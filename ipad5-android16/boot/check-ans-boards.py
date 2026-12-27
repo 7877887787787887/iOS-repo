@@ -2,6 +2,7 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import hashlib
+import re
 import subprocess
 import sys
 import struct
@@ -49,6 +50,23 @@ def live(root):
     print("Device-tree checks only. Kernel support and safe device release remain unverified.")
 
 
+def storage_controller(block):
+    disks = [p for p in block.glob("nvme*n*") if re.fullmatch(r"nvme[0-9]+n[0-9]+", p.name)]
+    ids = sorted(int((p / "nsid").read_text()) for p in disks)
+    check(ids == list(range(1, 8)), f"Unexpected NVMe namespace IDs {ids}")
+    controllers = {(p / "device").resolve(strict=True) for p in disks}
+    check(len(controllers) == 1, "NVMe namespaces span multiple controllers")
+    ctrl = controllers.pop()
+    check((ctrl / "state").read_text().strip() == "live", "NVMe controller unavailable")
+    pci = (ctrl / "device").resolve(strict=True)
+    identity = tuple(int((pci / field).read_text(), 16) for field in ("vendor", "device", "class"))
+    check(identity == (0x106b, 0x2002, 0x018002), "Unexpected Apple storage endpoint")
+    group = pci / "iommu_group"
+    check((group / "type").read_text().strip() in ("DMA", "DMA-FQ"), "Unexpected IOMMU domain")
+    check([p.resolve(strict=True) for p in (group / "devices").iterdir()] == [pci],
+          "Storage IOMMU group not isolated")
+
+
 def switch_blockers(proc, block):
     """Mirror observable sender prerequisites. Never authorize a transition."""
     required = {"j72t_ans_preflight", "j72t_ans_nvme_done", "j72t_ans_host_done",
@@ -64,6 +82,12 @@ def switch_blockers(proc, block):
     busy = modules & {"powervr", "apple_vxd", "apple_aop"}
     if busy:
         yield "Loaded drivers excluded by sender " + ", ".join(sorted(busy))
+    try:
+        storage_controller(block)
+    except (OSError, ValueError, RuntimeError) as exc:
+        yield f"Storage controller check failed: {exc}"
+    else:
+        print("PASS NVMe namespaces 1-7 on one live Apple controller with an isolated DMA group")
     devices = {(p / "dev").read_text().strip(): p.name for p in block.glob("nvme*n*")}
     if not devices:
         yield "NVMe namespace unavailable"

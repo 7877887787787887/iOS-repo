@@ -27,7 +27,8 @@ int j72t_ans_preflight(void)
 {
 	struct device_node *np, *dart;
 	struct class_dev_iter iter;
-	struct device *dev;
+	struct device *dev, *controller = NULL;
+	unsigned int namespaces = 0;
 	int ret = -ENODEV;
 
 	if (!of_machine_is_compatible("apple,j72t") ||
@@ -47,6 +48,7 @@ int j72t_ans_preflight(void)
 		struct gendisk *disk = dev_to_disk(dev);
 		struct device *parent = dev->parent;
 		struct device *endpoint = NULL;
+		struct apple_h9p_pcie *pcie;
 
 		while (parent && parent->of_node != np) {
 			if (!endpoint && dev_is_pci(parent))
@@ -59,13 +61,32 @@ int j72t_ans_preflight(void)
 		    to_pci_dev(endpoint)->device != 0x2002 ||
 		    to_pci_dev(endpoint)->class != 0x018002)
 			continue;
+		if (controller && controller != endpoint) {
+			ret = -ENODEV;
+			break;
+		}
+		if (!controller)
+			controller = get_device(endpoint);
+		pcie = apple_ans_endpoint_host(endpoint);
+		if (!pcie || !READ_ONCE(pcie->nvmmu.ready) ||
+		    READ_ONCE(pcie->nvmmu.ans_stopped) ||
+		    READ_ONCE(pcie->pwrctrl_powered) ||
+		    (READ_ONCE(pcie->pwrctrl_ports) & BIT(0))) {
+			ret = -EBUSY;
+			break;
+		}
 		mutex_lock(&disk->open_mutex);
-		ret = disk_openers(disk) ? -EBUSY : 0;
+		ret = !disk_live(disk) || disk_openers(disk) ? -EBUSY : 0;
 		mutex_unlock(&disk->open_mutex);
 		if (ret)
 			break;
+		namespaces++;
 	}
 	class_dev_iter_exit(&iter);
+	put_device(controller);
+	/* This J72t presents seven disks, regardless of enumeration order. */
+	if (!ret && namespaces != 7)
+		ret = -ENODEV;
 	if (!ret)
 		ret = j72t_ans_environment();
 put:
