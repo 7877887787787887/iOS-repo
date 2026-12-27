@@ -148,8 +148,16 @@ out of the ring and its observer missed the request. The independent
 capture showed stale bytes immediately after the request text.
 The updated parser retains the original ring position and checks
 the printk prefix without requiring a trailing NUL. It passed replay
-of the captured request and a simulated banner overwrite. A fresh
-full timed run with the new parser remains outstanding.
+of the captured request and a simulated banner overwrite.
+
+Run 85 repeated the full expiry trial with the corrected observer.
+Both CPUs, the dual service timer, armed recovery, both Android init
+stages and SELinux enforcement were observed. The recovery guest
+again lost Zygote and SurfaceFlinger at 121.944 s. The observer
+captured the return request at 421.360 s and found the Orchard
+kernel and init by 423.612 s. The harness exited successfully after
+the host deadline stopped QEMU. This verifies the recovery path
+only. Android did not finish booting in this recovery guest.
 
 Separate Pi KVM tests used that same kernel with the portrait H4
 Android userspace, simulated display, relay software driver and
