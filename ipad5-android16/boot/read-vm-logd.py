@@ -13,11 +13,11 @@ TAGS = (b"DEBUG", b"J72tHome", b"ArtService", b"SystemServer", b"AndroidRuntime"
 FILTER = re.compile(rb"boot|fatal|exception|failed|failure|crash|launcher|systemui|system server|preload|system_server|watchdog|displayed|start services|animation file|startingsystem|ready|StartSystem", re.I)
 
 
-def records(mem):
+def records(mem, tags=None):
     # logd/SerializedLogEntry.h in the paired AOSP tree. Records can disappear
     # or cross non-contiguous guest pages. Absence cannot rule out an event.
     seen = set()
-    for tag in TAGS:
+    for tag in TAGS if tags is None else tags:
         key = tag + b"\0"
         pos = 0
         while True:

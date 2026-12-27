@@ -1,13 +1,14 @@
-"""Report only fixed milestones from the isolated guest's kernel log."""
+"""Report fixed milestones from the isolated guest's kernel and Android logs."""
 import mmap
 from pathlib import Path
+import runpy
 import sys
 import time
 
 START = b"Booting Linux on physical CPU 0x0"
 EVENTS = (
     ("virtual display", b"Initialized vkms"),
-    ("Android kernel", b"Kernel command line: rdinit=/j72t-preinit"),
+    ("Android kernel", b"rdinit=/j72t-preinit androidboot.hardware=j72t"),
     ("preinit", b"Run /j72t-preinit as init process"),
     ("storage identity", b"J72t board, nonzero HMB and Omarchy partition identity matched"),
     ("system digest", b"system.img: OK"),
@@ -28,11 +29,41 @@ EVENTS = (
 )
 
 
-def observe(path, timeout, vkms=False):
-    seen = set()
-    required = {"Android kernel", "preinit", "first stage", "second stage", "Orchard kernel", "Orchard init"}
+def renderer_started(records):
+    return any(tag == "SurfaceFlinger" and message == "'Enter boot animation'"
+               for _, _, tag, message in records)
+
+
+def ui_events(records):
+    for _, _, tag, message in records:
+        if tag == "BootAnimation" and message.startswith("'BootAnimationStopTiming start time:"):
+            yield "boot animation stopping"
+        elif tag == "ActivityManager" and message.startswith("'Start proc ") and ":com.android.launcher3/" in message:
+            yield "Launcher3 process"
+        elif tag == "ActivityTaskManager":
+            if message.startswith("'Displayed com.android.settings/.FallbackHome "):
+                yield "temporary fallback screen"
+            elif message.startswith("'Displayed com.android.launcher3/"):
+                yield "Launcher3 activity displayed"
+
+
+def milestones(entry, vkms):
+    required = {"Android kernel", "preinit", "first stage", "second stage"}
+    if entry:
+        required.update(("SELinux enforcing", "SurfaceFlinger", "boot completed"))
+    else:
+        required.update(("Orchard kernel", "Orchard init"))
     if vkms:
         required.add("virtual display")
+    return required
+
+
+def observe(path, timeout, vkms=False, entry=False):
+    seen = set()
+    required = milestones(entry, vkms)
+    if entry:
+        records = runpy.run_path(str(Path(__file__).with_name("read-vm-logd.py")))["records"]
+    next_scan = 0
     start = time.monotonic()
     offset = -1
     while time.monotonic() - start < timeout:
@@ -43,24 +74,38 @@ def observe(path, timeout, vkms=False):
         raise RuntimeError("Missing 2 GiB guest memory file")
     with path.open("rb") as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as ram:
         while path.exists() and time.monotonic() - start < timeout:
-            if offset < 0 or ram[offset:offset+len(START)] != START:
+            if offset < 0 or (not entry and ram[offset:offset+len(START)] != START):
                 offset = ram.find(START)
             if offset >= 0:
                 log = ram[offset:offset+524288]
-                orchard = b"Kernel command line: root=PARTUUID=" in log
+                orchard = not entry and b"Kernel command line: root=PARTUUID=" in log
                 for name, marker in EVENTS:
                     if name.startswith("Orchard") != orchard or name in seen:
                         continue
                     if marker in log:
                         print(f"{time.monotonic()-start:.1f}s observed {name}", flush=True)
                         seen.add(name)
+                # printk can rate-limit init service messages. A structured
+                # renderer event proves activity independently of init's PID.
+                if entry and "second stage" in seen and time.monotonic() >= next_scan:
+                    next_scan = time.monotonic() + 15
+                    tags = (b"BootAnimation", b"ActivityManager", b"ActivityTaskManager")
+                    if "SurfaceFlinger" not in seen:
+                        tags += (b"SurfaceFlinger",)
+                    rows = list(records(ram, tags=tags))
+                    events = set(ui_events(rows))
+                    if renderer_started(rows):
+                        events.add("SurfaceFlinger")
+                    for event in sorted(events - seen):
+                        print(f"{time.monotonic()-start:.1f}s observed {event} via logd", flush=True)
+                        seen.add(event)
                 if required <= seen:
                     if "boot completed" not in seen:
                         print("Android boot completion was not observed. Only the return path passed.", flush=True)
                     return
             time.sleep(1)
-    raise SystemExit("Incomplete Android to Orchard transition")
+    raise SystemExit("Missing milestones: " + ", ".join(sorted(required - seen)))
 
 
 if __name__ == "__main__":
-    observe(Path("ram"), int(sys.argv[1]), "--vkms" in sys.argv[2:])
+    observe(Path("ram"), int(sys.argv[1]), "--vkms" in sys.argv[2:], "--vm-entry" in sys.argv[2:])

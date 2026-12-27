@@ -3,6 +3,14 @@
 # QEMU virt needs a PCI host driver and its own ext4 partition identity.
 set -euo pipefail
 umask 077
+extended=()
+limit=385
+if [[ ${1:-} == --vm-entry ]]; then
+    shift
+    [[ $# == 6 ]] || { echo "Entry simulation needs VKMS and the VM vendor" >&2; exit 2; }
+    extended=(--vm-entry)
+    limit=1440
+fi
 [[ $# -ge 4 && $# -le 6 ]] || { echo "Usage: $0 PRIVATE_TRIAL PAIR PCI_MODULE TRUSTED_INITRD_SHA256 [VKMS_MODULE [VM_VENDOR]]" >&2; exit 2; }
 display=
 donor=
@@ -85,7 +93,16 @@ Path("extra/j72t-preinit").chmod(0o755)
 PY
 (cd extra; find . | cpio --quiet -o -H newc --owner=0:0 | gzip -1 >>../guest.gz)
 truncate -s 120G disk1
-sgdisk -n 1:2048:4095 -n 2:4096:8191 -n 3:94799872:249999359 -c 3:omarchy-a disk1 >/dev/null
+sgdisk -n 1:2048:4095 -n 2:4096:8191 -n 3:94799872:249999359 -c 3:omarchy-a \
+    -t 3:b921b045-1df0-41c3-af44-4c6f280d3fae disk1 >/dev/null
+if (( ${#extended[@]} )); then
+    # Change only QEMU's ephemeral command line. Leave the pinned trial intact.
+    guid=$(LC_ALL=C sgdisk -i 3 disk1 | awk '/Partition unique GUID:/ {print tolower($4)}')
+    [[ $guid =~ ^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ ]]
+    line=$(cat args)
+    printf 'root=PARTUUID=%s ro rootflags=noload %s\n' "$guid" "${line/ j72t_return=300/}" >args
+    echo "VM-only cold entry simulation with synthetic partition and ${limit}s host deadline"
+fi
 mkfs.ext4 -q -F -b 4096 -d fs -U "$(cat uuid)" -E offset=$((94799872*512)) disk1 524288
 for n in {2..7}; do truncate -s 8M disk$n; done
 cpu=(-cpu neoverse-n1 -smp 2 -m 2048 -nodefaults -display none -nic none)
@@ -99,12 +116,16 @@ for n in {1..7}; do
     disks+=(-drive file=disk$n,if=none,id=d$n,format=raw,snapshot=on -device nvme-ns,drive=d$n,bus=ctrl,nsid=$n)
 done
 touch ram
-python3 -B "$src/observe-staged.py" 382 ${display:+--vkms} &
+python3 -B "$src/observe-staged.py" "$((limit-3))" ${display:+--vkms} "${extended[@]}" &
 observer=$!
 status=0
-timeout -k 4 385 qemu-system-aarch64 -machine virt,gic-version=3,memory-backend=ram \
+timeout -k 4 "$limit" qemu-system-aarch64 -machine virt,gic-version=3,memory-backend=ram \
     -object memory-backend-file,id=ram,size=2048M,mem-path=ram,share=on "${cpu[@]}" \
     -no-reboot -kernel Image -dtb virt.dtb -initrd guest.gz -append "$(cat args)" "${disks[@]}" || status=$?
 [[ $status == 124 || $status == 0 ]] || { kill "$observer" 2>/dev/null || true; exit "$status"; }
 wait "$observer"
-echo "Orchard kernel and init only. No installed Omarchy root in this isolated guest."
+if (( ${#extended[@]} )); then
+    echo "Observed guest boot-complete action. Display and physical boot remain unverified."
+else
+    echo "Orchard kernel and init only. No installed Omarchy root in this isolated guest."
+fi

@@ -178,6 +178,8 @@ class TrialChecks(unittest.TestCase):
             root = Path(tmp)
             for suffix in ("1", "1p1", "1p2", "1p3", "2", "3", "4", "5", "6", "7"):
                 (root / ("nvme0n" + suffix)).mkdir()
+                if suffix.isdigit():
+                    (root / ("nvme0n" + suffix) / "nsid").write_text(suffix)
             part = root / "nvme0n1p3"
             fields = {"start": "94799872", "size": "155199488", "dev": "259:3",
                       "uevent": "PARTNAME=omarchy-a"}
@@ -189,6 +191,16 @@ class TrialChecks(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "Wrong Omarchy"):
                     check["check_layout"](root)
                 (part / name).write_text(fields[name])
+            (root / "nvme0n3/nsid").write_text("1")
+            with self.assertRaisesRegex(ValueError, "ambiguous"):
+                check["check_layout"](root)
+            (root / "nvme0n1/nsid").write_text("3")
+            with self.assertRaisesRegex(ValueError, "layout"):
+                check["check_layout"](root)
+            for i in range(1, 4):
+                (root / f"nvme0n1p{i}").rename(root / f"nvme0n3p{i}")
+            self.assertEqual(check["check_layout"](root), (259, 3))
+            self.assertEqual(check["orchard_namespace"](root), "nvme0n3")
             (root / "nvme0n8").mkdir()
             with self.assertRaisesRegex(ValueError, "layout"):
                 check["check_layout"](root)

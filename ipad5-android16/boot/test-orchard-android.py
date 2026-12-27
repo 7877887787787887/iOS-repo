@@ -13,7 +13,7 @@ def check_kernel_config(kernel, require):
     image = gzip.decompress(kernel)
     start = image.index(b"IKCFG_ST\x1f\x8b") + 8
     config = set(zlib.decompress(image[start:], 31).decode("ascii").splitlines())
-    early = """ARM64_16K_PAGES PCIE_APPLE_H9P APPLE_DART IOMMU_IO_PGTABLE_DART
+    early = """ARM64_16K_PAGES ARM64_CRC32_EMULATION PCIE_APPLE_H9P APPLE_DART IOMMU_IO_PGTABLE_DART
         APPLE_USBCOMPLEX PHY_APPLE_AUSB USB_DWC2_DUAL_ROLE USB_GADGET
         USB_CONFIGFS_ACM USB_CONFIGFS_NCM USB_CONFIGFS_F_FS
         KEYBOARD_GPIO KEYBOARD_GPIO_POLLED DRM_APPLE_ADBE DRM_APPLE_ADBE_H4

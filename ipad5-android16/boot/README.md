@@ -5,6 +5,22 @@ image as the last two arguments to `test-staged-nvme.sh`. The helper
 checks the software driver digest and changes the guest copy and guest
 manifest only. Keep that copy out of physical trials.
 
+To exercise Android startup past the normal recovery window, use
+`bash test-staged-nvme.sh --vm-entry TRIAL PAIR PCI_MODULE INITRD_SHA VKMS_MODULE VM_VENDOR`.
+This offline mode creates a synthetic ARM64 root partition, uses its
+PARTUUID with `ro rootflags=noload`, and omits the return timer in the
+temporary QEMU command line only. The host ends the guest after 1440 seconds.
+The observer requires Android init's boot-complete action, enforcing SELinux,
+both init stages, virtual display and renderer startup. Renderer activity can
+be confirmed from its logd record when init's PID message is rate-limited.
+This test cannot verify physical display output or recovery. The ordinary
+timed test still checks the transition to Orchard init independently.
+
+The live tools identify NVMe namespace ID 1 before looking up the boot
+and root partitions. A Linux enumeration suffix such as n3 can change
+between boots. The on-device audit still checks the full partition layout,
+device numbers, filesystem identity and the paired image digests.
+
 On J72t Omarchy, install `../orchard-probes/j72t-usb-awake` as
 `/usr/local/libexec/j72t-usb-awake` with mode 0755 and its matching
 service in `/etc/systemd/system/`. Run `systemctl daemon-reload` and

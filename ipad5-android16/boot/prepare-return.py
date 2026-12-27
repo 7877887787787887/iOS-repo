@@ -163,9 +163,11 @@ def read_installation():
             "Unexpected running Orchard kernel")
     major, minor = checks["check_layout"](Path("/sys/class/block"))
     device = os.makedev(major, minor)
-    require(Path("/").stat().st_dev == device and Path("/dev/nvme0n1p3").stat().st_rdev == device,
+    disk_name = checks["orchard_namespace"](Path("/sys/class/block"))
+    root_part = Path("/dev") / (disk_name + "p3")
+    require(Path("/").stat().st_dev == device and root_part.stat().st_rdev == device,
             "Root is not the expected Omarchy partition")
-    with open("/dev/nvme0n1p3", "rb", buffering=0) as disk:
+    with root_part.open("rb", buffering=0) as disk:
         disk.seek(1024)
         sb = disk.read(1024)
     binding = sha(sb[104:120]).encode()
@@ -175,8 +177,9 @@ def read_installation():
     boot_ids = re.findall(r"^boot_partuuid=([A-Fa-f0-9-]+)$", config, re.M)
     require(len(tokens) == len(boot_ids) == 1, "Missing or ambiguous boot configuration")
     boot = Path("/dev/disk/by-partuuid") / boot_ids[0].lower()
-    require(boot.resolve(strict=True) == Path("/dev/nvme0n1p2"), "Unexpected boot partition")
-    check_mount(Path("/proc/self/mountinfo").read_text(), Path("/sys/class/block/nvme0n1p2/dev").read_text().strip())
+    require(boot.resolve(strict=True) == Path("/dev") / (disk_name + "p2"), "Unexpected boot partition")
+    boot_dev = Path("/sys/class/block") / (disk_name + "p2") / "dev"
+    check_mount(Path("/proc/self/mountinfo").read_text(), boot_dev.read_text().strip())
     require(Path("/boot").stat().st_dev == boot.stat().st_rdev, "Boot mount changed")
     original = installed_files(Path("/"), tokens[0], Path("/proc/cmdline").read_bytes(), binding)
     require(Path("/proc/version").read_bytes().strip() in original["Image"], "Kernel does not match running build")

@@ -1,5 +1,30 @@
 # J72t iPad Android 16 build and runtime audit
 
+## Extended cold-entry VM test
+
+The first 780-second guest mounted the test partition read-only as
+nvme0n3p3. The live checks now resolve namespace ID 1 independently
+of the enumeration suffix. The installed entry and original Omarchy
+recovery kernel, initrd, command line and filesystem binding matched
+in a read-only comparison. On the A9 under Omarchy, the optional CRC32
+and CRC32C instruction check passed. Both kernels enable CRC emulation.
+
+Android first stage appeared at 66.3 seconds and second stage at 73.3.
+System Server started, processed first-boot verification and started
+SystemUI. Android reported displaying Settings FallbackHome. Launcher3
+received the home role and its process started for TouchInteractionService.
+BootAnimationStopTiming began at 763.313 guest seconds. Neither a displayed
+Launcher3 activity nor init boot completion was confirmed. The harness
+failed for missing SurfaceFlinger and boot-complete milestones. A separate
+structured SurfaceFlinger log showed Enter boot animation from PID 551.
+The revised observer checks this event and tracks the temporary screen,
+launcher process and displayed activity separately.
+
+The guest retried USB binding without a matching UDC. Android reported
+missing USB management and thermal interfaces in the device manifest.
+Neither was established as the cause of a startup failure. No physical
+Android boot is inferred from this guest.
+
 ## Physical panel trial and separate Orchard entry
 
 At 02:33:44 UTC on December 27 the installed system requested kexec.

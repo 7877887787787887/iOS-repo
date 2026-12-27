@@ -246,10 +246,17 @@ def check_memory(dt, needed, original):
     print("PASS J72t/S8003, NVMe reservation and RAM bank capacity only")
 
 
-def check_layout(blocks):
-    expected = {"nvme0n" + str(i) for i in range(1, 8)} | {"nvme0n1p1", "nvme0n1p2", "nvme0n1p3"}
+def orchard_namespace(blocks):
+    parents = [p.name for p in blocks.glob("nvme0n[1-7]") if (p / "nsid").read_text().strip() == "1"]
+    require(len(parents) == 1, "Missing or ambiguous NVMe namespace 1")
+    disk = parents[0]
+    expected = {"nvme0n" + str(i) for i in range(1, 8)} | {disk + "p" + str(i) for i in range(1, 4)}
     require({node.name for node in blocks.glob("nvme*")} == expected, "Unexpected NVMe layout")
-    partition = blocks / "nvme0n1p3"
+    return disk
+
+
+def check_layout(blocks):
+    partition = blocks / (orchard_namespace(blocks) + "p3")
     require("PARTNAME=omarchy-a" in (partition / "uevent").read_text().splitlines()
             and (partition / "start").read_text().strip() == "94799872"
             and (partition / "size").read_text().strip() == "155199488",
@@ -271,7 +278,8 @@ def check_storage(root, binding):
             "Images must be on the expected Omarchy partition")
     # Only inspect the primary superblock. A live mounted root can be dirty.
     # The boot-time guard separately requires a clean offline filesystem.
-    with open("/dev/nvme0n1p3", "rb", buffering=0) as disk:
+    path = Path("/dev") / (orchard_namespace(Path("/sys/class/block")) + "p3")
+    with path.open("rb", buffering=0) as disk:
         info = os.fstat(disk.fileno())
         require(stat.S_ISBLK(info.st_mode) and info.st_rdev == device, "Unexpected partition device")
         disk.seek(1024)
