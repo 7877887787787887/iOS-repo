@@ -133,6 +133,23 @@ Use --linear-image and --linear-bgra for PowerVR-backed RGBA and BGRA.
 Compare --linear-scanout and --linear-padded for display allocations
 with identical logical BGRA extents. None presents a frame to the panel.
 
+### PowerVR opaque display buffers
+
+Use --linear-fb with the staged PowerVR vendor to register a private
+PowerVR-backed BGRA frame as opaque XRGB8888. The --linear-xrgb probe
+uses the experimental allocator compiled into the probe instead. Both
+use ADDFB2 and RMFB without touching a plane or changing the display.
+The opaque path applies only to rendering with XRGB scanout. Alpha
+layers retain their existing format and allocation behavior.
+
+For a separate host-only vendor image build, append --opaque-scanout to
+the three normal build-pvr-vendor.sh arguments. Use --linear-vendor
+for both build-vulkan-init.sh and test-orchard-allocator.sh and point
+J72T_TEST_VENDOR to a temporary copy of the new vendor.img in tmpfs.
+The test requires the staged 5a8935f7 and 98d32674 baseline. It checks
+the alternate vendor and library hashes before running the Android probe.
+It cannot establish Android hardware-buffer support or plane presentation.
+
 ### Experimental NVMe handoff component
 
 The offline DART test targets the e136b3f Orchard source. It follows

@@ -6,6 +6,9 @@ extern const struct backend backend_j72_trial;
 #endif
 #ifdef TEST_SHARED
 #include <drv.h>
+#ifdef TEST_ADBE_FB
+#include <drm_mode.h>
+#endif
 #include <fcntl.h>
 #include <sys/ioctl.h>
 #if defined(TEST_EXPORT) || defined(TEST_PVR_BO)
@@ -240,7 +243,11 @@ static int offscreen(PFN_vkGetInstanceProcAddr get, VkInstance instance, VkPhysi
     // Keep the logical Vulkan extent unchanged while reserving a spare page.
     rows += (16384 + width * 4 - 1) / (width * 4);
 #endif
+#ifdef J72_PVR_OPAQUE_SCANOUT
+    bo = drv_bo_create(drv, width, rows, DRM_FORMAT_XRGB8888,
+#else
     bo = drv_bo_create(drv, width, rows, DRM_FORMAT_ARGB8888,
+#endif
                        BO_USE_SCANOUT | BO_USE_RENDERING | BO_USE_TEXTURE | BO_USE_SW_READ_OFTEN);
 #else
     bo = drv_bo_create(drv, width, rows, DRM_FORMAT_ABGR8888,
@@ -590,6 +597,24 @@ static int offscreen(PFN_vkGetInstanceProcAddr get, VkInstance instance, VkPhysi
     sync.flags = DMA_BUF_SYNC_READ | DMA_BUF_SYNC_END;
     if (ioctl(cpu_fd, DMA_BUF_IOCTL_SYNC, &sync) || unmap_status || !same) goto cleanup;
     if (!gpu_same || !cpu_matches_gpu) goto cleanup;
+#ifdef TEST_ADBE_FB
+    // Only register this private frame. Never attach it to a plane or CRTC.
+    if (bad) goto cleanup;
+    struct drm_mode_fb_cmd2 drm_fb = {
+        .width = width, .height = height, .pixel_format = DRM_FORMAT_XRGB8888,
+        .handles = {drv_bo_get_plane_handle(bo, 0).u32},
+        .pitches = {drv_bo_get_plane_stride(bo, 0)},
+    };
+    if (ioctl(display, DRM_IOCTL_MODE_ADDFB2, &drm_fb) || !drm_fb.fb_id) {
+        perror("ADBE ADDFB2");
+        goto cleanup;
+    }
+    if (ioctl(display, DRM_IOCTL_MODE_RMFB, &drm_fb.fb_id)) {
+        perror("ADBE RMFB");
+        goto cleanup;
+    }
+    puts("PASS ADBE registered and released PowerVR framebuffer");
+#endif
 #ifdef TEST_LINEAR_IMAGE
     if (!bad) puts("PASS rendered directly into minigbm linear Vulkan image");
 #endif

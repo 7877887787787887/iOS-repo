@@ -5,13 +5,22 @@ umask 077
 extra=()
 libs=()
 pin=7c323cc9708329dda888a5cbc7cea4759925781e6a0261b4ca9e8233120ce3ee
-if [[ ${1:-} == --linear-image || ${1:-} == --linear-bgra || ${1:-} == --linear-padded || ${1:-} == --linear-scanout ]]; then
+if [[ ${1:-} == --linear-image || ${1:-} == --linear-vendor || ${1:-} == --linear-xrgb || ${1:-} == --linear-fb || ${1:-} == --linear-bgra || ${1:-} == --linear-padded || ${1:-} == --linear-scanout ]]; then
     target=$1
     shift
     extra=(-DTEST_OFFSCREEN -DTEST_SHADER -DTEST_SYNC -DTEST_LOADER -DTEST_SHARED -DTEST_PANEL_SIZE
         -DTEST_LINEAR_IMAGE -Iexternal/minigbm -Iexternal/libdrm/include/drm)
     pin=dd1e45eccc0d90229256010b229e52959b05d1485075fbbe3cba42bd79cd5187
-    if [[ $target == --linear-bgra ]]; then
+    if [[ $target == --linear-vendor ]]; then
+        extra+=(-DTEST_LINEAR_SCANOUT -DTEST_ADBE_FB -DJ72_PVR_OPAQUE_SCANOUT)
+        pin=f92f9231ab73c51921838cc334054afac77481bf8f4e096263096c5b5cb189d4
+    elif [[ $target == --linear-xrgb ]]; then
+        extra+=(-DTEST_LINEAR_SCANOUT -DTEST_ALLOCATOR -DTEST_ADBE_FB -DJ72_PVR_OPAQUE_SCANOUT)
+        pin=d8e931e4a4f45cfa14fa51696996f0d695be68beb917a78ff816cf757b31ff26
+    elif [[ $target == --linear-fb ]]; then
+        extra+=(-DTEST_LINEAR_SCANOUT -DTEST_PVR_BO -DTEST_ADBE_FB)
+        pin=ee0ead4a401a72bd6de0040af89c420bf476624618d000d8c8675079ba5e4d47
+    elif [[ $target == --linear-bgra ]]; then
         extra+=(-DTEST_LINEAR_SCANOUT -DTEST_PVR_BO)
         pin=5cf5153e8eb189e87f0cd042bd07c5b1c6ddd11d2145b49c076647b803cfc4b4
     elif [[ $target == --linear-padded ]]; then

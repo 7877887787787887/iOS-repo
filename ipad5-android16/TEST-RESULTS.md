@@ -1,5 +1,18 @@
 # J72t iPad Android 16 build and runtime audit
 
+## Physical J72t XRGB framebuffer registration, 2026-12-27
+
+The installed Omarchy kernel refused ARGB8888 registration with EINVAL
+but accepted XRGB8888 with the same PowerVR allocation and opaque pixels.
+The separate allocator probe and the packaged Android vendor both passed
+1536 by 2048 pixel comparison, sync fd exchange, framebuffer registration
+and removal. The Apple GPU fault counter stayed at zero. The test never
+assigned the framebuffer to a plane. No Android UI was displayed.
+The experimental vendor digest is
+b08b039adb67ec17082dc88ae8640cdb11ac550eb67e8cf55c7fd07880af7a31.
+All 19 probe binaries matched their pinned digests and the default vendor
+rebuilt to 5584243c. The on-device vendor and boot entries were unchanged.
+
 ## RAM filesystem release and Android trial, 2026-12-27
 
 The updated RAM initrd digest is

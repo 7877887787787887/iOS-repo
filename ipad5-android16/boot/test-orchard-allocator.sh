@@ -4,6 +4,9 @@ set -euo pipefail
 variant=original
 case ${1:-} in
     --renderengine) variant=renderengine; shift ;;
+    --linear-vendor) variant=linear-vendor; shift ;;
+    --linear-xrgb) variant=linear-xrgb; shift ;;
+    --linear-fb) variant=linear-fb; shift ;;
     --linear-bgra) variant=linear-bgra; shift ;;
     --linear-padded) variant=linear-padded; shift ;;
     --linear-scanout) variant=linear-scanout; shift ;;
@@ -23,16 +26,17 @@ case ${1:-} in
     --vulkan) variant=vulkan; shift ;;
     --fixed-composer) variant=fixed; shift ;;
 esac
-[[ $# == 1 ]] || { echo "Usage: $0 [--fixed-composer|--linear-image|--linear-bgra|--linear-padded|--linear-scanout|--renderengine|--vulkan|--offscreen|--sync|--shader|--loader|--shared|--export|--pvr-bo|--panel-size|--allocator-size|--packaged-size|--gralloc-roundtrip|--gralloc-ipc] TRUSTED_INIT_PROBE" >&2; exit 2; }
+[[ $# == 1 ]] || { echo "Usage: $0 [--fixed-composer|--linear-image|--linear-vendor|--linear-xrgb|--linear-fb|--linear-bgra|--linear-padded|--linear-scanout|--renderengine|--vulkan|--offscreen|--sync|--shader|--loader|--shared|--export|--pvr-bo|--panel-size|--allocator-size|--packaged-size|--gralloc-roundtrip|--gralloc-ipc] TRUSTED_INIT_PROBE" >&2; exit 2; }
 probe=$(realpath -e "$1")
 candidate=
 if [[ ${J72T_TEST_VENDOR:-} == staged-pvr ]]; then
+    [[ $variant != linear-vendor ]]
     [[ $variant == packaged || $variant == roundtrip || $variant == ipc || $variant == loader || $variant == renderengine || $variant == linear* ]]
     candidate=staged-pvr
-elif [[ $variant == linear* ]]; then
+elif [[ $variant == linear* && $variant != linear-vendor ]]; then
     echo "Linear image test requires J72T_TEST_VENDOR=staged-pvr" >&2
     exit 2
-elif [[ $variant == packaged || $variant == roundtrip || $variant == ipc ]]; then
+elif [[ $variant == linear-vendor || $variant == packaged || $variant == roundtrip || $variant == ipc ]]; then
     candidate=$(realpath -e "${J72T_TEST_VENDOR:?supply a temporary copy of the experimental vendor image}")
     [[ -f $candidate && $(stat -c %s "$candidate") == 100663296 ]]
     [[ $(findmnt -n -o FSTYPE -T "$candidate") == tmpfs ]]
@@ -44,7 +48,7 @@ ulimit -c 0
 test "$(findmnt -n -o FSTYPE -T /tmp)" = tmpfs
 case "$2" in
     original) vendor=1a98dccd1d599d770ac16c66a74c3b23706b1d072fa5305bf721203e4800a33d ;;
-    fixed|linear-bgra|linear-padded|linear-scanout|linear|renderengine|vulkan|offscreen|sync|shader|loader|shared|export|pvrbo|panel|allocation|packaged|roundtrip|ipc) vendor=98d32674324b52833557a7c9eb48f31edde54a80555ca445e74f4362b4d24ab3 ;;
+    fixed|linear-vendor|linear-xrgb|linear-fb|linear-bgra|linear-padded|linear-scanout|linear|renderengine|vulkan|offscreen|sync|shader|loader|shared|export|pvrbo|panel|allocation|packaged|roundtrip|ipc) vendor=98d32674324b52833557a7c9eb48f31edde54a80555ca445e74f4362b4d24ab3 ;;
     *) exit 2 ;;
 esac
 if [[ $3 == staged-pvr ]]; then
@@ -81,20 +85,26 @@ attach(){
  mount -t ext4 -o ro,noload,nodev,nosuid "$dev" "$2"
  findmnt -n -o SOURCE,FSTYPE,OPTIONS "$2"
 }
+candidate_pin=5584243cb3a261ca2e71c10063d1681e9a9adf1c645f4507d2d05697a2e3238a
+allocator_pin=45cd687d1794ad4f5b971558883d5b805526952606b4ae26bb843f981e734dba
+if [[ $2 == linear-vendor ]]; then
+    candidate_pin=b08b039adb67ec17082dc88ae8640cdb11ac550eb67e8cf55c7fd07880af7a31
+    allocator_pin=0c50872d79cde53217ab7d2f3bf4b7e727d0a54b232e06ee69838a1281ec71b0
+fi
 attach system.img "$root"
 if [[ $3 == staged-pvr ]]; then
     attach vendor.img "$root/vendor"
-elif [[ $2 == packaged || $2 == roundtrip || $2 == ipc ]]; then
+elif [[ $2 == linear-vendor || $2 == packaged || $2 == roundtrip || $2 == ipc ]]; then
     # Copy into root-owned scratch before verification to prevent later changes.
     head -c 100663296 "$3" > "$dir/vendor.img"
     chmod 0400 "$dir/vendor.img"
-    echo "5584243cb3a261ca2e71c10063d1681e9a9adf1c645f4507d2d05697a2e3238a  $dir/vendor.img" |sha256sum -c -
+    echo "$candidate_pin  $dir/vendor.img" |sha256sum -c -
     attach "$dir/vendor.img" "$root/vendor"
 else
     attach vendor.img "$root/vendor"
 fi
 if [[ -n $3 ]]; then
-    echo "45cd687d1794ad4f5b971558883d5b805526952606b4ae26bb843f981e734dba  $root/vendor/lib64/libminigbm_gralloc.so" |sha256sum -c -
+    echo "$allocator_pin  $root/vendor/lib64/libminigbm_gralloc.so" |sha256sum -c -
 fi
 mount -t tmpfs -o size=2m,nodev,nosuid tmpfs "$root/apex"
 mount -t proc -o nosuid,nodev,noexec,ro proc "$root/proc"
@@ -125,7 +135,13 @@ elif [[ $2 == roundtrip ]]; then
     pin=c75dfbd5b8a3a3b6d98f61b3e7326127b8038e0fd4bd7ac8ef51060f79c260fc
 elif [[ $2 != original && $2 != fixed ]]; then
     pin=7c323cc9708329dda888a5cbc7cea4759925781e6a0261b4ca9e8233120ce3ee
-    if [[ $2 == linear-bgra ]]; then
+    if [[ $2 == linear-vendor ]]; then
+        pin=f92f9231ab73c51921838cc334054afac77481bf8f4e096263096c5b5cb189d4
+    elif [[ $2 == linear-xrgb ]]; then
+        pin=d8e931e4a4f45cfa14fa51696996f0d695be68beb917a78ff816cf757b31ff26
+    elif [[ $2 == linear-fb ]]; then
+        pin=ee0ead4a401a72bd6de0040af89c420bf476624618d000d8c8675079ba5e4d47
+    elif [[ $2 == linear-bgra ]]; then
         pin=5cf5153e8eb189e87f0cd042bd07c5b1c6ddd11d2145b49c076647b803cfc4b4
     elif [[ $2 == linear-padded ]]; then
         pin=ada4c878c74c3b7eda04bdf161a279e6e858007e8011a8782356826447c2ff90
@@ -215,6 +231,9 @@ PY
                 grep -Fx 'PASS vertex and fragment shaders clipped grid 4096 pixels' "$dir/result"
             fi
             grep -Fx 'PASS Android Vulkan sync fd export import and queue wait' "$dir/result"
+            if [[ $2 == linear-vendor || $2 == linear-fb || $2 == linear-xrgb ]]; then
+                grep -Fx 'PASS ADBE registered and released PowerVR framebuffer' "$dir/result"
+            fi
             if [[ $2 == linear* ]]; then
                 grep -Fx 'PASS rendered directly into minigbm linear Vulkan image' "$dir/result"
             fi

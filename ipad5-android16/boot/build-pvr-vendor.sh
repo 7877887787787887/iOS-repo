@@ -2,6 +2,8 @@
 # Build the J72t Android 16 PowerVR allocator without a retained Soong output.
 set -euo pipefail
 umask 077
+[[ $# == 3 || ( $# == 4 && $4 == --opaque-scanout ) ]] || exit 2
+opaque=${4:-}
 export LC_ALL=C
 b=$(dirname "$(realpath "$0")")
 a=$(realpath -e "${1:?AOSP checkout}")
@@ -69,6 +71,7 @@ flags=(-target aarch64-linux-android36 -O2 -fPIC -ffunction-sections -fdata-sect
     -isystem bionic/libc/kernel/uapi
     -isystem bionic/libc/kernel/android/scsi
     -isystem bionic/libc/kernel/android/uapi)
+if [[ -n $opaque ]]; then flags+=(-DJ72_PVR_OPAQUE_SCANOUT); fi
 cxx=(-std=gnu++20 -fvisibility-inlines-hidden
     -isystem system/libbase/include -Wno-invalid-offsetof
     -isystem system/memory/libion/kernel-headers -fno-exceptions -fno-rtti -nostdinc++
@@ -130,12 +133,21 @@ cd "$a"
     -Wl,-z,max-page-size=16384,-z,now,-z,relro,--no-undefined,--dynamic-linker=/system/bin/linker64 \
     "$d"/{probe-crt.o,probe.o,libminigbm_gralloc.so,lib/libcutils.so,lib/libc++.so,lib/libc.so} -o "$d/gralloc-roundtrip"
 sha256sum "$d/gralloc-roundtrip"
+if [[ -n $opaque ]]; then
+    (cd "$d"; sha256sum -c - <<'SUMS'
+b08b039adb67ec17082dc88ae8640cdb11ac550eb67e8cf55c7fd07880af7a31  vendor.img
+0c50872d79cde53217ab7d2f3bf4b7e727d0a54b232e06ee69838a1281ec71b0  libminigbm_gralloc.so
+c75dfbd5b8a3a3b6d98f61b3e7326127b8038e0fd4bd7ac8ef51060f79c260fc  gralloc-roundtrip
+SUMS
+)
+else
 (cd "$d"; sha256sum -c - <<'SUMS'
 5584243cb3a261ca2e71c10063d1681e9a9adf1c645f4507d2d05697a2e3238a  vendor.img
 45cd687d1794ad4f5b971558883d5b805526952606b4ae26bb843f981e734dba  libminigbm_gralloc.so
 c75dfbd5b8a3a3b6d98f61b3e7326127b8038e0fd4bd7ac8ef51060f79c260fc  gralloc-roundtrip
 SUMS
 )
+fi
 for f in libbinder_ndk libbinder_rpc_unstable; do
     dump "$pair/system.img" "/system/lib64/$f.so" "$d/lib/$f.so"
 done
