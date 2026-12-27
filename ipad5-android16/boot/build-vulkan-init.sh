@@ -3,8 +3,18 @@
 set -euo pipefail
 umask 077
 extra=()
+libs=()
 pin=7c323cc9708329dda888a5cbc7cea4759925781e6a0261b4ca9e8233120ce3ee
-if [[ ${1:-} == --shader ]]; then
+if [[ ${1:-} == --shared ]]; then
+    shift
+    extra=(-DTEST_OFFSCREEN -DTEST_SHADER -DTEST_SYNC -DTEST_LOADER -DTEST_SHARED
+        -Iexternal/minigbm -Iexternal/libdrm/include/drm)
+    pin=dc8f3c1b1bf21c4b2aa4225aee2695921695e35f4f03045ad0b72df350d32a11
+elif [[ ${1:-} == --loader ]]; then
+    shift
+    extra=(-DTEST_OFFSCREEN -DTEST_SHADER -DTEST_SYNC -DTEST_LOADER)
+    pin=add0351f65db340c592b25834f62a3583cf1b861a6920256590ec5f158555e61
+elif [[ ${1:-} == --shader ]]; then
     shift
     extra=(-DTEST_OFFSCREEN -DTEST_SHADER)
     pin=cb1597c5695381dffaee0e7317e0fdf24a3bed25b93e7870a3db7bf713912a75
@@ -45,6 +55,10 @@ with zipfile.ZipFile("runtime.apex") as z:
 PY
 debugfs -R 'dump /lib64/bionic/libc.so libc.so' apex_payload.img
 debugfs -R 'dump /lib64/bionic/libdl.so libdl.so' apex_payload.img
+if [[ " ${extra[*]} " == *" -DTEST_SHARED "* ]]; then
+    debugfs -R 'dump /lib64/libminigbm_gralloc.so minigbm.so' "$pair/vendor.img"
+    libs+=("$tmp/minigbm.so")
+fi
 cd "$aosp"
 bin=prebuilts/clang/host/linux-x86/clang-r547379
 crt=bionic/libc/arch-common/bionic
@@ -55,7 +69,7 @@ flags=(-target aarch64-linux-android36 -fPIE -O2 -nostdinc++ -nostdlibinc -D__BI
 "$bin/bin/clang" "${flags[@]}" "${extra[@]}" -Wall -Werror -Ihardware/libhardware/include -Isystem/core/libsystem/include -Isystem/core/libcutils/include -Iframeworks/native/vulkan/include -Iexternal/vulkan-headers/include -c "$here/vulkan-init.c" -o "$tmp/probe.o"
 "$bin/bin/clang" -target aarch64-linux-android36 -fuse-ld=lld -nostdlib -pie \
     -Wl,-z,max-page-size=16384,-z,now,-z,relro,--no-undefined,--dynamic-linker=/system/bin/linker64 \
-    "$tmp"/{crt.o,probe.o,libdl.so,libc.so} -o "$tmp/probe"
+    "$tmp"/{crt.o,probe.o,libdl.so,libc.so} "${libs[@]}" -o "$tmp/probe"
 readelf -d "$tmp/probe" |grep NEEDED
 sha256sum "$tmp/probe"
 echo "$pin  $tmp/probe" |sha256sum -c -

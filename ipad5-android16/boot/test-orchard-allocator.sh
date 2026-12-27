@@ -3,13 +3,15 @@
 set -euo pipefail
 variant=original
 case ${1:-} in
+    --shared) variant=shared; shift ;;
+    --loader) variant=loader; shift ;;
     --shader) variant=shader; shift ;;
     --sync) variant=sync; shift ;;
     --offscreen) variant=offscreen; shift ;;
     --vulkan) variant=vulkan; shift ;;
     --fixed-composer) variant=fixed; shift ;;
 esac
-[[ $# == 1 ]] || { echo "Usage: $0 [--fixed-composer|--vulkan|--offscreen|--sync|--shader] TRUSTED_INIT_PROBE" >&2; exit 2; }
+[[ $# == 1 ]] || { echo "Usage: $0 [--fixed-composer|--vulkan|--offscreen|--sync|--shader|--loader|--shared] TRUSTED_INIT_PROBE" >&2; exit 2; }
 probe=$(realpath -e "$1")
 sudo -n unshare --mount --propagation private --net --ipc --pid --fork --kill-child bash -se -- "$probe" "$variant" <<'TEST'
 set -euo pipefail
@@ -18,7 +20,7 @@ ulimit -c 0
 test "$(findmnt -n -o FSTYPE -T /tmp)" = tmpfs
 case "$2" in
     original) vendor=1a98dccd1d599d770ac16c66a74c3b23706b1d072fa5305bf721203e4800a33d ;;
-    fixed|vulkan|offscreen|sync|shader) vendor=98d32674324b52833557a7c9eb48f31edde54a80555ca445e74f4362b4d24ab3 ;;
+    fixed|vulkan|offscreen|sync|shader|loader|shared) vendor=98d32674324b52833557a7c9eb48f31edde54a80555ca445e74f4362b4d24ab3 ;;
     *) exit 2 ;;
 esac
 cd "/j72t-android-stage-5a8935f7-${vendor:0:8}"
@@ -76,9 +78,13 @@ test -f "$1"
 test "$(stat -c %s "$1")" -lt 1048576
 install -m 0555 "$1" "$root/data/allocator-init"
 pin=697884b56951755b9fb5ff7047b43392a1d979369a3f926b2e79a0130624e78c
-if [[ $2 == vulkan || $2 == offscreen || $2 == sync || $2 == shader ]]; then
+if [[ $2 != original && $2 != fixed ]]; then
     pin=7c323cc9708329dda888a5cbc7cea4759925781e6a0261b4ca9e8233120ce3ee
-    if [[ $2 == shader ]]; then
+    if [[ $2 == shared ]]; then
+        pin=dc8f3c1b1bf21c4b2aa4225aee2695921695e35f4f03045ad0b72df350d32a11
+    elif [[ $2 == loader ]]; then
+        pin=add0351f65db340c592b25834f62a3583cf1b861a6920256590ec5f158555e61
+    elif [[ $2 == shader ]]; then
         pin=cb1597c5695381dffaee0e7317e0fdf24a3bed25b93e7870a3db7bf713912a75
     elif [[ $2 == sync ]]; then
         pin=5a8f6b3810bf7519b3f55d87aad983dcfb6dc09619d95285f2af0bd5feca5e44
@@ -98,6 +104,54 @@ for name in card1 renderD128; do
     mount --bind "/dev/dri/$name" "$root/dev/dri/$name"
 done
 groups=$(stat -c %g /dev/dri/card1),$(stat -c %g /dev/dri/renderD128)
+if [[ $2 == loader || $2 == shared ]]; then
+    # Bionic's read-only pre-split property area, scoped to the private
+    # /dev tmpfs. Supply only the loader selector. No property daemon.
+    lib=/apex/com.android.runtime/lib64/bionic:/system/lib64:/vendor/lib64:/vendor/lib64/hw
+    for selector in missing staged; do
+        python3 - "$root" "$selector" <<'PY'
+import struct, sys
+from pathlib import Path
+root = Path(sys.argv[1])
+key = b"ro.hardware.vulkan"
+values = [s.split(b"=", 1)[1] for s in (root / "vendor/build.prop").read_bytes().splitlines()
+          if s.startswith(key + b"=")]
+if values != [b"j72s"]:
+    raise SystemExit("Unexpected Vulkan property")
+value = values[0] if sys.argv[2] == "staged" else b"missing_probe"
+area = bytearray(128 * 1024)
+base = 128
+parent, pos = 0, 112
+for token in key.split(b"."):
+    struct.pack_into("<I", area, base + parent + 16, pos)
+    struct.pack_into("<I", area, base + pos, len(token))
+    start = base + pos + 20
+    area[start:start+len(token)] = token
+    parent, pos = pos, (pos + 20 + len(token) + 4) & ~3
+struct.pack_into("<I", area, base + parent + 4, pos)
+struct.pack_into("<I92s", area, base + pos, len(value) << 24, value)
+area[base + pos + 96:base + pos + 96 + len(key)] = key
+struct.pack_into("<4I", area, 0, (pos + 96 + len(key) + 4) & ~3, 1, 0x504f5250, 0xfc6ed0ab)
+path = root / "dev/__properties__"
+with path.open("xb") as out:
+    out.write(area)
+path.chmod(0o444)
+PY
+        LD_LIBRARY_PATH="$lib" timeout -k 1 10 setpriv --no-new-privs chroot --userspec=65534:65534 --groups="$groups" "$root" /system/bin/linker64 /data/allocator-init >"$dir/result"
+        if [[ $selector == missing ]]; then
+            grep -Fx 'PASS missing driver refused' "$dir/result"
+        else
+            grep -Fx 'PASS Android loader selected staged PowerVR HAL' "$dir/result"
+            grep -Fx 'PASS vertex and fragment shaders clipped grid 4096 pixels' "$dir/result"
+            grep -Fx 'PASS Android Vulkan sync fd export import and queue wait' "$dir/result"
+            if [[ $2 == shared ]]; then
+                grep -Fx 'PASS Android minigbm ADBE DMA-BUF Vulkan readback' "$dir/result"
+            fi
+        fi
+        rm -- "$root/dev/__properties__"
+    done
+    exit 0
+fi
 LD_LIBRARY_PATH="$lib" timeout -k 1 5 setpriv --no-new-privs chroot \
     --userspec=65534:65534 --groups="$groups" "$root" /system/bin/linker64 /data/allocator-init >"$dir/result"
 if [[ $2 == vulkan || $2 == offscreen || $2 == sync || $2 == shader ]]; then

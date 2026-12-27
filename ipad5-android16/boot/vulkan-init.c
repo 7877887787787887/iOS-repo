@@ -3,6 +3,19 @@
 #include <hardware/hwvulkan.h>
 #include <stdio.h>
 #include <string.h>
+#ifdef TEST_LOADER
+#include <sys/system_properties.h>
+static int has_driver(void) {
+    FILE *maps = fopen("/proc/self/maps", "r");
+    if (!maps) return -1;
+    char line[512];
+    int found = 0;
+    while (fgets(line, sizeof(line), maps))
+        if (strstr(line, " /vendor/lib64/hw/vulkan.j72s.so\n")) found = 1;
+    fclose(maps);
+    return found;
+}
+#endif
 #ifdef TEST_SYNC
 #include "vulkan-sync.h"
 #endif
@@ -11,6 +24,26 @@
 #endif
 
 int main(void) {
+#ifdef TEST_LOADER
+    char name[PROP_VALUE_MAX] = {0};
+    if (__system_property_get("ro.hardware.vulkan", name) <= 0) return 20;
+    int missing = !strcmp(name, "missing_probe");
+    if (!missing && strcmp(name, "j72s")) return 21;
+    fprintf(stderr, "Bionic ro.hardware.vulkan=%s\n", name);
+    if (has_driver() != 0) return 22;
+    void *lib = dlopen("/system/lib64/libvulkan.so", RTLD_NOW | RTLD_LOCAL);
+    if (!lib) { fprintf(stderr, "%s\n", dlerror()); return 23; }
+    PFN_vkEnumerateInstanceVersion version = (PFN_vkEnumerateInstanceVersion)dlsym(lib, "vkEnumerateInstanceVersion");
+    PFN_vkGetInstanceProcAddr get = (PFN_vkGetInstanceProcAddr)dlsym(lib, "vkGetInstanceProcAddr");
+    PFN_vkCreateInstance create = (PFN_vkCreateInstance)dlsym(lib, "vkCreateInstance");
+    if (!version || !create || !get) return 24;
+    uint32_t api = 0;
+    if (version(&api) != VK_SUCCESS) return 25;
+    fprintf(stderr, "Android Vulkan loader API %u.%u\n", VK_VERSION_MAJOR(api), VK_VERSION_MINOR(api));
+    if (!missing && api < VK_API_VERSION_1_1) return 26;
+    hwvulkan_device_t loader = {.CreateInstance = create, .GetInstanceProcAddr = get};
+    hwvulkan_device_t *dev = &loader;
+#else
     void *lib = dlopen("/vendor/lib64/hw/vulkan.j72s.so", RTLD_NOW | RTLD_LOCAL);
     if (!lib) {
         fprintf(stderr, "%s\n", dlerror());
@@ -27,6 +60,7 @@ int main(void) {
     }
     hwvulkan_device_t *dev = (hwvulkan_device_t *)base;
     if (!dev->CreateInstance || !dev->GetInstanceProcAddr) return 4;
+#endif
     VkInstanceCreateInfo info = {.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};
 #ifdef TEST_SYNC
     VkApplicationInfo app = {.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO,
@@ -35,6 +69,12 @@ int main(void) {
 #endif
     VkInstance instance;
     VkResult result = dev->CreateInstance(&info, NULL, &instance);
+#ifdef TEST_LOADER
+    if (missing && result == VK_ERROR_INCOMPATIBLE_DRIVER && has_driver() == 0) {
+        puts("PASS missing driver refused");
+        return 0;
+    }
+#endif
     if (result != VK_SUCCESS) {
         fprintf(stderr, "Vulkan instance failed %d\n", result);
         return 5;
@@ -49,6 +89,20 @@ int main(void) {
     uint32_t count = 1;
     VkPhysicalDevice gpu;
     result = enumerate(instance, &count, &gpu);
+#ifdef TEST_LOADER
+    if (missing) {
+        int rejected = result == VK_SUCCESS && !count && has_driver() == 0;
+        destroy(instance, NULL);
+        if (!rejected) return 27;
+        puts("PASS missing driver refused");
+        return 0;
+    }
+    if (has_driver() != 1) {
+        destroy(instance, NULL);
+        return 28;
+    }
+    puts("PASS Android loader selected staged PowerVR HAL");
+#endif
     int status = 7;
     if (result == VK_SUCCESS && count == 1) {
         VkPhysicalDeviceProperties props;

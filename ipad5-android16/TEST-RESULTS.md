@@ -1,5 +1,30 @@
 # J72t iPad Android 16 build and runtime audit
 
+## Live storage comparison and Android loader, 2026-12-27
+
+The physical J72t matched the direct PCIe host and storage DART properties
+of both compiled boards. The NVMe host memory buffer was 18 MiB outside
+reported RAM. The live check blocked on both missing handoff flags.
+The temporary dual-flag DTB comparison passed. The experimental ARM64
+kernel passed offline checks with 108 modules and 7,438 versioned imports.
+No kernel was loaded or switched. Omarchy retained NVMe root and boot.
+
+All six graphics probe modes rebuilt to their pinned digests. Under
+Omarchy, Android 16 libvulkan rejected the missing selector, then selected
+the staged PowerVR HAL with the vendor selector j72s on the J72t. The
+loader reported API 1.4 and the device reported 1.2. All 4,096 shader
+pixels and sync FD transfer passed. The probe used isolated properties,
+explicit library paths and the experimental Mesa opt-in. The linker
+warned about missing generated configuration and Mesa warned about
+nonconformance. Normal Android service startup remains untested here.
+
+The shared-buffer test failed. Vulkan required 32 KiB for 16 KiB of
+pixel data. With sufficient backing, explicit ownership barriers and
+CPU synchronization, the fence completed but all 4,096 pixels mismatched.
+Both CPU views agreed and the first pixel retained 0x5a in all channels,
+even after releasing the import. The GPU fault count remained zero.
+The cause and effect on Android presentation remain unresolved.
+
 ## Physical J72t shader and GPU synchronization tests, 2026-12-27
 
 Two runs each of the sync and shader probes passed on the physical

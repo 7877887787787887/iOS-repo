@@ -1,5 +1,12 @@
 // Included only in the offscreen test. The caller owns the Vulkan instance.
 #include <stdlib.h>
+#ifdef TEST_SHARED
+#include <drv.h>
+#include <fcntl.h>
+#include <linux/dma-buf.h>
+#include <sys/ioctl.h>
+#include <sys/mman.h>
+#endif
 #ifdef TEST_SHADER
 #include "vert.h"
 #include "frag.h"
@@ -80,6 +87,24 @@ static int offscreen(PFN_vkGetInstanceProcAddr get, VkInstance instance, VkPhysi
         .queueFamilyIndex = family, .queueCount = 1, .pQueuePriorities = &priority};
     VkDeviceCreateInfo deviceInfo = {.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO,
         .queueCreateInfoCount = 1, .pQueueCreateInfos = &queueInfo};
+#ifdef TEST_SHARED
+    LOAD(GetPhysicalDeviceExternalBufferProperties)
+    LOAD(GetDeviceProcAddr)
+    const VkExternalMemoryHandleTypeFlagBits handle = VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT;
+    VkPhysicalDeviceExternalBufferInfo check = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTERNAL_BUFFER_INFO,
+        .usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT, .handleType = handle};
+    VkExternalBufferProperties caps = {.sType = VK_STRUCTURE_TYPE_EXTERNAL_BUFFER_PROPERTIES};
+    GetPhysicalDeviceExternalBufferProperties(gpu, &check, &caps);
+    fprintf(stderr, "DMA-BUF features %#x\n", caps.externalMemoryProperties.externalMemoryFeatures);
+    if (!(caps.externalMemoryProperties.externalMemoryFeatures & VK_EXTERNAL_MEMORY_FEATURE_IMPORTABLE_BIT))
+        return 15;
+    const char *extensions[] = {VK_KHR_EXTERNAL_MEMORY_FD_EXTENSION_NAME, VK_EXT_EXTERNAL_MEMORY_DMA_BUF_EXTENSION_NAME};
+    deviceInfo.enabledExtensionCount = 2;
+    deviceInfo.ppEnabledExtensionNames = extensions;
+    int display = -1, fd = -1, cpu_fd = -1;
+    struct driver *drv = NULL;
+    struct bo *bo = NULL;
+#endif
     VkDevice device = VK_NULL_HANDLE;
     VkImage image = VK_NULL_HANDLE;
     VkImageView view = VK_NULL_HANDLE;
@@ -101,13 +126,66 @@ static int offscreen(PFN_vkGetInstanceProcAddr get, VkInstance instance, VkPhysi
     CHECK(CreateImage(device, &imageInfo, NULL, &image));
     VkBufferCreateInfo bufferInfo = {.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
         .size = size, .usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT};
+#ifdef TEST_SHARED
+    VkExternalMemoryBufferCreateInfo ext = {.sType = VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_BUFFER_CREATE_INFO,
+        .handleTypes = handle};
+    bufferInfo.pNext = &ext;
+#endif
     CHECK(CreateBuffer(device, &bufferInfo, NULL, &buffer));
     VkMemoryRequirements req[2];
     GetImageMemoryRequirements(device, image, &req[0]);
     GetBufferMemoryRequirements(device, buffer, &req[1]);
+#ifdef TEST_SHARED
+    display = open("/dev/dri/card1", O_RDWR | O_CLOEXEC);
+    if (display < 0 || !(drv = drv_create(display)) || strcmp(drv_get_name(drv), "adbe")) {
+        fprintf(stderr, "No minigbm ADBE driver\n");
+        goto cleanup;
+    }
+    // The Vulkan transfer buffer may need more backing than the visible
+    // pixel count. Reserve whole rows but copy and map only the grid.
+    if (req[1].size < size || req[1].size > 1024 * 1024) goto cleanup;
+    unsigned rows = (req[1].size + width * 4 - 1) / (width * 4);
+    bo = drv_bo_create(drv, width, rows, DRM_FORMAT_ABGR8888,
+                       BO_USE_RENDERING | BO_USE_TEXTURE | BO_USE_SW_READ_OFTEN);
+    if (bo) fprintf(stderr, "ADBE backing %zu bytes, stride %u, required %llu bytes\n",
+                    drv_bo_get_total_size(bo), drv_bo_get_plane_stride(bo, 0), (unsigned long long)req[1].size);
+    if (!bo || drv_bo_get_num_planes(bo) != 1 || drv_bo_get_plane_offset(bo, 0) ||
+        drv_bo_get_plane_stride(bo, 0) != width * 4 || drv_bo_get_total_size(bo) < req[1].size) {
+        fprintf(stderr, "Incompatible minigbm allocation, required %llu bytes\n", (unsigned long long)req[1].size);
+        goto cleanup;
+    }
+    fd = drv_bo_get_plane_fd(bo, 0);
+    if (fd < 0 || (cpu_fd = dup(fd)) < 0) goto cleanup;
+    // Prime this private allocation so untouched bytes are distinguishable
+    // from an all-zero transfer. Never map the active display surface.
+    void *direct = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, cpu_fd, 0);
+    if (direct == MAP_FAILED) { perror("DMA map"); goto cleanup; }
+    struct dma_buf_sync write_sync = {.flags = DMA_BUF_SYNC_WRITE | DMA_BUF_SYNC_START};
+    if (ioctl(cpu_fd, DMA_BUF_IOCTL_SYNC, &write_sync)) {
+        munmap(direct, size);
+        goto cleanup;
+    }
+    memset(direct, 0x5a, size);
+    write_sync.flags = DMA_BUF_SYNC_WRITE | DMA_BUF_SYNC_END;
+    int end_write = ioctl(cpu_fd, DMA_BUF_IOCTL_SYNC, &write_sync);
+    if (munmap(direct, size) || end_write) goto cleanup;
+    PFN_vkGetMemoryFdPropertiesKHR fd_props = (PFN_vkGetMemoryFdPropertiesKHR)
+        GetDeviceProcAddr(device, "vkGetMemoryFdPropertiesKHR");
+    if (fd < 0 || !fd_props) goto cleanup;
+    VkMemoryFdPropertiesKHR imported = {.sType = VK_STRUCTURE_TYPE_MEMORY_FD_PROPERTIES_KHR};
+    CHECK(fd_props(device, handle, fd, &imported));
+    req[1].memoryTypeBits &= imported.memoryTypeBits;
+    VkMemoryDedicatedAllocateInfo dedicated = {.sType = VK_STRUCTURE_TYPE_MEMORY_DEDICATED_ALLOCATE_INFO,
+        .buffer = buffer};
+    VkImportMemoryFdInfoKHR import = {.sType = VK_STRUCTURE_TYPE_IMPORT_MEMORY_FD_INFO_KHR,
+        .pNext = &dedicated, .handleType = handle, .fd = fd};
+#endif
     for (unsigned n = 0; n < 2; n++) {
         VkMemoryPropertyFlags flags = n ? VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
             VK_MEMORY_PROPERTY_HOST_COHERENT_BIT : 0;
+#ifdef TEST_SHARED
+        flags = 0;  // CPU access goes through the original minigbm allocation.
+#endif
         uint32_t type = 0;
         for (; type < memory.memoryTypeCount; type++)
             if ((req[n].memoryTypeBits & (1u << type)) &&
@@ -115,7 +193,16 @@ static int offscreen(PFN_vkGetInstanceProcAddr get, VkInstance instance, VkPhysi
         if (type == memory.memoryTypeCount) { fprintf(stderr, "No memory type %u\n", n); goto cleanup; }
         VkMemoryAllocateInfo alloc = {.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
             .allocationSize = req[n].size, .memoryTypeIndex = type};
+#ifdef TEST_SHARED
+        if (n) {
+            alloc.pNext = &import;
+            alloc.allocationSize = drv_bo_get_total_size(bo);
+        }
+#endif
         CHECK(AllocateMemory(device, &alloc, NULL, &allocations[n]));
+#ifdef TEST_SHARED
+        if (n) fd = -1; // Vulkan owns the imported descriptor.
+#endif
     }
     CHECK(BindImageMemory(device, image, allocations[0], 0));
     CHECK(BindBufferMemory(device, buffer, allocations[1], 0));
@@ -199,6 +286,13 @@ static int offscreen(PFN_vkGetInstanceProcAddr get, VkInstance instance, VkPhysi
     CmdClearAttachments(cmd, 1, &yellow, 1, &rect);
 #endif
     CmdEndRenderPass(cmd);
+#ifdef TEST_SHARED
+    VkBufferMemoryBarrier ownership = {.sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER,
+        .buffer = buffer, .size = VK_WHOLE_SIZE, .srcQueueFamilyIndex = VK_QUEUE_FAMILY_EXTERNAL,
+        .dstQueueFamilyIndex = family, .dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT};
+    CmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                       0, 0, NULL, 1, &ownership, 0, NULL);
+#endif
     VkBufferImageCopy copy = {.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1},
         .imageExtent = {width, height, 1}};
     CmdCopyImageToBuffer(cmd, image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, buffer, 1, &copy);
@@ -206,6 +300,14 @@ static int offscreen(PFN_vkGetInstanceProcAddr get, VkInstance instance, VkPhysi
         .srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT, .dstAccessMask = VK_ACCESS_HOST_READ_BIT};
     CmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT,
                        0, 1, &barrier, 0, NULL, 0, NULL);
+#ifdef TEST_SHARED
+    ownership.srcQueueFamilyIndex = family;
+    ownership.dstQueueFamilyIndex = VK_QUEUE_FAMILY_EXTERNAL;
+    ownership.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+    ownership.dstAccessMask = 0;
+    CmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,
+                       0, 0, NULL, 1, &ownership, 0, NULL);
+#endif
     CHECK(EndCommandBuffer(cmd));
     VkFenceCreateInfo fenceInfo = {.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
     CHECK(CreateFence(device, &fenceInfo, NULL, &fence));
@@ -219,8 +321,36 @@ static int offscreen(PFN_vkGetInstanceProcAddr get, VkInstance instance, VkPhysi
         _Exit(12);
     }
     void *mapped;
+#ifdef TEST_SHARED
+    // Release the completed import before reading the allocator's own BO.
+    DestroyBuffer(device, buffer, NULL);
+    buffer = VK_NULL_HANDLE;
+    FreeMemory(device, allocations[1], NULL);
+    allocations[1] = VK_NULL_HANDLE;
+    struct mapping *mapping = NULL;
+    struct rectangle bounds = {0, 0, width, height};
+    struct dma_buf_sync sync = {.flags = DMA_BUF_SYNC_READ | DMA_BUF_SYNC_START};
+    if (ioctl(cpu_fd, DMA_BUF_IOCTL_SYNC, &sync)) { perror("DMA read begin"); goto cleanup; }
+    mapped = drv_bo_map(bo, &bounds, BO_MAP_READ, &mapping, 0);
+    if (mapped == MAP_FAILED || !mapped) {
+        sync.flags = DMA_BUF_SYNC_READ | DMA_BUF_SYNC_END;
+        ioctl(cpu_fd, DMA_BUF_IOCTL_SYNC, &sync);
+        fprintf(stderr, "minigbm read map failed\n");
+        goto cleanup;
+    }
+#else
     CHECK(MapMemory(device, allocations[1], 0, size, 0, &mapped));
+#endif
     const unsigned char *pixels = mapped;
+#ifdef TEST_SHARED
+    direct = mmap(NULL, size, PROT_READ, MAP_SHARED, cpu_fd, 0);
+    int same = direct != MAP_FAILED && !memcmp(direct, mapped, size);
+    if (direct != MAP_FAILED) {
+        const unsigned char *d = direct;
+        fprintf(stderr, "DMA first pixel %u %u %u %u, matches minigbm=%d\n", d[0], d[1], d[2], d[3], same);
+        if (munmap(direct, size)) same = 0;
+    }
+#endif
     unsigned bad = 0;
     for (unsigned y = 0; y < height; y++) for (unsigned x = 0; x < width; x++) {
         const unsigned char *p = pixels + 4 * (y * width + x);
@@ -236,7 +366,14 @@ static int offscreen(PFN_vkGetInstanceProcAddr get, VkInstance instance, VkPhysi
             bad++;
         }
     }
+#ifdef TEST_SHARED
+    int unmap_status = drv_bo_unmap(bo, mapping);
+    sync.flags = DMA_BUF_SYNC_READ | DMA_BUF_SYNC_END;
+    if (ioctl(cpu_fd, DMA_BUF_IOCTL_SYNC, &sync) || unmap_status || !same) goto cleanup;
+    if (!bad) puts("PASS Android minigbm ADBE DMA-BUF Vulkan readback");
+#else
     UnmapMemory(device, allocations[1]);
+#endif
     if (bad) fprintf(stderr, "%u pixel mismatches\n", bad);
 #ifdef TEST_SHADER
     else { puts("PASS vertex and fragment shaders clipped grid 4096 pixels"); status = 0; }
@@ -262,6 +399,13 @@ cleanup:
             if (allocations[i]) FreeMemory(device, allocations[i], NULL);
         DestroyDevice(device, NULL);
     }
+#ifdef TEST_SHARED
+    if (fd >= 0) close(fd);
+    if (cpu_fd >= 0) close(cpu_fd);
+    if (bo) drv_bo_destroy(bo);
+    if (drv) drv_destroy(drv);
+    if (display >= 0) close(display);
+#endif
     return status;
 }
 #undef LOAD

@@ -91,6 +91,14 @@ under /dev/shm. It checks the J72t hash against the installed DTB and
 compares both sorted trees, permitting just four known property changes.
 It tests the two archived storage opt-ins in a temporary copy only.
 
+Run `python3 -B check-ans-boards.py --live` on the J72t for a read-only
+check. It compares direct properties of the PCIe host and storage DART
+against a digest verified on both compiled boards, skipping the synthetic
+name and checking the two flags separately. It checks the NVMe host
+memory buffer link, size and separation from reported RAM. Missing flags
+return a nonzero status. A pass cannot establish driver support, release
+mounted filesystems or validate controller state during a transition.
+
 ### Fast restore and USB recovery experiment
 
 The following creates private offline test artifacts. Keep the installed
@@ -182,6 +190,15 @@ no PowerVR GPU. A successful test here means Android init ran and the
 guest later reached Orchard init. It does not establish a working UI.
 
 ### Physical graphics probes
+
+Use `--loader` on both scripts below in place of the offscreen option
+to exercise Android libvulkan with a missing selector and then the
+packaged selector. The isolated probe supplies one Bionic property and
+explicit library paths. Use `--shared` to test importing a private ADBE
+minigbm allocation into Vulkan. The test fills the visible bytes with
+0x5a, copies the rendered image, waits for the fence, releases the import
+and checks both DMA-BUF and minigbm CPU views. A mismatch fails the test.
+Neither option changes scanout or starts Android services.
 
 Use `bash build-vulkan-init.sh AOSP FIXED_PAIR NEW_BINARY` to cross-build
 the Android 16 query from the pinned runtime libraries. On the paired
