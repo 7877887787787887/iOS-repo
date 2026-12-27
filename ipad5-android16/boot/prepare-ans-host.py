@@ -47,7 +47,8 @@ change(anchor, """if (pcie->j72t_warm)
 		return pcie->nvmmu.ready && !pcie->j72t_pending ? 0 : -EIO;
 	""" + anchor)
 anchor = "static void apple_h9p_pcie_shutdown(struct platform_device *pdev)"
-change(anchor, "#include <linux/blkdev.h>\n" + (here / "j72t-ans-send.inc").read_text() + "\n" + anchor)
+change(anchor, "#include <linux/blkdev.h>\n#include <linux/fs_struct.h>\n#include <linux/magic.h>\n" +
+       (here / "j72t-ans-send.inc").read_text() + "\n" + anchor)
 anchor = "cancel_delayed_work_sync(&pcie->late_work);\n\tfor (port = 0; port < pcie->num_ports; port++) {"
 change(anchor, """if (j72t_ans_sending()) {
 		j72t_ans_host_done(j72t_ans_send(pcie));

@@ -49,6 +49,21 @@ static struct device ns[2] = {{.parent=&ep},{.parent=&ep}};
 #define mutex_lock(p) do { assert(!*(p)); *(p)=1; } while (0)
 #define mutex_unlock(p) do { assert(*(p)); *(p)=0; } while (0)
 #define disk_openers(d) (assert((d)->open_mutex), (d)->openers)
+struct path { struct mock_dentry *dentry; };
+struct mock_sb { unsigned long s_magic; };
+struct mock_dentry { struct mock_sb *d_sb; };
+static struct mock_sb sb;
+static struct mock_dentry entry = {&sb};
+static struct { int pid; } task = {1};
+static const char *loaded;
+#define current (&task)
+#define get_fs_root(fs, path) ((path)->dentry = &entry)
+#define path_put(path) ((void)(path))
+#define TMPFS_MAGIC 0x01021994
+#define RAMFS_MAGIC 0x858458f6
+#define rcu_read_lock() ((void)0)
+#define rcu_read_unlock() ((void)0)
+#define find_module(name) (loaded && !strcmp(loaded, name))
 
 enum scenario { GOOD, NO_CHILD, NO_HOST, REVERSED, REPEAT, STOP_FAIL, HOST_FAIL,
                 SHARED_POWER, SECONDARY_STUCK, LOST_CLOCK, END };
@@ -145,6 +160,20 @@ int main(void) {
     ep.class = 0x010802;
     assert(kernel_kexec() == -ENODEV && !restarted);
     ep.class = 0x018002;
+    sb.s_magic = 0xef53;
+    assert(kernel_kexec() == -EBUSY && !restarted);
+    sb.s_magic = TMPFS_MAGIC;
+    task.pid = 2;
+    assert(kernel_kexec() == -EPERM && !restarted);
+    task.pid = 1;
+    const char *drivers[] = {"powervr", "apple_vxd", "apple_aop"};
+    for (int i=0; i<3; i++) {
+        loaded = drivers[i];
+        assert(kernel_kexec() == -EBUSY && !restarted);
+    }
+    loaded = NULL;
+    assert(!j72t_ans_preflight());
+    sb.s_magic = RAMFS_MAGIC;
     for (mode = GOOD; mode < END; mode++) {
         powered = 7;
         cancelled = false;

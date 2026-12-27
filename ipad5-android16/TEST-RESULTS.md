@@ -1,5 +1,57 @@
 # J72t iPad Android 16 build and runtime audit
 
+## ARM64 kernel, RAM root and Android recovery tests, 2026-12-27
+
+The final build added PID 1, RAM root and loaded driver checks to the
+sender. Image.gz SHA-256 was
+`09f24e3de3eb0fdee3c2bf4cafead2c6d3227d97eb5618d04368d68a7e2c3c6d`.
+All six host fixtures passed, including refusal of ext4 as the sender
+root, a non-init caller and each loaded accelerator or coprocessor
+module. The complete link, 108 module files, 7,438 versioned imports,
+two-core RAM disk release and ordinary kernel switch passed again.
+The module files, config and Module.symvers matched the first build
+byte for byte. The staged Android timings below apply to the first
+build. Neither kernel was installed on the iPad.
+
+The first complete experimental build produced a 16 KiB page ARM64
+kernel, 108 loadable modules and 7,438 matching versioned imports.
+Image.gz SHA-256 was
+`a2ac83fd1071c267886cc6c243e9653471412f62fcd9ada942eec05c53179015`.
+The manifest checker rejected a changed copy of nvme.ko without updating
+the manifest. PowerVR compiled with a missing prototype warning for
+pvr_apple_g10p_ring_index. Both device trees retain the shared bus warning.
+
+In two-core QEMU, nvme-core and nvme loaded. A requested handoff without
+the required device tree returned ENODEV and userspace kept running.
+A separate guest loaded the next kernel, switched onto writable ext4
+with FAT mounted at /boot, then moved PID 1 into tmpfs. Holding a file
+open prevented unmount of the old root. After closing it, the guest
+unmounted the old filesystem, reset both disposable zram disks and
+reached the second kernel's init with linux,booted-from-kexec present.
+This exercised ordinary kexec. QEMU does not model the Apple controller.
+
+The staged Android runs used this first build and both matching NVMe
+modules. The source system and vendor images matched the trial digests.
+The following times are guest milestones observed from the host.
+
+| Two-core guest | Result |
+| --- | --- |
+| Injected data attachment failure | Failure at 29.2 s, Orchard kernel and init at 35.1 s |
+| Unchanged J72t vendor | First stage at 30.3 s, second stage and SELinux enforcing at 31.3 s, SurfaceFlinger at 114.3 s, Zygote and SurfaceFlinger terminated at 137.4 s, Orchard init at 302.5 s |
+| Disposable software graphics vendor | First stage at 30.2 s, second stage and SELinux enforcing at 36.2 s, SurfaceFlinger at 101.3 s, Orchard init at 305.0 s |
+
+Structured logs in the unchanged vendor run showed repeated Vulkan
+RenderEngine initialization aborts. The VM exposes a virtual display
+without the Apple GPU. The software graphics comparison showed no
+observed SurfaceFlinger termination before return. Neither run confirmed
+boot completion or a displayed launcher. The recovery endpoint was
+Orchard init in a guest without an installed Omarchy filesystem.
+The vendor isolation test and five negative controls passed.
+
+Read-only checks on the physical iPad found ext4 on nvme0n1p3, FAT on
+nvme0n1p2 and loaded powervr, apple_vxd and apple_aop drivers. No live
+driver, mount or kernel was changed.
+
 ## Outgoing transfer and callback order, 2026-12-27
 
 The running iPad reported PCI vendor 106b, device 2002, class 018002

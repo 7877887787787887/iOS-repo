@@ -2,7 +2,8 @@
 # Compile isolated DART and NVMe objects. No device tree or boot partition writes.
 set -euo pipefail
 umask 077
-[[ $# == 4 ]] || { echo "Expected CANDIDATE SAVED_BUILD AOSP NEW_OUTPUT" >&2; exit 2; }
+[[ $# == 4 || ( $# == 5 && $5 == --full ) ]] || { echo "Expected CANDIDATE SAVED_BUILD AOSP NEW_OUTPUT [--full]" >&2; exit 2; }
+export full=${5:-}
 src=$(realpath -e "$1")/src
 saved=$(realpath -e "$2")
 aosp=$(realpath -e "$3")
@@ -11,6 +12,10 @@ here=$(dirname "$(realpath "$0")")
 export ARCH=arm64 LLVM=1 LOCALVERSION=-j72t-android-dev16k
 export PATH="$aosp/prebuilts/clang/host/linux-x86/clang-r547379/bin:/usr/bin:/usr/sbin:/bin"
 check_inputs() {
+    if [[ $full == --full ]]; then
+        [[ $(cat "$src/../REVISION") == e136b3fde9b50e4cb8b4f097bf4ecd7edf89c6df ]]
+        echo "783764bdebeace63653dbf898287a10e11a7c928c9360a18c5d8958364f67eac  $saved/reboot.c" | sha256sum -c -
+    fi
     sha256sum -c - <<HASH
 a2be7b963555d24a31d685e90264a692ae31ef00e98fa2cc3acc3528c6d3ee3e  $src/kernel/kexec_core.c
 27319186975ad04fb7d73dc61f6e0d2aa250f064318b8f90dfb2d88ecc4a286a  $src/arch/arm64/include/asm/kexec.h
@@ -24,6 +29,7 @@ HASH
 check_inputs
 mkdir "$out"
 cp "$saved/.config" "$out/.config"
+if [[ $full == --full ]]; then cp "$saved/reboot.c" "$out/reboot.c"; fi
 cp "$src/include/linux/apple-ans.h" "$out/apple-ans.h"
 sed -i '/^struct device;$/a int apple_ans_dart_stop(struct device *dev);\nint apple_ans_dart_can_stop(struct device *dev);\nint j72t_ans_begin(struct device *dev);\nint j72t_ans_confirm(struct device *dev, int result);' "$out/apple-ans.h"
 python3 -B "$here/prepare-ans-host.py" "$src/drivers/pci/controller/pcie-apple-h9p.c" "$out/pcie-apple-h9p.c"
@@ -49,6 +55,7 @@ done
 export src out
 unshare -Ur -m bash -se <<'BUILD'
 mount --make-rprivate /
+if [[ $full == --full ]]; then mount --bind "$out/reboot.c" "$src/kernel/reboot.c"; fi
 mount --bind "$out/kexec.h" "$src/arch/arm64/include/asm/kexec.h"
 mount --bind "$out/machine_kexec_file.c" "$src/arch/arm64/kernel/machine_kexec_file.c"
 mount --bind "$out/kexec_core.c" "$src/kernel/kexec_core.c"
@@ -59,6 +66,9 @@ for item in pci.c pci-apple-ans.c pci-internal.h; do
     mount --bind "$out/$item" "$src/drivers/nvme/host/$item"
 done
 make -s -C "$src" O="$out" olddefconfig
+if [[ $full == --full ]]; then
+    make -C "$src" O="$out" -j"$(nproc)" Image.gz modules
+fi
 make -s -C "$src" O="$out" -j8 kernel/kexec_core.o arch/arm64/kernel/machine_kexec_file.o drivers/iommu/apple-dart.o drivers/pci/controller/pcie-apple-h9p.o drivers/nvme/host/pci.o drivers/nvme/host/pci-apple-ans.o
 BUILD
 check_inputs
@@ -92,3 +102,6 @@ llvm-nm "$out/nvme-check.o" | grep ' t j72t_ans_controller_handoff$'
 
 make -s -C "$src" O="$out" DTC_FLAGS=-@ -j4 apple/s8003-j71t.dtb apple/s8003-j72t.dtb
 python3 -B "$here/check-ans-boards.py" "$out/arch/arm64/boot/dts/apple"
+if [[ $full == --full ]]; then
+    python3 -B "$here/check-ans-kernel.py" "$out" --create
+fi

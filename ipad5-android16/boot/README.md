@@ -18,6 +18,31 @@ work=$(mktemp -d)
 bash build-ans-dart.sh "$candidate" "$saved_build" "$aosp" "$work/build"
 ```
 
+For a complete private kernel and module build, use the saved dual recovery
+build directory containing its pinned reboot.c and .config. Use the same
+ARM64 BusyBox and Orchard helper as test-return-vm.sh. The host needs
+QEMU for ARM64, kmod, e2fsprogs, cpio and device-tree tools.
+
+```bash
+work=$(mktemp -d)
+build="$work/build"
+bash build-ans-dart.sh "$candidate" "$dual_recovery_build" "$aosp" "$build" --full
+python3 -B check-ans-kernel.py "$build"
+bash test-ans-kernel-vm.sh "$build" "$helper" "$busybox" "$aosp/prebuilts/clang/host/linux-x86/clang-r547379/bin"
+```
+
+The full build writes ans-kernel.sha256 to the private output. Verification
+checks the kernel page size, symbols, compression, release, module list,
+import CRCs and file digests. The release string alone cannot distinguish
+these modules from earlier development builds. Keep each set together.
+The RAM test uses disposable guest zram devices for ext4 and FAT. Its
+reset operations apply only to those synthetic disks. Never use this
+test initrd on physical hardware. For staged dual recovery VM tests,
+set ANS_VM_BUILD to this output and supply its Image.gz and pinned
+digest. The extra guest archive replaces both NVMe modules. An optional
+sixth input to the dual timed test supplies the verified software
+graphics donor. It modifies only the VM copy of vendor.img.
+
 The first pass requires a kernel transition in progress, a DMA domain,
 contiguous stream maps, compatible hardware, valid stream masks and the
 board opt-in on every participating DART. The second pass disables DMA.
@@ -37,7 +62,10 @@ storage, shuts down secondary ports and rechecks storage power.
 The private ARM64 file loader records a canonical trial request at the
 start of the command line on the loaded image. Before shutting devices
 down, kernel_kexec checks both DT opt-ins and openers on the matching
-Apple storage namespaces. This snapshot cannot exclude later opens.
+Apple storage namespaces. It requires PID 1 on tmpfs or ramfs and
+rejects loaded powervr, apple_vxd and apple_aop modules. Their shutdown
+callbacks cannot certify completion to this gate. These checks are
+snapshots and cannot exclude later opens or new module loads.
 The transfer needs an independent RAM environment with all NVMe users
 stopped and filesystems cleanly unmounted. The ordinary live root is
 ineligible. After device shutdown, missing, failed, repeated or reversed
@@ -55,7 +83,7 @@ existing link startup once. It waits for link settling and requires
 NVMMU setup, readiness and SART readback. This replaces both cold storage
 setup and the later optional NVMMU call. Secondary ports follow successful
 storage setup. Without a request the normal probe runs. Do not deploy this
-object. Pin control, clock retention and secondary port behavior across
+experimental kernel. Pin control, clock retention and secondary port behavior across
 the transition remain unverified on hardware.
 
 The comparison requires dtc, fdtget, fdtput and private scratch space

@@ -24,7 +24,10 @@ esac
 if [[ -n $recovery ]]; then
     timed_entry=1
     observe_recovery=("$recovery")
-    [[ $# == 5 ]] || { echo "Recovery test needs TRIAL PAIR PCI INITRD_SHA VKMS" >&2; exit 2; }
+    [[ $# == 5 || ( $# == 6 && $recovery == --vm-dual-timed ) ]] || {
+        echo "Recovery test needs TRIAL PAIR PCI INITRD_SHA VKMS [dual-timed VM vendor]" >&2
+        exit 2
+    }
     if [[ $recovery == *-failure ]]; then limit=145; fi
 fi
 if [[ ${1:-} == --vm-timed-entry ]]; then
@@ -55,13 +58,20 @@ trial=$(realpath "$1")
 pair=$(realpath "$2")
 pci=$(realpath "$3")
 src=$(dirname "$(realpath "$0")")
+if [[ -n ${ANS_VM_BUILD:-} ]]; then
+    [[ $recovery == --vm-dual-* ]] || exit 2
+    ANS_VM_BUILD=$(realpath -e "$ANS_VM_BUILD")
+    export ANS_VM_BUILD
+    [[ "$dual_image" == "$ANS_VM_BUILD/arch/arm64/boot/Image.gz" ]] || exit 2
+    python3 -B "$src/check-ans-kernel.py" "$ANS_VM_BUILD"
+fi
 tmp=$(mktemp -d /dev/shm/j72t-staged-XXXXXXXX)
 trap 'rm -rf -- "$tmp"' EXIT
 cd "$tmp"
 echo "Private guest: $tmp"
 mkdir -p extra fs
 python3 -B - "$src" "$trial" "$pair" "$pci" "$4" "$display" "$donor" "$cores" "$recovery" "$dual_image" "$dual_sha" <<'PY'
-import runpy, shutil, sys, uuid
+import os, runpy, shutil, sys, uuid
 from pathlib import Path
 src, trial, pair, pci = map(Path, sys.argv[1:5])
 tool = runpy.run_path(str(src / "prepare-return.py"))
@@ -95,6 +105,13 @@ if mode.startswith("--vm-dual-"):
             and b"300-dual" in dual and b"Linux version 7.3.0-rc1-j72t-android-dev16k " in dual,
             "Wrong dual-CPU test kernel")
     Path("Image").write_bytes(dual)
+    if os.getenv("ANS_VM_BUILD"):
+        storage = Path("extra/storage")
+        storage.mkdir()
+        modules = Path(os.environ["ANS_VM_BUILD"]) / "drivers/nvme/host"
+        for module in ("nvme-core.ko", "nvme.ko"):
+            shutil.copyfile(modules / module, storage / module)
+        print("VM only: replacing both storage modules with the paired kernel build")
 Path("guest.gz").write_bytes(initrd)
 script = files["j72t-preinit"]
 directory = c["image_root"](script, hashes).name

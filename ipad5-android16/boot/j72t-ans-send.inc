@@ -1,4 +1,26 @@
 // SPDX-License-Identifier: GPL-2.0-only
+// Only the final RAM-based PID 1 may request this experimental switch.
+// These modular drivers do not report shutdown success to our gate.
+static int j72t_ans_environment(void)
+{
+	struct path root;
+	unsigned long magic;
+	bool busy;
+
+	if (current->pid != 1)
+		return -EPERM;
+	get_fs_root(current->fs, &root);
+	magic = root.dentry->d_sb->s_magic;
+	path_put(&root);
+	if (magic != TMPFS_MAGIC && magic != RAMFS_MAGIC)
+		return -EBUSY;
+	rcu_read_lock();
+	busy = find_module("powervr") || find_module("apple_vxd") ||
+	       find_module("apple_aop");
+	rcu_read_unlock();
+	return busy ? -EBUSY : 0;
+}
+
 // Check every namespace on the storage port. A snapshot cannot prevent
 // later opens. The trial must also run from a quiescent RAM environment.
 int j72t_ans_preflight(void)
@@ -44,6 +66,8 @@ int j72t_ans_preflight(void)
 			break;
 	}
 	class_dev_iter_exit(&iter);
+	if (!ret)
+		ret = j72t_ans_environment();
 put:
 	of_node_put(dart);
 	of_node_put(np);
