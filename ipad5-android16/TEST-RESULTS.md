@@ -1,5 +1,15 @@
 # J72t iPad Android 16 build and runtime audit
 
+## Powered storage isolation, 2026-12-27
+
+The ARM64 H9P object includes the experimental port isolation routine.
+The host fixture exercised the actual begin and confirm functions with
+mocked hardware. Controller and drain errors blocked isolation before
+any register write. The success case verified operation order and the
+fixture rejected 11 injected isolation failures, invalid phases, busy
+storage and repeat requests. These checks cover the outgoing kernel only.
+The iPad still runs the installed driver without this experimental path.
+
 ## J71t and J72t comparison and controller checks, 2026-12-27
 
 Built both S8003 device trees with symbols from e136b3f. The J72t

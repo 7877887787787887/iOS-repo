@@ -16,7 +16,7 @@ enum fault { OK, OUTSIDE, WRONG_BOARD, WRONG_SOC, PREPARE, BUSY, DEAD,
              INCOMPLETE, FATAL, WRITE, STUCK, READBACK, ENABLED, SHN,
              RETIRE, FINAL_DRAIN, DART, CONFIRM, END };
 static enum fault fault;
-static int locked, reads, drains, sleep_calls, confirmations;
+static int locked, reads, drains, sleep_calls, confirmations, reports;
 static bool kexec_in_progress;
 static char trace[64];
 static void mark(char ch) {
@@ -80,8 +80,10 @@ static const struct dma nvme_pci_apple_ans_ops = {retire, drain, stopped};
 static int begin(struct device *dev) {
     assert(dev && !locked); mark('B'); return fault == PREPARE ? -EIO : 0;
 }
-static int confirm(struct device *dev) {
+static int confirm(struct device *dev, int result) {
     assert(dev && !locked);
+    reports++;
+    if (result) return result;
     assert(!strcmp(trace, "BFQSDNWMRDA"));
     confirmations++; return fault == CONFIRM ? -EIO : 0;
 }
@@ -131,12 +133,13 @@ int main(void) {
     for (fault = OK; fault < END; fault++) {
         kexec_in_progress = fault != OUTSIDE;
         trace[0] = 0;
-        reads = drains = confirmations = 0;
+        reads = drains = confirmations = reports = 0;
         dev.ctrl = (struct nvme_ctrl){NVME_CTRL_LIVE, &ops, NVME_CC_ENABLE | NVME_CC_SHN_MASK, fault != NO_QUEUE, 0};
         int rc = j72t_ans_prepare(&dev, begin, confirm);
         assert(!locked && !sleep_calls);
         assert((rc == 0) == (fault == OK));
         assert(confirmations == (fault == OK || fault == CONFIRM));
+        assert(reports == (fault == OK || fault == BUSY || fault >= RACE));
         if (fault > OK && fault < DART) assert(!strchr(trace, 'A'));
         if (fault == FREEZE) assert(!strcmp(trace, "BFU"));
     }

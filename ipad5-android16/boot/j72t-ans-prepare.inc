@@ -3,7 +3,7 @@
 // The host owns the transfer and must abort it on every nonzero result.
 static int __used j72t_ans_prepare(struct nvme_dev *dev,
 				  int (*begin)(struct device *),
-				  int (*confirm)(struct device *))
+				  int (*confirm)(struct device *, int))
 {
 	int ret;
 
@@ -22,9 +22,7 @@ static int __used j72t_ans_prepare(struct nvme_dev *dev,
 		return ret;
 	/* No waiting for a concurrent reset during the handoff. */
 	if (!nvme_change_ctrl_state(&dev->ctrl, NVME_CTRL_RESETTING))
-		return -EBUSY;
+		return confirm(dev->dev, -EBUSY);
 	ret = __nvme_dev_disable(dev, true, true, true);
-	if (ret)
-		return ret;
-	return confirm(dev->dev);
+	return confirm(dev->dev, ret);
 }

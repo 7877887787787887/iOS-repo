@@ -8,7 +8,7 @@ The archived board changes target J71t. Keep them out of the J72t
 device tree. The test builds ARM64 DART, PCIe and NVMe objects and two
 unmodified board descriptions. It never starts a storage transition.
 
-Run the isolated kernel build from this directory. It runs the three
+Run the isolated kernel build from this directory. It runs the four
 host fixtures with the undefined-behavior sanitizer before compilation.
 Use the saved J72t configuration and an empty output path that does not
 exist yet. The build requires private Linux user and mount namespaces.
@@ -27,8 +27,13 @@ then retires translations and drains the FIFO again before disabling DMA.
 The final host check verifies the still-active port and FIFO. The normal
 sleep path retains its own callback. The experimental function has no
 registered caller. Its success would describe a stopped controller only.
-The final PCIe isolation sequence, retained power and clock checks after
-reset, incoming driver adoption and failure handling still need integration.
+The separate host isolation routine requires a successful controller
+report and an empty mapping bitmap. It disables routing on port zero,
+keeps the reference clock enabled, asserts reset, stops link training
+and checks the resulting state. Failed transitions block further attempts.
+The fixture exercises these steps with simulated registers. Live use
+still requires stopping deferred work, handling failures before kernel
+transfer and teaching the receiving driver to adopt the powered port.
 
 The comparison requires dtc, fdtget, fdtput and private scratch space
 under /dev/shm. It checks the J72t hash against the installed DTB and

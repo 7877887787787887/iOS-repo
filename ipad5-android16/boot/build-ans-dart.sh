@@ -22,8 +22,9 @@ check_inputs
 mkdir "$out"
 cp "$saved/.config" "$out/.config"
 cp "$src/include/linux/apple-ans.h" "$out/apple-ans.h"
-sed -i '/^struct device;$/a int apple_ans_dart_stop(struct device *dev);\nint apple_ans_dart_can_stop(struct device *dev);\nint j72t_ans_begin(struct device *dev);\nint j72t_ans_confirm(struct device *dev);' "$out/apple-ans.h"
-cat "$src/drivers/pci/controller/pcie-apple-h9p.c" "$here/j72t-ans-port.inc" >"$out/pcie-apple-h9p.c"
+sed -i '/^struct device;$/a int apple_ans_dart_stop(struct device *dev);\nint apple_ans_dart_can_stop(struct device *dev);\nint j72t_ans_begin(struct device *dev);\nint j72t_ans_confirm(struct device *dev, int result);' "$out/apple-ans.h"
+sed '/^struct apple_h9p_nvmmu {$/a\	u32 j72t_phase;' "$src/drivers/pci/controller/pcie-apple-h9p.c" >"$out/pcie-apple-h9p.c"
+cat "$here/j72t-ans-port.inc" "$here/j72t-ans-isolate.inc" >>"$out/pcie-apple-h9p.c"
 cat "$src/drivers/iommu/apple-dart.c" >"$out/apple-dart.c"
 printf '\n#include <linux/kexec.h>\n#include <linux/apple-ans.h>\n' >>"$out/apple-dart.c"
 cat "$here/j72t-ans-dart.inc" >>"$out/apple-dart.c"
@@ -32,7 +33,8 @@ python3 -B "$here/prepare-ans-nvme.py" "$src/drivers/nvme/host" "$out"
     grep -E '^#define S8003_RC_PORT_(CTL_ENABLE|CTL_RESET|PWR_ON|PWR_REFCLK_NOGATE|REFCLK_ON|READY_DONE)[[:space:]]' "$out/pcie-apple-h9p.c"
     sed -n '/^static bool j72t_ans_port_valid(/,/^}/p' "$out/pcie-apple-h9p.c"
 } >"$out/port-test-routines.h"
-for fixture in dart nvme port; do
+sed -n '/^enum j72t_ans_phase {/,/^EXPORT_SYMBOL_GPL(j72t_ans_confirm);/p' "$out/pcie-apple-h9p.c" >"$out/phase-test.h"
+for fixture in dart nvme port isolate; do
     gcc -std=c11 -Wall -Wextra -Werror -fsanitize=undefined -fno-sanitize-recover=all \
         -I"$out" -o "$out/test-$fixture" "$here/test-ans-$fixture.c"
     "$out/test-$fixture"
@@ -63,6 +65,7 @@ llvm-nm "$out/nvme-check.o" | grep ' [DR] nvme_pci_apple_ans_ops$'
 llvm-readelf -h "$out/nvme-check.o" | grep 'Machine:.*AArch64'
 
 host="$out/drivers/pci/controller/pcie-apple-h9p.o"
+llvm-nm "$host" | grep ' t j72t_ans_isolate$'
 llvm-nm "$host" | grep ' T j72t_ans_begin$'
 llvm-nm "$host" | grep ' T j72t_ans_confirm$'
 llvm-nm "$out/nvme-check.o" | grep ' t j72t_ans_controller_handoff$'

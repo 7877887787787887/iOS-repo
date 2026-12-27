@@ -38,6 +38,12 @@ static int j72t_ans_port_check(struct apple_h9p_pcie *pcie, bool isolated)
 	return 0;
 }
 
+/* Private to the outgoing kernel. Never reuse the sleep latch here. */
+enum j72t_ans_phase {
+	J72T_IDLE, J72T_STOPPING, J72T_CHECKING, J72T_DRAINED,
+	J72T_ISOLATING, J72T_ISOLATED, J72T_FAILED
+};
+
 int j72t_ans_begin(struct device *dev)
 {
 	struct apple_h9p_pcie *pcie = apple_ans_endpoint_host(dev);
@@ -48,17 +54,26 @@ int j72t_ans_begin(struct device *dev)
 	if (!pcie->nvmmu.ready || !pcie->hw->nvmmu_inv_fifo ||
 	    READ_ONCE(pcie->nvmmu.ans_stopped))
 		return -EBUSY;
-	return apple_ans_dart_can_stop(dev);
+	ret = apple_ans_dart_can_stop(dev);
+	if (ret)
+		return ret;
+	return cmpxchg(&pcie->nvmmu.j72t_phase, J72T_IDLE, J72T_STOPPING) ==
+		J72T_IDLE ? 0 : -EBUSY;
 }
 EXPORT_SYMBOL_GPL(j72t_ans_begin);
 
-int j72t_ans_confirm(struct device *dev)
+int j72t_ans_confirm(struct device *dev, int result)
 {
 	struct apple_h9p_pcie *pcie = apple_ans_endpoint_host(dev);
-	int ret = j72t_ans_port_check(pcie, false);
+	int ret;
 
-	if (ret)
-		return ret;
-	return apple_ans_nvmmu_drain(dev);
+	if (!pcie || cmpxchg(&pcie->nvmmu.j72t_phase, J72T_STOPPING,
+			      J72T_CHECKING) != J72T_STOPPING)
+		return -EBUSY;
+	ret = result ? result : j72t_ans_port_check(pcie, false);
+	if (!ret)
+		ret = apple_ans_nvmmu_drain(dev);
+	WRITE_ONCE(pcie->nvmmu.j72t_phase, ret ? J72T_FAILED : J72T_DRAINED);
+	return ret;
 }
 EXPORT_SYMBOL_GPL(j72t_ans_confirm);
