@@ -1,5 +1,14 @@
 # J72t iPad Android 16 build and runtime audit
 
+## Live receiver load and unload, 2026-12-27
+
+The physical J72t accepted the swap5 Image (489ddba6), initrd (c96a792c)
+and receiver arguments (0a5a478b) via kexec_file_load under the running
+7.3.0-rc1-orchard-apple-16k kernel. The slot went from 0 to 1 to 0.
+The staging files were removed from tmpfs. USB stayed configured and the
+NVMe root remained writable under Omarchy. No execution or storage
+handoff occurred. The running kernel still lacks the sender checks.
+
 ## Kernel storage snapshot and sender modules, 2026-12-27
 
 The experimental kernel now exposes a read-only PID 1 snapshot of its

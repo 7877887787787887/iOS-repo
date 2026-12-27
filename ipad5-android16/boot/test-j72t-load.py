@@ -1,4 +1,5 @@
 """J72t load/unload rehearsal. No reboot, storage operations or kernel execution."""
+import argparse
 import ctypes
 from contextlib import contextmanager
 import gzip
@@ -6,7 +7,6 @@ import hashlib
 import os
 from pathlib import Path
 import signal
-import sys
 import tempfile
 
 PINS = {
@@ -15,18 +15,24 @@ PINS = {
     "required-args.txt": "fb1ea309e40dd4be0ca739b2a3aee14eca5c8d9fe4b01281f465a3ac0b9aab93",
 }
 
+RECEIVER = {
+    "Image": "489ddba6e0ff2f56428e09d3d0fc67e4622a979c4029784699a91c7ba8326c15",
+    "initrd": "c96a792c43f7d0e56fad767407bcec6484d5b1ac745926e8668e94d899f54b04",
+    "receiver.args": "0a5a478b4905998a4b0266f964c8b4c195be5dd88aa9c043b731451e66ff5441",
+}
+
 
 def require(ok, reason):
     if not ok:
         raise RuntimeError(reason)
 
 
-def verified(folder, name):
+def verified(folder, name, pins=PINS):
     path = folder / name
     require(path.is_file() and not path.is_symlink() and path.stat().st_size < 32 << 20,
             "Unexpected input file")
     data = path.read_bytes()
-    require(hashlib.sha256(data).hexdigest() == PINS[name], "Wrong " + name)
+    require(hashlib.sha256(data).hexdigest() == pins[name], "Wrong " + name)
     return data
 
 
@@ -50,16 +56,21 @@ def readonly(payload):
             yield file
 
 
-def main(folder):
+def main(folder, receiver=False):
     require(os.uname().machine == "aarch64" and os.sysconf("SC_PAGE_SIZE") == 16384
             and os.uname().release == "7.3.0-rc1-orchard-apple-16k", "Wrong Orchard kernel")
     require(Path("/proc/device-tree/compatible").read_bytes().split(b"\0")[:2] ==
             [b"apple,j72t", b"apple,s8003"], "Wrong board")
     require(Path("/proc/sys/kernel/kexec_load_disabled").read_text().strip() == "0"
             and not Path("/run/systemd/shutdown/scheduled").exists(), "Load unavailable")
-    args = verified(folder, "required-args.txt").rstrip(b"\n")
-    kernel = gzip.decompress(verified(folder, "linux"))
-    initrd = verified(folder, "initrd")
+    if receiver:
+        args = verified(folder, "receiver.args", RECEIVER).rstrip(b"\n")
+        kernel = verified(folder, "Image", RECEIVER)
+        initrd = verified(folder, "initrd", RECEIVER)
+    else:
+        args = verified(folder, "required-args.txt").rstrip(b"\n")
+        kernel = gzip.decompress(verified(folder, "linux"))
+        initrd = verified(folder, "initrd")
     require(kernel[56:60] == b"ARMd" and len(kernel) == 23894528, "Invalid Image")
     syscall = ctypes.CDLL(None, use_errno=True).syscall
     syscall.restype = ctypes.c_long
@@ -82,4 +93,8 @@ def main(folder):
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1]))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--receiver", action="store_true")
+    parser.add_argument("folder", type=Path)
+    options = parser.parse_args()
+    main(options.folder, options.receiver)

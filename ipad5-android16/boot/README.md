@@ -416,7 +416,10 @@ Only after retiring the entry can the independent image pair under
 
 The separate test-j72t-load.py rehearsal loads and immediately unloads
 the pinned kernel and initrd on the matching running Orchard release.
-It temporarily occupies the kexec slot. It refuses a preloaded slot
+Pass --receiver with the swap5 directory to test the uncompressed
+Image, initrd and receiver.args instead of the older PowerVR trial.
+The running kernel supplies its own device tree. The receiver DTB is
+not installed by this command. It temporarily occupies the kexec slot. It refuses a preloaded slot
 and never requests execution. A successful load cannot establish
 storage handoff or automatic recovery on the tablet.
 
