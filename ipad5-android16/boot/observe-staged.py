@@ -16,6 +16,7 @@ EVENTS = (
     ("virtual display", b"Initialized adbe 1.0.0 for vkms on minor "),
     ("Android kernel", b"rdinit=/j72t-preinit androidboot.hardware=j72t"),
     ("preinit", b"Run /j72t-preinit as init process"),
+    ("dual service timer", b"J72t dual timed trial enabled for 420 seconds"),
     ("dual recovery timer", b"J72t dual timed trial enabled for 300 seconds"),
     ("armed recovery", b"J72t Android: recovery-armed"),
     ("failed data attachment", b"J72t Android: failed-attach-data"),
@@ -136,10 +137,15 @@ def milestones(entry, vkms, recovery=""):
     if vkms:
         required.add("virtual display")
     if recovery:
-        if entry or recovery not in ("--vm-failure", "--vm-dual-failure", "--vm-dual-timed"):
+        if entry or recovery not in ("--vm-failure", "--vm-dual-failure", "--vm-dual-timed", "--vm-dual-service-failure",
+                                     "--vm-dual-service-timed"):
             raise ValueError("Unexpected recovery profile")
         required.add("armed recovery")
-        if recovery.startswith("--vm-dual-"):
+        if recovery.startswith("--vm-dual-service-"):
+            required.update(("dual service timer", "two processors"))
+            if recovery.endswith("-timed"):
+                required.add("return requested")
+        elif recovery.startswith("--vm-dual-"):
             required.add("dual recovery timer")
         if recovery.endswith("-failure"):
             required.difference_update(("first stage", "second stage"))
@@ -152,6 +158,17 @@ def orchard_log(log):
     # have a root PARTUUID. Only the former runs the J72t preinit.
     return (b"Kernel command line: root=PARTUUID=" in log and
             b"rdinit=/j72t-preinit" not in log)
+
+
+def service_expired(ram, anchor):
+    # The H4 kernel's 128 KiB printk ring can overwrite the boot banner.
+    # Retain the original ring location and exclude the compiled format string.
+    if anchor < 0:
+        return False
+    # printk records have explicit lengths. Stale bytes can follow the last
+    # character, so do not require a C-string terminator in the ring.
+    marker = b"\xff\xff?reboot: J72t trial deadline reached, requesting Orchard return"
+    return ram.find(marker, max(0, anchor - 131072), anchor + 131072) >= 0
 
 
 def find_boot_log(ram, orchard):
@@ -188,6 +205,7 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
     cache = set()
     durations = {}
     offset = -1
+    service_anchor = -1
     while time.monotonic() - start < timeout:
         if path.is_file() and path.stat().st_size == 2 << 30:
             break
@@ -196,9 +214,20 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
         raise RuntimeError("Missing 2 GiB guest memory file")
     with path.open("rb") as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as ram:
         while path.exists() and time.monotonic() - start < timeout:
+            if recovery == "--vm-dual-service-timed" and "return requested" not in seen:
+                if service_anchor < 0 and offset >= 0 and "dual service timer" in seen:
+                    service_anchor = offset
+                if service_expired(ram, service_anchor):
+                    print(f"{time.monotonic()-start:.3f}s observed return requested", flush=True)
+                    seen.add("return requested")
+                elif (service_anchor >= 0 and "second stage" in seen and
+                      ram[service_anchor:service_anchor+len(START)] != START):
+                    # Do not search the entire guest for an expired Android banner.
+                    time.sleep(0.05)
+                    continue
             returning = not entry and "Android kernel" in seen and (
                 "return announcement" in seen or "return requested" in seen or
-                ("second stage" in seen and offset >= 0 and
+                (recovery != "--vm-dual-service-timed" and "second stage" in seen and offset >= 0 and
                  b"kexec_core: Starting new kernel" in ram[offset:offset+524288]))
             if returning or offset < 0 or (not entry and ram[offset:offset+len(START)] != START):
                 offset = find_boot_log(ram, returning or (not entry and "second stage" in seen))
@@ -252,7 +281,7 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                         if home_deadline is None:
                             home_deadline = min(start + timeout - 5, time.monotonic() + 600)
                         if time.monotonic() < home_deadline:
-                            time.sleep(0.05 if timed_home else 1)
+                            time.sleep(0.05 if timed_home or recovery == "--vm-dual-service-timed" else 1)
                             continue
                         if portrait:
                             raise SystemExit("Missing Launcher3 display after portrait boot")
@@ -289,7 +318,7 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                     if "boot completed" not in seen:
                         print("Android boot completion was not observed. Only the return path passed.", flush=True)
                     return
-            time.sleep(0.05 if timed_home else 1)
+            time.sleep(0.05 if timed_home or recovery == "--vm-dual-service-timed" else 1)
     if required <= seen:
         if portrait and "Launcher3 activity displayed" not in seen:
             raise SystemExit("Missing Launcher3 display after portrait boot")

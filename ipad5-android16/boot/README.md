@@ -48,6 +48,36 @@ beside the verified payloads, use `orchard-panel-entry.py --h4 --check`
 before `--h4 --add`. Use `--h4 --verify` to recheck an existing installation.
 These checks protect the previous entries and do not arm the selector.
 
+For isolated recovery tests only, rebuild the H4 kernel with two
+possible and online CPUs. Use a fresh directory and the original
+pinned USB service build. Keep this firmware-bearing image private.
+The normal H4 installer and one-core command line remain unchanged.
+
+    bash build-h4-panel.sh --vm-dual WORKSPACE KERNEL_OUTPUT NEW_DUAL_OUTPUT
+
+Use the verified USB recovery initrd, its original system and vendor
+pair and the development PCI and VKMS modules in the VM. The harness
+checks the candidate image hash, sets nr_cpus=2 and j72t_return=420-dual
+in the guest only and adjusts the copied CPU guard. Supply the absolute
+path to the newly built Image.gz as DUAL and its SHA-256 as SHA.
+
+    bash test-staged-nvme.sh --vm-dual-service-failure "$DUAL" "$SHA" "$TRIAL" "$PAIR" "$PCI" "$INITRD_SHA" "$VKMS"
+    bash test-staged-nvme.sh --vm-dual-service-timed "$DUAL" "$SHA" "$TRIAL" "$PAIR" "$PCI" "$INITRD_SHA" "$VKMS"
+
+The first test injects a failure at data attachment. The second
+requires both init stages and the explicit deadline message. Both
+require the two-CPU and 420-second kernel messages, armed recovery,
+and Orchard kernel and init. These runs use a synthetic disk without
+an installed Omarchy root and do not test the Apple CPU stop sequence.
+
+For the separate full-resolution two-core H4 KVM launch test,
+set `J72T_VM_SERVICE_KERNEL` to the absolute private path of the
+same pinned dual Image.gz. This adds the 420-dual guest argument.
+The report requires explicit evidence of timer startup and recovery
+arming in addition to the normal Home and interaction checks. The
+KVM input run ends before expiry. Use the separate timed test above
+for expiry evidence.
+
 Use the previously verified ARM64 compositor from
 `build-vm-surfaceflinger.py` in the parent directory. This reuses its
 Skia BGRA hardware-buffer mapping. The J72t build retains its display

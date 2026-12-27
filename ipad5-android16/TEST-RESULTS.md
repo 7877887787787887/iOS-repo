@@ -120,6 +120,56 @@ runtime check of composition, frame delivery, touch and stability.
 
 ### ARM64 KVM responsiveness
 
+#### Dual H4 service kernel on 2026-12-27
+
+The private build combined the J72t H4 plane, USB service kernel,
+21 verified firmware files, CPU stop and kill symbols and the 420-dual
+timer. The original one-CPU image and installed selector were unchanged.
+The compressed candidate SHA-256 was
+`7325b5681056368d4bbca65af459992f832ad65a77fd30cc8516c45f9393c0b1`.
+
+The recovery harness rejected an unrelated development image because
+its filesystem size did not match. With the bound USB trial pair, run
+81 confirmed two CPUs and the service timer. Data attachment was
+deliberately failed at 28.963 s. The guest announced return at
+31.967 s and reached the Orchard kernel at 33.219 s and init at 34.415 s.
+
+Run 82 exercised expiry with the original USB trial userspace.
+Android reached second stage at 30.797 s. The virtual GPU was
+unavailable to its Vulkan RenderEngine. The log captured repeated
+initialization aborts, SurfaceFlinger termination at 119.204 s and
+Zygote termination at 128.385 s. This was a failed Android startup.
+A second monitor covering the active printk region captured the
+deadline request around 420 s. The original observer recorded the
+Orchard kernel at 421.626 s and Orchard init at 422.738 s.
+
+The original automated run was incomplete. The Android banner rolled
+out of the ring and its observer missed the request. The independent
+capture showed stale bytes immediately after the request text.
+The updated parser retains the original ring position and checks
+the printk prefix without requiring a trailing NUL. It passed replay
+of the captured request and a simulated banner overwrite. A fresh
+full timed run with the new parser remains outstanding.
+
+Separate Pi KVM tests used that same kernel with the portrait H4
+Android userspace, simulated display, relay software driver and
+the run 76 settings. Both confirmed two CPUs, the dual service timer,
+armed recovery, SELinux enforcement, overlay status, ART readback,
+two Settings round trips and a complete exit scan.
+
+| Run | Boot property | Launcher frame | First Settings list | Repeat list |
+| --- | ---: | ---: | ---: | ---: |
+| 83 | 20.934 s | 27.081 s | 4.265 s | 1.697 s |
+| 84 | 21.291 s | 27.210 s | 4.255 s | 2.270 s |
+
+Run 84 also passed five drawer and navigation round trips and three
+swipe round trips. Median Home latency was 98.3 ms to first commit,
+345.5 ms to navigation feedback and 931.1 ms to main content change.
+Back took 106.8, 489.2 and 704.5 ms respectively. The longer input
+sequence ran after the measured Home frame. The Pi guests exited
+before timer expiry. Neither virtual platform verifies hardware
+scanout, Apple CPU shutdown or a working Omarchy desktop after return.
+
 #### Matching the recovery trial CPU count on 2026-12-27
 
 Run 78 stopped before launch because the virtual button check only

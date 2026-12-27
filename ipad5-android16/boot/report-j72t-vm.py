@@ -59,6 +59,10 @@ def evaluate(log):
         raise ValueError("Expected one J72t VM run")
     if any(line.startswith("VM only: J72t ADBE userspace,") for line in lines):
         required += ("AR24 launcher frame",)
+    if "VM H4 service timer required" in lines:
+        if profile != PROFILE:
+            raise ValueError("Service timer requires dual portrait mode")
+        required += ("dual service timer", "armed recovery")
     seen = {}
     last = 0.0
     for line in lines[lines.index(profile)+1:]:

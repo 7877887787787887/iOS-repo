@@ -60,6 +60,16 @@ class ExitScan(unittest.TestCase):
         self.assertEqual(evaluate(log)[1], 0)
         self.assertEqual(evaluate(log + "77.0s observed system log retention failed\n")[1], 1)
 
+    def test_h4_service_needs_timer_and_recovery(self):
+        log = self.run_log + "VM exit scan finished\nVM H4 service timer required\n"
+        self.assertEqual(evaluate(log)[1], 2)
+        log += "29.91s observed armed recovery\n"
+        self.assertEqual(evaluate(log + "29.92s observed dual recovery timer\n")[1], 2)
+        log += "29.93s observed dual service timer\n"
+        self.assertEqual(evaluate(log)[1], 0)
+        with self.assertRaises(ValueError):
+            evaluate(log.replace(module["PROFILE"], module["SINGLE"]))
+
     def test_single_cpu_needs_observed_count(self):
         run = self.run_log + "VM exit scan finished\n"
         log = run.replace(module["PROFILE"], module["SINGLE"])

@@ -13,7 +13,7 @@ dual_image=
 dual_sha=
 observe_recovery=()
 case ${1:-} in
-    --vm-dual-failure|--vm-dual-timed)
+    --vm-dual-failure|--vm-dual-timed|--vm-dual-service-failure|--vm-dual-service-timed)
         cores=2
         dual_image=$(realpath -e "$2")
         dual_sha=$3
@@ -30,6 +30,7 @@ if [[ -n $recovery ]]; then
         exit 2
     }
     if [[ $recovery == *-failure ]]; then limit=145; fi
+    if [[ $recovery == --vm-dual-service-timed ]]; then limit=490; fi
 fi
 if [[ ${1:-} == --vm-timed-entry ]]; then
     timed_entry=1
@@ -44,7 +45,13 @@ if [[ ${1:-} == --vm-entry || ${1:-} == --vm-dual || ${1:-} == --vm-six || ${1:-
     [[ $# == 6 ]] || { echo "Entry simulation needs VKMS and the VM vendor" >&2; exit 2; }
     extended=(--vm-entry)
     limit=2400
-    if [[ -n ${J72T_VM_H4_CHECK:-} ]]; then limit=110; fi
+    if [[ -n ${J72T_VM_H4_CHECK:-} ]]; then
+        limit=110
+        # Additional gestures run after the measured launcher frame.
+        if [[ ${J72T_VM_NAV_TEST:-0} == 1 || ${J72T_VM_SWIPE_TEST:-0} == 1 ]]; then
+            limit=170
+        fi
+    fi
 fi
 case ${J72T_VM_SINGLE_CPU:-0} in
     0) ;;
@@ -188,9 +195,22 @@ if mode:
     if sys.argv[5] in variants:
         require(hashes["vendor.img"] == variants[sys.argv[5]] and not sys.argv[7],
                 "Packaged PowerVR recovery requires the unmodified vendor image")
-if mode.startswith("--vm-dual-"):
-    dual = c["verified_bytes"](Path(sys.argv[10]).read_bytes(), sys.argv[11], "dual timer")
-    require(dual[56:60] == b"ARMd" and b"J72t dual timed trial enabled for 300 seconds" in dual
+service_path = os.getenv("J72T_VM_SERVICE_KERNEL")
+service_sha = "7325b5681056368d4bbca65af459992f832ad65a77fd30cc8516c45f9393c0b1"
+if service_path:
+    require(not mode and sys.argv[8] == "2" and sys.argv[12] == "1"
+            and os.environ.get("J72T_VM_H4_CHECK") and os.environ.get("J72T_VM_ADBE"),
+            "Service kernel requires dual H4 VM")
+if mode.startswith("--vm-dual-") or service_path:
+    kernel, pin = (service_path, service_sha) if service_path else (sys.argv[10], sys.argv[11])
+    dual = c["verified_bytes"](Path(kernel).read_bytes(), pin, "dual timer")
+    if service_path or mode.startswith("--vm-dual-service-"):
+        require(pin == service_sha
+                and dual[56:60] == b"ARMd" and b"420-dual" in dual
+                and b"J72t dual timed trial enabled for 420 seconds" in dual,
+                "Wrong H4 dual service kernel")
+    else:
+        require(dual[56:60] == b"ARMd" and b"J72t dual timed trial enabled for 300 seconds" in dual
             and b"300-dual" in dual and b"Linux version 7.3.0-rc1-j72t-android-dev16k " in dual,
             "Wrong dual-CPU test kernel")
     Path("Image").write_bytes(dual)
@@ -422,7 +442,11 @@ if (( ${#extended[@]} || timed_entry )); then
         echo "VM only: six virtual CPUs, no physical timing or recovery test"
     elif [[ $cores == 2 ]]; then
         line=${line/nr_cpus=1/nr_cpus=2}
-        if (( timed_entry )); then line=${line/j72t_return=300/j72t_return=300-dual}; fi
+        if [[ $recovery == --vm-dual-service-* || -n ${J72T_VM_SERVICE_KERNEL:-} ]]; then
+            line=${line/j72t_return=300/j72t_return=420-dual}
+        elif (( timed_entry )); then
+            line=${line/j72t_return=300/j72t_return=300-dual}
+        fi
         echo "VM only: both virtual CPUs enabled, no physical return test"
     fi
     if (( ipad_vm )); then
@@ -433,6 +457,10 @@ if (( ${#extended[@]} || timed_entry )); then
             line=${line/console=tty0 fbcon=nodefer loglevel=7/console=null}
         fi
         extended+=(--portrait)
+        if [[ -n ${J72T_VM_SERVICE_KERNEL:-} ]]; then
+            [[ $line == *" j72t_return=420-dual "* ]]
+            echo "VM H4 service timer required"
+        fi
         if [[ ${J72T_VM_INTERACTIVE:-0} == 1 ]]; then
             extended+=(--interactive)
             echo "VM only: interactive profile, 2 vCPUs, 2048 MiB, 16K guest pages, 768x1024 VKMS"

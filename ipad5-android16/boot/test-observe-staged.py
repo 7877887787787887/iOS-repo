@@ -83,6 +83,53 @@ class StartupTests(unittest.TestCase):
         self.assertTrue({"Orchard kernel", "Orchard init"} <= wanted)
         self.assertFalse({"boot completed", "virtual display"} & wanted)
 
+    def test_expiry_after_printk_overwrites_android_banner(self):
+        profile = "--vm-dual-service-timed"
+        markers = dict(observer["EVENTS"])
+        wanted = observer["milestones"](False, True, profile)
+        start = observer["START"]
+        records = b"\0".join(markers[name] for name in wanted
+                            if not name.startswith("Orchard") and name != "return requested")
+        expired = b"\xff\xff?reboot: " + markers["return requested"] + b"rn\n\0"
+        self.assertFalse(observer["service_expired"](expired, -1))
+        self.assertFalse(observer["service_expired"](expired, 140000))
+        self.assertFalse(observer["service_expired"](expired[3:], 0))
+        with tempfile.TemporaryDirectory() as temp:
+            ram = Path(temp) / "ram"
+            with ram.open("w+b") as stream:
+                stream.truncate(2 << 30)
+                stream.write(start + records)
+            ticks = [0]
+            def tick(seconds):
+                ticks[0] += 1
+                with ram.open("r+b") as stream:
+                    if ticks[0] == 2:
+                        stream.write(b"x" * len(start))
+                    if ticks[0] == 4:
+                        stream.seek(4096)
+                        stream.write(expired)
+                        stream.seek(8192)
+                        stream.write(start + markers["Orchard kernel"] + markers["Orchard init"])
+            with patch("time.sleep", side_effect=tick), patch("time.monotonic", side_effect=lambda: ticks[0]), redirect_stdout(io.StringIO()):
+                observer["observe"](ram, 8, vkms=True, recovery=profile)
+            self.assertEqual(ticks[0], 4)
+
+    def test_service_expiry_needs_explicit_deadline(self):
+        wanted = observer["milestones"](False, True, "--vm-dual-service-timed")
+        self.assertTrue({"two processors", "dual service timer", "armed recovery",
+                         "first stage", "second stage", "return requested",
+                         "Orchard kernel", "Orchard init"} <= wanted)
+        self.assertNotIn("failed data attachment", wanted)
+
+    def test_h4_service_failure_needs_matching_timer_and_cpu_count(self):
+        wanted = observer["milestones"](False, True, "--vm-dual-service-failure")
+        self.assertTrue({"two processors", "dual service timer", "armed recovery",
+                         "failed data attachment", "return announcement",
+                         "Orchard kernel", "Orchard init"} <= wanted)
+        self.assertFalse({"dual recovery timer", "first stage", "second stage"} & wanted)
+        self.assertEqual(dict(observer["EVENTS"])["dual service timer"],
+                         b"J72t dual timed trial enabled for 420 seconds")
+
     def test_injected_failure_requires_evidence_before_orchard(self):
         wanted = observer["milestones"](False, True, "--vm-dual-failure")
         self.assertTrue({"dual recovery timer", "armed recovery", "failed data attachment",

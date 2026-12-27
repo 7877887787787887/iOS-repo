@@ -2,6 +2,8 @@
 # Incrementally rebuild the reviewed USB service kernel in a fresh private copy.
 set -euo pipefail
 umask 077
+dual=0
+if [[ ${1:-} == --vm-dual ]]; then dual=1; shift; fi
 [[ $# == 3 ]] || { echo "Expected WORKSPACE ORIGINAL_SERVICE_BUILD NEW_OUTPUT" >&2; exit 2; }
 here=$(dirname "$(realpath "$0")")
 base=$(realpath -e "$1")
@@ -55,14 +57,32 @@ export ARCH=arm64 LLVM=1 LOCALVERSION=-j72t-android-dev16k
 export PATH="$base/aosp/prebuilts/clang/host/linux-x86/clang-r547379/bin:/usr/bin:/usr/sbin:/bin"
 export KBUILD_BUILD_TIMESTAMP="Sun Dec 27 00:00:00 UTC 2026" KBUILD_BUILD_USER=j72t KBUILD_BUILD_HOST=private
 export KBUILD_BUILD_VERSION=1 LC_ALL=C
-export old out src h4
+reboot="$old/reboot.c"
+if ((dual)); then
+    echo "39709ab15f7744105e8bda16986e1445afe6f46a84b31089c515e7b2474425c6  $src/arch/arm64/kernel/smp_spin_table.c" | sha256sum -c -
+    python3 -B - "$reboot" "$out/reboot.c" <<'DUAL'
+from pathlib import Path
+import sys
+src, dest = map(Path, sys.argv[1:])
+s = src.read_text()
+for old, new in [('!strcmp(arg, "420")', '!strcmp(arg, "420-dual")'),
+                 ('num_possible_cpus() != 1)', 'num_possible_cpus() != 2 ||\n        num_online_cpus() != 2)'),
+                 ('J72t timed trial enabled', 'J72t dual timed trial enabled')]:
+    if s.count(old) != 1:
+        raise ValueError("Unexpected service timer")
+    s = s.replace(old, new)
+dest.write_text(s)
+DUAL
+    reboot="$out/reboot.c"
+fi
+export old out src h4 reboot
 unshare -Ur -m bash -se <<'BUILD'
 set -eo pipefail
 mount --make-rprivate /
 mount -t tmpfs tmpfs /opt
 mkdir /opt/j72t
 mount --bind "$old/fw/firmware" /opt/j72t
-mount --bind "$old/reboot.c" "$src/kernel/reboot.c"
+mount --bind "$reboot" "$src/kernel/reboot.c"
 mount --bind "$old/udc.c" "$src/drivers/usb/gadget/udc/core.c"
 mount --bind "$out/adbe_h4.c" "$h4"
 make -C "$src" O="$out/build" -j"$(nproc)" Image.gz
@@ -74,4 +94,11 @@ grep ' j72t_formats$' System.map
 grep ' j72t_renew_store$' System.map
 grep ' j72t_usb_state_show$' System.map
 python3 -B "$here/verify-builtin-firmware.py" "$old/fw/firmware" "$out/build"
+if ((dual)); then
+    for symbol in j72t_timer smp_spin_table_cpu_die smp_spin_table_cpu_kill; do
+        grep " $symbol$" System.map
+    done
+    grep -aFq 'J72t dual timed trial enabled for 420 seconds' arch/arm64/boot/Image
+    grep -aFq '420-dual' arch/arm64/boot/Image
+fi
 sha256sum arch/arm64/boot/Image.gz
