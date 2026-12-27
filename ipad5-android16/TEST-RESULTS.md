@@ -1,5 +1,18 @@
 # J72t iPad Android 16 build and runtime audit
 
+## Initial PCIe probe integration, 2026-12-27
+
+The private ARM64 build now calls the receiver from the H9P storage setup
+loop. All five host fixtures passed with the undefined-behavior sanitizer.
+The new fixture compiles the generated port loop using mocked firmware,
+GPIO and link callbacks. It covered ordinary cold startup, invalid and
+duplicate requests, malformed flags, board and DART rejection, GPIO and
+common readiness errors, one-shot claims, timeout without a cold retry,
+and secondary port deferral after storage success. The physical device
+tree matched both resource paths and compatible strings. Neither storage
+opt-in was present on the running iPad. No kernel was loaded or executed.
+The existing shared bus address warning remains in both DTB builds.
+
 ## Receiving powered storage, 2026-12-27
 
 Compiled the experimental receiver in the ARM64 H9P object. The host

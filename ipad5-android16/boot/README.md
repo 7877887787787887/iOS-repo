@@ -8,7 +8,7 @@ The archived board changes target J71t. Keep them out of the J72t
 device tree. The test builds ARM64 DART, PCIe and NVMe objects and two
 unmodified board descriptions. It never starts a storage transition.
 
-Run the isolated kernel build from this directory. It runs the four
+Run the isolated kernel build from this directory. It runs the five
 host fixtures with the undefined-behavior sanitizer before compilation.
 Use the saved J72t configuration and an empty output path that does not
 exist yet. The build requires private Linux user and mount namespaces.
@@ -33,16 +33,22 @@ keeps the reference clock enabled, asserts reset, stops link training
 and checks the resulting state. Failed transitions block further attempts.
 The fixture exercises these steps with simulated registers. Live use
 still requires stopping deferred work, handling failures before kernel
-transfer and integrating the receiver into initial probe.
+transfer and integrating the outgoing shutdown callbacks.
 
-The offline receiver consumes a caller-owned one-shot marker. It checks
+The private H9P build wires the receiver into initial probe. The built-in
+driver recognizes a single j72t.ans=receive-v1 request. It requires the
+kernel loader's linux,booted-from-kexec flag, the J72t host and DART
+opt-ins and a single claim per boot. These identify intent only. The
+driver requests the reset GPIO unchanged, verifies asserted output and
+common readiness and skips the normal common initialization. It checks
 port zero, reset, routing, link training and SART before calling the
 existing link startup once. It waits for link settling and requires
-NVMMU setup, readiness and SART readback. It must replace both the cold
-storage setup and the later optional NVMMU call. Never fall through to
-the cold retry loop after a receive error. Integration must still supply
-the marker across kernels, preserve reset through GPIO acquisition and
-common PHY setup, and coordinate secondary ports before enumeration.
+NVMMU setup, readiness and SART readback. This replaces both cold storage
+setup and the later optional NVMMU call. Secondary ports follow successful
+storage setup. Without a request the normal probe runs. Do not deploy this
+object. The sending kernel still needs to prevent transfer on any shutdown
+failure. Pin control, clock retention and secondary port behavior across
+the transition remain unverified on hardware.
 
 The comparison requires dtc, fdtget, fdtput and private scratch space
 under /dev/shm. It checks the J72t hash against the installed DTB and
