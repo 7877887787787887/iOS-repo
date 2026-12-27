@@ -45,10 +45,16 @@ def check(work, output):
     # Give the launcher time to attach touch listeners after its first frame.
     time.sleep(.5)
     stats = {}
-    for name, action, match in (
+    actions = [
         ("drawer", (184, 392, 150, 3, 115), drawer),
         ("return", (302, 498, 65, 3, None), vk["launcher_sample"]),
-    ):
+    ]
+    if os.environ.get("J72T_VM_NAV_TEST") == "1":
+        for index, x in enumerate((302, 268, 302, 268), 2):
+            key = "return" if x == 302 else "back"
+            actions.append((f"drawer{index}", actions[0][1], drawer))
+            actions.append((f"{key}{index}", (x, 498, 65, 3, None), vk["launcher_sample"]))
+    for name, action, match in actions:
         result = measure(work, *action)
         seq = expect(name, match, seq)
         stats[name] = result

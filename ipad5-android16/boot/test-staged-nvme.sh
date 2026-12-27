@@ -213,6 +213,9 @@ if dual_driver:
     print("VM only: testing the CPU driver with per-instance queues")
     require(sys.argv[7] and os.environ.get("J72T_VM_PANEL_PROPS") == "1"
             and os.environ.get("J72T_VM_ADBE"), "Expected a VM H4 panel")
+if os.environ.get("J72T_VM_NO_ANIM") == "1":
+    require(sys.argv[7] and os.environ.get("J72T_VM_H4_CHECK"), "Expected automated H4 motion trial")
+    print("VM animator setting check required")
 if sys.argv[7]:
     require(dev and sys.argv[6], "Software graphics requires VKMS")
     prepare = runpy.run_path(str(src / "staged-software-display.py"))["prepare"]
@@ -225,7 +228,8 @@ if sys.argv[7]:
                        motion=os.environ.get("J72T_VM_MOTION") == "1",
                        adbe=os.environ.get("J72T_VM_ADBE"),
                        panel_props=os.environ.get("J72T_VM_PANEL_PROPS") == "1",
-                       dual_driver=dual_driver)
+                       dual_driver=dual_driver,
+                       reduced_motion=os.environ.get("J72T_VM_NO_ANIM") == "1")
     if os.environ.get("J72T_VM_MOTION") == "1":
         helpers = runpy.run_path(str(src / "responsive-images.py"))
         require(hashes["system.img"] == helpers["SYSTEM"], "Unexpected VM system")
@@ -470,6 +474,7 @@ if [[ -n ${J72T_VM_H4_CHECK:-} ]]; then
        -z ${VM_SWITCH_INPUTS:-} ]]
     touch h4-selftest
     echo "VM H4 app drawer and Home required"
+    if [[ ${J72T_VM_NAV_TEST:-0} == 1 ]]; then echo "VM repeated navigation required"; fi
 fi
 boot=(-initrd guest.gz -append "$(cat args)")
 if [[ -n ${VM_SWITCH_INPUTS:-} ]]; then

@@ -37,6 +37,8 @@ def evaluate(log):
     missing = [name for name in required if name not in seen]
     faults.extend(line.removeprefix("VM runtime failure: ") for line in lines
                   if line.startswith("VM runtime failure: "))
+    if "animator setting failed" in seen:
+        faults.append("animator setting failed")
     if faults:
         return "Service failure observed – " + ", ".join(faults), 1
     if any(line == "VM primary plane preview enabled" for line in lines) and (
@@ -46,6 +48,13 @@ def evaluate(log):
         missing.append("VM exit scan")
     if "VM H4 app drawer and Home required" in lines and "VM H4 app drawer and Home verified" not in lines:
         missing.append("H4 touch round trip")
+    if "VM animator setting check required" in lines and "animator duration scale verified zero" not in seen:
+        missing.append("animator setting readback")
+    if "VM repeated navigation required" in lines:
+        gestures = [line.split()[2] for line in lines if line.startswith("VM touch ") and len(line.split()) > 2]
+        if gestures != ["drawer", "return", "drawer2", "return2", "drawer3", "back3",
+                        "drawer4", "return4", "drawer5", "back5"] or "VM H4 app drawer and Home verified" not in lines:
+            missing.append("five navigation round trips")
     if missing:
         return "Awaiting evidence for " + ", ".join(missing), 2
     duration = max(seen[key] for key in required)

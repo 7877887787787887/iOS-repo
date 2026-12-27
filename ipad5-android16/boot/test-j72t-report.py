@@ -22,6 +22,18 @@ class ExitScan(unittest.TestCase):
     uptime = entry(b"Boot completed", tag=b"ActivityManager", priority=4)
     crash = b"FATAL EXCEPTION: main\nProcess: com.android.settings, PID: 225\nprivate stack"
 
+    def test_repeated_navigation_requires_each_gesture_and_setting(self):
+        log = (self.run_log + "VM exit scan finished\nVM H4 app drawer and Home verified\n"
+               "VM animator setting check required\nVM repeated navigation required\n")
+        actions = "drawer return drawer2 return2 drawer3 back3 drawer4 return4 drawer5 back5".split()
+        rows = "".join("VM touch " + action + " {}\n" for action in actions)
+        self.assertEqual(evaluate(log + rows)[1], 2)
+        log += "30.1s observed animator duration scale verified zero\n"
+        for invalid in (rows.replace("back3", "return3"), rows + rows, "", rows[:-14]):
+            self.assertEqual(evaluate(log + invalid)[1], 2)
+        self.assertEqual(evaluate(log + rows)[1], 0)
+        self.assertEqual(evaluate(log + rows + "30.2s observed animator setting failed\n")[1], 1)
+
     def test_retained_display_phase(self):
         detect = decoder["last_display_event"]
         tag = b"SystemServerTiming"

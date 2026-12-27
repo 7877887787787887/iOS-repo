@@ -205,6 +205,19 @@ QEMU guest through its local control socket and scans retained crash
 records. A nonzero exit can mean the time target was missed even when
 both touch checks passed. Read the report for details.
 
+Set `J72T_VM_NAV_TEST=1` for five consecutive drawer round trips.
+The first two returns use Home, followed by Back, Home and Back.
+Each gesture requires a fresh matching screen sample. Use the private
+touch/input.json for the raw timings. First change measures the main
+content area, excluding the navigation bar. The first change can be
+unrelated motion. Compare major change and final frame evidence too.
+
+The optional `J72T_VM_NO_ANIM=1` experiment requests zero animator
+duration from Android Settings at boot completion in the disposable H4
+guest. The report requires a separate confirmation marker after reading
+the setting back. A missing or failed confirmation invalidates the
+comparison. Neither option changes the tablet.
+
 For the H4 regression test use the same full-resolution interactive
 inputs below, with the new module built using `--j72t-h4` in place of
 `--j72t-preview`. The `--j72t-xrgb` module models the older, failing

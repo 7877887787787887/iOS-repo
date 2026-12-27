@@ -120,6 +120,29 @@ runtime check of composition, frame delivery, touch and stability.
 
 ### ARM64 KVM responsiveness
 
+#### Repeated navigation on 2026-12-27
+
+Runs 48 and 50 used GL, the private level 1 CPU driver and a fresh H4
+guest. Each completed five drawer swipes and returned to a verified
+launcher frame using Home, Home, Back, Home and Back in that order.
+Both passed the retained crash scan. Run 49 lacked confirmation of the
+requested setting and was excluded. Run 50 used the settings command
+as the guest shell user. It read back zero at 22.731 s, confirmed
+through a separate init marker before the launcher appeared.
+
+| Run | Home visible (s) | Drawer (ms) | Home (ms) | Back (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| 48, default | 28.764 | 141.2 | 784.8 | 700.6 |
+| 50, zero animator scale | 29.374 | 142.2 | 854.1 | 604.7 |
+
+The last three columns are medians to first sampled content change.
+The first Home press took 959.9 and 974.1 ms respectively. Median
+large Home changes took 961.1 and 1001.5 ms. Two boots cannot
+establish a general speed difference. Zero animator duration did not
+resolve the delay, so it remains opt-in. The screen sampler excludes
+the navigation bar. These numbers do not time the button highlight
+or any physical iPad input.
+
 #### Graphics queue and startup comparison on 2026-12-27
 
 The H4 VM now checks images in parallel with preparing a fresh data

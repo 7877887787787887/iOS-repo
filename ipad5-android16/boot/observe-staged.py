@@ -42,10 +42,12 @@ EVENTS = (
 
 
 def property_events(log):
-    # Restrict these two markers to standalone kernel records. In particular,
+    # Restrict these markers to standalone kernel records. In particular,
     # never count an init diagnostic quoting a failed /dev/kmsg write.
     for label, marker in (("SurfaceFlinger", b"J72VM-surfaceflinger-running"),
-                          ("boot completed", b"J72VM-boot-finished")):
+                          ("boot completed", b"J72VM-boot-finished"),
+                          ("animator duration scale verified zero", b"J72VM-animator-zero"),
+                          ("animator setting failed", b"J72VM-animator-error")):
         if b"\xff\xff?" + marker + b"\0" in log:
             yield label
 

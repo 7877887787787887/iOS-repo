@@ -35,11 +35,13 @@ def load_dual_driver(path):
 
 
 def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, home=False, tablet=False,
-            interactive=False, motion=False, adbe=None, panel_props=False, dual_driver=None):
+            interactive=False, motion=False, adbe=None, panel_props=False, dual_driver=None, reduced_motion=False):
     def check(ok, detail):
         if not ok:
             raise ValueError(detail)
 
+    if reduced_motion:
+        check(panel_props and adbe, "Motion test requires H4")
     if adbe:
         check(home and tablet and kms_allocator and motion and not interactive, "Wrong ADBE guest profile")
     work = Path.cwd()
@@ -139,6 +141,16 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
                   b"    write /dev/kmsg J72VM-surfaceflinger-running\n\n"
                   b"on property:sys.boot_completed=1\n"
                   b"    write /dev/kmsg J72VM-boot-finished\n")
+        if reduced_motion:
+            # Only this disposable VM. Read back the actual global setting.
+            marker += (b'    exec_background u:r:shell:s0 shell shell -- /system/bin/sh -c "'
+                       b'cmd settings put global animator_duration_scale 0 && '
+                       b'cmd settings get global animator_duration_scale | grep -qx 0 && '
+                       b'setprop debug.j72vm.motion confirmed || setprop debug.j72vm.motion failed"\n\n'
+                       b'on property:debug.j72vm.motion=confirmed\n'
+                       b'    write /dev/kmsg J72VM-animator-zero\n\n'
+                       b'on property:debug.j72vm.motion=failed\n'
+                       b'    write /dev/kmsg J72VM-animator-error\n')
         files.append(("/etc/init/j72vm-clock.rc", marker, "vendor_configs_file"))
     if display_donor:
         # Import only reviewed resources from the retained VM.
