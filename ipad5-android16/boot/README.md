@@ -147,6 +147,49 @@ host with the QEMU environment below. From this source directory run
 
     bash test-h4-kvm.sh RESPONSIVE_VM H4_FILES
 
+The H4 script now verifies the images while restoring blank data in
+tmpfs. Both paths must complete successfully before image attachment.
+Set `J72T_VM_OVERLAP=0` to repeat the original sequential run.
+The Android activity duration comes from the framework's display event.
+It is separate from the host's time since launching QEMU. If a boot
+fails, the exit scan reports a retained phase 100 DisplayManagerService
+record if available. The last retained event alone cannot establish the
+cause of a hang.
+
+#### Private CPU Vulkan experiment
+
+The default runs through ANGLE using the original VM software driver.
+A separate test uses the Android 16 compiler record, matching AOSP tree
+and extracted ARM64 runtime. Use the source directory as BOOT and a
+private output path without spaces as BUILD. From the AOSP root, with
+qemu-aarch64 on PATH, run
+
+    umask 077
+    python3 -B "$BOOT/build-h4-swiftshader.py" "$COMMANDS" "$BUILD" --jit 1
+    prebuilts/build-tools/linux-x86/bin/ninja -j10 -f "$BUILD/driver.ninja"
+    python3 -B "$BOOT/link-h4-swiftshader.py" "$BUILD" "$RUNTIME"
+    bash "$BOOT/test-h4-queues.sh" "$BUILD" "$RUNTIME" "$ORIGINAL" "$BUILD/vulkan.pastel.so"
+
+COMMANDS is the original private Ninja compiler record. RUNTIME must
+contain linker64, runtime/lib64/bionic and the corresponding system
+and vendor libraries. ORIGINAL is the original BGRA software HAL. The
+generator works on private copies with a Clang header overlay. Only
+instances with the Android framework's exact app and engine names
+request the two-queue profile. ANGLE retains a single queue. Each
+instance owns its own settings. The builder pins the queue source,
+the Android BGRA conversion, and the command inventory. The link step
+checks the expected shared libraries, four public symbols, architecture
+and 16 KiB alignment.
+
+On the KVM host, set `J72T_VM_DUAL_DRIVER` to the absolute path of that
+private library to exercise it on a disposable copy. The stager checks
+the original driver and the replacement digest. The alternate build
+with `--jit 2` and `J72T_VM_DIRECT_VK=1` reproduced drawer corruption.
+Keep direct Vulkan off for normal runs. The checker saves the last
+sample when the expected screen is missing and flags the periodic
+horizontal stripes observed on this guest. Never export these guest
+libraries or relaxed JIT rules as a physical GPU driver.
+
 The extension holds three VM inputs. Use the H4 VKMS module as
 `vkms.ko`, the BGRA SurfaceFlinger as `j72t-bgra-engine` and the local
 ADBE allocator as `j72t-adbe-local.so`. The launcher checks their hashes,

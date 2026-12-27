@@ -50,7 +50,7 @@ def property_events(log):
             yield label
 
 
-def scan_windows(ram, decoder, cache):
+def scan_windows(ram, decoder, cache, durations=None):
     # A full RAM pass takes over two seconds on a Pi. AOSP places the next
     # display record near FallbackHome, sometimes in a neighboring region.
     # Recheck these regions between batches without excluding other pages.
@@ -65,7 +65,16 @@ def scan_windows(ram, decoder, cache):
 
     fallback = False
     for offset in regions():
-        for name in decoder["displayed_windows"](ram, offset, min(len(ram), offset + chunk + 16)):
+        end = min(len(ram), offset + chunk + 16)
+        if durations is None:
+            rows = ((name, None) for name in decoder["displayed_windows"](ram, offset, end))
+        else:
+            rows = decoder["window_timings"](ram, offset, end)
+        for name, duration in rows:
+            if durations is not None and name not in durations:
+                durations[name] = duration
+                label = "Launcher3" if name.startswith("com.android.launcher3/") else "FallbackHome"
+                print(f"Android activity time {label} {duration} ms", flush=True)
             if len(cache) < 2:
                 cache.add(offset)
             if name.startswith("com.android.launcher3/"):
@@ -167,6 +176,7 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
     next_scan = 0
     start = launch_ns / 1e9 if launch_ns is not None else time.monotonic()
     cache = set()
+    durations = {}
     offset = -1
     while time.monotonic() - start < timeout:
         if path.is_file() and path.stat().st_size == 2 << 30:
@@ -201,7 +211,7 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                 # renderer event proves activity independently of init's PID.
                 if (timed_home and time.monotonic() - start < 40 and "boot completed" in seen and
                         "Launcher3 activity displayed" not in seen and time.monotonic() >= next_scan):
-                    for event in scan_windows(ram, decoder, cache):
+                    for event in scan_windows(ram, decoder, cache, durations):
                         if event not in seen:
                             print(f"{time.monotonic()-start:.3f}s observed {event} via logd", flush=True)
                             seen.add(event)

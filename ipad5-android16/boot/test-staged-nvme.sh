@@ -205,6 +205,14 @@ for name in c["PARTS"]:
     (root/name).chmod(0o400)
     with (root/name).open("rb") as f:
         c["verify_image"](f, hashes[name], name)
+dual_driver = os.environ.get("J72T_VM_DUAL_DRIVER")
+vk_setting = os.environ.get("J72T_VM_DIRECT_VK", "0")
+require(vk_setting in ("0", "1") and (vk_setting == "0" or dual_driver),
+        "Direct Vulkan requires the two-queue VM driver")
+if dual_driver:
+    print("VM only: testing the CPU driver with per-instance queues")
+    require(sys.argv[7] and os.environ.get("J72T_VM_PANEL_PROPS") == "1"
+            and os.environ.get("J72T_VM_ADBE"), "Expected a VM H4 panel")
 if sys.argv[7]:
     require(dev and sys.argv[6], "Software graphics requires VKMS")
     prepare = runpy.run_path(str(src / "staged-software-display.py"))["prepare"]
@@ -216,7 +224,8 @@ if sys.argv[7]:
                        interactive=os.environ.get("J72T_VM_INTERACTIVE") == "1",
                        motion=os.environ.get("J72T_VM_MOTION") == "1",
                        adbe=os.environ.get("J72T_VM_ADBE"),
-                       panel_props=os.environ.get("J72T_VM_PANEL_PROPS") == "1")
+                       panel_props=os.environ.get("J72T_VM_PANEL_PROPS") == "1",
+                       dual_driver=dual_driver)
     if os.environ.get("J72T_VM_MOTION") == "1":
         helpers = runpy.run_path(str(src / "responsive-images.py"))
         require(hashes["system.img"] == helpers["SYSTEM"], "Unexpected VM system")
@@ -233,8 +242,9 @@ if sys.argv[7]:
                 int(os.environ["J72T_VM_DOTS"]))
         if os.environ.get("J72T_VM_PANEL_PROPS") == "1":
             require(os.environ.get("J72T_VM_ADBE"), "Expected ADBE panel profile")
-            updated = helpers["panel_properties"](root / "system.img")
-            print("VM only: verified J72t H4 system graphics properties")
+            direct_vk = vk_setting == "1"
+            updated = helpers["panel_properties"](root / "system.img", direct_vk=direct_vk)
+            print("VM only: H4 compositor with", "Skia Vulkan HWUI" if direct_vk else "Skia GL HWUI")
         fix = (src / "trace-dev-detach.sh").read_bytes().replace(b"\r\n", b"\n")
         require(sha(fix) == "961ec6043638a2ae07f6057935e5acab1c643afeec3c9a6fe16e00c43c273b79",
                 "Unknown devtmpfs cleanup")
@@ -336,8 +346,12 @@ if sys.argv[12] == "1":
     require(script.count(wait) == 1, "Unrecognized namespace polling")
     script = script.replace(wait, b'    [ "$i" -lt 400 ]\n    "$bb" usleep 50000')
 if os.environ.get("J72T_VM_RESTORE"):
-    stage = runpy.run_path(str(src / "stage-vm-data.py"))["stage"]
-    script = stage(files, c, Path(os.environ["J72T_VM_RESTORE"]), script)
+    data_tools = runpy.run_path(str(src / "stage-vm-data.py"))
+    script = data_tools["stage"](files, c, Path(os.environ["J72T_VM_RESTORE"]), script)
+    if os.environ.get("J72T_VM_OVERLAP") == "1":
+        require(os.environ.get("J72T_VM_H4_CHECK") and not mode, "Expected H4 VM entry")
+        script = data_tools["overlap_checks"](script)
+        print("VM only: verify images while restoring blank data")
 if os.environ.get("VM_SWITCH_INPUTS"):
     hook = b"    progress recovery-armed"
     require(script.count(hook) == 1, "Missing recovery hook")
@@ -371,6 +385,10 @@ if (( ${#extended[@]} || timed_entry )); then
     if (( ipad_vm )); then
         # No physical UDC in QEMU. Keep the tablet command line intact.
         line=${line/ j72t.usbtrace=1/}
+        if [[ ${J72T_VM_PANEL_PROPS:-0} == 1 ]]; then
+            [[ $line == *" console=tty0 fbcon=nodefer loglevel=7"* ]]
+            line=${line/console=tty0 fbcon=nodefer loglevel=7/console=null}
+        fi
         extended+=(--portrait)
         if [[ ${J72T_VM_INTERACTIVE:-0} == 1 ]]; then
             extended+=(--interactive)
@@ -478,7 +496,9 @@ timeout -k 4 "$limit" qemu-system-aarch64 -machine "$machine",memory-backend=ram
 observed=0
 wait "$observer" || observed=$?
 if [[ ${J72T_VM_HOME:-0} == 1 ]]; then
-    python3 -B "$src/read-vm-logd.py" --check-exit ram
+    scan=--check-exit
+    if (( observed )); then scan=--failed-boot; fi
+    python3 -B "$src/read-vm-logd.py" "$scan" ram
 fi
 if (( observed )); then exit "$observed"; fi
 if [[ $ipad_vm == 1 ]]; then

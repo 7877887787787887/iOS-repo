@@ -26,6 +26,7 @@ export J72T_VM_TOUCH="$PWD/j72t-vm-touch.ko" J72T_VM_RESTORE="$PWD/verify-images
 export VM_PL061="$PWD/gpio-pl061.ko" VM_DISPLAY_DONOR="$PWD/overlays"
 export J72T_VM_MOTION=1 J72T_VM_SETTINGS=1 J72T_VM_DIAG=1 J72T_VM_PANEL_PROPS=1
 export J72T_VM_ADBE="$panel/j72t-adbe-local.so" J72T_VM_BGRA="$panel/j72t-bgra-engine"
+export J72T_VM_OVERLAP="${J72T_VM_OVERLAP:-1}"
 export J72T_VM_DOTS=2 J72T_VM_H4_CHECK="$results/touch"
 bash "$src/test-staged-nvme.sh" --vm-j72t trial pair pci/pci-host-generic.ko \
     40e0d80b9fcfad1133544820d26e2f2ac60abb7d6cc5d5d8285616934709fa47 \

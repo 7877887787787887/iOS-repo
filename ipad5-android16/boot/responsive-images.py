@@ -97,7 +97,7 @@ def rendering(props):
                          b"debug.hwui.renderer=skiagl\nservice.sf.prime_shader_cache=0\n")
 
 
-def panel_properties(image):
+def panel_properties(image, *, direct_vk=False):
     # Use the same SurfaceFlinger and HWUI defaults as the S8003 service pair.
     check(image.resolve().parent.parent == Path.cwd() / "fs" and Path.cwd().parent == Path("/dev/shm")
           and Path.cwd().name.startswith("j72t-staged-"), "Only edit disposable VM copies")
@@ -106,6 +106,10 @@ def panel_properties(image):
         out = rendering(data)
         check(hashlib.sha256(out).hexdigest() == "8222f749328efe1d9d4bcbc4968e72aded8d79293f798d5319925e6a95acb2e8",
               "H4 system properties differ")
+        if direct_vk:
+            out = out.replace(b"debug.hwui.renderer=skiagl\n", b"debug.hwui.renderer=skiavk\n")
+            check(hashlib.sha256(out).hexdigest() == "2f95ac4e04e945b9873f501ac43a3fb07c0edf3cc957334d26aad0dd06245eeb",
+                  "Unexpected HWUI configuration")
         return out
 
     update(image, "/system/build.prop", "system_file",

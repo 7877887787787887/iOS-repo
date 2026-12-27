@@ -19,7 +19,7 @@ WINDOW_TAG = struct.pack("<IBBBiB", 30009, 3, 4, 0, 0, 0)
 WINDOW_RECORD = re.compile(re.escape(WINDOW_TAG))
 
 
-def displayed_windows(mem, begin=0, end=None):
+def window_timings(mem, begin=0, end=None):
     # Android 16 ActivityMetricsLogger.logAppDisplayed writes event 30009
     # before the text log. Read only user 0 and the two known components.
     prefix = WINDOW_TAG
@@ -41,7 +41,12 @@ def displayed_windows(mem, begin=0, end=None):
         component = payload[21:-5]
         if (component in components and struct.unpack_from("<I", payload, 17)[0] == len(component)
                 and struct.unpack_from("<i", payload, length - 4)[0] >= 0):
-            yield component.decode()
+            yield component.decode(), struct.unpack_from("<i", payload, length - 4)[0]
+
+
+def displayed_windows(mem, begin=0, end=None):
+    for component, duration in window_timings(mem, begin, end):
+        yield component
 
 
 def native_faults(mem):
@@ -115,6 +120,20 @@ def java_faults(mem):
             yield labels.get(match[1].split(b":", 1)[0], "Android process") + " crash"
 
 
+def last_display_event(mem):
+    # Report only the known framework milestone, never raw guest messages.
+    prefix = b"OnBootPhase_100_com.android.server.display.DisplayManagerService"
+    events = []
+    for uid, pid, seq, priority, msg in text_entries(mem, b"SystemServerTiming"):
+        if uid != 1000:
+            continue
+        if msg == prefix:
+            events.append((seq, "entered"))
+        elif msg.startswith(prefix) and re.fullmatch(rb" took to complete: [0-9]+ms", msg[len(prefix):]):
+            events.append((seq, "finished"))
+    return max(events)[1] if events else None
+
+
 def check_exit(mem):
     # The earlier observer stops when Home appears. Check the retained guest
     # records again after input tests, before the temporary RAM file is removed.
@@ -180,9 +199,9 @@ def records(mem, tags=None):
 
 
 if __name__ == "__main__":
-    scan = sys.argv[1:2] == ["--check-exit"]
+    scan = sys.argv[1:2] in (["--check-exit"], ["--failed-boot"])
     if len(sys.argv) != 2 + int(scan):
-        sys.exit("Usage: read-vm-logd.py [--check-exit] RAM")
+        sys.exit("Usage: read-vm-logd.py [--check-exit|--failed-boot] RAM")
     path = Path(sys.argv[-1]).resolve()
     regular = path.parent == Path("/dev/shm") and path.name.startswith("j72-ram-")
     staged = (path.name == "ram" and path.parent.parent == Path("/dev/shm")
@@ -194,6 +213,10 @@ if __name__ == "__main__":
         sys.exit("Expected the current user's 2 GiB J72t VM memory file")
     with path.open("rb") as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as mem:
         if scan:
+            if sys.argv[1] == "--failed-boot":
+                phase = last_display_event(mem)
+                if phase:
+                    print("Last retained DisplayManagerService phase 100 event:", phase)
             sys.exit(check_exit(mem))
         for entry in sorted(records(mem)):
             print(*entry)

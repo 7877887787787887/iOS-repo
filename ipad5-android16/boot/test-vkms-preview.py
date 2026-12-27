@@ -2,7 +2,9 @@
 from pathlib import Path
 import runpy
 import unittest
+import subprocess
 import zlib
+import tempfile
 
 code = runpy.run_path(str(Path(__file__).with_name("read-vkms-preview.py")))
 sample = code["sample"]
@@ -12,6 +14,49 @@ header = code["HEADER"]
 def frame(fmt=b"XR24", seq=2, fb=5, width=384):
     return (header.pack(seq, b"J72V", width, 512, fmt, fb, 1250000000)
             + b"\x10\x30\xab\x00" * (384 * 512))
+
+
+class TestVMDriver(unittest.TestCase):
+    def test_refuses_unknown_hal(self):
+        load = runpy.run_path(str(Path(__file__).with_name("staged-software-display.py")))["load_dual_driver"]
+        with tempfile.TemporaryDirectory() as work:
+            path = Path(work) / "unverified"
+            path.write_bytes(b"not a driver")
+            with self.assertRaisesRegex(ValueError, "Expected"):
+                load(path)
+            with path.open("wb") as file:
+                file.truncate(27109216)
+            with self.assertRaisesRegex(ValueError, "Wrong VM queue driver"):
+                load(path)
+            link = path.with_suffix(".symlink")
+            link.symlink_to(path)
+            with self.assertRaisesRegex(ValueError, "Expected"):
+                load(link)
+
+
+class TestOverlap(unittest.TestCase):
+    verify = b'/bin/verify-images /images.sha256\n'
+    restore = (b'"$bb" mount -t tmpfs -o size=832m,nosuid,nodev,noexec tmpfs /volatile\n'
+               b'"$bb" sh /restore-volatile "$bb" /templates /volatile\n')
+    change = staticmethod(runpy.run_path(str(Path(__file__).with_name("stage-vm-data.py")))["overlap_checks"])
+
+    def test_requires_both_before_attachment(self):
+        script = self.change(self.verify + self.restore + b'echo attached\n')
+        script = script.replace(b'/bin/verify-images', b'verify')
+        for mount, restore, verify in ((0, 0, 0), (1, 0, 0), (0, 1, 0), (0, 0, 1), (0, 1, 1)):
+            stub = (f'bb=fake\nfake() {{ if [ "$1" = mount ]; then return {mount}; fi; '
+                    f'echo restored; return {restore}; }}\nverify() {{ return {verify}; }}\n')
+            run = subprocess.run(["sh", "-ec", stub + script.decode()], capture_output=True)
+            ok = not (mount or restore or verify)
+            self.assertEqual(run.returncode == 0, ok)
+            self.assertEqual(run.stdout, b'' if mount else b'restored\n' + (b'attached\n' if ok else b''))
+
+    def test_bad_source(self):
+        source = self.verify + self.restore
+        for bad in (self.restore, self.verify, self.restore + self.verify,
+                    self.verify + source, source + self.restore, self.change(source)):
+            with self.assertRaises(ValueError):
+                self.change(bad)
 
 
 class TestFrame(unittest.TestCase):
@@ -30,6 +75,18 @@ class TestFrame(unittest.TestCase):
         self.assertIsNone(timing["summarize"](1, 2, .06, 2, grid, [], None)["first_ms"])
         with self.assertRaises(ValueError):
             timing["measure"](None, None, 1, 2, 60, 2.2, 67)
+
+    def test_stripe_detection(self):
+        detect = code["striped_frame"]
+        rgb = bytearray(384 * 512 * 3)
+        for row in range(73, 440, 8):
+            rgb[1152*row:1152*(row+1)] = bytes([212])*1152
+            if row == 153:
+                self.assertFalse(detect(rgb))
+        self.assertTrue(detect(rgb))
+        self.assertFalse(detect(bytes([244])*len(rgb)))
+        with self.assertRaises(ValueError):
+            detect(rgb[:-1])
 
     def test_pixel_order(self):
         for fmt in (b"XR24", b"AR24", b"XB24", b"AB24"):

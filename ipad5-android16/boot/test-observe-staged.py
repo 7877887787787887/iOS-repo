@@ -131,6 +131,13 @@ class StartupTests(unittest.TestCase):
         header = decoder["HEADER"].pack(1000, 709, 710, 555, 88, 0, len(payload))
         parse = decoder["displayed_windows"]
         self.assertEqual(list(parse(header + payload)), [name.decode()])
+        self.assertEqual(list(decoder["window_timings"](header + payload)), [(name.decode(), 9488)])
+        durations = {}
+        with redirect_stdout(io.StringIO()) as log:
+            twice = [*observer["scan_windows"](header + payload, decoder, set(), durations),
+                     *observer["scan_windows"](header + payload, decoder, set(), durations)]
+        self.assertEqual(twice, ["Launcher3 activity displayed"] * 2)
+        self.assertEqual(log.getvalue().count("Android activity time Launcher3 9488 ms"), 1)
         # mmap.find rejects an explicit None end, unlike bytes.find.
         import mmap
         with mmap.mmap(-1, len(header + payload)) as ram:

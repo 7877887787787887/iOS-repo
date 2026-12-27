@@ -21,7 +21,7 @@ def drawer(fmt, rgb):
     if fmt != "AR24" or len(rgb) != 384*512*3:
         return False
     region = b"".join(rgb[(384*y+50)*3:(384*y+330)*3] for y in range(73, 194))
-    return hashlib.sha256(region).hexdigest() == DRAWER
+    return hashlib.sha256(region).hexdigest() == DRAWER and not vk["striped_frame"](rgb)
 
 
 def check(work, output):
@@ -34,6 +34,11 @@ def check(work, output):
                     out.write(vk["png"](rgb))
                 return seq
             time.sleep(.08)
+        if seq > previous:
+            with (output / (name + "-failed.png")).open("xb") as out:
+                out.write(vk["png"](rgb))
+            if vk["striped_frame"](rgb):
+                print("VM runtime failure: repeated horizontal stripes on " + name, flush=True)
         raise RuntimeError("No new matching frame for " + name)
 
     seq = expect("home", vk["launcher_sample"])

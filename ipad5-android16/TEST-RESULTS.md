@@ -120,6 +120,68 @@ runtime check of composition, frame delivery, touch and stability.
 
 ### ARM64 KVM responsiveness
 
+#### Graphics queue and startup comparison on 2026-12-27
+
+The H4 VM now checks images in parallel with preparing a fresh data
+filesystem. Both jobs must succeed before attachment. Android logs still
+come from the guest with SELinux enforcing and the console quiet. The
+timer starts before launching QEMU, after host staging. Home requires a
+Launcher3 display event and sampled AR24 dock and navigation pixels.
+Touch is a separate pass condition. These tests ran on the Pi with
+two virtual CPUs, 2 GiB RAM and a simulated 1536 × 2048 display.
+
+| Run | Renderer and CPU driver | Boot property (s) | Home (s) | Drawer and Home |
+| --- | --- | ---: | ---: | --- |
+| 38 | Direct Vulkan, original | 25.707 | — | HWUI queue assertion |
+| 39 | GL, original | 22.223 | 29.183 | Passed |
+| 40 | GL, original | 21.790 | 28.003 | Passed |
+| 41 | Direct Vulkan, two queues for all clients | — | — | No portrait modeset |
+| 42 | GL, two queues for all clients | — | — | No portrait modeset |
+| 43 | GL, rebuilt one-queue control | 22.308 | 29.445 | Passed |
+| 44 | Direct Vulkan, per-instance queues | 22.661 | 38.348 | Striped drawer, failed |
+| 45 | GL, per-instance queues and JIT level 1 | 22.087 | 28.885 | Passed |
+| 46 | GL, original | 22.016 | 33.514 | Passed, time target missed |
+| 47 | GL, per-instance queues and JIT level 1 | 21.860 | 28.997 | Passed |
+
+The working original-driver runs 39, 40 and 46 took 6458, 5664 and
+8645 ms respectively in Android's Launcher3 activity timing. Their
+first sampled drawer changes took 213.0, 211.4 and 217.4 ms. Home took
+959.3, 958.1 and 962.8 ms. Run 45 had a small change after 69.0 ms,
+a large change after 251.6 ms and a first Home change after 975.3 ms.
+Run 47 took 140.6 ms for the first and large drawer change and 971.0 ms
+for the first Home change. The revised check ran live on runs 46 and
+47. It flagged two saved samples of the failed drawer and accepted all
+20 other saved samples from these comparisons in offline replay.
+These are host input to sampled frame changes. They include the input
+gesture and can include unrelated motion. They do not measure real
+touchscreen latency. The speed target is still inconsistent.
+
+The ARM64 build compiled 1,471 objects. The isolated Bionic test
+rejected the original queue count, created simultaneous ANGLE and
+framework instances with separate queue counts, submitted different
+fills to two independent framework queue handles, waited for both
+fences and verified 131,072 bytes. The standalone linker emitted its
+expected missing generated linker configuration warning. Repeating the
+level 1 link reproduced identical bytes. The test covers transfer work
+and queue setup. It cannot establish correct display synchronization.
+The two global-queue trials stalled after SurfaceFlinger started. A
+retained record in run 42 showed entry into DisplayManagerService
+phase 100. The exact cause inside the graphics stack is unresolved.
+
+Direct HWUI remains experimental. Two captures of the same stuck frame
+in run 44 showed repeated horizontal stripes. The new check flagged both
+captures and accepted the clean samples, including the launcher before
+the failed gesture. The default still uses the original CPU driver and
+GL. No VM changes were installed on the iPad. This comparison says
+nothing about the native PowerVR speed or physical display.
+
+The live board recheck used the H4 trial and its own command line.
+The older ADBE trial directory has different arguments and was
+correctly rejected by the H4 validator. All six H4 payload checks
+passed. The Orchard reader verified the installed entry, both staged
+image digests and the unchanged default. No selection or reboot was
+performed.
+
 #### H4 panel profile with the physical system graphics properties
 
 The updated allocator probe ran on the physical J72t under the original

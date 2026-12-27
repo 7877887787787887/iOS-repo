@@ -36,6 +36,24 @@ def sample(window):
     return seq // 2, fb, fmt.decode(), uptime / 1e9, rgb
 
 
+def striped_frame(rgb):
+    """Catch the repeated narrow stripes seen in the portrait VM drawer."""
+    if len(rgb) != WIDTH * HEIGHT * 3:
+        raise ValueError("Expected a complete VM sample")
+    stride = WIDTH * 3
+    hits = [0] * 8
+    for y in range(64, 448):
+        row = y * stride
+        # A narrow band across most of the display, repeated at the
+        # same 8-row phase. Exclude the outer margins and navigation.
+        if sum(abs(rgb[p] - rgb[p-3*stride]) > 70 and abs(rgb[p] - rgb[p+3*stride]) > 70
+               for p in range(row + 48*3 + 1, row + 336*3, 12*3)) >= 18:
+            hits[y % 8] += 1
+            if hits[y % 8] >= 12:
+                return True
+    return False
+
+
 def launcher_sample(fmt, rgb):
     """Heuristic for the fixed portrait VM image, alongside the logd activity event."""
     if fmt != "AR24" or len(rgb) != WIDTH * HEIGHT * 3:
@@ -52,7 +70,8 @@ def launcher_sample(fmt, rgb):
             and count(127, 444, 27, 28, lambda r, g, b: b > 180 and b > r + 52) > 130
             and count(214, 444, 28, 28, white) > 180
             and count(160, 444, 42, 28, white) < 30
-            and count(260, 452, 84, 15, white) > 55)
+            and count(260, 452, 84, 15, white) > 55
+            and not striped_frame(rgb))
 
 
 def png(rgb):

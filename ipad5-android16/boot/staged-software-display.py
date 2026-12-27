@@ -17,8 +17,25 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
+VM_DRIVER_LEVELS = {
+    "f062094da27a1d107c4ecf4dcc2d1b186a63076a634ca2c1e909c5364c6c703a": 2,
+    "313853622744782b7a7ba9f5fd6df8cb9d95b06d45b4d0ee91559b8777070b28": 1,
+}
+
+
+def load_dual_driver(path):
+    if path.is_symlink() or not path.is_file() or path.stat().st_size != 27109216:
+        raise ValueError("Expected the ARM64 VM queue driver")
+    data = path.read_bytes()
+    level = VM_DRIVER_LEVELS.get(digest(data))
+    if level is None:
+        raise ValueError("Wrong VM queue driver")
+    print(f"VM only: verified per-instance queues and JIT level {level}")
+    return data
+
+
 def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, home=False, tablet=False,
-            interactive=False, motion=False, adbe=None, panel_props=False):
+            interactive=False, motion=False, adbe=None, panel_props=False, dual_driver=None):
     def check(ok, detail):
         if not ok:
             raise ValueError(detail)
@@ -50,6 +67,9 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
     target = "/lib64/hw/vulkan.pastel.so"
     driver = read(target, donor)
     check(digest(driver) == DRIVER, "Wrong SwiftShader binary")
+    if dual_driver:
+        check(panel_props and adbe, "Two queues require the VM H4 panel")
+        driver = load_dual_driver(Path(dual_driver))
     props = read("/build.prop")
     check(props.count(b"\nro.hardware.vulkan=j72s\n") == 1, "Unexpected graphics properties")
     props = props.replace(b"\nro.hardware.vulkan=j72s\n", b"\nro.hardware.vulkan=pastel\n")

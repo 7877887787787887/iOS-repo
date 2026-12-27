@@ -1,0 +1,155 @@
+"""Generate a private ARM64 driver build from the reviewed Android 16 compiler record."""
+from pathlib import Path
+import argparse
+import hashlib
+import json
+import os
+import shlex
+import sys
+import re
+import subprocess
+
+
+def check(value, reason):
+    if not value:
+        raise ValueError(reason)
+
+
+def verified(file, pin):
+    data = file.read_bytes()
+    check(hashlib.sha256(data).hexdigest() == pin, "Unexpected input " + file.name)
+    return data.decode()
+
+
+def write(file, data):
+    if not file.exists() or file.read_bytes() != data.encode():
+        file.write_text(data)
+
+
+def headers(out):
+    tree = Path("external/swiftshader")
+    gen = out / "soong/.intermediates/external/swiftshader"
+    h = gen / "src/commit_header/gen"
+    h.mkdir(parents=True, exist_ok=True)
+    tools = tree / "third_party/SPIRV-Tools"
+    includes = tools.parent / "SPIRV-Headers/include/spirv"
+    build = verified(tools / "Android.bp", "49d1d5378a61edf957039d1ffa9e43e37c8fd87f7b93779bf832bf04d44f6d25")
+
+    def invoke(script, *args):
+        subprocess.run([sys.executable, "-B", script, *args], check=True)
+
+    invoke(tree / "src/commit_id.py", "gen", h / "commit.h")
+    for task in ("generate_grammar_tables", "generate_registry_tables", "update_build_version"):
+        dst = gen / "third_party/SPIRV-Tools" / ("swiftshader_spvtools_" + task) / "gen"
+        dst.mkdir(parents=True, exist_ok=True)
+        tool = tools / "utils" / (task + ".py")
+        if task == "generate_grammar_tables":
+            for options in re.findall(r'"\$\(location\) (--[^";]*);', build):
+                options = options.replace("$(location :swiftshader_spirv_headers_unified1_", str(includes / "unified1") + "/")
+                options = options.replace("$(location ", str(dst) + "/").replace(")", "")
+                invoke(tool, *shlex.split(options))
+            check((dst / "core.insts-unified1.inc").exists(), "Missing grammar")
+        elif task == "generate_registry_tables":
+            invoke(tool, "--xml=" + str(includes / "spir-v.xml"), "--generator-output=" + str(dst / "generators.inc"))
+        else:
+            invoke(tool, tools / "CHANGES", dst / "build-version.inc")
+
+
+def driver_sources(out):
+    # The device already allocates, constructs, idles and destroys each requested
+    # queue separately. Restrict the experiment to the reviewed implementation.
+    vk = Path("external/swiftshader/src/Vulkan")
+    verified(vk / "VkDevice.cpp", "117db092e552d8b5b473391f442ab4956b34c0c96f3fd866be20e360fbf687d8")
+    verified(vk / "VkQueue.cpp", "b4996746429712447bf68c203b9cfc9b4699dd960ef24bb137ce14cb221e5e40")
+    code = verified(vk / "VkPhysicalDevice.cpp", "71e5e66d644b500a03dbb904aa59d699849ab2e2a6f3b7940ff60baa613326f7")
+    check(code.count("properties.queueCount = 1;") == 1, "Unexpected queue family")
+    # Keep ANGLE on its working single queue. HWUI requests two queues on
+    # its own instance. Copy only a boolean, never retain the caller's pointers.
+    header = verified(vk / "VkPhysicalDevice.hpp", "43d076adde8c32599ba2f0867308c410a7f34336069c222ed582eb638b5663ae")
+    check(header.count("private:") == 1, "Unexpected device layout")
+    write(out / "VkPhysicalDevice.hpp", header.replace("private:", "private:\n\tbool frameworkQueues = false;"))
+    overlay = {"version": 0, "roots": [{"type": "file", "name": str((vk / "VkPhysicalDevice.hpp").resolve()),
+                                        "external-contents": str(out / "VkPhysicalDevice.hpp")}]}
+    write(out / "overlay.json", json.dumps(overlay))
+    ctor = "PhysicalDevice::PhysicalDevice(const void *, void *mem)\n{\n}"
+    check(code.count(ctor) == 1, "Unexpected SwiftShader constructor")
+    code = code.replace(ctor, """PhysicalDevice::PhysicalDevice(const void *info, void *mem)
+{
+    const auto *create = static_cast<const VkInstanceCreateInfo *>(info);
+    const auto *app = create ? create->pApplicationInfo : nullptr;
+    frameworkQueues = app && app->pEngineName && app->pApplicationName &&
+        std::strcmp(app->pEngineName, "android framework") == 0 &&
+        std::strcmp(app->pApplicationName, "android framework") == 0;
+}""")
+    write(out / "VkPhysicalDevice.cpp", code.replace("properties.queueCount = 1;",
+                                                    "properties.queueCount = frameworkQueues ? 2 : 1;"))
+    name = "VkDeviceMemoryExternalAndroid.cpp"
+    code = verified(vk / name, "2b4ff83bc9aed8aa5e6b8b06e6587df23746de309cdcca5a12c4c05497eedcba")
+    for old, new in (
+        ("case VK_FORMAT_R8G8B8A8_UNORM:", "case VK_FORMAT_B8G8R8A8_UNORM:\n\t\treturn HAL_PIXEL_FORMAT_BGRA_8888;"),
+        ("case AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM:", "case HAL_PIXEL_FORMAT_BGRA_8888:\n\t\treturn VK_FORMAT_B8G8R8A8_UNORM;"),
+    ):
+        code = code.replace(old, new + "\n\t" + old)
+    write(out / name, "#include <system/graphics.h>\n" + code)
+    verified(out / name, "c3244ca7d529ea7fe7f1e7a29aa8019d6f5c0abbb80fb4b2cf89716a81e72cc5")
+
+
+def generate(commands, out, jit=2):
+    log = verified(commands, "0272f241811f1d449084f44639b04ad213393e2c8111a251e998a0012f19976c")
+    out = out.absolute()
+    check(out.parent.is_dir() and not out.is_symlink() and not any(c in str(out) for c in " $\n:"),
+          "Use a new private build directory with a simple path")
+    out.mkdir(mode=0o700, exist_ok=True)
+    check(out.stat().st_uid == os.getuid() and not out.stat().st_mode & 0o077, "Private build required")
+    driver_sources(out)
+    pragma = verified(Path("external/swiftshader/src/Reactor/Pragma.cpp"),
+                      "5622ec2b3345bcabd829b0ffcac4621b6bc0026dacdb14b9b247431aaa4065ba")
+    check(pragma.count("int optimizationLevel = 2;") == 1, "Unknown JIT level")
+    write(out / "Pragma.cpp", pragma.replace("int optimizationLevel = 2;", f"int optimizationLevel = {jit};"))
+    headers(out)
+    prefix = "out-j72t/soong/.intermediates/"
+    ninja = [f"builddir = {out}", "rule cc", "  command = $args",
+             "  description = CC $in", "  depfile = $out.d", "  deps = gcc"]
+    libraries = {}
+    clang = Path("prebuilts/clang/host/linux-x86/clang-r547379/bin")
+    for line in log.splitlines():
+        crt = " -o " + prefix + "bionic/libc/crt" in line
+        if " -c " not in line or not (crt or " -o " + prefix + "external/swiftshader/" in line):
+            continue
+        argv = shlex.split(line.removeprefix("PWD=/proc/self/cwd "))
+        check(Path(argv[0]).parent == clang and argv[0].split("/")[-1] in ("clang", "clang++"),
+              "Unknown compiler")
+        obj = argv[argv.index("-o") + 1]
+        source = Path(argv[-1])
+        check(source.is_file() and str(source).startswith(("external/swiftshader/", "bionic/libc/arch-common/bionic/crt")), "Missing source " + str(source))
+        lib = obj.split("/obj/")[0].split("/")[-2]
+        libraries.setdefault(lib, []).append(obj)
+        argv = [a.replace("out-j72t/", str(out) + "/") for a in argv]
+        # Produce native objects and bound link memory on a 16 GiB host.
+        if source.name in ("VkDeviceMemoryExternalAndroid.cpp", "VkPhysicalDevice.cpp") or (
+                source.name == "Pragma.cpp" and jit != 2):
+            argv[-1:] = ["-I" + str(source.parent), str(out / source.name)]
+            source = out / source.name
+        if lib == "vulkan.pastel":
+            argv[-1:-1] = ["-ivfsoverlay", str(out / "overlay.json")]
+        argv[-1:-1] = ["-g0", "-fno-lto"]
+        target = obj.replace("out-j72t/", str(out) + "/")
+        check(argv[argv.index("-MF") + 1] == target + ".d", "Unexpected dependency output")
+        ninja += [f"build {target}: cc {source}", "  args = " + shlex.join(argv).replace("$", "$$")]
+    check(sum(map(len, libraries.values())) == 1471, "Missing compilation inputs")
+    for lib, objects in libraries.items():
+        ninja.append("build " + lib + ": phony " + " ".join(objects).replace("out-j72t/", str(out) + "/"))
+    write(out / "driver.ninja", "\n".join([f"builddir = {out}/driver", *ninja[1:]]) + "\n")
+    write(out / "objects.txt", "\n".join(f"{lib} {obj.replace('out-j72t/', str(out) + '/')}"
+                                         for lib, objects in libraries.items() for obj in objects) + "\n")
+    print({k:len(v) for k,v in libraries.items()})
+
+
+if __name__ == "__main__":
+    os.umask(0o077)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("commands", type=Path)
+    parser.add_argument("build", type=Path)
+    parser.add_argument("--jit", choices=[1, 2], type=int, default=2)
+    args = parser.parse_args()
+    generate(args.commands, args.build, args.jit)

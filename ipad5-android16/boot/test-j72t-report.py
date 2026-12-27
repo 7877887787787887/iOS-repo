@@ -22,6 +22,17 @@ class ExitScan(unittest.TestCase):
     uptime = entry(b"Boot completed", tag=b"ActivityManager", priority=4)
     crash = b"FATAL EXCEPTION: main\nProcess: com.android.settings, PID: 225\nprivate stack"
 
+    def test_retained_display_phase(self):
+        detect = decoder["last_display_event"]
+        tag = b"SystemServerTiming"
+        start = b"OnBootPhase_100_com.android.server.display.DisplayManagerService"
+        end = start + b" took to complete: 352ms"
+        self.assertEqual(detect(entry(end, tag) + entry(start, tag, seq=1)), "finished")
+        self.assertEqual(detect(entry(start, tag) + entry(end, tag, seq=5)), "entered")
+        for data in (entry(start, tag, uid=2000), entry(end, tag)[:-1], entry(start),
+                     entry(end + b" private", tag), start):
+            self.assertIsNone(detect(data))
+
     def check(self, data, expected):
         out = io.StringIO()
         with redirect_stdout(out):

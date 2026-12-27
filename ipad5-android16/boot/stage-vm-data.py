@@ -10,6 +10,20 @@ CHUNK = 16384
 NEW_MIB = 768
 
 
+def overlap_checks(script):
+    """VM only. Require both read-only image verification and fresh data before attachment."""
+    mount = b'"$bb" mount -t tmpfs -o size=832m,nosuid,nodev,noexec tmpfs /volatile\n'
+    restore = b'"$bb" sh /restore-volatile "$bb" /templates /volatile\n'
+    verify = b'/bin/verify-images /images.sha256\n'
+    if (script.count(verify) != 1 or script.count(mount + restore) != 1
+            or script.index(verify) > script.index(mount)):
+        raise ValueError("Unknown VM verification order")
+    guard = (mount + restore.rstrip(b"\n") + b' &\nrestore_pid=$!\n'
+             b'images_ok=0\n/bin/verify-images /images.sha256 && images_ok=1\n'
+             b'wait "$restore_pid" || exit 1\n[ "$images_ok" = 1 ] || exit 1\n')
+    return script.replace(mount + restore, b"").replace(verify, guard)
+
+
 def stage(files, checks, helper, script):
     root = Path.cwd()
     require = checks["require"]
