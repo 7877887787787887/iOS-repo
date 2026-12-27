@@ -1,8 +1,36 @@
 # J72t iPad Android 16 build and runtime audit
 
-## Packaged Android allocator on the physical J72t
+## Restart investigation and replacement probe
 
-The combined pair passed the four cases in `boot/test-orchard-allocator.sh`.
+The Pi's last test session ended at 01:52:05 UTC on December 27.
+The USB disconnect followed at 01:52:27 and the iPad reappeared at
+01:52:56 with product ID 12ab. iPadOS 16.7.16 responded. The cause is
+unknown. No USB overcurrent was reported. The host log cannot distinguish
+an intentional restart, a watchdog event and a kernel failure.
+Use `orchard-probes/restart-evidence.py` on the next Omarchy session
+to look for retained events in that specific interval.
+
+The four-case abort-based test below was retired. The replacement uses
+the vendor library's get_instance and is_initialized methods directly.
+It does not start the service, register with Binder or accept an abort.
+The ARM64 probe built twice to the same digest and returned NO_DRIVER
+with exit 1 under QEMU user mode with DRM hidden. This tests graceful
+failure only. The replacement has not run on the tablet.
+
+## Virtual display with the combined Android pair
+
+QEMU loaded an external VKMS module at 4.2 seconds. First stage, SELinux
+enforcement and second stage appeared at 56.3, 57.3 and 58.3 seconds.
+Logd showed Zygote preload and SurfaceFlinger startup. The compositor
+aborted repeatedly because Vulkan RenderEngine initialization failed.
+VKMS supplies no PowerVR device. The return reached the Orchard kernel
+at 301.4 seconds and init at 303.4 seconds. Android boot completion was
+not observed.
+
+## Historical packaged Android allocator test on the physical J72t
+
+The combined pair passed the four cases in the former version of
+`boot/test-orchard-allocator.sh` at commit 86afbe6.
 The script runs the packaged ARM64 minigbm allocator from the verified
 read-only images in private namespaces with Android's runtime APEX and
 an explicit library path. Only selected DRM nodes are visible. Neither

@@ -3,7 +3,9 @@
 # QEMU virt needs a PCI host driver and its own ext4 partition identity.
 set -euo pipefail
 umask 077
-[[ $# == 4 ]] || { echo "Usage: $0 PRIVATE_TRIAL PAIR PCI_MODULE TRUSTED_INITRD_SHA256" >&2; exit 2; }
+[[ $# == 4 || $# == 5 ]] || { echo "Usage: $0 PRIVATE_TRIAL PAIR PCI_MODULE TRUSTED_INITRD_SHA256 [VKMS_MODULE]" >&2; exit 2; }
+display=
+if [[ $# == 5 ]]; then display=$(realpath -e "$5"); fi
 trial=$(realpath "$1")
 pair=$(realpath "$2")
 pci=$(realpath "$3")
@@ -13,7 +15,7 @@ trap 'rm -rf -- "$tmp"' EXIT
 cd "$tmp"
 echo "Private guest: $tmp"
 mkdir -p extra fs
-python3 -B - "$src" "$trial" "$pair" "$pci" "$4" <<'PY'
+python3 -B - "$src" "$trial" "$pair" "$pci" "$4" "$display" <<'PY'
 import runpy, shutil, sys, uuid
 from pathlib import Path
 src, trial, pair, pci = map(Path, sys.argv[1:5])
@@ -61,6 +63,14 @@ require(script.count(hook) == 1, "Unknown preinit storage hook")
 # Keep /dev free for the first-stage unmount. An exec redirect to
 # /dev/kmsg here would pin devtmpfs and produce a spurious EBUSY.
 script = script.replace(hook, b'    "$bb" insmod /pci-host-generic.ko\n'+hook)
+if sys.argv[6]:
+    vkms = Path(sys.argv[6])
+    require(dev and vkms.is_file() and vkms.name == "vkms.ko", "Expected development VKMS module")
+    data = vkms.read_bytes()
+    require(b"vermagic=7.3.0-rc1-j72t-android-dev16k " in data and b"name=vkms\0" in data,
+            "Wrong display module")
+    Path("extra/vkms.ko").write_bytes(data)
+    script = script.replace(hook, b'    "$bb" insmod /vkms.ko\n'+hook)
 Path("extra/j72t-preinit").write_bytes(script)
 Path("extra/j72t-preinit").chmod(0o755)
 PY
@@ -80,7 +90,7 @@ for n in {1..7}; do
     disks+=(-drive file=disk$n,if=none,id=d$n,format=raw,snapshot=on -device nvme-ns,drive=d$n,bus=ctrl,nsid=$n)
 done
 touch ram
-python3 -B "$src/observe-staged.py" 382 &
+python3 -B "$src/observe-staged.py" 382 ${display:+--vkms} &
 observer=$!
 status=0
 timeout -k 4 385 qemu-system-aarch64 -machine virt,gic-version=3,memory-backend=ram \

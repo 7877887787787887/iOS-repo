@@ -6,6 +6,7 @@ import time
 
 START = b"Booting Linux on physical CPU 0x0"
 EVENTS = (
+    ("virtual display", b"Initialized vkms"),
     ("Android kernel", b"Kernel command line: rdinit=/j72t-preinit"),
     ("preinit", b"Run /j72t-preinit as init process"),
     ("storage identity", b"J72t board, nonzero HMB and Omarchy partition identity matched"),
@@ -27,8 +28,11 @@ EVENTS = (
 )
 
 
-def observe(path, timeout):
+def observe(path, timeout, vkms=False):
     seen = set()
+    required = {"Android kernel", "preinit", "first stage", "second stage", "Orchard kernel", "Orchard init"}
+    if vkms:
+        required.add("virtual display")
     start = time.monotonic()
     offset = -1
     while time.monotonic() - start < timeout:
@@ -50,11 +54,13 @@ def observe(path, timeout):
                     if marker in log:
                         print(f"{time.monotonic()-start:.1f}s observed {name}", flush=True)
                         seen.add(name)
-                if {"Android kernel", "preinit", "first stage", "second stage", "Orchard kernel", "Orchard init"} <= seen:
+                if required <= seen:
+                    if "boot completed" not in seen:
+                        print("Android boot completion was not observed. Only the return path passed.", flush=True)
                     return
             time.sleep(1)
     raise SystemExit("Incomplete Android to Orchard transition")
 
 
 if __name__ == "__main__":
-    observe(Path("ram"), int(sys.argv[1]))
+    observe(Path("ram"), int(sys.argv[1]), "--vkms" in sys.argv[2:])

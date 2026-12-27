@@ -716,6 +716,20 @@ Allow at least 6 GiB free in /dev/shm. The observer requires both Android
 init stages and the return to Orchard init. This test does not emulate
 Apple USB, the physical display or the initial Orchard-to-Android switch.
 
+For a guest-only virtual display use `bash build-vkms-test.sh WORKSPACE SAVED_KERNEL NEW_DIR`.
+The saved directory needs the development timer's pinned .config, Image.gz
+and Module.symvers. Supply the resulting vkms.ko as the fifth argument
+to test-staged-nvme.sh. This leaves the original Android partition files
+unchanged. VKMS does not implement the Apple GPU or Vulkan.
+
+The previous physical allocator experiment deliberately reached a missing
+Binder device and aborted. It has been removed. The replacement builds
+with `J72T_TEST_NO_DRIVER=1 bash build-allocator-init.sh AOSP PAIR NEW_EXECUTABLE`
+on Linux with QEMU user mode and private mount namespaces. The no-device
+case must exit normally with code 1. The physical script now requires a
+pinned executable and expects a successful exit. Do not infer a safe
+hardware restart from either offline test.
+
 The assembler checks the archived Android pair and compares the partition
 binding before adding the four recovery files and a checksum list. It
 leaves the armed marker absent. The running first stage must successfully
