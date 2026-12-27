@@ -1,5 +1,27 @@
 # J72t iPad Android 16 build and runtime audit
 
+## Physical minigbm allocation check
+
+The Raspberry Pi compiled `orchard-probes/minigbm-j72t.c` against the
+patched Android tree's minigbm C sources and Linux libdrm. On the J72t
+under Omarchy the ADBE backend created 1536 by 2048 buffers with 6144-byte
+strides in XR24, AR24, XB24 and AB24. The PowerVR render node imported
+each PRIME file descriptor. XR24 and AR24 retained scanout eligibility.
+XB24 and AB24 resolved to texture use without scanout, as intended for
+client composition. No modeset or visible presentation was attempted.
+This exercises the Linux backend, leaving Android's binder allocator,
+SELinux access to DRM, SurfaceFlinger and actual presentation unverified.
+
+To reproduce on an ARM64 build host, set AOSP to the patched checkout
+and PROBE to the absolute C source path. Run the resulting binary as
+the active Omarchy desktop user only on the J72t with ADBE on card1 and
+PowerVR on renderD128.
+
+    cd "$AOSP/external/minigbm"
+    gcc -Wl,-z,max-page-size=16384 -std=gnu11 -D_GNU_SOURCE -D_FILE_OFFSET_BITS=64 \
+        -I. -I../libdrm -I../libdrm/include/drm ./*.c "$PROBE" \
+        -l:libdrm.so.2 -lpthread -ldl -o /tmp/j72t-minigbm-test
+
 ## Combined Orchard development trial, 26 December 2026
 
 The J72t development vendor lacked the software KeyMint and Gatekeeper
