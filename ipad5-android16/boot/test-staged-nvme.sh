@@ -97,8 +97,12 @@ Path("args").write_bytes(args)
 Path("Image").write_bytes(c["verified_bytes"](linux, timer, "timer"))
 mode = sys.argv[9]
 if mode:
-    require(dev and sys.argv[5] == "8e0edbdb59ce1fda049e01558c0549e33a426f204e760dd6b598d168030b1d63",
+    pins = runpy.run_path(str(src / "bind-pvr-recovery.py"))
+    require(dev and sys.argv[5] in (pins["BASE_INITRD"], pins["PVR_INITRD"]),
             "Expected the USB recovery trial")
+    if sys.argv[5] == pins["PVR_INITRD"]:
+        require(hashes["vendor.img"] == pins["PVR"] and not sys.argv[7],
+                "Packaged PowerVR recovery requires the unmodified vendor image")
 if mode.startswith("--vm-dual-"):
     dual = c["verified_bytes"](Path(sys.argv[10]).read_bytes(), sys.argv[11], "dual timer")
     require(dual[56:60] == b"ARMd" and b"J72t dual timed trial enabled for 300 seconds" in dual

@@ -1,5 +1,32 @@
 # J72t iPad Android 16 build and runtime audit
 
+## PowerVR recovery and Orchard framework execution, 2026-12-27
+
+The new offline stage is j72t-android-stage-5a8935f7-5584243c.
+Its initrd SHA-256 is
+`7f0a3c10d660baef2f337bc3fdccaf28a7248cce2602a3f0564a4bcd2d47206a`.
+Rebinding reproduced every trial file. The physical J72t accepted
+the package kernel and ramdisk in a load-only test. The slot changed
+from empty to loaded and back to empty. No switch occurred. NVMe root
+and boot stayed mounted and both storage handoff opt-ins were absent.
+
+The single-core guest saw an injected data attachment failure at 30.2 s
+and Orchard kernel and init at 35.8 s. The dual-core guest using the
+experimental kernel and paired NVMe modules reached first stage at
+29.2 s, second stage and SELinux enforcing at 31.2 s. SurfaceFlinger
+and Zygote terminated at 104.3 s. RenderEngine repeatedly reported no
+Vulkan physical devices. The timer returned to Orchard kernel at
+302.6 s and init at 303.6 s. Neither Android boot completion nor a
+physical return to the installed Linux root was demonstrated.
+
+Under Omarchy on the physical iPad the Android 16 interpreter and
+app_process64 RuntimeInit executed the pinned DEX. Both framework
+checks passed. The driver dry run resolved 15 load entries to 41
+modules and all three SELinux mapping files matched. RuntimeInit
+logged ART trust, tracing, Binder descriptor and scheduling warnings.
+No Android services or launcher were started. Cleanup left no probe
+loops, Binder clients or loaded replacement kernel.
+
 ## Rebuilt PowerVR vendor image on the physical J72t, 2026-12-27
 
 Three independent builds produced the same 96 MiB ext4 image with

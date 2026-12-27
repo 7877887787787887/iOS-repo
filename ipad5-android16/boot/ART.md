@@ -18,3 +18,15 @@ Copy J72tFramework.dex and test-omarchy-art.sh next to system.img and vendor.img
 The probe uses read-only loop devices, private mount, PID, IPC and network namespaces, temporary linker configuration and a non-root Android interpreter. CMC matches this build's precompiled boot framework. The isolated environment lacks the tracing endpoint and may log a cutils-trace warning. Expect PASS for android.util.Base64 and android.util.SparseArray.
 
 This checks framework code execution under the running Linux kernel. It does not start Android init, apply SELinux policy, start security services, launch apps or test Android display drivers. The linker settings are temporary test scaffolding. No boot entry is installed.
+
+For the recovered PowerVR image, run the same DEX build with
+`prebuilts/r8/r8.jar` as the D8 classpath if the host output was removed.
+Use a trusted private tmpfs directory containing J72tFramework.dex and
+the new vendor.img. The script verifies the installed fixed system image.
+Use `--pvr` for dalvikvm64 or `--app-process` for app_process64 RuntimeInit.
+The latter reads ABI and version properties from the images and mounts the
+tethering APEX for TrafficStats. It creates temporary Binder device nodes
+only after checking the expected device numbers and an empty Binder
+process inventory. Orchard has no binderfs, so these nodes share the
+host kernel's Binder contexts. Run only with the pinned test program
+on an idle device. No service manager or Android system server is started.

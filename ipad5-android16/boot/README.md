@@ -258,8 +258,23 @@ bash test-orchard-allocator.sh --gralloc-roundtrip "$roundtrip"
 The first mode uses the packaged allocator without substituting a
 backend in the process. The second uses the C++ allocation interface
 to release and reimport cloned app and compositor handles. Both mount
-the candidate read-only. This image has no validated boot archive
-or recovery binding. Keep the fixed boot pair unchanged.
+the candidate read-only. Keep the fixed boot pair unchanged.
+
+For the separate offline USB recovery bundle, use
+`python3 -B bind-pvr-recovery.py ORIGINAL_USB_TRIAL SYSTEM_IMG PVR_VENDOR_IMG NEW_DIRECTORY`.
+Keep this output private. It contains the original device-specific
+recovery payload. The tool verifies the original list, preserves the
+Orchard payloads and changes only the manifest and four staging paths
+inside the ramdisk. Use the resulting trial and pair directories in
+the staged VM recovery tests without a graphics donor. The original
+single-core trial kernel stays in the bundle. The dual-core VM test
+substitutes its own kernel and matching storage modules in the guest.
+
+The separate test-j72t-load.py rehearsal loads and immediately unloads
+the pinned kernel and initrd on the matching running Orchard release.
+It temporarily occupies the kexec slot. It refuses a preloaded slot
+and never requests execution. A successful load cannot establish
+storage handoff or automatic recovery on the tablet.
 
 Use `bash build-vulkan-init.sh AOSP FIXED_PAIR NEW_BINARY` to cross-build
 the Android 16 query from the pinned runtime libraries. On the paired

@@ -7,7 +7,7 @@ import struct
 import sys
 
 HEADER = struct.Struct("<IIIQIIH")
-TAGS = (b"DEBUG", b"J72tHome", b"ArtService", b"SystemServer", b"AndroidRuntime", b"ActivityManager", b"ActivityTaskManager",
+TAGS = (b"DEBUG", b"RenderEngine", b"J72tHome", b"ArtService", b"SystemServer", b"AndroidRuntime", b"ActivityManager", b"ActivityTaskManager",
         b"android.hardware.graphics.allocator-service.minigbm", b"SurfaceFlinger", b"Zygote", b"BootAnimation", b"PackageManager", b"WindowManager",
         b"Watchdog", b"SystemUI", b"Launcher", b"SystemServerTiming", b"SystemServiceManager", b"PackageManagerService")
 FILTER = re.compile(rb"boot|fatal|exception|failed|failure|crash|launcher|systemui|system server|preload|system_server|watchdog|displayed|start services|animation file|startingsystem|ready|StartSystem", re.I)
@@ -78,6 +78,10 @@ def records(mem, tags=None):
                       b"/vendor/lib64/hw/vulkan.pastel.so " in msg):
                     msg = b"SwiftShader Vulkan driver in crash stack at frame 1"
                 else:
+                    continue
+            elif tag == b"RenderEngine":
+                if msg not in (b"init: Could not find any physical devices, bailing",
+                               b"Could not initialize Vulkan RenderEngine!"):
                     continue
             elif tag == b"ArtService" and b"Dexopt result" in msg:
                 msg = b" ".join(re.findall(rb"(?:packageName|actualCompilerFilter|status|dex2oatWallTimeMillis)\s*=\s*[\w.]+", msg))

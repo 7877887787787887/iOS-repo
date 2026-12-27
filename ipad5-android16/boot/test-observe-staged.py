@@ -19,6 +19,13 @@ def event(tag, message, seq=1997):
 
 
 class StartupTests(unittest.TestCase):
+    def test_renderer_without_device(self):
+        msg = b"init: Could not find any physical devices, bailing"
+        rows = list(decoder["records"](event(b"RenderEngine", msg)))
+        self.assertEqual([r[-1] for r in rows], [repr(msg.decode())])
+        self.assertFalse(observer["renderer_started"](rows))
+        self.assertFalse(list(decoder["records"](event(b"RenderEngine", msg + b" other"))))
+
     def test_home_request_and_timeout_are_not_display(self):
         request = event(b"ActivityTaskManager", b"START u0 {cat=[android.intent.category.HOME] "
                         b"cmp=com.android.launcher3/.uioverrides.QuickstepLauncher}")
