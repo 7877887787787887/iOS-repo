@@ -36,8 +36,7 @@ for mode in "${modes[@]}"; do
         # The VM lacks the Apple PCIe host. The real receiver must load,
         # then the outgoing kernel must refuse before device shutdown.
         (cd "$pair"
-         echo 'baa86a582d7556505b2c7ddf717bbbe94ff2a980d56daec123229e9c3a3ee2e2  SHA256SUMS' | sha256sum -c -
-         sha256sum -c SHA256SUMS)
+         source "$here/verify-ans-receiver.sh")
         if [[ $orchard == 1 ]]; then
             mv first/orchard/Image first/orchard/fallback.Image
             cp "$pair/Image" first/orchard/Image

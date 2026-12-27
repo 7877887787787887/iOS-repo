@@ -1,0 +1,45 @@
+"""Read one J72t profile run. Report observed wall time including preinit."""
+import re
+import sys
+from pathlib import Path
+
+PROFILE = "VM only: J72t profile, 2 vCPUs, 2048 MiB, 16K guest pages, requested portrait VKMS"
+REQUIRED = ("Android kernel", "two processors", "portrait modeset", "virtual display",
+            "first stage", "SELinux enforcing", "second stage", "SurfaceFlinger",
+            "boot completed", "Launcher3 activity displayed")
+FAULTS = {"Zygote termination", "SurfaceFlinger termination", "repeated graphics failures"}
+
+
+def evaluate(log):
+    lines = log.splitlines()
+    if lines.count(PROFILE) != 1 or sum(line.startswith("Private guest: ") for line in lines) != 1:
+        raise ValueError("Expected one J72t VM run")
+    seen = {}
+    last = 0.0
+    for line in lines[lines.index(PROFILE)+1:]:
+        match = re.fullmatch(r"(\d+\.\d+)s observed (.+)", line)
+        if not match:
+            continue
+        elapsed = float(match[1])
+        if elapsed < last:
+            raise ValueError("VM observer time went backwards")
+        last = elapsed
+        name = match[2].removesuffix(" via logd")
+        seen.setdefault(name, elapsed)
+    faults = sorted(FAULTS.intersection(seen))
+    missing = [name for name in REQUIRED if name not in seen]
+    if faults:
+        return "Service failure observed – " + ", ".join(faults), 1
+    if missing:
+        return "Awaiting evidence for " + ", ".join(missing), 2
+    duration = max(seen[key] for key in REQUIRED)
+    return (f"Boot completion observed at {seen['boot completed']:.1f}s. "
+            f"Launcher display reported at {seen['Launcher3 activity displayed']:.1f}s. "
+            f"All milestones observed by {duration:.1f}s. "
+            + ("Under 30s." if duration < 30 else "30s target missed.")), int(duration >= 30)
+
+
+if __name__ == "__main__":
+    report, code = evaluate(Path(sys.argv[1]).read_text())
+    print(report)
+    sys.exit(code)

@@ -1,5 +1,56 @@
 # J72t iPad Android 16 build and runtime audit
 
+## Portrait VM and XRGB recovery pair, 2026-12-27
+
+The running J72t reported apple,s8003, two online cores, 1,997,568 KiB
+of usable memory, 16 KiB pages and a 1536 × 2048 panel. The VM uses
+two ARM64 virtual CPUs, 2 GiB, the development kernel with 16 KiB pages,
+320 dpi, emulated NVMe and SwiftShader. The new guest VKMS module
+exposed only the portrait mode. Its active modeset log named busybox
+at 4.2 seconds. This confirms the early framebuffer only.
+
+The first portrait run reached image verification at 6.2 seconds, image
+mounts at 23.2, first stage at 33.2, enforcing SELinux at 37.2, second
+stage at 38.2 and SurfaceFlinger at 134.6. FallbackHome was reported
+at 272.2, sys.boot_completed at 281.2 and boot animation stopping at
+286.4 seconds. The previous dual-core trial reported completion at
+404.1 seconds. Host load and cache state varied. The observer saw pause
+and stop timeouts, a Launcher3 HOME request and a sleep timeout before
+the guest was stopped. No launcher display was confirmed in that run.
+
+The separate VM inputs ZIP has SHA-256
+`dec9b2efafec7a201fe846ffe79b41fc092db87866d8f506829fc6cdeeb37fbf`.
+All 12 packaged inputs matched the source digests after extraction
+through the ZIP reader. The host launcher passed Bash syntax checks.
+The trial used the same inputs directly in WSL. No VM software driver
+was installed on the physical iPad.
+
+The second portrait run used the PL061 wake input and three pinned
+display overlays. The virtual device tree reported Linux input code
+143. The kernel activated portrait mode at 4.3 seconds, first-stage
+init appeared at 33.3 seconds, SELinux and second stage at 38.3,
+SurfaceFlinger at 135.3, FallbackHome at 271.9, Launcher3 process at
+287.2 and sys.boot_completed at 303.4. The framework logged a HOME
+request and Launcher3 pause and stop timeouts. QEMU accepted a button
+pulse but a framework wake and Launcher3 display remained unconfirmed
+at 390 seconds. The allocator rejected format 0x3b (RGBA_10101010).
+No causal link between those requests and the timeouts is established.
+The VM-specific overlays passed digest checks and readback, without
+importing the optional lockscreen overlay. Their runtime effect is
+unverified. The 16-input private wake VM ZIP has SHA-256
+`c6b72ab36ce18d47841912b8a965c030e1a0b485a3117f444952a620c5325caf`.
+Both trials missed the 30-second goal.
+
+The XRGB recovery and receiver are tied to stage
+`j72t-android-stage-5a8935f7-b08b039a`. Both vendor combinations rebuilt
+reproducibly and refused mixed vendor images, mixed initrds and altered
+receiver manifests. The host-only XRGB archive has SHA-256
+`cf35af2266ca9ce00fc280b2209017e40bf41b3385a838e9f5aa912670301dc9`.
+A separate synthetic data attachment failure returned to the Orchard
+kernel and init by 41 seconds. No real storage handoff was tested.
+The stock iPad accepted and unloaded the XRGB receiver in RAM
+(0 → 1 → 0). It continued to run Omarchy with the NVMe root mounted.
+
 ## Physical J72t XRGB framebuffer registration, 2026-12-27
 
 The installed Omarchy kernel refused ARGB8888 registration with EINVAL

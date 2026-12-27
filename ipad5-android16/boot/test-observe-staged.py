@@ -167,6 +167,18 @@ class StartupTests(unittest.TestCase):
                 clock[0] = 0
                 observer["observe"](ram, 90, True, True, follow_home=True)
                 self.assertEqual(clock[0], 85)
+                clock[0] = 0
+                with self.assertRaisesRegex(SystemExit, "portrait modeset, two processors"):
+                    observer["observe"](ram, 90, True, True, follow_home=True, portrait=True)
+                with ram.open("r+b") as f:
+                    f.seek(4096)
+                    f.write(b"SMP: Total of 2 processors activated.\0J72VM active 1536x2048 by busybox")
+                clock[0] = 0
+                with self.assertRaisesRegex(SystemExit, "Missing Launcher3 display"):
+                    observer["observe"](ram, 90, True, True, follow_home=True, portrait=True)
+                clock[0] = 0
+                observer["observe"](ram, 2400, True, True, follow_home=True, portrait=True)
+                self.assertEqual(clock[0], 300)
             self.assertIn("Launcher3 display remains unconfirmed", out.getvalue())
             self.assertIn("observed Launcher3 activity displayed via logd", out.getvalue())
 

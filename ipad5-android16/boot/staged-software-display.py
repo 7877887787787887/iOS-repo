@@ -13,7 +13,7 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def prepare(image, donor, manifest):
+def prepare(image, donor, manifest, *, display_donor=None):
     def check(ok, detail):
         if not ok:
             raise ValueError(detail)
@@ -65,6 +65,25 @@ def prepare(image, donor, manifest):
     cmds += ["rm " + cil, "rm " + compiled]
     files = [(target, driver, "same_process_hal_file"), ("/build.prop", props, "vendor_file"),
              (cil, policy + rules, "vendor_configs_file")]
+    if display_donor:
+        # Import only these three resource overlays from the retained VM.
+        # Leave lockscreen policy, system apps and board drivers alone.
+        pins = {
+            "display": "358f2e5aa3e906c75741aa0e20c891eebca76cc31ee1b4548974adb87b477a15",
+            "idle": "f356183e4ebd6e58fa905a81b8b0d755753998d09ac1f089185ace5509c4aba3",
+            "minimum": "5393879342352bc700d88e6823db81fb4e75b2e7671016d25a9d5105712fe434",
+        }
+        check(b"/overlay/" not in run("debugfs", "-R", "ls -p /", image),
+              "Existing VM overlays")
+        cmds += ["mkdir /overlay", "sif /overlay mode 040755",
+                 "ea_set -f vendor_overlay_file /overlay security.selinux"]
+        for suffix, expected in pins.items():
+            path = f"/overlay/J72tVm{suffix}.apk"
+            source = Path(display_donor)
+            apk = ((source / Path(path).name).read_bytes() if source.is_dir()
+                   else read(path, source))
+            check(digest(apk) == expected, "Unexpected display overlay")
+            files.append((path, apk, "vendor_overlay_file"))
     for path, data, context in files:
         name = Path(path).name
         Path(name).write_bytes(data)

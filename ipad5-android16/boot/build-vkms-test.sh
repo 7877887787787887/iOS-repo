@@ -5,6 +5,7 @@ umask 077
 base=$(realpath "${1:?Android workspace containing aosp and native-e136b3f}")
 saved=$(realpath "${2:?saved development kernel directory}")
 dest=$(realpath -m "${3:?new directory for vkms.ko}")
+[[ $# == 3 || ( $# == 4 && $4 == --j72t ) ]]
 [[ ! -e $dest && ! -L $dest ]]
 src="$base/native-e136b3f/candidate/src"
 [[ $(cat "$base/native-e136b3f/candidate/REVISION") == e136b3fde9b50e4cb8b4f097bf4ecd7edf89c6df ]]
@@ -23,6 +24,40 @@ make -s -C "$src" O="$out" -j6 olddefconfig modules_prepare
 cmp "$saved/.config" "$out/.config"
 cp "$saved/Module.symvers" "$out/"
 cp -a "$src/drivers/gpu/drm/vkms" "$out/vkms"
+if [[ ${4:-} == --j72t ]]; then
+    # Expose only the tablet panel mode. A command-line mode alone leaves
+    # the standard landscape preferred mode visible to Android's composer.
+    python3 - "$out/vkms" <<'PATCH'
+from pathlib import Path
+import sys
+root = Path(sys.argv[1])
+p = root / "vkms_connector.c"
+s = p.read_text()
+i = s.index("\tint count;", s.index("static int vkms_conn_get_modes("))
+j = s.index("\n}", i)
+if "drm_set_preferred_mode(connector, XRES_DEF, YRES_DEF);" not in s[i:j]:
+    raise SystemExit("Unexpected connector")
+p.write_text(s[:i] + """	struct drm_display_mode *mode;
+
+	mode = drm_cvt_mode(connector->dev, 1536, 2048, 60, false, false, false);
+	if (!mode)
+		return 0;
+	mode->type = DRM_MODE_TYPE_DRIVER | DRM_MODE_TYPE_PREFERRED;
+	drm_mode_probed_add(connector, mode);
+	return 1;""" + s[j:])
+p = root / "vkms_crtc.c"
+s = p.read_text()
+marker = "	if (crtc->state->event) {"
+if s.count(marker) != 1:
+    raise SystemExit("Unexpected flush")
+p.write_text(s.replace(marker, r"""	if (crtc->state->active && drm_atomic_crtc_needs_modeset(crtc->state))
+		drm_info(crtc->dev, "J72VM active %dx%d by %s\n",
+			 crtc->state->mode.hdisplay, crtc->state->mode.vdisplay,
+			 current->comm);
+
+""" + marker))
+PATCH
+fi
 make -s -C "$src" O="$out" M="$out/vkms" CONFIG_DRM_VKMS=m -j6 modules
 mkdir "$dest"
 install -m 600 "$out/vkms/vkms.ko" "$dest/vkms.ko"

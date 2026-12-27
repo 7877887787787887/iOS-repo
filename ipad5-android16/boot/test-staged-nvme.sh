@@ -6,6 +6,7 @@ umask 077
 extended=()
 limit=385
 cores=1
+ipad_vm=0
 timed_entry=0
 recovery=
 dual_image=
@@ -35,14 +36,16 @@ if [[ ${1:-} == --vm-timed-entry ]]; then
     shift
     [[ $# == 5 ]] || { echo "Timed entry needs VKMS and the unchanged vendor" >&2; exit 2; }
 fi
-if [[ ${1:-} == --vm-entry || ${1:-} == --vm-dual ]]; then
+if [[ ${1:-} == --vm-entry || ${1:-} == --vm-dual || ${1:-} == --vm-six || ${1:-} == --vm-j72t ]]; then
+    if [[ $1 == --vm-j72t ]]; then cores=2; ipad_vm=1; fi
+    if [[ $1 == --vm-six ]]; then cores=6; fi
     if [[ $1 == --vm-dual ]]; then cores=2; fi
     shift
     [[ $# == 6 ]] || { echo "Entry simulation needs VKMS and the VM vendor" >&2; exit 2; }
     extended=(--vm-entry)
     limit=2400
 fi
-[[ $# -ge 4 && $# -le 6 ]] || { echo "Usage: $0 [--vm-entry|--vm-dual|--vm-timed-entry] PRIVATE_TRIAL PAIR PCI_MODULE TRUSTED_INITRD_SHA256 [VKMS_MODULE [VM_VENDOR]]" >&2; exit 2; }
+[[ $# -ge 4 && $# -le 6 ]] || { echo "Usage: $0 [--vm-entry|--vm-dual|--vm-six|--vm-j72t|--vm-timed-entry] PRIVATE_TRIAL PAIR PCI_MODULE TRUSTED_INITRD_SHA256 [VKMS_MODULE [VM_VENDOR]]" >&2; exit 2; }
 display=
 donor=
 wake=()
@@ -54,6 +57,16 @@ if [[ -n ${VM_PL061:-} ]]; then
 fi
 if [[ $# -ge 5 ]]; then display=$(realpath -e "$5"); fi
 if [[ $# == 6 ]]; then donor=$(realpath -e "$6"); fi
+if [[ -n ${VM_DISPLAY_DONOR:-} ]]; then
+    [[ $ipad_vm == 1 ]] || exit 2
+    VM_DISPLAY_DONOR=$(realpath -e "$VM_DISPLAY_DONOR")
+    export VM_DISPLAY_DONOR
+fi
+if [[ -n ${VM_CHUNK_CHECK:-} ]]; then
+    [[ $cores == 6 && -n $donor ]] || exit 2
+    VM_CHUNK_CHECK=$(realpath -e "$VM_CHUNK_CHECK")
+    export VM_CHUNK_CHECK
+fi
 trial=$(realpath "$1")
 pair=$(realpath "$2")
 pci=$(realpath "$3")
@@ -76,7 +89,7 @@ trap 'rm -rf -- "$tmp"' EXIT
 cd "$tmp"
 echo "Private guest: $tmp"
 mkdir -p extra fs
-python3 -B - "$src" "$trial" "$pair" "$pci" "$4" "$display" "$donor" "$cores" "$recovery" "$dual_image" "$dual_sha" <<'PY'
+python3 -B - "$src" "$trial" "$pair" "$pci" "$4" "$display" "$donor" "$cores" "$recovery" "$dual_image" "$dual_sha" "$ipad_vm" <<'PY'
 import os, runpy, shutil, sys, uuid
 from pathlib import Path
 src, trial, pair, pci = map(Path, sys.argv[1:5])
@@ -104,10 +117,11 @@ Path("Image").write_bytes(c["verified_bytes"](linux, timer, "timer"))
 mode = sys.argv[9]
 if mode:
     pins = runpy.run_path(str(src / "bind-pvr-recovery.py"))
-    require(dev and sys.argv[5] in (pins["BASE_INITRD"], pins["PVR_INITRD"]),
+    variants = {pins["PVR_INITRD"]: pins["PVR"], pins["XRGB_INITRD"]: pins["XRGB"]}
+    require(dev and sys.argv[5] in (pins["BASE_INITRD"], *variants),
             "Expected the USB recovery trial")
-    if sys.argv[5] == pins["PVR_INITRD"]:
-        require(hashes["vendor.img"] == pins["PVR"] and not sys.argv[7],
+    if sys.argv[5] in variants:
+        require(hashes["vendor.img"] == variants[sys.argv[5]] and not sys.argv[7],
                 "Packaged PowerVR recovery requires the unmodified vendor image")
 if mode.startswith("--vm-dual-"):
     dual = c["verified_bytes"](Path(sys.argv[10]).read_bytes(), sys.argv[11], "dual timer")
@@ -138,10 +152,31 @@ for name in c["PARTS"]:
 if sys.argv[7]:
     require(dev and sys.argv[6], "Software graphics requires VKMS")
     prepare = runpy.run_path(str(src / "staged-software-display.py"))["prepare"]
-    manifest = prepare(root / "vendor.img", Path(sys.argv[7]), files["images.sha256"])
+    manifest = prepare(root / "vendor.img", Path(sys.argv[7]), files["images.sha256"],
+                       display_donor=os.environ.get("VM_DISPLAY_DONOR"))
     Path("extra/images.sha256").write_bytes(manifest)
     with (root / "vendor.img").open("rb") as f:
         c["verify_image"](f, c["manifest"](manifest)["vendor.img"], "VM-only vendor.img")
+if os.environ.get("VM_CHUNK_CHECK"):
+    import hashlib, struct
+    helper = Path(os.environ["VM_CHUNK_CHECK"]).read_bytes()
+    require(sha(helper) == "f9003dae8e7ff016bf81255285a48b72ac8cb023cf525b224f558edadf71c78d",
+            "Wrong VM image checker")
+    check = b"/bin/verify-images /images.sha256"
+    require(script.count(check) == 1, "Unexpected verifier")
+    script = script.replace(check, b"/verify-vm-chunks")
+    Path("extra/verify-vm-chunks").write_bytes(helper)
+    Path("extra/verify-vm-chunks").chmod(0o755)
+    with Path("extra/vm-chunks").open("xb") as output:
+        for name in ("system.img", "vendor.img"):
+            full = hashlib.sha256()
+            with (root/name).open("rb") as image:
+                output.write(struct.pack("<Q", os.fstat(image.fileno()).st_size))
+                while data := image.read(32 << 20):
+                    full.update(data)
+                    output.write(hashlib.sha256(data).digest())
+            require(full.hexdigest() == c["manifest"](manifest)[name], "Changed VM image")
+    print("VM only: six SHA-256 workers verifying all image ranges")
 u = uuid.uuid4()
 Path("uuid").write_text(str(u))
 Path("extra/omarchy.uuid.sha256").write_text(sha(u.bytes)+"\n")
@@ -156,11 +191,18 @@ if sys.argv[6]:
     vkms = Path(sys.argv[6])
     require(dev and vkms.is_file() and vkms.name == "vkms.ko", "Expected development VKMS module")
     data = vkms.read_bytes()
+    if sys.argv[12] == "1":
+        require(sha(data) == "e14d94edb5c3fbad387c86946dc97b11cef42de9694b0b0a2b97ca3277eb3822",
+                "Expected reviewed portrait-only VKMS")
+        require(((int.from_bytes(Path("Image").read_bytes()[24:32], "little") >> 1) & 3) == 2,
+                "Expected 16 KiB pages")
+        require(b"ro.sf.lcd_density=320" in Path("build.prop").read_bytes().splitlines(),
+                "Expected 320 dpi")
     require(b"vermagic=7.3.0-rc1-j72t-android-dev16k " in data and b"name=vkms\0" in data,
             "Wrong display module")
     Path("extra/vkms.ko").write_bytes(data)
     script = script.replace(hook, b'    "$bb" insmod /vkms.ko\n'+hook)
-if sys.argv[8] == "2":
+if sys.argv[8] in ("2", "6"):
     import os
     if os.environ.get("VM_PL061"):
         data = Path(os.environ["VM_PL061"]).read_bytes()
@@ -173,7 +215,7 @@ if sys.argv[8] == "2":
     require(dev and (sys.argv[7] or mode.startswith("--vm-dual-")), "Unexpected dual guest")
     cpu_guard = b'cat /sys/devices/system/cpu/possible)" = 0 ]'
     require(script.count(cpu_guard) == 1, "Unexpected CPU guard")
-    script = script.replace(cpu_guard, cpu_guard.replace(b"= 0 ]", b"= 0-1 ]"))
+    script = script.replace(cpu_guard, cpu_guard.replace(b"= 0 ]", b"= 0-1 ]" if sys.argv[8] == "2" else b"= 0-5 ]"))
 if os.environ.get("VM_SWITCH_INPUTS"):
     hook = b"    progress recovery-armed"
     require(script.count(hook) == 1, "Missing recovery hook")
@@ -196,10 +238,17 @@ if (( ${#extended[@]} || timed_entry )); then
     guid=$(LC_ALL=C sgdisk -i 3 disk1 | awk '/Partition unique GUID:/ {print tolower($4)}')
     [[ $guid =~ ^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ ]]
     line=$(cat args)
-    if [[ $cores == 2 ]]; then
+    if [[ $cores == 6 ]]; then
+        line=${line/nr_cpus=1/nr_cpus=6}
+        echo "VM only: six virtual CPUs, no physical timing or recovery test"
+    elif [[ $cores == 2 ]]; then
         line=${line/nr_cpus=1/nr_cpus=2}
         if (( timed_entry )); then line=${line/j72t_return=300/j72t_return=300-dual}; fi
         echo "VM only: both virtual CPUs enabled, no physical return test"
+    fi
+    if (( ipad_vm )); then
+        extended+=(--portrait)
+        echo "VM only: J72t profile, 2 vCPUs, 2048 MiB, 16K guest pages, requested portrait VKMS"
     fi
     if (( ! timed_entry )); then line=${line/ j72t_return=300/}; fi
     printf 'root=PARTUUID=%s ro rootflags=noload %s\n' "$guid" "$line" >args
@@ -209,7 +258,12 @@ mkfs.ext4 -q -F -b 4096 -d fs -U "$(cat uuid)" -E offset=$((94799872*512)) disk1
 # The filesystem image now owns an independent copy of both files.
 rm -- "$tmp"/fs/j72t-android-stage-*/system.img "$tmp"/fs/j72t-android-stage-*/vendor.img
 for n in {2..7}; do truncate -s 8M disk$n; done
-cpu=(-cpu neoverse-n1 -smp 2 -m 2048 -nodefaults -display none -nic none)
+vcpus=2
+if [[ $cores == 6 ]]; then vcpus=6; fi
+cpu=(-cpu neoverse-n1 -smp "$vcpus" -m 2048 -nodefaults -display none -nic none)
+if [[ $cores == 6 || $ipad_vm == 1 ]]; then
+    cpu+=(-accel tcg,thread=multi,tb-size=512)
+fi
 qemu-system-aarch64 -machine virt,gic-version=3,dumpdtb=virt.dtb "${cpu[@]}"
 if (( ${#wake[@]} )); then
     # QEMU virt's power-button line becomes KEY_WAKEUP only in this guest.

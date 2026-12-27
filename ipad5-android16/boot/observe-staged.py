@@ -8,6 +8,8 @@ import time
 START = b"Booting Linux on physical CPU 0x0"
 EVENTS = (
     ("kexec into Android", b"J72VM switched into Android"),
+    ("two processors", b"SMP: Total of 2 processors activated."),
+    ("portrait modeset", b"J72VM active 1536x2048 by "),
     ("virtual display", b"Initialized vkms"),
     ("Android kernel", b"rdinit=/j72t-preinit androidboot.hardware=j72t"),
     ("preinit", b"Run /j72t-preinit as init process"),
@@ -16,6 +18,9 @@ EVENTS = (
     ("failed data attachment", b"J72t Android: failed-attach-data"),
     ("return announcement", b"J72t Android: return-orchard"),
     ("storage identity", b"J72t board, nonzero HMB and Omarchy partition identity matched"),
+    ("checking images", b"J72t Android: image-check"),
+    ("mounting images", b"J72t Android: image-mounts"),
+    ("temporary storage", b"J72t Android: temporary-storage"),
     ("system digest", b"system.img: OK"),
     ("vendor digest", b"vendor.img: OK"),
     ("first stage", b"init first stage started!"),
@@ -108,9 +113,11 @@ def find_boot_log(ram, orchard):
     return -1
 
 
-def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery="", switch=False):
+def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery="", switch=False, portrait=False):
     seen = set()
     required = milestones(entry, vkms, recovery)
+    if portrait:
+        required.update(("portrait modeset", "two processors"))
     if switch:
         required.add("kexec into Android")
     home_deadline = None
@@ -173,12 +180,16 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                         if time.monotonic() < home_deadline:
                             time.sleep(1)
                             continue
+                        if portrait:
+                            raise SystemExit("Missing Launcher3 display after portrait boot")
                         print("Boot complete. Launcher3 display remains unconfirmed.", flush=True)
                     if "boot completed" not in seen:
                         print("Android boot completion was not observed. Only the return path passed.", flush=True)
                     return
             time.sleep(1)
     if required <= seen:
+        if portrait and "Launcher3 activity displayed" not in seen:
+            raise SystemExit("Missing Launcher3 display after portrait boot")
         print("Boot complete. Launcher3 display remains unconfirmed.", flush=True)
         return
     raise SystemExit("Missing milestones: " + ", ".join(sorted(required - seen)))
@@ -186,5 +197,5 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
 
 if __name__ == "__main__":
     observe(Path("ram"), int(sys.argv[1]), "--vkms" in sys.argv[2:], "--vm-entry" in sys.argv[2:],
-            switch="--switch" in sys.argv[2:],
+            portrait="--portrait" in sys.argv[2:], switch="--switch" in sys.argv[2:],
             follow_home=True, recovery=next((a for a in sys.argv[2:] if a.startswith("--vm-") and a != "--vm-entry"), ""))

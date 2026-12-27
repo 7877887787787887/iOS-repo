@@ -16,8 +16,12 @@ MANIFEST = "15d58aa8ab9bcd7336895784c34020f53280c9aa49e30aa21cee6c89356a2441"
 TRIAL = "2e5598b7ad2c73c148025f16d7100907b64b630895261376394d926e54e3916c"
 
 
-def verify_vendor(build, vendor, scratch):
-    require(sha(vendor.read_bytes()) == pvr["PVR"], "Incorrect vendor")
+def verify_vendor_digest(vendor, pin):
+    require(sha(vendor.read_bytes()) == pin, "Incorrect vendor")
+
+
+def verify_vendor(build, vendor, scratch, pin):
+    verify_vendor_digest(vendor, pin)
     versions = {line.split()[1]: int(line.split()[0], 16)
                 for line in (build / "Module.symvers").read_text().splitlines()}
     listing = subprocess.check_output(["debugfs", "-R", "ls -p /lib/modules", vendor], text=True)
@@ -56,7 +60,10 @@ def prepare(build, bundle, output):
     require(sha((build / "ans-kernel.sha256").read_bytes()) == MANIFEST, "Wrong kernel build")
     kernel["verify"](build)
     trial = bundle / "trial"
-    require(sha((trial / "SHA256SUMS").read_bytes()) == TRIAL, "Unexpected trial list")
+    vendor_pins = {TRIAL: pvr["PVR"],
+                   "12e67a0456fea9024ea03bbc6353d50870e074a69a89165ab44c650bcc813e3b": pvr["XRGB"]}
+    pin = vendor_pins.get(sha((trial / "SHA256SUMS").read_bytes()))
+    require(pin is not None, "Unexpected trial list")
     for line in (trial / "SHA256SUMS").read_text().splitlines():
         digest, name = line.split()
         require(sha((trial / name).read_bytes()) == digest, "Changed trial file " + name)
@@ -64,6 +71,10 @@ def prepare(build, bundle, output):
     entries = pvr["tools"]["entries"]
     files, _ = entries(raw, {})
     require(files["images.sha256"] == (trial / "images.sha256").read_bytes(), "Wrong binding")
+    hashes = pvr["c"]["manifest"](files["images.sha256"])
+    require(hashes == {"system.img": pvr["merge"]["SYSTEM"], "vendor.img": pin}, "Pair mismatch")
+    with (bundle / "pair/system.img").open("rb") as stream:
+        pvr["c"]["verify_image"](stream, hashes["system.img"], "system.img")
     script = files["j72t-preinit"]
     guard = b'cat /sys/devices/system/cpu/possible)" = 0 ]'
     require(script.count(guard) == 1, "Unknown CPU guard")
@@ -73,7 +84,7 @@ def prepare(build, bundle, output):
         changes["storage/" + name] = (build / "drivers/nvme/host" / name).read_bytes()
     with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
         work = Path(tmp)
-        verify_vendor(build, bundle / "pair/vendor.img", work)
+        verify_vendor(build, bundle / "pair/vendor.img", work, pin)
         out = work / "pair"
         out.mkdir(mode=0o700)
         make_tree(build, out / "s8003-j72t.dtb")

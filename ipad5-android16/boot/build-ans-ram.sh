@@ -66,8 +66,7 @@ cp "$build/drivers/nvme/host/"{nvme-core,nvme}.ko first/storage/
 cp "$pair"/{Image,initrd,receiver.args,SHA256SUMS,HOST-ONLY.txt,s8003-j72t.dtb} first/receiver/
 (
     cd first/receiver
-    echo 'baa86a582d7556505b2c7ddf717bbbe94ff2a980d56daec123229e9c3a3ee2e2  SHA256SUMS' | sha256sum -c -
-    sha256sum -c SHA256SUMS
+    source "$here/verify-ans-receiver.sh"
     if [[ $orchard == 1 ]]; then
         cp "$build/arch/arm64/boot/Image" ../../result/Image
         python3 -B - "$here" "$build" <<'TREE'

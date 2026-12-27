@@ -1,5 +1,65 @@
 # J72t first-stage trial
 
+### Two-core portrait VM
+
+Use the J72t development kernel, the fixed Android pair, and the VM Vulkan
+donor for this isolated test. Build the display module on the host first.
+Keep the original kernel source and the native vendor image unchanged.
+
+    bash build-vkms-test.sh WORKSPACE SAVED_KERNEL NEW_MODULE_DIR --j72t
+    set -o pipefail
+    bash test-staged-nvme.sh --vm-j72t FAST_TRIAL FIXED_PAIR PCI_MODULE \
+        40e0d80b9fcfad1133544820d26e2f2ac60abb7d6cc5d5d8285616934709fa47 \
+        NEW_MODULE_DIR/vkms.ko VM_VENDOR 2>&1 | tee NEW_LOG
+    python3 -B report-j72t-vm.py NEW_LOG
+
+The profile requires the reviewed portrait VKMS module, 16 KiB ARM64
+kernel pages and 320 dpi. It supplies 2 GiB of RAM and two virtual cores.
+The display exposes a single 1536 × 2048 mode with a nominal 60 Hz
+refresh. The observer checks the active mode separately from module
+initialization. An early framebuffer can be active before Android draws.
+The long guest keeps running after boot to permit inspection.
+
+The report reads a single log, including while QEMU runs. Exit 2 means
+milestones are missing. Exit 1 indicates an observed service failure or
+a completed run outside the time target. Exit 0 requires all milestones
+before 30 seconds, including Android's Launcher3 display event.
+Times start at the guest observer, exclude host staging and include
+detection latency. A framework display event does not verify the contents
+of a rendered frame. QEMU virt uses Neoverse N1, synthetic storage, VKMS
+and SwiftShader. The virtual devices cannot validate Apple hardware.
+
+The optional wake-enabled test sets VM_PL061 to the absolute path of
+the reviewed gpio-pl061.ko and VM_DISPLAY_DONOR to the retained VM
+vendor image or to the directory containing J72tVmdisplay.apk,
+J72tVmidle.apk and J72tVmminimum.apk. The loader verifies each digest
+and imports only those three resources into the disposable vendor copy.
+The intended lock screen, idle and minimum timeouts are 180, 240 and 180
+seconds respectively. Check actual sleep events independently. For an
+asleep VM use `python3 wake-staged.py PRIVATE_GUEST_DIRECTORY`.
+This requires the mapped GPIO wake key, and never targets the tablet.
+
+The separate --vm-six experiment is for host throughput comparison only.
+To test parallel verification there, build the helper on ARM64 with
+`bash build-vm-chunks.sh NEW_BINARY` and set VM_CHUNK_CHECK to the
+absolute path of the reviewed binary on the VM host. The host verifies
+the pinned images and rechecks the complete digests while generating
+32 MiB range hashes. Six guest workers verify all ranges before mounting.
+This option is rejected in the two-core tablet profile and recovery runs.
+
+### Opaque PowerVR recovery files
+
+Use `bind-pvr-recovery.py --opaque-scanout` with the base recovery trial,
+system image, XRGB vendor and a new private output directory. Run
+`prepare-ans-pair.py` with the receiver build, that output and a fresh
+destination. Keep the separate stage name and both embedded digests.
+The classic vendor and XRGB ramdisks are incompatible. Use
+`test-ans-binding.py BASE_TRIAL OLD_BUNDLE XRGB_BUNDLE OLD_PAIR XRGB_PAIR`
+to test both directions. The physical RAM rehearsal accepts
+`--opaque-scanout` with either `--receiver` or `--sender`. It unloads
+the image without executing it. The VM software vendor is never a
+substitute for the physical PowerVR image.
+
 ### Orchard proxy and experimental Android receiver
 
 On the ARM64 Pi, `bash build-orchard-proxy.sh M1N1_CHECKOUT NEW_OUTPUT`

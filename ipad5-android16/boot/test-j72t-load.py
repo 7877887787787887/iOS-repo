@@ -62,21 +62,28 @@ def readonly(payload):
             yield file
 
 
-def main(folder, receiver=False, sender=False):
+def main(folder, receiver=False, sender=False, opaque=False):
     require(os.uname().machine == "aarch64" and os.sysconf("SC_PAGE_SIZE") == 16384
             and os.uname().release == "7.3.0-rc1-orchard-apple-16k", "Wrong Orchard kernel")
     require(Path("/proc/device-tree/compatible").read_bytes().split(b"\0")[:2] ==
             [b"apple,j72t", b"apple,s8003"], "Wrong board")
     require(Path("/proc/sys/kernel/kexec_load_disabled").read_text().strip() == "0"
             and not Path("/run/systemd/shutdown/scheduled").exists(), "Load unavailable")
+    require(not opaque or sender or receiver, "Select sender or receiver for opaque scanout")
     if sender:
-        args = verified(folder, "sender.args", SENDER).rstrip(b"\n")
-        kernel = verified(folder, "Image", SENDER)
-        initrd = verified(folder, "initrd", SENDER)
+        pins = dict(SENDER)
+        if opaque:
+            pins["initrd"] = "deceb03443706aea79c0386a6c21087f8ec6dcd7ee41ada33126ae9922ac3e34"
+        args = verified(folder, "sender.args", pins).rstrip(b"\n")
+        kernel = verified(folder, "Image", pins)
+        initrd = verified(folder, "initrd", pins)
     elif receiver:
-        args = verified(folder, "receiver.args", RECEIVER).rstrip(b"\n")
-        kernel = verified(folder, "Image", RECEIVER)
-        initrd = verified(folder, "initrd", RECEIVER)
+        pins = dict(RECEIVER)
+        if opaque:
+            pins["initrd"] = "3eb9437d617a4f2d8117f6aa4ef6db49b18fedc136f585950cd6a5d5c77cbfd3"
+        args = verified(folder, "receiver.args", pins).rstrip(b"\n")
+        kernel = verified(folder, "Image", pins)
+        initrd = verified(folder, "initrd", pins)
     else:
         args = verified(folder, "required-args.txt").rstrip(b"\n")
         kernel = gzip.decompress(verified(folder, "linux"))
@@ -107,6 +114,7 @@ if __name__ == "__main__":
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--receiver", action="store_true")
     group.add_argument("--sender", action="store_true")
+    parser.add_argument("--opaque-scanout", action="store_true")
     parser.add_argument("folder", type=Path)
     options = parser.parse_args()
-    main(options.folder, options.receiver, options.sender)
+    main(options.folder, options.receiver, options.sender, options.opaque_scanout)
