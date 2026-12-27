@@ -87,6 +87,11 @@ def evaluate(log):
         if gestures != ["drawer", "return", "drawer2", "return2", "drawer3", "back3",
                         "drawer4", "return4", "drawer5", "back5"] or "VM H4 app drawer and Home verified" not in lines:
             missing.append("five navigation round trips")
+    if "VM Settings round trip required" in lines:
+        apps = [line.split()[2] for line in lines if line.startswith("VM app ") and len(line.split()) > 2]
+        if (apps != ["apps", "settings", "leave", "apps2", "settings2", "leave2"]
+                or "VM H4 app drawer and Home verified" not in lines):
+            missing.append("Settings launch and return to Home")
     if "VM drawer swipe test required" in lines:
         swipes = [line.split()[2] for line in lines if line.startswith("VM swipe ") and len(line.split()) > 2]
         if swipes != ["open1", "close1", "open2", "close2", "open3", "close3"] or "VM H4 app drawer and Home verified" not in lines:

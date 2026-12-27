@@ -240,6 +240,20 @@ guest. The report requires a separate confirmation marker after reading
 the setting back. A missing or failed confirmation invalidates the
 comparison. Neither option changes the tablet.
 
+Set `J72T_VM_PRELOAD_GL=1` to request early GL context creation in
+the disposable H4 GL guest. The stager checks the property file before
+and after the change and rejects direct Vulkan with this option.
+The property alone cannot confirm when a context was created.
+
+Set `J72T_VM_SETTINGS_TEST=1` to reopen the drawer, tap Settings and
+return Home twice. This uses the pinned portrait launcher layout. The tap
+report includes `match_ms` for the first sampled Settings list within
+nine seconds, or null when the sample was missed. The timer measures
+the host interval from injected touch down. A separate full-color
+region check verifies the list, followed by another Home frame check.
+The list excludes the lower tutorial area. A pass does not establish
+that a tutorial was dismissed or that every control responds.
+
 The H4 input timing files record three separate host intervals from
 the start of the injected gesture. `first_commit_ms` is the first new
 coherent VKMS sample seen by the observer. It may be unrelated to the

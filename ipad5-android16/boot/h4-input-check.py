@@ -24,6 +24,20 @@ def drawer(fmt, rgb):
     return hashlib.sha256(region).hexdigest() == DRAWER and not vk["striped_frame"](rgb)
 
 
+def settings_sample(data):
+    # Green channel, one pixel in four, rows 32 through 459. Compare
+    # the upper Settings list below search and above the taskbar tutorial.
+    region = data[(62-32)*96:(245-32)*96]
+    return hashlib.sha256(region).hexdigest() == "e3a723eb7d043e9b152fcf2a776d80db7668a801c74b281d029de1a6faf6931c"
+
+
+def settings(fmt, rgb):
+    if fmt != "AR24" or len(rgb) != 384*512*3 or vk["striped_frame"](rgb):
+        return False
+    region = b"".join(rgb[(384*y+10)*3:(384*y+190)*3] for y in range(62, 245))
+    return hashlib.sha256(region).hexdigest() == "5bfe2077b2a3076db03df620e7507868dbade58bbdfd816af3af52b1da045d9e"
+
+
 def check(work, output):
     def expect(name, match, previous=0):
         deadline = time.monotonic() + 10
@@ -58,11 +72,18 @@ def check(work, output):
         for index in range(1, 4):
             actions.append((f"open{index}", actions[0][1], drawer))
             actions.append((f"close{index}", (184, 213, 150, 3, 445), vk["launcher_sample"]))
+    if os.environ.get("J72T_VM_SETTINGS_TEST") == "1":
+        for suffix in ("", "2"):
+            actions.extend([("apps" + suffix, actions[0][1], drawer),
+                            ("settings" + suffix, (118, 168, 65, 9, None), settings),
+                            ("leave" + suffix, (302, 498, 65, 4, None), vk["launcher_sample"])])
     for name, action, match in actions:
-        result = measure(work, *action)
+        result = measure(work, *action, match=settings_sample if match is settings else None)
         seq = expect(name, match, seq)
         stats[name] = result
         channel = "VM swipe" if name.startswith(("open", "close")) else "VM touch"
+        if name.startswith(("apps", "settings", "leave")):
+            channel = "VM app"
         print(channel, name, json.dumps(result, sort_keys=True), flush=True)
     with (output / "input.json").open("x") as out:
         json.dump(stats, out, indent=2)

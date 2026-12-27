@@ -10,7 +10,7 @@ import tempfile
 display = runpy.run_path(str(Path(__file__).with_name("staged-software-display.py")))
 
 
-def exercise(original, donor, manifest, overlays=None, home=False):
+def exercise(original, donor, manifest, overlays=None, home=False, system=None):
     prepare, digest = display["prepare"], display["digest"]
     original_digest = digest(original.read_bytes())
     start = Path.cwd()
@@ -18,6 +18,18 @@ def exercise(original, donor, manifest, overlays=None, home=False):
     def extract(image, name):
         return subprocess.run(["debugfs", "-R", "cat " + name, image],
                               capture_output=True, check=True).stdout
+
+    helpers = runpy.run_path(str(Path(__file__).with_name("responsive-images.py")))
+    if system is not None:
+        props = helpers["rendering"](extract(system, "/system/build.prop"))
+        enabled = helpers["early_gl"](props)
+        assert enabled == props + b"debug.hwui.early_preload_gl_context=true\n"
+        for invalid in (enabled, props.replace(b"skiagl\n", b"skiavk\n"), props[:-1]):
+            try:
+                helpers["early_gl"](invalid)
+            except ValueError:
+                continue
+            raise AssertionError("Accepted unexpected preload profile")
 
     def reject(path, source, reason):
         try:
@@ -99,7 +111,8 @@ if __name__ == "__main__":
     for name in ("original", "donor", "manifest"):
         parser.add_argument(name, type=Path)
     parser.add_argument("--overlays", type=Path)
+    parser.add_argument("--system", type=Path)
     parser.add_argument("--home", action="store_true")
     args = parser.parse_args()
     exercise(args.original.resolve(), args.donor.resolve(), args.manifest.read_bytes(),
-             args.overlays.resolve() if args.overlays else None, home=args.home)
+             args.overlays.resolve() if args.overlays else None, home=args.home, system=args.system)

@@ -97,7 +97,16 @@ def rendering(props):
                          b"debug.hwui.renderer=skiagl\nservice.sf.prime_shader_cache=0\n")
 
 
-def panel_properties(image, *, direct_vk=False):
+def early_gl(props):
+    check(hashlib.sha256(props).hexdigest() == "8222f749328efe1d9d4bcbc4968e72aded8d79293f798d5319925e6a95acb2e8",
+          "Early GL preload requires the H4 GL profile")
+    result = props + b"debug.hwui.early_preload_gl_context=true\n"
+    check(hashlib.sha256(result).hexdigest() == "9a4f4c7ee7dee61f88ce2c00f0f4b6b0df91033bd99c1dbbacba932d048a01fe",
+          "Unexpected GL preload properties")
+    return result
+
+
+def panel_properties(image, *, direct_vk=False, preload=False):
     # Use the same SurfaceFlinger and HWUI defaults as the S8003 service pair.
     check(image.resolve().parent.parent == Path.cwd() / "fs" and Path.cwd().parent == Path("/dev/shm")
           and Path.cwd().name.startswith("j72t-staged-"), "Only edit disposable VM copies")
@@ -106,6 +115,9 @@ def panel_properties(image, *, direct_vk=False):
         out = rendering(data)
         check(hashlib.sha256(out).hexdigest() == "8222f749328efe1d9d4bcbc4968e72aded8d79293f798d5319925e6a95acb2e8",
               "H4 system properties differ")
+        if preload:
+            check(not direct_vk, "GL preload conflicts with direct Vulkan")
+            return early_gl(out)
         if direct_vk:
             out = out.replace(b"debug.hwui.renderer=skiagl\n", b"debug.hwui.renderer=skiavk\n")
             check(hashlib.sha256(out).hexdigest() == "2f95ac4e04e945b9873f501ac43a3fb07c0edf3cc957334d26aad0dd06245eeb",

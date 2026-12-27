@@ -34,6 +34,16 @@ class ExitScan(unittest.TestCase):
         self.assertEqual(evaluate(log + rows)[1], 0)
         self.assertEqual(evaluate(log + rows + "30.2s observed animator setting failed\n")[1], 1)
 
+    def test_settings_round_trip(self):
+        log = self.run_log + "VM exit scan finished\nVM H4 app drawer and Home required\nVM Settings round trip required\n"
+        rows = "".join("VM app " + name + " {}\n" for name in
+                       ("apps", "settings", "leave", "apps2", "settings2", "leave2"))
+        end = "VM H4 app drawer and Home verified\n"
+        for invalid in ("", rows.replace("leave", "settings"), rows + rows):
+            self.assertEqual(evaluate(log + invalid + end)[1], 2)
+        self.assertEqual(evaluate(log + rows)[1], 2)
+        self.assertEqual(evaluate(log + rows + end)[1], 0)
+
     def test_swipe_round_trips(self):
         log = (self.run_log + "VM exit scan finished\nVM H4 app drawer and Home verified\n"
                "VM drawer swipe test required\n")

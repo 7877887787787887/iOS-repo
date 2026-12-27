@@ -121,6 +121,9 @@ class TestFrame(unittest.TestCase):
             self.assertFalse(h4["drawer"]("AR24", pixel * (384 * 512)))
         self.assertFalse(h4["drawer"]("AB24", bytes(384 * 512 * 3)))
         self.assertFalse(h4["drawer"]("AR24", b""))
+        self.assertFalse(h4["settings"]("AR24", bytes(384 * 512 * 3)))
+        self.assertFalse(h4["settings"]("XR24", b""))
+        self.assertFalse(h4["settings_sample"](bytes(428 * 96)))
         with self.assertRaisesRegex(ValueError, "private H4 test"):
             h4["run"](Path.cwd(), Path("unused"))
 

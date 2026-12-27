@@ -209,6 +209,11 @@ dual_driver = os.environ.get("J72T_VM_DUAL_DRIVER")
 vk_setting = os.environ.get("J72T_VM_DIRECT_VK", "0")
 require(vk_setting in ("0", "1") and (vk_setting == "0" or dual_driver),
         "Direct Vulkan requires the two-queue VM driver")
+gl_setting = os.environ.get("J72T_VM_PRELOAD_GL", "0")
+preload = gl_setting == "1"
+require(gl_setting in ("0", "1") and (not preload or (
+        vk_setting == "0" and sys.argv[7] and os.environ.get("J72T_VM_PANEL_PROPS") == "1"
+        and os.environ.get("J72T_VM_ADBE"))), "GL preload requires the VM H4 GL profile")
 if dual_driver:
     print("VM only: testing the CPU driver with two-queue support")
     require(sys.argv[7] and os.environ.get("J72T_VM_PANEL_PROPS") == "1"
@@ -247,7 +252,9 @@ if sys.argv[7]:
         if os.environ.get("J72T_VM_PANEL_PROPS") == "1":
             require(os.environ.get("J72T_VM_ADBE"), "Expected ADBE panel profile")
             direct_vk = vk_setting == "1"
-            updated = helpers["panel_properties"](root / "system.img", direct_vk=direct_vk)
+            updated = helpers["panel_properties"](root / "system.img", direct_vk=direct_vk, preload=preload)
+            if preload:
+                print("VM only: requested early HWUI GL context preload")
             print("VM only: H4 compositor with", "Skia Vulkan HWUI" if direct_vk else "Skia GL HWUI")
         fix = (src / "trace-dev-detach.sh").read_bytes().replace(b"\r\n", b"\n")
         require(sha(fix) == "961ec6043638a2ae07f6057935e5acab1c643afeec3c9a6fe16e00c43c273b79",
@@ -474,6 +481,7 @@ if [[ -n ${J72T_VM_H4_CHECK:-} ]]; then
        -z ${VM_SWITCH_INPUTS:-} ]]
     touch h4-selftest
     echo "VM H4 app drawer and Home required"
+    if [[ ${J72T_VM_SETTINGS_TEST:-0} == 1 ]]; then echo "VM Settings round trip required"; fi
     if [[ ${J72T_VM_SWIPE_TEST:-0} == 1 ]]; then echo "VM drawer swipe test required"; fi
     if [[ ${J72T_VM_NAV_TEST:-0} == 1 ]]; then echo "VM repeated navigation required"; fi
 fi

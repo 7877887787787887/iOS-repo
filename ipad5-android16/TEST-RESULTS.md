@@ -120,6 +120,44 @@ runtime check of composition, frame delivery, touch and stability.
 
 ### ARM64 KVM responsiveness
 
+#### Early GL context and Settings trials on 2026-12-27
+
+Runs 57–59 requested early HWUI context creation with the same patched
+per-instance SwiftShader GL profile as run 56. The guest property file
+matched its expected digest. This does not prove when HWUI created a
+context. Each VM had two virtual CPUs, 2 GiB of RAM, a 1536 × 2048
+virtual screen and blank data. Times start at QEMU launch, excluding
+host image staging. Home requires the Launcher3 event and matching
+AR24 pixels. The three preload runs had a median of 30.326 seconds.
+Only one met the goal, so the option stays off by default.
+
+| Run | Early GL requested | Boot property (s) | Home confirmed (s) | Launcher activity (ms) |
+| --- | --- | ---: | ---: | ---: |
+| 56 | No | 22.216 | 32.442 | 9023 |
+| 57 | Yes | 22.103 | 28.873 | 5312 |
+| 58 | Yes | 22.472 | 32.453 | 8648 |
+| 59 | Yes | 23.184 | 30.326 | 6663 |
+| 60 | No | 22.587 | 33.857 | 9234 |
+
+Runs 57 and 58 passed three drawer swipe cycles each. Run 58 also
+passed five Home or Back navigation cycles. Median time to the first
+content change was 876.0 ms for Home and 606.5 ms for Back.
+
+In run 59 the first Settings tap changed content at 631.1 ms and
+matched the sampled Settings list at 5034.2 ms. A full-color region
+check and Home return passed. A taskbar tutorial covered the lower
+part of Settings. The original system image contains a Settings.odex
+with the speed compiler filter. These VM tests do not confirm which
+compiled code Android used, GPU acceleration or physical touch lag.
+
+Run 60 repeated the Settings sequence twice without early GL preload.
+The first menu matched at 4852.8 ms and the second at 2334.6 ms.
+Both returns to Home and the exit scan passed. The second menu
+appeared sooner, although its first content change came later
+(1144.8 versus 618.4 ms). Process residency was not measured.
+Both menu detectors rejected the saved Home and app drawer frames
+and a changed green sample in the Settings list.
+
 #### Binary semaphore and PowerVR transfer checks on 2026-12-27
 
 The C probe first filled two independent 64 KiB buffers on two
