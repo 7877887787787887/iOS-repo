@@ -1,5 +1,15 @@
 # J72t iPad Android 16 build and runtime audit
 
+## RAM sender rehearsal, 2026-12-27
+
+Two independent builds produced identical manifests. The 26,942,325-byte
+initrd SHA-256 was d609fd9e18ae631a969f0e104e92377335e6e0fb73c86e65b99929e45f4357ce.
+The ARM64 guest verified the embedded Android receiver and observed
+the kexec slot change from empty to loaded to empty. Wrong board, missing
+DART flag, nonempty DART flag and damaged receiver arguments each stopped
+before loading. The separate refusal, ordinary swap and fallback tests
+passed after sharing the unload helper. No physical switch was tested.
+
 ## Receiver refusal and GPU buffer checks, 2026-12-27
 
 The physical J72t still reported Omarchy, no kexec image loaded,

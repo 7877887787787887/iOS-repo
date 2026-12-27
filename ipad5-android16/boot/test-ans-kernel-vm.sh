@@ -35,21 +35,7 @@ for mode in "${modes[@]}"; do
         cmp first/orchard/Image "$pair/Image"
         mv first/orchard/initrd first/orchard/fallback.initrd
         mv first/orchard/cmdline first/orchard/fallback.args
-        "$clang/clang" --target=aarch64-linux-gnu -nostdlib -static -fuse-ld=lld \
-            -Wl,-z,max-page-size=65536 -x assembler -o first/bin/unload - <<'ASM'
-.global _start
-_start:
-    mov x0, #-1
-    mov x1, #-1
-    mov x2, #0
-    mov x3, #0
-    mov x4, #1 // KEXEC_FILE_UNLOAD
-    mov x8, #294
-    svc #0
-    neg x0, x0
-    mov x8, #93
-    svc #0
-ASM
+        source "$here/compile-ans-unload.sh"
         cp "$pair/initrd" first/orchard/initrd
         cp "$pair/receiver.args" first/orchard/cmdline
         grep -q '^j72t.ans=receive-v1 rdinit=/j72t-preinit ' first/orchard/cmdline

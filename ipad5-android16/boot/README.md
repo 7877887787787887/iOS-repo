@@ -31,6 +31,28 @@ Apple storage shutdown or prove recovery on the tablet. Keep
 this pair offline. The outgoing kernel needs the same handoff support,
 an independent RAM root and clean release of storage and active drivers.
 
+### RAM-only sender rehearsal
+
+Use the same full kernel, verified receiver directory, ARM64 BusyBox
+and Clang bin directory as the transfer tests. Build in private storage.
+
+```bash
+bash build-ans-ram.sh "$build" "$pair" "$busybox" "$clang" "$work/ram"
+python3 -B test-ans-ram.py "$work/ram"
+```
+
+PID 1 runs from the initramfs and checks the board, storage properties,
+module exclusions and empty kexec slot. It verifies the embedded files,
+loads the receiver, checks the slot and unloads it. Every path ends in a
+diagnostic hold. There is no storage mount, USB recovery service or
+kernel execution step. Keep this artifact off physical boot menus.
+
+QEMU uses temporary RAM and a virtual device tree with synthetic identity
+and property nodes. A fresh tag per run distinguishes runtime output
+from unexecuted script text. No physical DMA, NVMe or HMB validation
+occurs in this rehearsal. The test modifies only temporary copies for
+negative cases.
+
 ### Offscreen Android graphics checks
 
 Use the same flag for build-vulkan-init.sh and test-orchard-allocator.sh

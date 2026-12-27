@@ -1,4 +1,4 @@
-# VM only. cmd.bin is the validated null-terminated argument list.
+# Offline load helper only. cmd.bin is the validated null-terminated argument list.
 "$clang/clang" --target=aarch64-linux-gnu -nostdlib -static -fuse-ld=lld \
     -Wl,-z,max-page-size=65536 -x assembler -o first/bin/load-android - <<'ASM'
 .global _start
