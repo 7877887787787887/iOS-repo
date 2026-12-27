@@ -4,7 +4,15 @@ set -euo pipefail
 umask 077
 extra=()
 pin=7c323cc9708329dda888a5cbc7cea4759925781e6a0261b4ca9e8233120ce3ee
-if [[ ${1:-} == --offscreen ]]; then
+if [[ ${1:-} == --shader ]]; then
+    shift
+    extra=(-DTEST_OFFSCREEN -DTEST_SHADER)
+    pin=cb1597c5695381dffaee0e7317e0fdf24a3bed25b93e7870a3db7bf713912a75
+elif [[ ${1:-} == --sync ]]; then
+    shift
+    extra=(-DTEST_SYNC)
+    pin=5a8f6b3810bf7519b3f55d87aad983dcfb6dc09619d95285f2af0bd5feca5e44
+elif [[ ${1:-} == --offscreen ]]; then
     shift
     extra=(-DTEST_OFFSCREEN)
     pin=80b175776d7ee6f8c7743549e0f6fc7776a74b0a0dc2048078cdeb007e605264
@@ -22,6 +30,13 @@ SUMS
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 cd "$tmp"
+if [[ " ${extra[*]} " == *" -DTEST_SHADER "* ]]; then
+    install -m700 "$aosp/prebuilts/android-emulator/linux-x86_64/lib64/vulkan/glslangValidator" glslang
+    for stage in vert frag; do
+        ./glslang -V --vn "code_$stage" -o "$stage.h" "$here/vulkan-grid.$stage"
+    done
+    extra+=("-I$tmp")
+fi
 debugfs -R 'dump /system/apex/com.android.runtime.apex runtime.apex' "$pair/system.img"
 python3 - <<'PY'
 import zipfile

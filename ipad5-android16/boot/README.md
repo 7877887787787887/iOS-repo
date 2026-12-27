@@ -204,6 +204,23 @@ It waits at most two seconds for the fence. The outer process timeout
 also bounds driver initialization. It does not present to a screen,
 change display modes or run SurfaceFlinger.
 
+Use `--sync` in both commands for the Android 16 RenderEngine sync-fd
+checks. The probe requests Vulkan 1.1, checks the device version and
+external semaphore capabilities, signals a semaphore on a graphics
+queue, exports a real sync file descriptor, imports it temporarily
+and waits for a second submission. A signalled sentinel alone cannot
+pass the descriptor test.
+
+Use `--shader` in both commands for the offscreen graphics pipeline.
+The build uses the checked-out Linux glslangValidator to compile
+vulkan-grid.vert and vulkan-grid.frag. The probe draws a triangle
+through a 31 by 23 scissor rectangle and checks the resulting 8-pixel
+checkerboard against an independent CPU calculation. Use an idle tablet
+and compare the fault count in /sys/kernel/debug/dri/0/apple_jobs
+before and after each run. All four modes directly open the vendor HAL.
+Android loader selection, gralloc interoperability and display
+presentation require separate tests.
+
 ### Storage diagnostics
 
 Add `--storage-trace` alongside `--verifier` when building the private

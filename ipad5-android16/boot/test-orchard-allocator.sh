@@ -3,11 +3,13 @@
 set -euo pipefail
 variant=original
 case ${1:-} in
+    --shader) variant=shader; shift ;;
+    --sync) variant=sync; shift ;;
     --offscreen) variant=offscreen; shift ;;
     --vulkan) variant=vulkan; shift ;;
     --fixed-composer) variant=fixed; shift ;;
 esac
-[[ $# == 1 ]] || { echo "Usage: $0 [--fixed-composer|--vulkan|--offscreen] TRUSTED_INIT_PROBE" >&2; exit 2; }
+[[ $# == 1 ]] || { echo "Usage: $0 [--fixed-composer|--vulkan|--offscreen|--sync|--shader] TRUSTED_INIT_PROBE" >&2; exit 2; }
 probe=$(realpath -e "$1")
 sudo -n unshare --mount --propagation private --net --ipc --pid --fork --kill-child bash -se -- "$probe" "$variant" <<'TEST'
 set -euo pipefail
@@ -16,7 +18,7 @@ ulimit -c 0
 test "$(findmnt -n -o FSTYPE -T /tmp)" = tmpfs
 case "$2" in
     original) vendor=1a98dccd1d599d770ac16c66a74c3b23706b1d072fa5305bf721203e4800a33d ;;
-    fixed|vulkan|offscreen) vendor=98d32674324b52833557a7c9eb48f31edde54a80555ca445e74f4362b4d24ab3 ;;
+    fixed|vulkan|offscreen|sync|shader) vendor=98d32674324b52833557a7c9eb48f31edde54a80555ca445e74f4362b4d24ab3 ;;
     *) exit 2 ;;
 esac
 cd "/j72t-android-stage-5a8935f7-${vendor:0:8}"
@@ -74,9 +76,13 @@ test -f "$1"
 test "$(stat -c %s "$1")" -lt 1048576
 install -m 0555 "$1" "$root/data/allocator-init"
 pin=697884b56951755b9fb5ff7047b43392a1d979369a3f926b2e79a0130624e78c
-if [[ $2 == vulkan || $2 == offscreen ]]; then
+if [[ $2 == vulkan || $2 == offscreen || $2 == sync || $2 == shader ]]; then
     pin=7c323cc9708329dda888a5cbc7cea4759925781e6a0261b4ca9e8233120ce3ee
-    if [[ $2 == offscreen ]]; then
+    if [[ $2 == shader ]]; then
+        pin=cb1597c5695381dffaee0e7317e0fdf24a3bed25b93e7870a3db7bf713912a75
+    elif [[ $2 == sync ]]; then
+        pin=5a8f6b3810bf7519b3f55d87aad983dcfb6dc09619d95285f2af0bd5feca5e44
+    elif [[ $2 == offscreen ]]; then
         pin=80b175776d7ee6f8c7743549e0f6fc7776a74b0a0dc2048078cdeb007e605264
     fi
     # Reproduce the existing opt-in in this disposable process only.
@@ -94,9 +100,13 @@ done
 groups=$(stat -c %g /dev/dri/card1),$(stat -c %g /dev/dri/renderD128)
 LD_LIBRARY_PATH="$lib" timeout -k 1 5 setpriv --no-new-privs chroot \
     --userspec=65534:65534 --groups="$groups" "$root" /system/bin/linker64 /data/allocator-init >"$dir/result"
-if [[ $2 == vulkan || $2 == offscreen ]]; then
+if [[ $2 == vulkan || $2 == offscreen || $2 == sync || $2 == shader ]]; then
     grep -F 'Android Vulkan device PowerVR' "$dir/result"
-    if [[ $2 == offscreen ]]; then
+    if [[ $2 == shader ]]; then
+        grep -Fx 'PASS vertex and fragment shaders clipped grid 4096 pixels' "$dir/result"
+    elif [[ $2 == sync ]]; then
+        grep -Fx 'PASS Android Vulkan sync fd export import and queue wait' "$dir/result"
+    elif [[ $2 == offscreen ]]; then
         grep -Fx 'PASS offscreen RGBA 4096 pixels' "$dir/result"
     fi
 else

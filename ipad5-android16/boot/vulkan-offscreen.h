@@ -1,5 +1,9 @@
 // Included only in the offscreen test. The caller owns the Vulkan instance.
 #include <stdlib.h>
+#ifdef TEST_SHADER
+#include "vert.h"
+#include "frag.h"
+#endif
 #define LOAD(name) PFN_vk##name name = (PFN_vk##name)get(instance, "vk" #name); \
     if (!name) { fprintf(stderr, "Missing vk%s\n", #name); return 8; }
 #define CHECK(call) do { VkResult r = (call); if (r != VK_SUCCESS) { \
@@ -36,7 +40,21 @@ static int offscreen(PFN_vkGetInstanceProcAddr get, VkInstance instance, VkPhysi
     LOAD(BeginCommandBuffer)
     LOAD(EndCommandBuffer)
     LOAD(CmdBeginRenderPass)
+#ifdef TEST_SHADER
+    LOAD(CreateShaderModule)
+    LOAD(DestroyShaderModule)
+    LOAD(CreatePipelineLayout)
+    LOAD(DestroyPipelineLayout)
+    LOAD(CreateGraphicsPipelines)
+    LOAD(DestroyPipeline)
+    LOAD(CmdBindPipeline)
+    LOAD(CmdDraw)
+    VkPipelineLayout layout = VK_NULL_HANDLE;
+    VkPipeline pipeline = VK_NULL_HANDLE;
+    VkShaderModule shaders[2] = {0};
+#else
     LOAD(CmdClearAttachments)
+#endif
     LOAD(CmdEndRenderPass)
     LOAD(CmdCopyImageToBuffer)
     LOAD(CmdPipelineBarrier)
@@ -122,6 +140,40 @@ static int offscreen(PFN_vkGetInstanceProcAddr get, VkInstance instance, VkPhysi
         .renderPass = pass, .attachmentCount = 1, .pAttachments = &view,
         .width = width, .height = height, .layers = 1};
     CHECK(CreateFramebuffer(device, &fbInfo, NULL, &fb));
+#ifdef TEST_SHADER
+    VkPipelineShaderStageCreateInfo stages[2] = {0};
+    for (unsigned i = 0; i < 2; ++i) {
+        VkShaderModuleCreateInfo shader = {.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
+            .codeSize = i ? sizeof(code_frag) : sizeof(code_vert), .pCode = i ? code_frag : code_vert};
+        CHECK(CreateShaderModule(device, &shader, NULL, &shaders[i]));
+        stages[i].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+        stages[i].stage = i ? VK_SHADER_STAGE_FRAGMENT_BIT : VK_SHADER_STAGE_VERTEX_BIT;
+        stages[i].module = shaders[i];
+        stages[i].pName = "main";
+    }
+    VkPipelineLayoutCreateInfo layoutInfo = {.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
+    CHECK(CreatePipelineLayout(device, &layoutInfo, NULL, &layout));
+    VkPipelineVertexInputStateCreateInfo inputs = {.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
+    VkPipelineInputAssemblyStateCreateInfo assembly = {
+        .sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO,
+        .topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST};
+    VkViewport viewport = {0, 0, width, height, 0, 1};
+    VkRect2D clip = {{7, 13}, {31, 23}};
+    VkPipelineViewportStateCreateInfo area = {.sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO,
+        .viewportCount = 1, .pViewports = &viewport, .scissorCount = 1, .pScissors = &clip};
+    VkPipelineRasterizationStateCreateInfo raster = {.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO,
+        .polygonMode = VK_POLYGON_MODE_FILL, .lineWidth = 1};
+    VkPipelineMultisampleStateCreateInfo samples = {.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO,
+        .rasterizationSamples = VK_SAMPLE_COUNT_1_BIT};
+    VkPipelineColorBlendAttachmentState output = {.colorWriteMask = 15};
+    VkPipelineColorBlendStateCreateInfo blend = {.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO,
+        .attachmentCount = 1, .pAttachments = &output};
+    VkGraphicsPipelineCreateInfo graphics = {.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO,
+        .stageCount = 2, .pStages = stages, .pVertexInputState = &inputs, .pInputAssemblyState = &assembly,
+        .pViewportState = &area, .pRasterizationState = &raster, .pMultisampleState = &samples,
+        .pColorBlendState = &blend, .layout = layout, .renderPass = pass};
+    CHECK(CreateGraphicsPipelines(device, VK_NULL_HANDLE, 1, &graphics, NULL, &pipeline));
+#endif
     VkCommandPoolCreateInfo poolInfo = {.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO,
         .queueFamilyIndex = family};
     CHECK(CreateCommandPool(device, &poolInfo, NULL, &pool));
@@ -137,10 +189,15 @@ static int offscreen(PFN_vkGetInstanceProcAddr get, VkInstance instance, VkPhysi
         .renderPass = pass, .framebuffer = fb, .renderArea.extent = {width, height},
         .clearValueCount = 1, .pClearValues = &blue};
     CmdBeginRenderPass(cmd, &render, VK_SUBPASS_CONTENTS_INLINE);
+#ifdef TEST_SHADER
+    CmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
+    CmdDraw(cmd, 3, 1, 0, 0);
+#else
     VkClearAttachment yellow = {.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
         .clearValue.color.float32 = {1, 1, 0, 1}};
     VkClearRect rect = {.rect = {{7, 13}, {31, 23}}, .layerCount = 1};
     CmdClearAttachments(cmd, 1, &yellow, 1, &rect);
+#endif
     CmdEndRenderPass(cmd);
     VkBufferImageCopy copy = {.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1},
         .imageExtent = {width, height, 1}};
@@ -168,7 +225,12 @@ static int offscreen(PFN_vkGetInstanceProcAddr get, VkInstance instance, VkPhysi
     for (unsigned y = 0; y < height; y++) for (unsigned x = 0; x < width; x++) {
         const unsigned char *p = pixels + 4 * (y * width + x);
         unsigned v = (x >= 7 && x < 38 && y >= 13 && y < 36) ? 255 : 0;
+#ifdef TEST_SHADER
+        unsigned green = ((x / 8) ^ (y / 8)) & 1;
+        if (p[0] != (green ? 0 : v) || p[1] != (green ? v : 0) || p[2] != 255 - v || p[3] != 255) {
+#else
         if (p[0] != v || p[1] != v || p[2] != 255 - v || p[3] != 255) {
+#endif
             if (!bad) fprintf(stderr, "First mismatch %u,%u RGBA %u %u %u %u\n",
                               x, y, p[0], p[1], p[2], p[3]);
             bad++;
@@ -176,11 +238,21 @@ static int offscreen(PFN_vkGetInstanceProcAddr get, VkInstance instance, VkPhysi
     }
     UnmapMemory(device, allocations[1]);
     if (bad) fprintf(stderr, "%u pixel mismatches\n", bad);
+#ifdef TEST_SHADER
+    else { puts("PASS vertex and fragment shaders clipped grid 4096 pixels"); status = 0; }
+#else
     else { puts("PASS offscreen RGBA 4096 pixels"); status = 0; }
+#endif
 cleanup:
     if (device) {
         if (fence) DestroyFence(device, fence, NULL);
         if (pool) DestroyCommandPool(device, pool, NULL);
+#ifdef TEST_SHADER
+        if (pipeline) DestroyPipeline(device, pipeline, NULL);
+        if (layout) DestroyPipelineLayout(device, layout, NULL);
+        for (unsigned i = 0; i < 2; ++i)
+            if (shaders[i]) DestroyShaderModule(device, shaders[i], NULL);
+#endif
         if (fb) DestroyFramebuffer(device, fb, NULL);
         if (pass) DestroyRenderPass(device, pass, NULL);
         if (view) DestroyImageView(device, view, NULL);

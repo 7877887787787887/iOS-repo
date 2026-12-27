@@ -1,5 +1,32 @@
 # J72t iPad Android 16 build and runtime audit
 
+## Physical J72t shader and GPU synchronization tests, 2026-12-27
+
+Two runs each of the sync and shader probes passed on the physical
+PowerVR Apple A9 under Omarchy. The second run used separately rebuilt
+binaries with identical digests. The original enumeration and attachment
+clear probes also rebuilt to their original hashes. The Android images
+passed their digest checks on every run and were mounted read-only.
+
+The staged Vulkan HAL reported API 1.2 and external semaphore FD
+extension version 1. The export-from-imported and compatible handle
+masks were both 0x11, with feature mask 0x3. The graphics queue signalled
+a semaphore, exported a nonnegative sync FD and completed the wait
+after import into a second semaphore. These checks cover the sync FD
+requirements in the unprotected Android 16 VulkanInterface path.
+
+The shader test compiled GLSL to SPIR-V and used vkCmdDraw. All 4,096
+RGBA pixels matched in both runs, including 356 red, 357 green and
+3,383 blue pixels. The fault counter was zero before and after all four
+tests. No probe loop devices remained. The running NVMe mounts stayed
+in place and no replacement kernel was loaded.
+
+The probe explicitly set the packaged experimental Mesa opt-in and
+opened the vendor HAL directly. The Android linker warned about missing
+generated linker configuration and Mesa reported a nonconformant
+implementation. The experiment did not launch Android, use Binder,
+present to the iPad panel or test the full Skia RenderEngine.
+
 ## ARM64 kernel, RAM root and Android recovery tests, 2026-12-27
 
 The final build added PID 1, RAM root and loaded driver checks to the

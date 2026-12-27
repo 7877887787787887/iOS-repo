@@ -3,6 +3,9 @@
 #include <hardware/hwvulkan.h>
 #include <stdio.h>
 #include <string.h>
+#ifdef TEST_SYNC
+#include "vulkan-sync.h"
+#endif
 #ifdef TEST_OFFSCREEN
 #include "vulkan-offscreen.h"
 #endif
@@ -25,6 +28,11 @@ int main(void) {
     hwvulkan_device_t *dev = (hwvulkan_device_t *)base;
     if (!dev->CreateInstance || !dev->GetInstanceProcAddr) return 4;
     VkInstanceCreateInfo info = {.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};
+#ifdef TEST_SYNC
+    VkApplicationInfo app = {.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO,
+        .apiVersion = VK_API_VERSION_1_1};
+    info.pApplicationInfo = &app;
+#endif
     VkInstance instance;
     VkResult result = dev->CreateInstance(&info, NULL, &instance);
     if (result != VK_SUCCESS) {
@@ -53,6 +61,9 @@ int main(void) {
     }
 #ifdef TEST_OFFSCREEN
     if (status == 0) status = offscreen(dev->GetInstanceProcAddr, instance, gpu);
+#endif
+#ifdef TEST_SYNC
+    if (!status) status = sync_probe(dev->GetInstanceProcAddr, instance, gpu);
 #endif
     destroy(instance, NULL);
     return status;
