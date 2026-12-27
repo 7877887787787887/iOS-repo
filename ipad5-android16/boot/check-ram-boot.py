@@ -336,7 +336,10 @@ def image_root(script, hashes):
     if b"j72t-android-stage-" not in script:
         return Path("/j72t-android")
     name = stage_name(hashes)
-    if hashlib.sha256(script).hexdigest() == "d4e4d09b62c4b79d5427ef4cdfca6d89e381f68ea20eb30accde4ddc642efc48":
+    if hashlib.sha256(script).hexdigest() in {
+        "d4e4d09b62c4b79d5427ef4cdfca6d89e381f68ea20eb30accde4ddc642efc48",
+        "719392642b7d93a98dbef63a8d60a309fd2e16d61deff6fd0e9f8b7a35ca4cc6",
+    }:
         require(hashes == {
             "system.img": "ef78dcf8b103b7d1103d892acce0c7a4e282a580db9ecb6eb2df3b2dbb8eb969",
             "vendor.img": "8aefed483b76bc23e75d1df80025a9ee9fb39cc7c013a138c6b5a1ce38debbad",

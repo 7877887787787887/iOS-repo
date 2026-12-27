@@ -171,23 +171,38 @@ require = c["require"]
 sha = tool["sha"]
 linux = (trial / "linux").read_bytes()
 initrd = (trial / "initrd").read_bytes()
-dev = sha(linux) == tool["DEV_TIMER"]
+mode = sys.argv[9]
+packaged = mode == "--vm-dual-service-failure" and sys.argv[5] == "ea703e58237a08a473065a8c194cfe35e2b49a1d1d61d53c1730de595e138495"
+if packaged:
+    spec = runpy.run_path(str(src / "bind-h4-dual.py"))
+    require(sha(linux) == sys.argv[11] == spec["KERNEL"] and not os.getenv("ANS_VM_BUILD")
+            and not os.getenv("VM_SWITCH_INPUTS"), "Expected unmodified dual H4 kernel")
+dev = packaged or sha(linux) == tool["DEV_TIMER"]
 timer = tool["DEV_TIMER"] if dev else tool["TIMER"]
+if packaged:
+    timer = spec["KERNEL"]
 if dev:
     require(sha((trial / tool["BOARD"]).read_bytes()) == tool["ORCHARD_DTB"], "Orchard DTB mismatch")
 hashes, files, needed = c["verify_inputs"](linux, initrd, timer, sys.argv[5])
-tool["check_tools"](linux, files["orchard/return"], dev)
+if packaged:
+    require(hashes == spec["service"]["ADBE"] and sha(files["orchard/return"]) == tool["HELPER"]
+            and spec["CHECK"] in files["j72t-preinit"], "Unexpected H4 recovery package")
+else:
+    tool["check_tools"](linux, files["orchard/return"], dev)
 require(sha(files["orchard/Image"]) == tool["ORCHARD_IMAGE"] and "orchard/armed" not in files,
         "Unexpected recovery profile")
 args = (trial / "required-args.txt").read_bytes()
 base = b"rdinit=/j72t-preinit androidboot.hardware=j72t androidboot.fstab_suffix=j72t nr_cpus=1 j72t_return=300"
 trace = b" console=tty0 fbcon=nodefer loglevel=7"
-require(args in [base + suffix + b"\n" for suffix in (b"", trace, trace + b" j72t.usbtrace=1")],
-        "Unexpected command line")
+if packaged:
+    require(sha(args) == "508ba1bf8f7ca710411518d7ed0c91b3ac5d36da885c87419eff00000033919c",
+            "Unexpected H4 command line")
+else:
+    require(args in [base + suffix + b"\n" for suffix in (b"", trace, trace + b" j72t.usbtrace=1")],
+            "Unexpected command line")
 Path("args").write_bytes(args)
 Path("Image").write_bytes(c["verified_bytes"](linux, timer, "timer"))
-mode = sys.argv[9]
-if mode:
+if mode and not packaged:
     pins = runpy.run_path(str(src / "bind-pvr-recovery.py"))
     variants = {pins["PVR_INITRD"]: pins["PVR"], pins["XRGB_INITRD"]: pins["XRGB"]}
     require(dev and sys.argv[5] in (pins["BASE_INITRD"], *variants),
@@ -392,7 +407,7 @@ if sys.argv[8] in ("2", "6") or sys.argv[12] == "1":
                 "Wrong QEMU GPIO module")
         Path("extra/gpio-pl061.ko").write_bytes(data)
         script = script.replace(hook, b'    "$bb" insmod /gpio-pl061.ko\n'+hook)
-if sys.argv[8] in ("2", "6"):
+if sys.argv[8] in ("2", "6") and not packaged:
     require(dev and (sys.argv[7] or mode.startswith("--vm-dual-")), "Unexpected dual guest")
     cpu_guard = b'cat /sys/devices/system/cpu/possible)" = 0 ]'
     require(script.count(cpu_guard) == 1, "Unexpected CPU guard")
@@ -421,6 +436,9 @@ if os.environ.get("VM_SWITCH_INPUTS"):
     script = script.replace(hook, b"""    [ -e /proc/device-tree/chosen/linux,booted-from-kexec ]
     echo 'J72VM switched into Android' >/dev/kmsg
 """ + hook)
+if packaged:
+    require(script.count(spec["CHECK"]) == 1, "Missing packaged CPU and timer checks")
+    print("VM only: retained packaged H4 CPU, online and timer checks")
 if mode.endswith("-failure"):
     marker = b"\nprogress attach-data\n"
     require(script.count(marker) == 1, "Unexpected recovery injection point")

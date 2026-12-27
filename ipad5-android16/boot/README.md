@@ -78,6 +78,29 @@ arming in addition to the normal Home and interaction checks. The
 KVM input run ends before expiry. Use the separate timed test above
 for expiry evidence.
 
+To package the two-core candidate offline, use the original one-core
+H4 trial directory, dual Image.gz, the physical ADBE image pair and
+an unused private directory. The output contains device-specific
+recovery files and stays off GitHub.
+
+    python3 -B bind-h4-dual.py "$H4_TRIAL" "$DUAL" "$ADBE_PAIR" "$NEW_TRIAL"
+    python3 -B test-h4-dual.py "$NEW_TRIAL"
+    python3 -B test-storage-trace.py "$NEW_TRIAL/initrd"
+    python3 -B test-panel-rows.py "$NEW_TRIAL/initrd"
+
+Run the packaged recovery check with the development PCI and VKMS
+modules. The guest keeps the packaged CPU checks, timer readback
+and original Android images. The harness supplies virtual storage
+and display drivers and injects a failure at data attachment.
+
+    bash test-staged-nvme.sh --vm-dual-service-failure "$NEW_TRIAL/linux" \
+        7325b5681056368d4bbca65af459992f832ad65a77fd30cc8516c45f9393c0b1 \
+        "$NEW_TRIAL" "$ADBE_PAIR" "$PCI" \
+        ea703e58237a08a473065a8c194cfe35e2b49a1d1d61d53c1730de595e138495 "$VKMS"
+
+This package has no physical installer entry. The one-core selector
+and renewal tool still target their original profiles.
+
 Use the previously verified ARM64 compositor from
 `build-vm-surfaceflinger.py` in the parent directory. This reuses its
 Skia BGRA hardware-buffer mapping. The J72t build retains its display

@@ -120,6 +120,27 @@ runtime check of composition, frame delivery, touch and stability.
 
 ### ARM64 KVM responsiveness
 
+#### Offline H4 dual package on 2026-12-27
+
+The private package starts from the verified one-core H4 files and
+retains the physical system and vendor bindings, J72t tree and Orchard
+return contents. It selects the two-core service kernel and arguments.
+Preinit loads the return image before checking possible and online CPUs
+and the positive remaining timer value. Independent final builds matched
+the listing digest `50f358ec249d32359078fc77f4209cf8df00e51a4603b279a51def665fd78d1c`.
+
+The packaged ARM64 shell passed 17 CPU and timer cases. Three negative
+checks rejected a modified script and incorrect system or vendor pins.
+The USB, storage cleanup and panel checkpoint tests passed. Run 89
+stopped at the old preinit allowlist. Run 90 accepted the pinned new
+script only with the expected ADBE pair. It used synthetic PCI, NVMe
+and VKMS and injected a data attachment failure into the guest copy.
+The packaged CPU and timer checks were preserved. The guest observed
+armed recovery at 4.212 s, the failure at 30.248 s, return announcement
+at 33.253 s and Orchard kernel and init by 39.629 s. The harness did
+not reach Android UI in this failure test. No physical installation,
+CPU handoff or recovery was attempted.
+
 #### Dual H4 service kernel on 2026-12-27
 
 The private build combined the J72t H4 plane, USB service kernel,
