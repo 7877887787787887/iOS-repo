@@ -120,6 +120,38 @@ runtime check of composition, frame delivery, touch and stability.
 
 ### ARM64 KVM responsiveness
 
+#### SurfaceFlinger CPU usage on 2026-12-27
+
+Run 69 exposed only the diagnostic shell's processes and lacked a
+retained ActivityManager record for the final check. Run 70 added
+the standard Android shell readproc group for the diagnostic command
+and sorted by CPU. In two retained samples SurfaceFlinger used 125%
+and 136% of a possible 200%. Launcher3 used 12% and 10% respectively.
+The VM had 768 MiB of zram configured. Swap used in these samples
+was 98,880 and 117,328 KiB. These are guest counters.
+
+Run 71 used thread-level samples with the new SwiftShader worker
+option. The main SurfaceFlinger thread showed nice −8 while both
+J72tSFWorker threads showed nice 0. In one sample each worker used
+66.8% CPU and the launcher RenderThread used 11.2% with nice −4.
+The activity took 9927 ms. The diagnostic boots are excluded from
+the timing target because of the sampling work. Captured samples
+are partial. They establish contention and do not prove causation.
+
+Run 72 used the optimized conversion driver with its original
+scheduling and requested SurfaceFlinger layer caching. The system
+property file matched the new digest. Boot completion appeared at
+20.634 s and the Home frame at 32.191 s. The Launcher3 activity
+took 8764 ms. Navigation, Settings, ART and exit checks passed.
+The property does not demonstrate any specific layer reuse.
+
+Run 73 repeated the worker priority experiment without tracing or
+the layer caching property. The boot property appeared at 21.536 s,
+the activity took 9066 ms and Home was confirmed at 32.400 s.
+Settings matched at 4384.4 and 2331.4 ms. Both returns, ART status
+and the exit scan passed. Neither experiment met the time goal.
+The baseline VM settings and tablet boot configuration are unchanged.
+
 #### ARM64 full-image color conversion on 2026-12-27
 
 The offscreen queue probe uploaded a pattern with varying red, green,

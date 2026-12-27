@@ -34,6 +34,24 @@ class ExitScan(unittest.TestCase):
         self.assertEqual(evaluate(log + rows)[1], 0)
         self.assertEqual(evaluate(log + rows + "30.2s observed animator setting failed\n")[1], 1)
 
+    def test_cpu_trace_excluded_from_timing(self):
+        text = self.run_log + "VM exit scan finished\nVM diagnostic CPU trace requested\n"
+        message, status = evaluate(text)
+        self.assertEqual(status, 2)
+        self.assertIn("Diagnostic VM", message)
+
+    def test_worker_samples(self):
+        body = b"66.8   0 J72tSFWorker    surfaceflinger"
+        def row(msg, seq=1104, uid=2000):
+            payload = b"\x04J72VMCPU\0" + msg + b"\n\0"
+            return decoder["HEADER"].pack(uid, 555, 555, seq, 105, 1, len(payload)) + payload
+        trace = row(body) * 2 + row(body, 1105, 1000) + row(body + b" unexpected")
+        trace += row(b"17.5  -4 RenderThread com.android.launcher3", 1107)
+        trace += row(b"1.5 0 RenderThread private.application", 1108) + row(body)[:-1]
+        self.assertEqual(list(decoder["worker_samples"](trace)),
+                         [(1104, "surfaceflinger", "J72tSFWorker", 66.8, 0),
+                          (1107, "com.android.launcher3", "RenderThread", 17.5, -4)])
+
     def test_art_confirmation(self):
         log = self.run_log + "VM exit scan finished\nVM Settings ART confirmation required\n"
         self.assertEqual(evaluate(log)[1], 2)

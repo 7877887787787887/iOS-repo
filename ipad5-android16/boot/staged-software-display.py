@@ -19,7 +19,9 @@ def digest(data):
 
 ALL_QUEUES = "9311d42cd74281044178eef0b6493d75712691c1a1a8439c9f4e24a8b982a1eb"
 SWIZZLE = "c4f54e61f9872e75077c55c58b8604dff581ddf1b55aec8e2032f15888f850fe"
+FAIR = "b1ec17daf23190ec720389bb1d3bc5c8cbce244e6966124d47460195b26963c8"
 VM_DRIVER_LEVELS = {
+    FAIR: 1,
     SWIZZLE: 1,
     ALL_QUEUES: 1,
     "d495feb95ce5ec7d23dac5817a92f5f96949968e2d50f21c4b17484ff80bdc97": 1,
@@ -37,18 +39,22 @@ def load_dual_driver(path):
     profile = "two queues for all clients" if key == ALL_QUEUES else "per-instance queues"
     print(f"VM only: verified {profile} and JIT level {level}")
     print("VM only: cross-queue semaphore fix")
-    if key == SWIZZLE:
+    if key == FAIR:
+        print("VM only: normal nice level requested for SF software workers")
+    if key in (SWIZZLE, FAIR):
         print("VM only: full image RGBA/BGRA conversion enabled")
     return data
 
 
 def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, home=False, tablet=False,
             interactive=False, motion=False, adbe=None, panel_props=False, dual_driver=None, reduced_motion=False,
-            settings_probe=False):
+            settings_probe=False, cpu_trace=False):
     def check(ok, detail):
         if not ok:
             raise ValueError(detail)
 
+    if cpu_trace:
+        check(panel_props and adbe, "CPU trace requires H4")
     if settings_probe:
         check(panel_props and adbe, "Settings probe requires H4")
     if reduced_motion:
@@ -172,6 +178,10 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
                        b'    write /dev/kmsg J72VM-settings-prebuilt\n\n'
                        b'on property:debug.j72vm.art=failed\n'
                        b'    write /dev/kmsg J72VM-settings-art-error\n')
+        if cpu_trace:
+            marker += (b'\non property:sys.boot_completed=1\n'
+                       b'    exec_background u:r:shell:s0 shell shell readproc -- /system/bin/sh -c "'
+                       b'top -b -H -n 7 -m 10 -d 2 -s 1 -o %CPU,NI,CMD:15,NAME 2>&1 | log -t J72VMCPU"\n')
         files.append(("/etc/init/j72vm-clock.rc", marker, "vendor_configs_file"))
     if display_donor:
         # Import only reviewed resources from the retained VM.

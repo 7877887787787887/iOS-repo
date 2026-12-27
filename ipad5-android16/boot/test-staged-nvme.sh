@@ -214,6 +214,12 @@ preload = gl_setting == "1"
 require(gl_setting in ("0", "1") and (not preload or (
         vk_setting == "0" and sys.argv[7] and os.environ.get("J72T_VM_PANEL_PROPS") == "1"
         and os.environ.get("J72T_VM_ADBE"))), "GL preload requires the VM H4 GL profile")
+trace_cpu = os.environ.get("J72T_VM_CPU_TRACE", "0")
+require(trace_cpu in ("0", "1") and (trace_cpu == "0" or (
+        sys.argv[7] and os.environ.get("J72T_VM_H4_CHECK") and os.environ.get("J72T_VM_ADBE"))),
+        "CPU trace requires the disposable H4 VM")
+cache = os.environ.get("J72T_VM_CACHE_LAYERS", "0")
+require(cache in ("0", "1") and (cache == "0" or preload), "Layer caching requires H4 early GL")
 compiled = os.environ.get("J72T_VM_SETTINGS_ART")
 if compiled is not None:
     require(compiled and sys.argv[7] and os.environ.get("J72T_VM_SETTINGS") == "1"
@@ -238,6 +244,7 @@ if sys.argv[7]:
                        adbe=os.environ.get("J72T_VM_ADBE"),
                        panel_props=os.environ.get("J72T_VM_PANEL_PROPS") == "1",
                        dual_driver=dual_driver,
+                       cpu_trace=trace_cpu == "1",
                        settings_probe=bool(compiled and os.environ.get("J72T_VM_SETTINGS_TEST") == "1"),
                        reduced_motion=os.environ.get("J72T_VM_NO_ANIM") == "1")
     if os.environ.get("J72T_VM_MOTION") == "1":
@@ -260,7 +267,10 @@ if sys.argv[7]:
         if os.environ.get("J72T_VM_PANEL_PROPS") == "1":
             require(os.environ.get("J72T_VM_ADBE"), "Expected ADBE panel profile")
             direct_vk = vk_setting == "1"
-            updated = helpers["panel_properties"](root / "system.img", direct_vk=direct_vk, preload=preload)
+            updated = helpers["panel_properties"](root / "system.img", direct_vk=direct_vk, preload=preload,
+                                                  cache_layers=cache == "1")
+            if cache == "1":
+                print("VM only: requested SurfaceFlinger layer caching")
             if preload:
                 print("VM only: requested early HWUI GL context preload")
             print("VM only: H4 compositor with", "Skia Vulkan HWUI" if direct_vk else "Skia GL HWUI")
@@ -489,6 +499,7 @@ if [[ -n ${J72T_VM_H4_CHECK:-} ]]; then
        -z ${VM_SWITCH_INPUTS:-} ]]
     touch h4-selftest
     echo "VM H4 app drawer and Home required"
+    if [[ ${J72T_VM_CPU_TRACE:-0} == 1 ]]; then echo "VM diagnostic CPU trace requested"; fi
     if [[ ${J72T_VM_SETTINGS_TEST:-0} == 1 ]]; then
         echo "VM Settings round trip required"
         if [[ -n ${J72T_VM_SETTINGS_ART:-} ]]; then echo "VM Settings ART confirmation required"; fi

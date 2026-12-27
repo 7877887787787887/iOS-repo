@@ -101,7 +101,7 @@ def driver_sources(out, all_queues):
     verified(out / name, "c3244ca7d529ea7fe7f1e7a29aa8019d6f5c0abbb80fb4b2cf89716a81e72cc5")
 
 
-def generate(commands, out, jit=2, short_spin=False, all_queues=False, swizzle=False):
+def generate(commands, out, jit=2, short_spin=False, all_queues=False, swizzle=False, fair_workers=False):
     log = verified(commands, "0272f241811f1d449084f44639b04ad213393e2c8111a251e998a0012f19976c")
     out = out.absolute()
     check(out.parent.is_dir() and not out.is_symlink() and not any(c in str(out) for c in " $\n:"),
@@ -117,6 +117,24 @@ def generate(commands, out, jit=2, short_spin=False, all_queues=False, swizzle=F
         patch = verified(Path(__file__).with_name("h4-swizzle.inc"),
                          "342023592f4a491ea6d93dfdea25c48244970a968266d7e04f509c33e85ba46e")
         write(out / "Blitter.cpp", blit.replace(point, patch.lstrip() + "\n\t" + point))
+    if fair_workers:
+        check(swizzle and not all_queues and jit == 1 and not short_spin, "Expected the H4 swizzle profile")
+        cfg = verified(Path("external/swiftshader/src/System/SwiftConfig.cpp"),
+                       "cb3c9d010f955e7165578f024b903f11a670b1aec97518a8464a27da53c7acc1")
+        hook = "cfg.setWorkerThreadInitializer([](int) {"
+        check(cfg.count(hook) == 1, "Unexpected Marl worker initializer")
+        includes = "#include <cstring>\n#include <stdlib.h>\n#include <sys/resource.h>\n#include <unistd.h>\n#include <pthread.h>\n"
+        change = """
+        // The compositor's main thread retains its display priority.
+        const char *process = getprogname();
+        if(process && std::strcmp(process, "surfaceflinger") == 0 && gettid() != getpid())
+        {
+            if(getpriority(PRIO_PROCESS, 0) < 0)
+                setpriority(PRIO_PROCESS, 0, 0);
+            if(getpriority(PRIO_PROCESS, 0) == 0)
+                pthread_setname_np(pthread_self(), "J72tSFWorker");
+        }"""
+        write(out / "SwiftConfig.cpp", includes + cfg.replace(hook, hook + change))
     if short_spin:
         scheduler = verified(Path("external/swiftshader/third_party/marl/src/scheduler.cpp"),
                              "325fc74c964c8e44c7f4b07c962012516f81b7102cc487919c86c5a2695669d5")
@@ -149,6 +167,7 @@ def generate(commands, out, jit=2, short_spin=False, all_queues=False, swizzle=F
         argv = [a.replace("out-j72t/", str(out) + "/") for a in argv]
         # Produce native objects and bound link memory on a 16 GiB host.
         if source.name in ("VkDeviceMemoryExternalAndroid.cpp", "VkPhysicalDevice.cpp", "VkSemaphore.cpp") or (
+                source.name == "SwiftConfig.cpp" and fair_workers) or (
                 source.name == "Blitter.cpp" and swizzle) or (
                 source.name == "Pragma.cpp" and jit != 2) or (
                 source.name == "scheduler.cpp" and lib == "swiftshader_marl" and short_spin):
@@ -180,5 +199,6 @@ if __name__ == "__main__":
     parser.add_argument("--short-spin", action="store_true")
     parser.add_argument("--all-queues", action="store_true")
     parser.add_argument("--swizzle", action="store_true")
+    parser.add_argument("--fair-workers", action="store_true")
     args = parser.parse_args()
-    generate(args.commands, args.build, args.jit, args.short_spin, args.all_queues, args.swizzle)
+    generate(args.commands, args.build, args.jit, args.short_spin, args.all_queues, args.swizzle, args.fair_workers)

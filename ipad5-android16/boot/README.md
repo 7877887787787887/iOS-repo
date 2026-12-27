@@ -219,9 +219,10 @@ and 16 KiB alignment.
 On the KVM host, set `J72T_VM_DUAL_DRIVER` to the absolute path of that
 private library to exercise it on a disposable copy. The stager checks
 the original driver and the replacement digest. The staged VM allows
-three reviewed JIT level 1 builds with the binary semaphore fix.
-These are the per-instance driver, its optimized color conversion
-variant and the all-client driver.
+four reviewed JIT level 1 builds with the binary semaphore fix.
+These include per-instance, optimized color conversion, optimized
+conversion with normal-priority compositor workers and all-client
+variants.
 Use `--all-queues` on both the generator and the queue test to exercise
 two queues for every client. The earlier JIT level 2 direct Vulkan
 trial produced a striped drawer. Its driver is no longer accepted.
@@ -276,6 +277,26 @@ For a Pi with CPUs 0 through 3 available, `J72T_VM_SPLIT_CPUS=1`
 pins the observer to host CPU 0 and restricts QEMU to host CPUs 1–3.
 This is an optional H4 KVM experiment. Android still gets two vCPUs.
 The affinity applies only to the test processes.
+
+To profile the H4 guest, set `J72T_VM_CPU_TRACE=1`. Android's shell
+runs seven thread samples starting at the boot property, at two-second
+intervals. Only this diagnostic command receives the readproc group
+normally used by Android's shell. No kernel or SELinux rules change.
+The observer reads retained log records once after the Home frame
+and prints selected compositor, launcher, Settings, SystemUI and
+reclaim threads. Old records can disappear before collection. Never
+sum rows across samples or infer that missing threads were idle.
+The reporter returns status 2 for this diagnostic profile even
+when Home appears before 30 seconds.
+
+For the compositor scheduling trial, build with
+`--jit 1 --swizzle --fair-workers`. The driver only requests nice 0
+for negatively niced Marl workers inside surfaceflinger. It names a
+worker J72tSFWorker when the readback is zero. The main compositor
+thread and other processes retain their own priorities. Use the
+matching private driver via `J72T_VM_DUAL_DRIVER`. For a separate
+layer reuse trial use `J72T_VM_CACHE_LAYERS=1` together with
+`J72T_VM_PRELOAD_GL=1`. Both experiments are optional.
 
 The guarded Settings APK differs from the original, so the default
 VM preparation removes its stale odex and vdex. To rebuild both for

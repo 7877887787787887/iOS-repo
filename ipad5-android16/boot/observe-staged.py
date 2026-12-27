@@ -268,6 +268,11 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                         print("VM native signal scan finished", flush=True)
                         if (path.parent / "h4-selftest").is_file():
                             import os
+                            if os.environ.get("J72T_VM_CPU_TRACE") == "1":
+                                samples = list(decoder["worker_samples"](ram))
+                                print(f"VM diagnostic retained {len(samples)} CPU records", flush=True)
+                                for seq, process, thread, cpu, nice in samples:
+                                    print(f"VM CPU seq {seq} {process} {thread} {cpu}% nice {nice}", flush=True)
                             runner = runpy.run_path(str(Path(__file__).with_name("h4-input-check.py")))
                             runner["run"](path.parent, Path(os.environ["J72T_VM_H4_CHECK"]))
                             if os.environ.get("J72T_VM_SETTINGS_ART"):

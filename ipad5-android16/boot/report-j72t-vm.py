@@ -103,6 +103,9 @@ def evaluate(log):
     if missing:
         return "Awaiting evidence for " + ", ".join(missing), 2
     duration = max(seen[key] for key in required)
+    if "VM diagnostic CPU trace requested" in lines:
+        return (f"Diagnostic VM milestones observed by {duration:.3f}s with CPU tracing enabled. "
+                "Run without tracing for a timing result."), 2
     label = "Interactive 768x1024 VM. " if profile == INTERACTIVE else ""
     return (label + f"Boot completion observed at {seen['boot completed']:.3f}s. "
             f"Launcher display reported at {seen['Launcher3 activity displayed']:.3f}s. "

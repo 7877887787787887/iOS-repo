@@ -104,6 +104,25 @@ def text_entries(mem, tag):
         yield uid, pid, seq, payload[0], payload[1 + len(key):-1]
 
 
+def worker_samples(mem):
+    # Keep only known VM threads. RAM can hold duplicate or partial
+    # log chunks, so don't add these samples or treat gaps as zero load.
+    rows = set()
+    for uid, _, seq, priority, msg in text_entries(mem, b"J72VMCPU"):
+        if uid != 2000 or priority != 4:
+            continue
+        match = re.fullmatch(
+            rb"(\d{1,3}(?:\.\d)?)\s+(-?\d{1,2})\s+"
+            rb"(J72tSFWorker|Thread<0[01]>|RenderThread|launcher-loader|surfaceflinger|kswapd0)\s+"
+            rb"(surfaceflinger|com\.android\.(?:launcher3|settings|systemui)|\[kswapd0\])", msg.strip())
+        if not match:
+            continue
+        cpu, nice, thread, process = match.groups()
+        if 0 <= float(cpu) <= 200 and -20 <= int(nice) <= 19:
+            rows.add((seq, process.decode(), thread.decode(), float(cpu), int(nice)))
+    yield from sorted(rows)
+
+
 def java_faults(mem):
     # RuntimeInit.logUncaught emits the thread and process in a single crash
     # record. Never join fragments from unrelated pages or expose a stack.

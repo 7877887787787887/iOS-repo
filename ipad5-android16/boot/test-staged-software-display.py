@@ -24,7 +24,9 @@ def exercise(original, donor, manifest, overlays=None, home=False, system=None):
         props = helpers["rendering"](extract(system, "/system/build.prop"))
         enabled = helpers["early_gl"](props)
         assert enabled == props + b"debug.hwui.early_preload_gl_context=true\n"
-        for invalid in (enabled, props.replace(b"skiagl\n", b"skiavk\n"), props[:-1]):
+        cached = helpers["early_gl"](props, cache_layers=True)
+        assert cached == enabled + b"debug.sf.enable_layer_caching=true\n"
+        for invalid in (cached, enabled, props.replace(b"skiagl\n", b"skiavk\n"), props[:-1]):
             try:
                 helpers["early_gl"](invalid)
             except ValueError:
