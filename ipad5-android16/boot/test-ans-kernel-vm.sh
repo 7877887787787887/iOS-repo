@@ -33,6 +33,23 @@ for mode in "${modes[@]}"; do
          echo 'b7de3332bdb3fa6653307ee0b810be3cbd7f9ac215fb77cbdf2c37af0cc01708  SHA256SUMS' | sha256sum -c -
          sha256sum -c SHA256SUMS)
         cmp first/orchard/Image "$pair/Image"
+        mv first/orchard/initrd first/orchard/fallback.initrd
+        mv first/orchard/cmdline first/orchard/fallback.args
+        "$clang/clang" --target=aarch64-linux-gnu -nostdlib -static -fuse-ld=lld \
+            -Wl,-z,max-page-size=65536 -x assembler -o first/bin/unload - <<'ASM'
+.global _start
+_start:
+    mov x0, #-1
+    mov x1, #-1
+    mov x2, #0
+    mov x3, #0
+    mov x4, #1 // KEXEC_FILE_UNLOAD
+    mov x8, #294
+    svc #0
+    neg x0, x0
+    mov x8, #93
+    svc #0
+ASM
         cp "$pair/initrd" first/orchard/initrd
         cp "$pair/receiver.args" first/orchard/cmdline
         grep -q '^j72t.ans=receive-v1 rdinit=/j72t-preinit ' first/orchard/cmdline
@@ -58,6 +75,9 @@ with open("ram", "rb") as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) a
     refused = b"REFUSAL-19-" + release + b"-ALIVE"
     required, forbidden = (second, refused) if sys.argv[1] == "ordinary" else (refused, second)
     markers = [b"MODULES-" + release + b"-LOADED", required]
+    if sys.argv[1] == "receiver":
+        forbidden = b"Run /j72t-preinit as init process"
+        markers.extend([b"UNLOADED-" + release + b"-ANDROID", second])
     if sys.argv[1] == "ordinary":
         markers.extend([b"WRITABLE-" + release + b"-ROOT", b"BUSY-" + release + b"-RETAINED",
                         b"RELEASED-" + release + b"-BOTH"])

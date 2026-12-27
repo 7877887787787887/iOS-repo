@@ -24,9 +24,22 @@ Pass that output as the optional fifth argument to test-ans-kernel-vm.sh.
 In addition to the ordinary switch and refusal tests, it loads the
 actual receiver via kexec_file_load. QEMU retains its own virtual DTB
 and must reject the Apple handoff before shutting devices down.
-This cannot exercise Apple storage shutdown or prove recovery. Keep
+After ENODEV the guest now checks the loaded state, unloads the
+receiver, checks for an empty slot and loads an ordinary test kernel.
+The observer requires its second-kernel marker. This cannot exercise
+Apple storage shutdown or prove recovery on the tablet. Keep
 this pair offline. The outgoing kernel needs the same handoff support,
 an independent RAM root and clean release of storage and active drivers.
+
+### Offscreen Android graphics checks
+
+Use the same flag for build-vulkan-init.sh and test-orchard-allocator.sh
+with J72T_TEST_VENDOR=staged-pvr on the tablet. The --renderengine
+probe models unprotected device creation and reports AHB availability
+separately. Its success does not imply SurfaceFlinger can import buffers.
+Use --linear-image and --linear-bgra for PowerVR-backed RGBA and BGRA.
+Compare --linear-scanout and --linear-padded for display allocations
+with identical logical BGRA extents. None presents a frame to the panel.
 
 ### Experimental NVMe handoff component
 

@@ -85,7 +85,11 @@ static int offscreen(PFN_vkGetInstanceProcAddr get, VkInstance instance, VkPhysi
 #else
     enum { width = 64, height = 64, size = width * height * 4 };
 #endif
+#ifdef TEST_LINEAR_SCANOUT
+    const VkFormat format = VK_FORMAT_B8G8R8A8_UNORM;
+#else
     const VkFormat format = VK_FORMAT_R8G8B8A8_UNORM;
+#endif
     VkFormatProperties formats;
     GetPhysicalDeviceFormatProperties(gpu, format, &formats);
     if (!(formats.optimalTilingFeatures & VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT)) return 9;
@@ -145,6 +149,26 @@ static int offscreen(PFN_vkGetInstanceProcAddr get, VkInstance instance, VkPhysi
         .mipLevels = 1, .arrayLayers = 1, .samples = VK_SAMPLE_COUNT_1_BIT,
         .tiling = VK_IMAGE_TILING_OPTIMAL,
         .usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT};
+#ifdef TEST_LINEAR_IMAGE
+    LOAD(GetPhysicalDeviceImageFormatProperties2)
+    LOAD(GetImageSubresourceLayout)
+    VkExternalMemoryImageCreateInfo externalImage = {
+        .sType = VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_IMAGE_CREATE_INFO, .handleTypes = handle};
+    imageInfo.pNext = &externalImage;
+    imageInfo.tiling = VK_IMAGE_TILING_LINEAR;
+    imageInfo.usage |= VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+    VkPhysicalDeviceExternalImageFormatInfo externalQuery = {
+        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTERNAL_IMAGE_FORMAT_INFO, .handleType = handle};
+    VkPhysicalDeviceImageFormatInfo2 query = {
+        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_IMAGE_FORMAT_INFO_2,
+        .pNext = &externalQuery, .format = format, .type = imageInfo.imageType,
+        .tiling = imageInfo.tiling, .usage = imageInfo.usage};
+    VkExternalImageFormatProperties externalProps = {.sType = VK_STRUCTURE_TYPE_EXTERNAL_IMAGE_FORMAT_PROPERTIES};
+    VkImageFormatProperties2 props = {.sType = VK_STRUCTURE_TYPE_IMAGE_FORMAT_PROPERTIES_2, .pNext = &externalProps};
+    CHECK(GetPhysicalDeviceImageFormatProperties2(gpu, &query, &props));
+    if (!(externalProps.externalMemoryProperties.externalMemoryFeatures &
+          VK_EXTERNAL_MEMORY_FEATURE_IMPORTABLE_BIT)) goto cleanup;
+#endif
     CHECK(CreateImage(device, &imageInfo, NULL, &image));
     VkBufferCreateInfo bufferInfo = {.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
         .size = size, .usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT};
@@ -152,12 +176,24 @@ static int offscreen(PFN_vkGetInstanceProcAddr get, VkInstance instance, VkPhysi
     VkExternalMemoryBufferCreateInfo ext = {.sType = VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_BUFFER_CREATE_INFO,
         .handleTypes = handle};
     bufferInfo.pNext = &ext;
+#ifdef TEST_LINEAR_IMAGE
+    bufferInfo.pNext = NULL;
+#endif
     bufferInfo.usage = check.usage;
 #endif
     CHECK(CreateBuffer(device, &bufferInfo, NULL, &buffer));
     VkMemoryRequirements req[2];
     GetImageMemoryRequirements(device, image, &req[0]);
     GetBufferMemoryRequirements(device, buffer, &req[1]);
+#ifdef TEST_LINEAR_IMAGE
+    VkImageSubresource plane = {.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT};
+    VkSubresourceLayout planeLayout;
+    GetImageSubresourceLayout(device, image, &plane, &planeLayout);
+    fprintf(stderr, "Linear image offset %llu pitch %llu required %llu\n",
+        (unsigned long long)planeLayout.offset, (unsigned long long)planeLayout.rowPitch,
+        (unsigned long long)req[0].size);
+    if (planeLayout.offset || planeLayout.rowPitch != width * 4 || req[0].size < size) goto cleanup;
+#endif
 #ifdef TEST_SHARED
     display = open("/dev/dri/card1", O_RDWR | O_CLOEXEC);
     if (display < 0 || !(drv = drv_create(display)) || strcmp(drv_get_name(drv), "adbe")) {
@@ -190,19 +226,36 @@ static int offscreen(PFN_vkGetInstanceProcAddr get, VkInstance instance, VkPhysi
     int backing = new_pvr_fd(req[1].size);
     if (backing < 0) { perror("PowerVR backing"); goto cleanup; }
     struct drv_import_fd_data data = {.fds = {backing}, .strides = {width * 4},
-        .width = width, .height = rows, .format = DRM_FORMAT_ABGR8888,
+        .width = width, .height = rows,
+#ifdef TEST_LINEAR_SCANOUT
+        .format = DRM_FORMAT_ARGB8888,
+#else
+        .format = DRM_FORMAT_ABGR8888,
+#endif
         .format_modifier = DRM_FORMAT_MOD_LINEAR, .use_flags = BO_USE_TEXTURE | BO_USE_SW_READ_OFTEN};
     bo = drv_bo_import(drv, &data);
     close(backing);
+#elif defined(TEST_LINEAR_SCANOUT)
+#ifdef TEST_PADDED_SCANOUT
+    // Keep the logical Vulkan extent unchanged while reserving a spare page.
+    rows += (16384 + width * 4 - 1) / (width * 4);
+#endif
+    bo = drv_bo_create(drv, width, rows, DRM_FORMAT_ARGB8888,
+                       BO_USE_SCANOUT | BO_USE_RENDERING | BO_USE_TEXTURE | BO_USE_SW_READ_OFTEN);
 #else
     bo = drv_bo_create(drv, width, rows, DRM_FORMAT_ABGR8888,
                        BO_USE_RENDERING | BO_USE_TEXTURE | BO_USE_SW_READ_OFTEN);
 #endif
+#ifdef TEST_LINEAR_IMAGE
+    const VkDeviceSize required = req[0].size;
+#else
+#define required req[1].size
+#endif
     if (bo) fprintf(stderr, "ADBE backing %zu bytes, stride %u, required %llu bytes\n",
-                    drv_bo_get_total_size(bo), drv_bo_get_plane_stride(bo, 0), (unsigned long long)req[1].size);
+                    drv_bo_get_total_size(bo), drv_bo_get_plane_stride(bo, 0), (unsigned long long)required);
     if (!bo || drv_bo_get_num_planes(bo) != 1 || drv_bo_get_plane_offset(bo, 0) ||
-        drv_bo_get_plane_stride(bo, 0) != width * 4 || drv_bo_get_total_size(bo) < req[1].size) {
-        fprintf(stderr, "Incompatible minigbm allocation, required %llu bytes\n", (unsigned long long)req[1].size);
+        drv_bo_get_plane_stride(bo, 0) != width * 4 || drv_bo_get_total_size(bo) < required) {
+        fprintf(stderr, "Incompatible minigbm allocation, required %llu bytes\n", (unsigned long long)required);
         goto cleanup;
     }
     fd = drv_bo_get_plane_fd(bo, 0);
@@ -225,9 +278,19 @@ static int offscreen(PFN_vkGetInstanceProcAddr get, VkInstance instance, VkPhysi
     if (fd < 0 || !fd_props) goto cleanup;
     VkMemoryFdPropertiesKHR imported = {.sType = VK_STRUCTURE_TYPE_MEMORY_FD_PROPERTIES_KHR};
     CHECK(fd_props(device, handle, fd, &imported));
+#ifdef TEST_LINEAR_IMAGE
+    const unsigned importedIndex = 0;
+    VkMemoryDedicatedAllocateInfo dedicated = {.sType = VK_STRUCTURE_TYPE_MEMORY_DEDICATED_ALLOCATE_INFO,
+        .image = image};
+#else
+#undef required
     req[1].memoryTypeBits &= imported.memoryTypeBits;
     VkMemoryDedicatedAllocateInfo dedicated = {.sType = VK_STRUCTURE_TYPE_MEMORY_DEDICATED_ALLOCATE_INFO,
         .buffer = buffer};
+#endif
+#ifdef TEST_LINEAR_IMAGE
+    req[importedIndex].memoryTypeBits &= imported.memoryTypeBits;
+#endif
     VkImportMemoryFdInfoKHR import = {.sType = VK_STRUCTURE_TYPE_IMPORT_MEMORY_FD_INFO_KHR,
         .pNext = &dedicated, .handleType = handle, .fd = fd};
 #endif
@@ -246,10 +309,15 @@ static int offscreen(PFN_vkGetInstanceProcAddr get, VkInstance instance, VkPhysi
         VkMemoryAllocateInfo alloc = {.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
             .allocationSize = req[n].size, .memoryTypeIndex = type};
 #ifdef TEST_SHARED
-        if (n) {
 #ifdef TEST_EXPORT
+        if (n) {
             alloc.pNext = &export_info;
 #else
+#ifdef TEST_LINEAR_IMAGE
+        if (n == importedIndex) {
+#else
+        if (n) {
+#endif
             alloc.pNext = &import;
             alloc.allocationSize = drv_bo_get_total_size(bo);
 #endif
@@ -257,7 +325,11 @@ static int offscreen(PFN_vkGetInstanceProcAddr get, VkInstance instance, VkPhysi
 #endif
         CHECK(AllocateMemory(device, &alloc, NULL, &allocations[n]));
 #if defined(TEST_SHARED) && !defined(TEST_EXPORT)
-        if (n) fd = -1; // Vulkan owns the imported descriptor.
+#ifdef TEST_LINEAR_IMAGE
+        if (n == importedIndex) fd = -1;
+#else
+        if (n) fd = -1;
+#endif
 #endif
     }
     CHECK(BindImageMemory(device, image, allocations[0], 0));
@@ -363,7 +435,7 @@ static int offscreen(PFN_vkGetInstanceProcAddr get, VkInstance instance, VkPhysi
     CmdClearAttachments(cmd, 1, &yellow, 1, &rect);
 #endif
     CmdEndRenderPass(cmd);
-#ifdef TEST_SHARED
+#if defined(TEST_SHARED) && !defined(TEST_LINEAR_IMAGE)
     VkBufferMemoryBarrier ownership = {.sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER,
         .buffer = buffer, .size = VK_WHOLE_SIZE, .srcQueueFamilyIndex = VK_QUEUE_FAMILY_EXTERNAL,
         .dstQueueFamilyIndex = family, .dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT};
@@ -388,7 +460,15 @@ static int offscreen(PFN_vkGetInstanceProcAddr get, VkInstance instance, VkPhysi
         .srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT, .dstAccessMask = VK_ACCESS_HOST_READ_BIT};
     CmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT,
                        0, 1, &barrier, 0, NULL, 0, NULL);
-#ifdef TEST_SHARED
+#ifdef TEST_LINEAR_IMAGE
+    VkImageMemoryBarrier release = {.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,
+        .srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_TRANSFER_READ_BIT,
+        .oldLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, .newLayout = VK_IMAGE_LAYOUT_GENERAL,
+        .srcQueueFamilyIndex = family, .dstQueueFamilyIndex = VK_QUEUE_FAMILY_EXTERNAL,
+        .image = image, .subresourceRange = viewInfo.subresourceRange};
+    CmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT,
+                       VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, 0, 0, NULL, 0, NULL, 1, &release);
+#elif defined(TEST_SHARED)
     ownership.srcQueueFamilyIndex = family;
     ownership.dstQueueFamilyIndex = VK_QUEUE_FAMILY_EXTERNAL;
     ownership.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT | VK_ACCESS_TRANSFER_READ_BIT;
@@ -435,7 +515,7 @@ static int offscreen(PFN_vkGetInstanceProcAddr get, VkInstance instance, VkPhysi
         fprintf(stderr, "ADBE import failed or layout changed\n");
         goto cleanup;
     }
-#else
+#elif !defined(TEST_LINEAR_IMAGE)
     // Release the completed import before reading the allocator's own BO.
     DestroyBuffer(device, buffer, NULL);
     buffer = VK_NULL_HANDLE;
@@ -488,7 +568,11 @@ static int offscreen(PFN_vkGetInstanceProcAddr get, VkInstance instance, VkPhysi
 #endif
 #ifdef TEST_SHADER
         unsigned green = ((x / 8) ^ (y / 8)) & 1;
+#ifdef TEST_LINEAR_SCANOUT
+        if (p[2] != (green ? 0 : v) || p[1] != (green ? v : 0) || p[0] != 255 - v || p[3] != 255) {
+#else
         if (p[0] != (green ? 0 : v) || p[1] != (green ? v : 0) || p[2] != 255 - v || p[3] != 255) {
+#endif
 #else
         if (p[0] != v || p[1] != v || p[2] != 255 - v || p[3] != 255) {
 #endif
@@ -506,6 +590,9 @@ static int offscreen(PFN_vkGetInstanceProcAddr get, VkInstance instance, VkPhysi
     sync.flags = DMA_BUF_SYNC_READ | DMA_BUF_SYNC_END;
     if (ioctl(cpu_fd, DMA_BUF_IOCTL_SYNC, &sync) || unmap_status || !same) goto cleanup;
     if (!gpu_same || !cpu_matches_gpu) goto cleanup;
+#ifdef TEST_LINEAR_IMAGE
+    if (!bad) puts("PASS rendered directly into minigbm linear Vulkan image");
+#endif
     if (!bad) puts("PASS Android minigbm ADBE DMA-BUF Vulkan readback");
 #else
     UnmapMemory(device, allocations[1]);

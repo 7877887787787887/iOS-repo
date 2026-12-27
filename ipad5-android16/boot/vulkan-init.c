@@ -66,6 +66,20 @@ int main(void) {
     VkApplicationInfo app = {.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO,
         .apiVersion = VK_API_VERSION_1_1};
     info.pApplicationInfo = &app;
+#ifdef TEST_RENDERENGINE
+    app.pApplicationName = "surfaceflinger";
+    app.pEngineName = "android platform";
+    VkExtensionProperties available[128];
+    const char *names[128];
+    uint32_t num = 128;
+    PFN_vkEnumerateInstanceExtensionProperties list =
+        (PFN_vkEnumerateInstanceExtensionProperties)get(NULL, "vkEnumerateInstanceExtensionProperties");
+    if (!list || list(NULL, &num, available) != VK_SUCCESS) return 29;
+    for (uint32_t i = 0; i < num; ++i) names[i] = available[i].extensionName;
+    info.enabledExtensionCount = num;
+    info.ppEnabledExtensionNames = names;
+    fprintf(stderr, "RenderEngine instance extensions %u\n", num);
+#endif
 #endif
     VkInstance instance;
     VkResult result = dev->CreateInstance(&info, NULL, &instance);
@@ -88,6 +102,12 @@ int main(void) {
     if (!enumerate || !properties || !destroy) return 6;
     uint32_t count = 1;
     VkPhysicalDevice gpu;
+#ifdef TEST_RENDERENGINE
+    if (!missing) {
+        uint32_t found = 0;
+        if (enumerate(instance, &found, NULL) != VK_SUCCESS || found != 1) return 30;
+    }
+#endif
     result = enumerate(instance, &count, &gpu);
 #ifdef TEST_LOADER
     if (missing) {

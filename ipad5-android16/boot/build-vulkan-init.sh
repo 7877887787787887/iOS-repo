@@ -5,7 +5,27 @@ umask 077
 extra=()
 libs=()
 pin=7c323cc9708329dda888a5cbc7cea4759925781e6a0261b4ca9e8233120ce3ee
-if [[ ${1:-} == --packaged-size ]]; then
+if [[ ${1:-} == --linear-image || ${1:-} == --linear-bgra || ${1:-} == --linear-padded || ${1:-} == --linear-scanout ]]; then
+    target=$1
+    shift
+    extra=(-DTEST_OFFSCREEN -DTEST_SHADER -DTEST_SYNC -DTEST_LOADER -DTEST_SHARED -DTEST_PANEL_SIZE
+        -DTEST_LINEAR_IMAGE -Iexternal/minigbm -Iexternal/libdrm/include/drm)
+    pin=dd1e45eccc0d90229256010b229e52959b05d1485075fbbe3cba42bd79cd5187
+    if [[ $target == --linear-bgra ]]; then
+        extra+=(-DTEST_LINEAR_SCANOUT -DTEST_PVR_BO)
+        pin=5cf5153e8eb189e87f0cd042bd07c5b1c6ddd11d2145b49c076647b803cfc4b4
+    elif [[ $target == --linear-padded ]]; then
+        extra+=(-DTEST_LINEAR_SCANOUT -DTEST_PADDED_SCANOUT)
+        pin=ada4c878c74c3b7eda04bdf161a279e6e858007e8011a8782356826447c2ff90
+    elif [[ $target == --linear-scanout ]]; then
+        extra+=(-DTEST_LINEAR_SCANOUT)
+        pin=37b9f6706442edacd2c9ebcb0dad078b01034583e9d32344216279bff3d3a48c
+    fi
+elif [[ ${1:-} == --renderengine ]]; then
+    shift
+    extra=(-DTEST_LOADER -DTEST_SYNC -DTEST_RENDERENGINE)
+    pin=7da8515c3400f4dc9e3a62828f73e9ffb3625fac050168a7b260e891b7a13a7f
+elif [[ ${1:-} == --packaged-size ]]; then
     shift
     extra=(-DTEST_OFFSCREEN -DTEST_SHADER -DTEST_SYNC -DTEST_LOADER -DTEST_SHARED -DTEST_PANEL_SIZE
         -Iexternal/minigbm -Iexternal/libdrm/include/drm)
@@ -85,6 +105,9 @@ if [[ " ${extra[*]} " == *" -DTEST_SHARED "* ]]; then
     libs+=("$tmp/minigbm.so")
 fi
 cd "$aosp"
+if [[ " ${extra[*]} " == *" -DTEST_RENDERENGINE "* ]]; then
+    echo '4dd237a6ac36a79413128226f2c249e50dc977dfbb6a466a89bfd231883cc4d4  frameworks/native/libs/renderengine/skia/VulkanInterface.cpp' |sha256sum -c -
+fi
 bin=prebuilts/clang/host/linux-x86/clang-r547379
 crt=bionic/libc/arch-common/bionic
 flags=(-target aarch64-linux-android36 -fPIE -O2 -nostdinc++ -nostdlibinc -D__BIONIC_NO_PAGE_SIZE_MACRO

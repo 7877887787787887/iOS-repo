@@ -71,6 +71,22 @@ if $bb grep -q '^j72t.ans=' cmdline; then
     rc=0
     /bin/check-refusal || rc=$?
     echo REFUSAL-$rc-$($bb uname -r)-ALIVE
+    if [ -x /bin/unload ]; then
+        test "$rc" = 19
+        $bb tr '\000' '\n' </proc/device-tree/compatible | $bb grep -qx linux,dummy-virt
+        test ! -e /dev/nvme0n1
+        test "$($bb cat /sys/kernel/kexec/loaded)" = 1
+        /bin/unload
+        test "$($bb cat /sys/kernel/kexec/loaded)" = 0
+        echo UNLOADED-$($bb uname -r)-ANDROID
+        $bb mv fallback.initrd initrd
+        $bb mv fallback.args cmdline
+        ./return load
+        test "$($bb cat /sys/kernel/kexec/loaded)" = 1
+        $bb sleep 2
+        : >/orchard/armed
+        exec ./return return
+    fi
     $bb poweroff -f
     $bb sleep 60
 else

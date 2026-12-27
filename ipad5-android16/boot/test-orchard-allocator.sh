@@ -3,6 +3,11 @@
 set -euo pipefail
 variant=original
 case ${1:-} in
+    --renderengine) variant=renderengine; shift ;;
+    --linear-bgra) variant=linear-bgra; shift ;;
+    --linear-padded) variant=linear-padded; shift ;;
+    --linear-scanout) variant=linear-scanout; shift ;;
+    --linear-image) variant=linear; shift ;;
     --shared) variant=shared; shift ;;
     --gralloc-ipc) variant=ipc; shift ;;
     --gralloc-roundtrip) variant=roundtrip; shift ;;
@@ -18,12 +23,15 @@ case ${1:-} in
     --vulkan) variant=vulkan; shift ;;
     --fixed-composer) variant=fixed; shift ;;
 esac
-[[ $# == 1 ]] || { echo "Usage: $0 [--fixed-composer|--vulkan|--offscreen|--sync|--shader|--loader|--shared|--export|--pvr-bo|--panel-size|--allocator-size|--packaged-size|--gralloc-roundtrip|--gralloc-ipc] TRUSTED_INIT_PROBE" >&2; exit 2; }
+[[ $# == 1 ]] || { echo "Usage: $0 [--fixed-composer|--linear-image|--linear-bgra|--linear-padded|--linear-scanout|--renderengine|--vulkan|--offscreen|--sync|--shader|--loader|--shared|--export|--pvr-bo|--panel-size|--allocator-size|--packaged-size|--gralloc-roundtrip|--gralloc-ipc] TRUSTED_INIT_PROBE" >&2; exit 2; }
 probe=$(realpath -e "$1")
 candidate=
 if [[ ${J72T_TEST_VENDOR:-} == staged-pvr ]]; then
-    [[ $variant == packaged || $variant == roundtrip || $variant == ipc || $variant == loader ]]
+    [[ $variant == packaged || $variant == roundtrip || $variant == ipc || $variant == loader || $variant == renderengine || $variant == linear* ]]
     candidate=staged-pvr
+elif [[ $variant == linear* ]]; then
+    echo "Linear image test requires J72T_TEST_VENDOR=staged-pvr" >&2
+    exit 2
 elif [[ $variant == packaged || $variant == roundtrip || $variant == ipc ]]; then
     candidate=$(realpath -e "${J72T_TEST_VENDOR:?supply a temporary copy of the experimental vendor image}")
     [[ -f $candidate && $(stat -c %s "$candidate") == 100663296 ]]
@@ -36,7 +44,7 @@ ulimit -c 0
 test "$(findmnt -n -o FSTYPE -T /tmp)" = tmpfs
 case "$2" in
     original) vendor=1a98dccd1d599d770ac16c66a74c3b23706b1d072fa5305bf721203e4800a33d ;;
-    fixed|vulkan|offscreen|sync|shader|loader|shared|export|pvrbo|panel|allocation|packaged|roundtrip|ipc) vendor=98d32674324b52833557a7c9eb48f31edde54a80555ca445e74f4362b4d24ab3 ;;
+    fixed|linear-bgra|linear-padded|linear-scanout|linear|renderengine|vulkan|offscreen|sync|shader|loader|shared|export|pvrbo|panel|allocation|packaged|roundtrip|ipc) vendor=98d32674324b52833557a7c9eb48f31edde54a80555ca445e74f4362b4d24ab3 ;;
     *) exit 2 ;;
 esac
 if [[ $3 == staged-pvr ]]; then
@@ -117,7 +125,17 @@ elif [[ $2 == roundtrip ]]; then
     pin=c75dfbd5b8a3a3b6d98f61b3e7326127b8038e0fd4bd7ac8ef51060f79c260fc
 elif [[ $2 != original && $2 != fixed ]]; then
     pin=7c323cc9708329dda888a5cbc7cea4759925781e6a0261b4ca9e8233120ce3ee
-    if [[ $2 == packaged ]]; then
+    if [[ $2 == linear-bgra ]]; then
+        pin=5cf5153e8eb189e87f0cd042bd07c5b1c6ddd11d2145b49c076647b803cfc4b4
+    elif [[ $2 == linear-padded ]]; then
+        pin=ada4c878c74c3b7eda04bdf161a279e6e858007e8011a8782356826447c2ff90
+    elif [[ $2 == linear-scanout ]]; then
+        pin=37b9f6706442edacd2c9ebcb0dad078b01034583e9d32344216279bff3d3a48c
+    elif [[ $2 == linear ]]; then
+        pin=dd1e45eccc0d90229256010b229e52959b05d1485075fbbe3cba42bd79cd5187
+    elif [[ $2 == renderengine ]]; then
+        pin=7da8515c3400f4dc9e3a62828f73e9ffb3625fac050168a7b260e891b7a13a7f
+    elif [[ $2 == packaged ]]; then
         pin=26ae8da3353261d6dcdf00007c4164ae65e97c3eadd610e3d379a26e45d0b92a
     elif [[ $2 == allocation ]]; then
         pin=421205bd6ce623ccbadeb82f3dd033394703798aafa7cc48e42536509691c662
@@ -151,7 +169,7 @@ for name in card1 renderD128; do
     mount --bind "/dev/dri/$name" "$root/dev/dri/$name"
 done
 groups=$(stat -c %g /dev/dri/card1),$(stat -c %g /dev/dri/renderD128)
-if [[ $2 == loader || $2 == shared || $2 == export || $2 == pvrbo || $2 == panel || $2 == allocation || $2 == packaged ]]; then
+if [[ $2 == linear* || $2 == renderengine || $2 == loader || $2 == shared || $2 == export || $2 == pvrbo || $2 == panel || $2 == allocation || $2 == packaged ]]; then
     # Bionic's read-only pre-split property area, scoped to the private
     # /dev tmpfs. Supply only the loader selector. No property daemon.
     lib=/apex/com.android.runtime/lib64/bionic:/system/lib64:/vendor/lib64:/vendor/lib64/hw
@@ -189,13 +207,18 @@ PY
             grep -Fx 'PASS missing driver refused' "$dir/result"
         else
             grep -Fx 'PASS Android loader selected staged PowerVR HAL' "$dir/result"
-            if [[ $2 == panel || $2 == allocation || $2 == packaged ]]; then
+            if [[ $2 == renderengine ]]; then
+                grep -Fx 'PASS RenderEngine unprotected Vulkan device and queue' "$dir/result"
+            elif [[ $2 == linear* || $2 == panel || $2 == allocation || $2 == packaged ]]; then
                 grep -Fx 'PASS full grid 1536x2048 3145728 pixels' "$dir/result"
             else
                 grep -Fx 'PASS vertex and fragment shaders clipped grid 4096 pixels' "$dir/result"
             fi
             grep -Fx 'PASS Android Vulkan sync fd export import and queue wait' "$dir/result"
-            if [[ $2 == shared || $2 == export || $2 == pvrbo || $2 == panel || $2 == allocation || $2 == packaged ]]; then
+            if [[ $2 == linear* ]]; then
+                grep -Fx 'PASS rendered directly into minigbm linear Vulkan image' "$dir/result"
+            fi
+            if [[ $2 == linear* || $2 == shared || $2 == export || $2 == pvrbo || $2 == panel || $2 == allocation || $2 == packaged ]]; then
                 grep -Fx 'PASS Android minigbm ADBE DMA-BUF Vulkan readback' "$dir/result"
             fi
         fi

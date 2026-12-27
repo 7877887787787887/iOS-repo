@@ -1,5 +1,30 @@
 # J72t iPad Android 16 build and runtime audit
 
+## Receiver refusal and GPU buffer checks, 2026-12-27
+
+The physical J72t still reported Omarchy, no kexec image loaded,
+writable NVMe root and boot, both DT flags absent and five missing
+sender functions. No physical kernel switch was attempted.
+
+In QEMU the experimental kernel refused the full Android receiver
+with ENODEV. PID 1 confirmed the image was still loaded, unloaded
+it, verified the empty slot, loaded an ordinary Linux fallback and
+reached the second kernel's kexec marker. This covers a refusal before
+shutdown. A hang after the switch and recovery of the installed
+Omarchy desktop are outside this test.
+
+Read-only system 5a8935f7 and vendor 5584243c on the physical iPad
+passed Vulkan device creation with 14 instance and 92 device
+extensions and sync fd exchange. Android hardware buffer support
+was absent, including the properties entry point. Skia's Android
+buffer import remains unresolved. PowerVR-backed RGBA and BGRA
+linear images passed CPU and GPU comparisons for 3,145,728 pixels.
+Both ADBE scanout allocations (12,582,912 and 12,976,128 bytes)
+returned zero GPU samples while the CPU saw the expected first
+pixel. Both failed with status 11. No GPU faults were reported.
+No physical display mode was changed. The linker configuration
+and experimental Vulkan warnings remain.
+
 ## Early NVMe handoff checks, 2026-12-27
 
 The live iPad reported namespaces 1 through 7 on a single active
