@@ -1,0 +1,17 @@
+[Unit]
+Description=J72t USB network sleep guard
+After=systemd-logind.service
+
+[Service]
+ExecStart=/usr/local/libexec/j72t-usb-awake
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+RestrictAddressFamilies=AF_UNIX
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target

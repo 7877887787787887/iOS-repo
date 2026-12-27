@@ -40,9 +40,17 @@ def records(mem):
             if (seq, pid) in seen:
                 continue
             if tag == b"DEBUG":
-                if not msg.startswith(b"Abort message: 'Could not initialize Vulkan RenderEngine!'"):
+                if msg.startswith(b"Abort message: 'Could not initialize Vulkan RenderEngine!'"):
+                    msg = b"Vulkan RenderEngine initialization aborted"
+                elif (msg.lstrip().startswith(b"#00 pc ") and
+                      b"/vendor/bin/hw/android.hardware.composer.hwc3-service.drm " in msg and
+                      b"android::HwcDisplay::GetDisplayBoundsMm()" in msg):
+                    msg = b"Hardware composer fault in GetDisplayBoundsMm"
+                elif (msg.lstrip().startswith(b"#01 pc ") and
+                      b"/vendor/lib64/hw/vulkan.pastel.so " in msg):
+                    msg = b"SwiftShader Vulkan driver in crash stack at frame 1"
+                else:
                     continue
-                msg = b"Vulkan RenderEngine initialization aborted"
             elif tag == b"ArtService" and b"Dexopt result" in msg:
                 msg = b" ".join(re.findall(rb"(?:packageName|actualCompilerFilter|status|dex2oatWallTimeMillis)\s*=\s*[\w.]+", msg))
             elif tag != b"J72tHome" and not FILTER.search(msg) and b"dexopt" not in msg.lower() and b"UpdatePackagesIfNeeded" not in msg:

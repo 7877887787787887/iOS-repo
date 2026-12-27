@@ -7,8 +7,33 @@ The USB disconnect followed at 01:52:27 and the iPad reappeared at
 01:52:56 with product ID 12ab. iPadOS 16.7.16 responded. The cause is
 unknown. No USB overcurrent was reported. The host log cannot distinguish
 an intentional restart, a watchdog event and a kernel failure.
-Use `orchard-probes/restart-evidence.py` on the next Omarchy session
-to look for retained events in that specific interval.
+The next Omarchy session retained a logind request from omarchy-powerd
+at 01:52:10 UTC and a final s2idle entry at 01:52:16 with no recorded
+resume. The unscoped journal missed the final kernel entry, so the probe
+now checks each boot in the same window too. No pstore record remained.
+This identifies a suspend attempt but cannot establish the reset cause.
+
+The installed J72t USB guard held a sleep inhibitor during the image
+checks. Synthetic tests covered carrier loss, unplug, battery at 25%,
+invalid or missing telemetry and a different board. No forced sleep,
+reboot or physical disconnect was used to test recovery.
+
+## Updated display service and VM trial
+
+The 5a8935f7 system and 98d32674 vendor pair passed the read-only
+`check-orchard-pair.sh --fixed-composer` inventory on the tablet.
+The corrected vendor rebuilt identically twice. Of 485 files and
+links compared, only the DRM composer service changed. Both images
+are staged separately from the previous pair. Neither is activated.
+
+In the disposable VKMS guest, the older composer crashed in
+GetDisplayBoundsMm. With the replacement, first-stage init, enforcing
+SELinux, second-stage init, adbd and boot animation preload were observed.
+SurfaceFlinger repeatedly stopped with SIGSEGV and SwiftShader
+vulkan.pastel.so in frame 1. No home screen was confirmed. The virtual
+driver is absent from the physical update. The VM returned to the
+Orchard kernel and init at 303.1 seconds. Physical fallback remains
+unverified.
 
 The four-case abort-based test below was retired. The replacement uses
 the vendor library's get_instance and is_initialized methods directly.

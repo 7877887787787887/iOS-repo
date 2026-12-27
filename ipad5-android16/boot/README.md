@@ -1,5 +1,20 @@
 # J72t first-stage trial
 
+For a disposable graphics test, pass VKMS and then a reference vendor
+image as the last two arguments to `test-staged-nvme.sh`. The helper
+checks the software driver digest and changes the guest copy and guest
+manifest only. Keep that copy out of physical trials.
+
+On J72t Omarchy, install `../orchard-probes/j72t-usb-awake` as
+`/usr/local/libexec/j72t-usb-awake` with mode 0755 and its matching
+service in `/etc/systemd/system/`. Run `systemctl daemon-reload` and
+`systemctl enable --now j72t-usb-awake.service` as root. Verify with
+`systemd-inhibit --list`. This holds a sleep lock while USB is configured,
+usb0 has carrier and battery exceeds 25%, even when SSH is idle.
+It polls every two seconds. Screen locking and shutdown remain available.
+To restore normal sleep policy run
+`systemctl disable --now j72t-usb-awake.service`.
+
 This is an unbooted experiment for one S8003 iPad. Keep its storage identifier and
 artifacts private. The scripts do not install a boot menu entry. Do not replace the
 Omarchy entry, the Apple filesystem or the current device tree with this output.

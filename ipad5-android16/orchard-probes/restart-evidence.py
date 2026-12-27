@@ -16,6 +16,7 @@ PATTERNS = {
     "storage fault": r"(?:nvme|ext4|pcie).*?(?:I/O error|timed out|controller is down|fatal)",
     "battery warning": r"critical battery|battery.*critically low|battery.*shutdown",
     "suspend entry": r"PM: suspend entry|Entering sleep state",
+    "Omarchy requested suspend": r"suspend requested from client .*unit omarchy-powerd\.service",
     "suspend exit": r"PM: suspend exit",
     "shutdown requested": r"systemd-shutdown|Reached target (?:System Reboot|System Power Off)|Shutting down\.|reboot: Restarting system",
     "allocator process exited": r"allocator-service.*(?:aborted|dumped core|signal 6)",
@@ -48,7 +49,15 @@ def main():
     args = ["journalctl", "--no-pager", "--output=json", "--output-fields=MESSAGE",
             "--since=2026-12-27 01:51:30 UTC", "--until=2026-12-27 01:52:57 UTC"]
     data = subprocess.run(args, stdout=subprocess.PIPE, check=True, timeout=12).stdout
-    latest, events = inspect(data.splitlines())
+    # An unscoped time query can omit the final kernel record of an old boot.
+    # Re-query just the boots found in the window, retaining the original bounds.
+    rows = data.splitlines()
+    boots = {json.loads(line).get("_BOOT_ID") for line in rows}
+    for boot in boots:
+        if isinstance(boot, str) and re.fullmatch("[0-9a-f]{32}", boot):
+            rows.extend(subprocess.run(args + ["--boot=" + boot], stdout=subprocess.PIPE,
+                                       check=True, timeout=12).stdout.splitlines())
+    latest, events = inspect(rows)
     print("Last retained incident record (UTC)", latest or "unavailable")
     for name, timestamp in sorted(events.items(), key=lambda pair: pair[1]):
         print(timestamp.isoformat(), name)

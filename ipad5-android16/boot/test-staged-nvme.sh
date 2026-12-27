@@ -3,9 +3,11 @@
 # QEMU virt needs a PCI host driver and its own ext4 partition identity.
 set -euo pipefail
 umask 077
-[[ $# == 4 || $# == 5 ]] || { echo "Usage: $0 PRIVATE_TRIAL PAIR PCI_MODULE TRUSTED_INITRD_SHA256 [VKMS_MODULE]" >&2; exit 2; }
+[[ $# -ge 4 && $# -le 6 ]] || { echo "Usage: $0 PRIVATE_TRIAL PAIR PCI_MODULE TRUSTED_INITRD_SHA256 [VKMS_MODULE [VM_VENDOR]]" >&2; exit 2; }
 display=
-if [[ $# == 5 ]]; then display=$(realpath -e "$5"); fi
+donor=
+if [[ $# -ge 5 ]]; then display=$(realpath -e "$5"); fi
+if [[ $# == 6 ]]; then donor=$(realpath -e "$6"); fi
 trial=$(realpath "$1")
 pair=$(realpath "$2")
 pci=$(realpath "$3")
@@ -15,7 +17,7 @@ trap 'rm -rf -- "$tmp"' EXIT
 cd "$tmp"
 echo "Private guest: $tmp"
 mkdir -p extra fs
-python3 -B - "$src" "$trial" "$pair" "$pci" "$4" "$display" <<'PY'
+python3 -B - "$src" "$trial" "$pair" "$pci" "$4" "$display" "$donor" <<'PY'
 import runpy, shutil, sys, uuid
 from pathlib import Path
 src, trial, pair, pci = map(Path, sys.argv[1:5])
@@ -53,6 +55,13 @@ for name in c["PARTS"]:
     (root/name).chmod(0o400)
     with (root/name).open("rb") as f:
         c["verify_image"](f, hashes[name], name)
+if sys.argv[7]:
+    require(dev and sys.argv[6], "Software graphics requires VKMS")
+    prepare = runpy.run_path(str(src / "staged-software-display.py"))["prepare"]
+    manifest = prepare(root / "vendor.img", Path(sys.argv[7]), files["images.sha256"])
+    Path("extra/images.sha256").write_bytes(manifest)
+    with (root / "vendor.img").open("rb") as f:
+        c["verify_image"](f, c["manifest"](manifest)["vendor.img"], "VM-only vendor.img")
 u = uuid.uuid4()
 Path("uuid").write_text(str(u))
 Path("extra/omarchy.uuid.sha256").write_text(sha(u.bytes)+"\n")

@@ -11,6 +11,7 @@ checks = tools["checks"]
 require, sha = tools["require"], tools["sha"]
 SYSTEM = "5a8935f7c48250e65c362e7b33e062870f3a35d2e1ef2145f644b4015259bfae"
 VENDOR = "1a98dccd1d599d770ac16c66a74c3b23706b1d072fa5305bf721203e4800a33d"
+FIXED_VENDOR = "98d32674324b52833557a7c9eb48f31edde54a80555ca445e74f4362b4d24ab3"
 
 
 def replace(raw, changes):
@@ -49,7 +50,9 @@ def build(source, dev, archive, vendor, output):
     require(cmd == b"rdinit=/j72t-preinit androidboot.hardware=j72t androidboot.fstab_suffix=j72t "
             b"nr_cpus=1 j72t_return=300 console=tty0 fbcon=nodefer loglevel=7 j72t.usbtrace=1\n",
             "Command line changed")
-    manifest = f"{SYSTEM}  system.img\n{VENDOR}  vendor.img\n".encode()
+    vendor_pin = sha(vendor.read_bytes())
+    require(vendor_pin in (VENDOR, FIXED_VENDOR), "Unrecognized combined vendor")
+    manifest = f"{SYSTEM}  system.img\n{vendor_pin}  vendor.img\n".encode()
     hashes = checks["manifest"](manifest)
     new_name = checks["stage_name"](hashes).encode()
     old_name = checks["image_root"](old["j72t-preinit"], checks["manifest"](old["images.sha256"]))
@@ -71,7 +74,7 @@ def build(source, dev, archive, vendor, output):
         with zipfile.ZipFile(archive) as z, z.open("pair/system.img") as f:
             checks["verify_image"](f, SYSTEM, "system.img")
         with vendor.open("rb") as f:
-            checks["verify_image"](f, VENDOR, "vendor.img")
+            checks["verify_image"](f, vendor_pin, "vendor.img")
         trial.rename(output)
     print("Private ramdisk SHA256", sha(rebuilt))
 
