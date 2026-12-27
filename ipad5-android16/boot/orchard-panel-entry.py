@@ -39,6 +39,7 @@ profiles = {
     'handoff': ('75d69a92ebb4768644afeb0affbfbffce460604365a7a80b961cbfa773e08400', 'Android 16 J72t init handoff'),
     'usb-recovery': ('8e0edbdb59ce1fda049e01558c0549e33a426f204e760dd6b598d168030b1d63', 'Android 16 J72t USB recovery'),
     'pvr-recovery': ('7f0a3c10d660baef2f337bc3fdccaf28a7248cce2602a3f0564a4bcd2d47206a', 'Android 16 J72t PowerVR recovery'),
+    'opaque-scanout': ('5c71dd13ab78cbabd23cce470db1a5b8bd84d7955dd5708b891cfb165eb842be', 'Android 16 J72t XRGB recovery'),
 }
 
 def profile(kind):
@@ -62,10 +63,15 @@ def main(mode, kind='panel'):
     require(Path('/sys/kernel/kexec/loaded').read_text().strip()=='0','Kernel already armed')
     require(digest('required-args.txt')=='fb1ea309e40dd4be0ca739b2a3aee14eca5c8d9fe4b01281f465a3ac0b9aab93','Unexpected arguments')
     pvr = kind == 'pvr-recovery'
+    opaque = kind == 'opaque-scanout'
     manifest = ('a8335561e42e34a994bc1e81029b94d48b54c4bf1eaea92aa343a0afe3bbed44' if pvr else
                 '6e6911fe43acefbe8c1f49b22e9878722d656c9d0aad2f7750347858bcbef1b5')
+    if opaque:
+        manifest = '766587640656a87d7226a1a92fba92f678afee3a3f7d48dbdbc6990f63a6c0c3'
     require(digest('images.sha256') == manifest, 'Manifest mismatch')
     stage = Path('/j72t-android-stage-5a8935f7-' + ('5584243c' if pvr else '98d32674'))
+    if opaque:
+        stage = Path('/j72t-android-stage-5a8935f7-b08b039a')
     for row in Path('images.sha256').read_text().splitlines():
         pin,name=row.split()
         image=stage / name
@@ -165,7 +171,7 @@ if __name__=='__main__':
     for mode in ('--check', '--add', '--verify'):
         group.add_argument(mode, action='store_const', const=mode, dest='mode')
     variants = parser.add_mutually_exclusive_group()
-    for kind in ('fast', 'storage', 'handoff', 'usb-recovery', 'pvr-recovery'):
+    for kind in list(profiles)[1:]:
         variants.add_argument('--'+kind, action='store_const', const=kind, dest='variant')
     args = parser.parse_args()
     main(args.mode or '--check', args.variant or 'panel')

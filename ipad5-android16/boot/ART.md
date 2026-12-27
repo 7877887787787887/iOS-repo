@@ -30,3 +30,31 @@ only after checking the expected device numbers and an empty Binder
 process inventory. Orchard has no binderfs, so these nodes share the
 host kernel's Binder contexts. Run only with the pinned test program
 on an idle device. No service manager or Android system server is started.
+
+## Staged opaque PowerVR pair
+
+A staged XRGB test verifies the system and vendor images under
+`/j72t-android-stage-5a8935f7-b08b039a` and uses read-only loops. Run
+`bash test-omarchy-art.sh --staged-xrgb` with the original DEX to test
+ART. Use a separate directory and the following two-class build for
+`bash test-omarchy-art.sh --staged-xrgb-app-process`. Use the JDK and
+PROBE variables above. Check that the shared Binder contexts are idle.
+
+```bash
+tmp=$(mktemp -d)
+sdk=prebuilts/sdk/36/public/android.jar
+"$JAVA_HOME/bin/javac" --release 8 -cp "$sdk" -d "$tmp" \
+    "$PROBE/J72tProbe.java" "$PROBE/J72tAppProbe.java"
+"$JAVA_HOME/bin/java" -Xmx512m -cp prebuilts/r8/r8.jar com.android.tools.r8.D8 \
+    --lib "$sdk" --min-api 36 --output "$tmp" "$tmp"/*.class
+cp "$tmp/classes.dex" "$tmp/J72tFramework.dex"
+sha256sum "$tmp/J72tFramework.dex"
+```
+
+The test checks for an open Binder descriptor while main runs, performs
+an in-process Parcel exchange, and emits a marker before returning.
+The log check fails if a thread-pool descriptor warning precedes this
+marker. The AOSP app_process onStarted function calls stopProcess after
+callMain. IPCThreadState closes its driver descriptor during stopProcess.
+A later joinThreadPool warning with FD -1 is consistent with this sequence.
+This test cannot establish cross-process Binder calls or service startup.

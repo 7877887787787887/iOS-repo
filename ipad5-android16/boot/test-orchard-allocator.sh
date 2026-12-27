@@ -29,7 +29,10 @@ esac
 [[ $# == 1 ]] || { echo "Usage: $0 [--fixed-composer|--linear-image|--linear-vendor|--linear-xrgb|--linear-fb|--linear-bgra|--linear-padded|--linear-scanout|--renderengine|--vulkan|--offscreen|--sync|--shader|--loader|--shared|--export|--pvr-bo|--panel-size|--allocator-size|--packaged-size|--gralloc-roundtrip|--gralloc-ipc] TRUSTED_INIT_PROBE" >&2; exit 2; }
 probe=$(realpath -e "$1")
 candidate=
-if [[ ${J72T_TEST_VENDOR:-} == staged-pvr ]]; then
+if [[ ${J72T_TEST_VENDOR:-} == staged-xrgb ]]; then
+    [[ $variant == linear-vendor ]]
+    candidate=staged-xrgb
+elif [[ ${J72T_TEST_VENDOR:-} == staged-pvr ]]; then
     [[ $variant != linear-vendor ]]
     [[ $variant == packaged || $variant == roundtrip || $variant == ipc || $variant == loader || $variant == renderengine || $variant == linear* ]]
     candidate=staged-pvr
@@ -51,7 +54,9 @@ case "$2" in
     fixed|linear-vendor|linear-xrgb|linear-fb|linear-bgra|linear-padded|linear-scanout|linear|renderengine|vulkan|offscreen|sync|shader|loader|shared|export|pvrbo|panel|allocation|packaged|roundtrip|ipc) vendor=98d32674324b52833557a7c9eb48f31edde54a80555ca445e74f4362b4d24ab3 ;;
     *) exit 2 ;;
 esac
-if [[ $3 == staged-pvr ]]; then
+if [[ $3 == staged-xrgb ]]; then
+    vendor=b08b039adb67ec17082dc88ae8640cdb11ac550eb67e8cf55c7fd07880af7a31
+elif [[ $3 == staged-pvr ]]; then
     vendor=5584243cb3a261ca2e71c10063d1681e9a9adf1c645f4507d2d05697a2e3238a
 fi
 cd "/j72t-android-stage-5a8935f7-${vendor:0:8}"
@@ -92,7 +97,7 @@ if [[ $2 == linear-vendor ]]; then
     allocator_pin=0c50872d79cde53217ab7d2f3bf4b7e727d0a54b232e06ee69838a1281ec71b0
 fi
 attach system.img "$root"
-if [[ $3 == staged-pvr ]]; then
+if [[ $3 == staged-pvr || $3 == staged-xrgb ]]; then
     attach vendor.img "$root/vendor"
 elif [[ $2 == linear-vendor || $2 == packaged || $2 == roundtrip || $2 == ipc ]]; then
     # Copy into root-owned scratch before verification to prevent later changes.

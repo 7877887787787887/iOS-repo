@@ -10,7 +10,7 @@ import tempfile
 display = runpy.run_path(str(Path(__file__).with_name("staged-software-display.py")))
 
 
-def exercise(original, donor, manifest, overlays=None):
+def exercise(original, donor, manifest, overlays=None, home=False):
     prepare, digest = display["prepare"], display["digest"]
     original_digest = digest(original.read_bytes())
     start = Path.cwd()
@@ -42,13 +42,31 @@ def exercise(original, donor, manifest, overlays=None):
             reject(path, donor, "disposable guest")
             Path("alias").unlink()
             reject(path, original, "VM donor")
-            result = prepare(path, donor, manifest, display_donor=overlays)
+            result = prepare(path, donor, manifest, display_donor=overlays,
+                             kms_allocator=home, home=home, tablet=home)
+            for feature in ("bluetooth", "bluetooth_le"):
+                xml = f"/etc/permissions/android.hardware.{feature}.xml"
+                if not extract(original, xml) or extract(path, xml):
+                    raise AssertionError("Incorrect simulated Bluetooth feature")
+            if home:
+                lib = "/lib64/libminigbm_gralloc.so"
+                if digest(extract(path, lib)) != display["VM_ALLOCATOR"]:
+                    raise AssertionError("Wrong VM allocator")
+                marker = extract(path, "/etc/init/j72vm-clock.rc")
+                if (b"on property:sys.boot_completed=1" not in marker or b"setprop" in marker
+                        or b"J72VM-surfaceflinger-running" not in marker):
+                    raise AssertionError("Wrong VM clock")
+                if b"touchScreen" not in extract(path, "/usr/idc/J72t_VM_Touchscreen.idc"):
+                    raise AssertionError("Missing direct input")
             if overlays:
-                for name in ("display", "idle", "minimum"):
+                names = ["display", "idle", "minimum"]
+                if home:
+                    names.extend(["home", "previews"])
+                for name in names:
                     file = f"J72tVm{name}.apk"
                     if extract(path, "/overlay/" + file) != (overlays / file).read_bytes():
                         raise AssertionError(file)
-                if extract(path, "/overlay/J72tVmhome.apk"):
+                if not home and extract(path, "/overlay/J72tVmhome.apk"):
                     raise AssertionError("Unrequested lockscreen change")
             expected = manifest.replace(original_digest.encode(), digest(path.read_bytes()).encode())
             if result != expected or result == manifest or digest(original.read_bytes()) != original_digest:
@@ -81,6 +99,7 @@ if __name__ == "__main__":
     for name in ("original", "donor", "manifest"):
         parser.add_argument(name, type=Path)
     parser.add_argument("--overlays", type=Path)
+    parser.add_argument("--home", action="store_true")
     args = parser.parse_args()
     exercise(args.original.resolve(), args.donor.resolve(), args.manifest.read_bytes(),
-             args.overlays.resolve() if args.overlays else None)
+             args.overlays.resolve() if args.overlays else None, home=args.home)

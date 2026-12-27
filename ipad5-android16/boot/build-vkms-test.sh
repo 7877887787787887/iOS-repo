@@ -5,7 +5,7 @@ umask 077
 base=$(realpath "${1:?Android workspace containing aosp and native-e136b3f}")
 saved=$(realpath "${2:?saved development kernel directory}")
 dest=$(realpath -m "${3:?new directory for vkms.ko}")
-[[ $# == 3 || ( $# == 4 && $4 == --j72t ) ]]
+[[ $# == 3 || ( $# == 4 && ( $4 == --j72t || $4 == --j72t-preview ) ) ]]
 [[ ! -e $dest && ! -L $dest ]]
 src="$base/native-e136b3f/candidate/src"
 [[ $(cat "$base/native-e136b3f/candidate/REVISION") == e136b3fde9b50e4cb8b4f097bf4ecd7edf89c6df ]]
@@ -24,7 +24,7 @@ make -s -C "$src" O="$out" -j6 olddefconfig modules_prepare
 cmp "$saved/.config" "$out/.config"
 cp "$saved/Module.symvers" "$out/"
 cp -a "$src/drivers/gpu/drm/vkms" "$out/vkms"
-if [[ ${4:-} == --j72t ]]; then
+if [[ ${4:-} == --j72t* ]]; then
     # Expose only the tablet panel mode. A command-line mode alone leaves
     # the standard landscape preferred mode visible to Android's composer.
     python3 - "$out/vkms" <<'PATCH'
@@ -56,6 +56,27 @@ p.write_text(s.replace(marker, r"""	if (crtc->state->active && drm_atomic_crtc_n
 			 current->comm);
 
 """ + marker))
+PATCH
+fi
+if [[ ${4:-} == --j72t-preview ]]; then
+    cp "$(dirname "$(realpath "$0")")/vkms-preview.inc" "$out/vkms/"
+    python3 - "$out/vkms" <<'PATCH'
+from pathlib import Path
+import sys
+root = Path(sys.argv[1])
+def insert(file, token, extra):
+    p = root / file
+    s = p.read_text()
+    if s.count(token) != 1:
+        raise SystemExit("Unexpected VKMS source for " + token)
+    p.write_text(s.replace(token, token + "\n" + extra))
+
+insert("vkms_drv.h", "struct vkms_device {", "\tstruct j72vm_preview *preview;")
+insert("vkms_drv.c", '#include "vkms_drv.h"', '#include "vkms-preview.inc"')
+insert("vkms_drv.c", "vkms_device->faux_dev = fdev;",
+       "\tret = j72vm_init(vkms_device);\n\tif (ret)\n\t\tgoto out_devres;")
+insert("vkms_drv.c", "drm_atomic_helper_commit_modeset_enables(dev, old_state);",
+       "\tj72vm_sample(old_state);")
 PATCH
 fi
 make -s -C "$src" O="$out" M="$out/vkms" CONFIG_DRM_VKMS=m -j6 modules

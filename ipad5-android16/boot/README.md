@@ -24,9 +24,10 @@ The report reads a single log, including while QEMU runs. Exit 2 means
 milestones are missing. Exit 1 indicates an observed service failure or
 a completed run outside the time target. Exit 0 requires all milestones
 before 30 seconds, including Android's Launcher3 display event.
-Times start at the guest observer, exclude host staging and include
-detection latency. A framework display event does not verify the contents
-of a rendered frame. QEMU virt uses Neoverse N1, synthetic storage, VKMS
+The timer excludes host packaging and includes detection latency.
+The timed home profile starts just before launching the observer and
+QEMU. The translation profile starts in the observer by default. A framework display event does not verify the contents
+of a rendered frame. The default TCG profile uses Neoverse N1, synthetic storage, VKMS
 and SwiftShader. The virtual devices cannot validate Apple hardware.
 
 The optional wake-enabled test sets VM_PL061 to the absolute path of
@@ -38,6 +39,61 @@ The intended lock screen, idle and minimum timeouts are 180, 240 and 180
 seconds respectively. Check actual sleep events independently. For an
 asleep VM use `python3 wake-staged.py PRIVATE_GUEST_DIRECTORY`.
 This requires the mapped GPIO wake key, and never targets the tablet.
+
+### ARM64 KVM and interactive home test
+
+The private KVM archive contains the inputs for this configuration.
+Keep it off the tablet. Extract to a private Linux directory, load the
+QEMU environment and run `bash start.sh /path/to/ipad5-android16/boot`
+from that directory. The launcher verifies all 20 inputs against the
+archive inventory. Compare the archive digest with TEST-RESULTS.md first.
+The SSH session and guest remain open while the UI is available.
+The default guest timeout is 2400 seconds. The log can be scored while
+it runs. Each boot uses a new blank data image. Keep guest RAM, logs
+and captures private.
+
+The tested host is an ARM64 Raspberry Pi 5 using QEMU 7.2.22 with KVM,
+GICv2 and the host CPU. It needs access to /dev/kvm, Python 3.11 or newer,
+the device tree compiler tools, e2fsprogs, util-linux, cpio, gzip and
+several GiB of free tmpfs. Include /usr/sbin on PATH. The guest has
+no external network. A VM cannot verify the Apple storage controller,
+a physical panel, charging or any part of the Orchard kernel transfer.
+
+To rebuild the two VM-specific modules from the pinned sources use
+
+    bash build-vkms-test.sh WORKSPACE SAVED_KERNEL DISPLAY_DIR --j72t-preview
+    bash build-vm-touch.sh CANDIDATE SAVED_KERNEL AOSP TOUCH_DIR
+
+Use the same VM invocation as the two-core profile with the preview
+module, plus these environment variables set in the extracted directory.
+
+    export J72T_VM_ACCEL=kvm J72T_VM_KMS_ALLOCATOR=1 J72T_VM_HOME=1
+    export VM_DISPLAY_DONOR="$PWD/overlays" VM_PL061="$PWD/gpio-pl061.ko"
+    export J72T_VM_RESTORE="$PWD/verify-images" J72T_VM_INPUT=1
+    export J72T_VM_TOUCH="$PWD/j72t-vm-touch.ko"
+
+The home profile includes the three timeout resources, a home default
+for a new credential-free guest and the task snapshot suppression overlay.
+The virtual vendor omits both Bluetooth feature declarations because the
+guest has no Bluetooth controller. The native pair retains its declarations.
+The renderers use the VM allocator and software Vulkan. The data template
+grows from 384 to 768 MiB with project quotas, sparse storage and full
+digest verification on restore. Its temporary filesystem limit is 832 MiB.
+The observer checks init property notifications and structured Android
+window events, then looks for native fatal signals retained in logd.
+Missing or overwritten events limit this scan. Use a visual check as well.
+
+Substitute the logged private guest directory for GUEST below. The preview
+samples the VKMS primary plane at quarter scale into a dedicated 1 MiB
+window. It excludes overlay planes. Tap coordinates refer to this 384 by
+512 preview. The input bridge requires QEMU virt, a virtual DT flag and
+a matching QEMU USB tablet. It translates single contact only. The keyboard
+shortcut opens Settings. Inspect a fresh frame after each action.
+
+    python3 -B read-vkms-preview.py GUEST home.png
+    python3 -B test-vm-input.py GUEST --settings
+    python3 -B read-vkms-preview.py GUEST settings.png
+    python3 -B test-vm-input.py GUEST --tap 302 498
 
 The separate --vm-six experiment is for host throughput comparison only.
 To test parallel verification there, build the helper on ARM64 with
@@ -59,6 +115,19 @@ to test both directions. The physical RAM rehearsal accepts
 `--opaque-scanout` with either `--receiver` or `--sender`. It unloads
 the image without executing it. The VM software vendor is never a
 substitute for the physical PowerVR image.
+
+On the matching J72t, `stage-orchard-pvr.sh --opaque-scanout` creates
+a separate image directory with verified copies. It refuses an existing
+destination. The read-only inventory command is
+`bash check-orchard-pair.sh --opaque-scanout`. Use the trusted Orchard
+reader and trial inputs with `python3 -B orchard-panel-entry.py
+--opaque-scanout --check` for the boot menu preflight. The check leaves
+the boot volume unchanged. See ART.md for the app process smoke test.
+The matching isolated allocator test accepts `J72T_TEST_VENDOR=staged-xrgb`
+with `--linear-vendor` and the pinned probe. For the independent handoff
+assessment use `python3 -B check-ans-boards.py --live-switch` with
+read access to the live kernel state. An image load alone cannot establish
+an executable transition.
 
 ### Orchard proxy and experimental Android receiver
 

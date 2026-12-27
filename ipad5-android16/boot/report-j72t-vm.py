@@ -7,7 +7,8 @@ PROFILE = "VM only: J72t profile, 2 vCPUs, 2048 MiB, 16K guest pages, requested 
 REQUIRED = ("Android kernel", "two processors", "portrait modeset", "virtual display",
             "first stage", "SELinux enforcing", "second stage", "SurfaceFlinger",
             "boot completed", "Launcher3 activity displayed")
-FAULTS = {"Zygote termination", "SurfaceFlinger termination", "repeated graphics failures"}
+FAULTS = {"system_server fatal signal", "Bluetooth fatal signal", "native process fatal signal",
+          "Zygote termination", "SurfaceFlinger termination", "repeated graphics failures"}
 
 
 def evaluate(log):
@@ -30,12 +31,15 @@ def evaluate(log):
     missing = [name for name in REQUIRED if name not in seen]
     if faults:
         return "Service failure observed – " + ", ".join(faults), 1
+    if any(line == "VM primary plane preview enabled" for line in lines) and (
+            "VM native signal scan finished" not in lines):
+        missing.append("native signal scan")
     if missing:
         return "Awaiting evidence for " + ", ".join(missing), 2
     duration = max(seen[key] for key in REQUIRED)
-    return (f"Boot completion observed at {seen['boot completed']:.1f}s. "
-            f"Launcher display reported at {seen['Launcher3 activity displayed']:.1f}s. "
-            f"All milestones observed by {duration:.1f}s. "
+    return (f"Boot completion observed at {seen['boot completed']:.3f}s. "
+            f"Launcher display reported at {seen['Launcher3 activity displayed']:.3f}s. "
+            f"All milestones observed by {duration:.3f}s. "
             + ("Under 30s." if duration < 30 else "30s target missed.")), int(duration >= 30)
 
 

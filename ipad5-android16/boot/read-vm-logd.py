@@ -13,15 +13,15 @@ TAGS = (b"DEBUG", b"RenderEngine", b"J72tHome", b"ArtService", b"SystemServer", 
 FILTER = re.compile(rb"boot|fatal|exception|failed|failure|crash|launcher|systemui|system server|preload|system_server|watchdog|displayed|start services|animation file|startingsystem|ready|StartSystem", re.I)
 
 
-def displayed_windows(mem):
+def displayed_windows(mem, begin=0, end=None):
     # Android 16 ActivityMetricsLogger.logAppDisplayed writes event 30009
     # before the text log. Read only user 0 and the two known components.
     prefix = struct.pack("<IBBBiB", 30009, 3, 4, 0, 0, 0)
     components = (b"com.android.settings/.FallbackHome",
                   b"com.android.launcher3/.uioverrides.QuickstepLauncher")
-    pos = HEADER.size
+    pos = max(HEADER.size, begin)
     while True:
-        pos = mem.find(prefix, pos)
+        pos = mem.find(prefix, pos, end)
         if pos < 0:
             return
         start = pos - HEADER.size
@@ -39,6 +39,37 @@ def displayed_windows(mem):
         if (component in components and struct.unpack_from("<I", payload, 17)[0] == len(component)
                 and struct.unpack_from("<i", payload, length - 4)[0] >= 0):
             yield component.decode()
+
+
+def native_faults(mem):
+    # Bionic's fatal signal report identifies the crashed process. Match
+    # complete logd entries only, never libc's format strings in guest RAM.
+    key = b"libc\0Fatal signal "
+    pos = HEADER.size
+    while True:
+        pos = mem.find(key, pos + 1)
+        if pos == -1:
+            return
+        start = pos - 1
+        if mem[start] != 7:
+            continue
+        fields = HEADER.unpack_from(mem, start - HEADER.size)
+        uid, pid, tid, seq, _, nsec, length = fields
+        if not (0 < pid < 4194304 and 0 < tid < 4194304 and 0 < seq < 1 << 48
+                and nsec < 10**9 and 30 < length <= 4068):
+            continue
+        line = mem[pos:start + length]
+        if (len(line) + 1 != length or not line.startswith(key)
+                or HEADER.unpack_from(mem, start - HEADER.size) != fields):
+            continue
+        match = re.search(rb", pid (\d+) \(([^()\0]+)\)\0$", line)
+        if match and match[1] == str(pid).encode():
+            if uid == 1000 and match[2] == b"system_server":
+                yield "system_server fatal signal"
+            elif match[2] in (b"droid.bluetooth", b"com.android.bluetooth"):
+                yield "Bluetooth fatal signal"
+            else:
+                yield "native process fatal signal"
 
 
 def records(mem, tags=None):

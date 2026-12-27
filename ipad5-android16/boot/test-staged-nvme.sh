@@ -46,6 +46,32 @@ if [[ ${1:-} == --vm-entry || ${1:-} == --vm-dual || ${1:-} == --vm-six || ${1:-
     limit=2400
 fi
 [[ $# -ge 4 && $# -le 6 ]] || { echo "Usage: $0 [--vm-entry|--vm-dual|--vm-six|--vm-j72t|--vm-timed-entry] PRIVATE_TRIAL PAIR PCI_MODULE TRUSTED_INITRD_SHA256 [VKMS_MODULE [VM_VENDOR]]" >&2; exit 2; }
+if [[ -n ${J72T_VM_TOUCH:-} ]]; then
+    [[ ${J72T_VM_INPUT:-0} == 1 ]] || exit 2
+    J72T_VM_TOUCH=$(realpath -e "$J72T_VM_TOUCH")
+    export J72T_VM_TOUCH
+fi
+if [[ ${J72T_VM_INPUT:-0} != 0 ]]; then
+    [[ ${J72T_VM_INPUT} == 1 && $ipad_vm == 1 && -n ${VM_PL061:-} ]] || exit 2
+fi
+if [[ ${J72T_VM_HOME:-0} != 0 ]]; then
+    [[ ${J72T_VM_HOME} == 1 && $ipad_vm == 1 && ${J72T_VM_KMS_ALLOCATOR:-0} == 1 &&
+       -n ${VM_DISPLAY_DONOR:-} ]] || exit 2
+fi
+case ${J72T_VM_KMS_ALLOCATOR:-0} in
+    0) ;;
+    1) [[ $ipad_vm == 1 ]] || exit 2 ;;
+    *) exit 2 ;;
+esac
+accel=${J72T_VM_ACCEL:-tcg}
+case "$accel" in
+    tcg) ;;
+    kvm)
+        [[ $ipad_vm == 1 && $(uname -m) == aarch64 && -r /dev/kvm && -w /dev/kvm ]] ||
+            { echo "KVM needs the J72t portrait profile on an ARM64 KVM host" >&2; exit 2; }
+        ;;
+    *) echo "Unknown J72T_VM_ACCEL" >&2; exit 2 ;;
+esac
 display=
 donor=
 wake=()
@@ -61,6 +87,11 @@ if [[ -n ${VM_DISPLAY_DONOR:-} ]]; then
     [[ $ipad_vm == 1 ]] || exit 2
     VM_DISPLAY_DONOR=$(realpath -e "$VM_DISPLAY_DONOR")
     export VM_DISPLAY_DONOR
+fi
+if [[ -n ${J72T_VM_RESTORE:-} ]]; then
+    [[ $ipad_vm == 1 ]] || exit 2
+    J72T_VM_RESTORE=$(realpath -e "$J72T_VM_RESTORE")
+    export J72T_VM_RESTORE
 fi
 if [[ -n ${VM_CHUNK_CHECK:-} ]]; then
     [[ $cores == 6 && -n $donor ]] || exit 2
@@ -153,7 +184,10 @@ if sys.argv[7]:
     require(dev and sys.argv[6], "Software graphics requires VKMS")
     prepare = runpy.run_path(str(src / "staged-software-display.py"))["prepare"]
     manifest = prepare(root / "vendor.img", Path(sys.argv[7]), files["images.sha256"],
-                       display_donor=os.environ.get("VM_DISPLAY_DONOR"))
+                       display_donor=os.environ.get("VM_DISPLAY_DONOR"),
+                       kms_allocator=os.environ.get("J72T_VM_KMS_ALLOCATOR") == "1",
+                       home=os.environ.get("J72T_VM_HOME") == "1",
+                       tablet=bool(os.environ.get("J72T_VM_TOUCH")))
     Path("extra/images.sha256").write_bytes(manifest)
     with (root / "vendor.img").open("rb") as f:
         c["verify_image"](f, c["manifest"](manifest)["vendor.img"], "VM-only vendor.img")
@@ -192,8 +226,11 @@ if sys.argv[6]:
     require(dev and vkms.is_file() and vkms.name == "vkms.ko", "Expected development VKMS module")
     data = vkms.read_bytes()
     if sys.argv[12] == "1":
-        require(sha(data) == "e14d94edb5c3fbad387c86946dc97b11cef42de9694b0b0a2b97ca3277eb3822",
-                "Expected reviewed portrait-only VKMS")
+        if sha(data) == "27e41d83928cbdc7a405abb10d1306cdd147bc8ce1e31dd4ecd66b6cf42828f2":
+            Path("preview-enabled").touch()
+        else:
+            require(sha(data) == "e14d94edb5c3fbad387c86946dc97b11cef42de9694b0b0a2b97ca3277eb3822",
+                    "Expected reviewed portrait-only VKMS")
         require(((int.from_bytes(Path("Image").read_bytes()[24:32], "little") >> 1) & 3) == 2,
                 "Expected 16 KiB pages")
         require(b"ro.sf.lcd_density=320" in Path("build.prop").read_bytes().splitlines(),
@@ -216,6 +253,20 @@ if sys.argv[8] in ("2", "6"):
     cpu_guard = b'cat /sys/devices/system/cpu/possible)" = 0 ]'
     require(script.count(cpu_guard) == 1, "Unexpected CPU guard")
     script = script.replace(cpu_guard, cpu_guard.replace(b"= 0 ]", b"= 0-1 ]" if sys.argv[8] == "2" else b"= 0-5 ]"))
+if sys.argv[12] == "1":
+    if os.environ.get("J72T_VM_TOUCH"):
+        touch = Path(os.environ["J72T_VM_TOUCH"]).read_bytes()
+        require(sha(touch) == "6060ad25887503b559b6ad0c44917186b75df73c26ef97f19df5d511c74d8c39",
+                "Unexpected QEMU touch module")
+        Path("extra/j72t-vm-touch.ko").write_bytes(touch)
+        script = script.replace(hook, b'    "$bb" insmod /j72t-vm-touch.ko\n'+hook)
+    # Poll faster in the VM while preserving the 20 s namespace deadline.
+    wait = b'    [ "$i" -lt 20 ]\n    "$bb" sleep 1'
+    require(script.count(wait) == 1, "Unrecognized namespace polling")
+    script = script.replace(wait, b'    [ "$i" -lt 400 ]\n    "$bb" usleep 50000')
+if os.environ.get("J72T_VM_RESTORE"):
+    stage = runpy.run_path(str(src / "stage-vm-data.py"))["stage"]
+    script = stage(files, c, Path(os.environ["J72T_VM_RESTORE"]), script)
 if os.environ.get("VM_SWITCH_INPUTS"):
     hook = b"    progress recovery-armed"
     require(script.count(hook) == 1, "Missing recovery hook")
@@ -247,6 +298,8 @@ if (( ${#extended[@]} || timed_entry )); then
         echo "VM only: both virtual CPUs enabled, no physical return test"
     fi
     if (( ipad_vm )); then
+        # No physical UDC in QEMU. Keep the tablet command line intact.
+        line=${line/ j72t.usbtrace=1/}
         extended+=(--portrait)
         echo "VM only: J72t profile, 2 vCPUs, 2048 MiB, 16K guest pages, requested portrait VKMS"
     fi
@@ -260,11 +313,21 @@ rm -- "$tmp"/fs/j72t-android-stage-*/system.img "$tmp"/fs/j72t-android-stage-*/v
 for n in {2..7}; do truncate -s 8M disk$n; done
 vcpus=2
 if [[ $cores == 6 ]]; then vcpus=6; fi
-cpu=(-cpu neoverse-n1 -smp "$vcpus" -m 2048 -nodefaults -display none -nic none)
-if [[ $cores == 6 || $ipad_vm == 1 ]]; then
-    cpu+=(-accel tcg,thread=multi,tb-size=512)
+cpu=(-smp "$vcpus" -m 2048 -nodefaults -display none -nic none)
+machine=virt,gic-version=3
+if [[ $accel == kvm ]]; then
+    # The Raspberry Pi 5 supports an in-kernel v2 interrupt controller.
+    # Use the ARM host CPU. Never silently fall back to translation.
+    machine=virt,gic-version=2,highmem=off
+    cpu+=(-cpu host -accel kvm)
+    echo "ARM64 KVM with GICv2, synthetic PCI and NVMe"
+else
+    cpu+=(-cpu neoverse-n1)
+    if [[ $cores == 6 || $ipad_vm == 1 ]]; then
+        cpu+=(-accel tcg,thread=multi,tb-size=512)
+    fi
 fi
-qemu-system-aarch64 -machine virt,gic-version=3,dumpdtb=virt.dtb "${cpu[@]}"
+qemu-system-aarch64 -machine "$machine",dumpdtb=virt.dtb "${cpu[@]}"
 if (( ${#wake[@]} )); then
     # QEMU virt's power-button line becomes KEY_WAKEUP only in this guest.
     [[ $(fdtget -t i virt.dtb /gpio-keys/poweroff linux,code) == 116 ]]
@@ -277,10 +340,29 @@ fdtput -t s virt.dtb / compatible apple,j72t apple,s8003 apple,arm-platform linu
 node=/reserved-memory/nvme-hmb@0
 fdtput -p -t x virt.dtb "$node" reg 8 7ee00000 0 1200000
 fdtput virt.dtb "$node" no-map
+if [[ -f preview-enabled ]]; then
+    [[ $ipad_vm == 1 ]]
+    fdtput -t i virt.dtb /reserved-memory '#address-cells' 2
+    fdtput -t i virt.dtb /reserved-memory '#size-cells' 2
+    fdtput virt.dtb /reserved-memory ranges
+    node=/reserved-memory/j72t-preview@90000000
+    fdtput -p -t x virt.dtb "$node" reg 0 90000000 0 100000
+    fdtput virt.dtb "$node" no-map
+    echo "VM primary plane preview enabled"
+fi
 disks=(-device nvme,id=ctrl,serial=trial)
 for n in {1..7}; do
     disks+=(-drive file=disk$n,if=none,id=d$n,format=raw,snapshot=on -device nvme-ns,drive=d$n,bus=ctrl,nsid=$n)
 done
+if [[ ${J72T_VM_INPUT:-0} == 1 ]]; then
+    disks+=(-device usb-ehci,id=j72usb -device usb-kbd,bus=j72usb.0,id=j72kbd
+            -device usb-tablet,bus=j72usb.0,id=j72tablet)
+    if [[ -n ${J72T_VM_TOUCH:-} ]]; then
+        fdtput virt.dtb / j72t-vm-touch
+        touch touch-enabled
+    fi
+    touch input-enabled
+fi
 boot=(-initrd guest.gz -append "$(cat args)")
 if [[ -n ${VM_SWITCH_INPUTS:-} ]]; then
     source "$src/prepare-android-switch-vm.sh"
@@ -290,15 +372,22 @@ fi
 # The Windows checkout may be replaced while WSL is waiting for QEMU.
 {
 touch ram
+if [[ ${J72T_VM_HOME:-0} == 1 ]]; then
+    # Measure from immediately before launching the observer and emulator.
+    python3 -c 'import time; print(time.monotonic_ns())' > clock-start
+    extended+=(--timed-home "--start-ns=$(cat clock-start)")
+fi
 python3 -B "$src/observe-staged.py" "$((limit-3))" ${display:+--vkms} "${extended[@]}" "${observe_recovery[@]}" &
 observer=$!
 status=0
-timeout -k 4 "$limit" qemu-system-aarch64 -machine virt,gic-version=3,memory-backend=ram \
+timeout -k 4 "$limit" qemu-system-aarch64 -machine "$machine",memory-backend=ram \
     -object memory-backend-file,id=ram,size=2048M,mem-path=ram,share=on "${cpu[@]}" \
     -no-reboot "${wake[@]}" -kernel Image -dtb virt.dtb "${boot[@]}" "${disks[@]}" || status=$?
 [[ $status == 124 || $status == 0 ]] || { kill "$observer" 2>/dev/null || true; exit "$status"; }
 wait "$observer"
-if (( ${#extended[@]} )); then
+if [[ $ipad_vm == 1 ]]; then
+    echo "Observed VM boot completion and Launcher3 display. The physical iPad requires separate testing."
+elif (( ${#extended[@]} )); then
     echo "Observed guest boot-complete action. Display and physical boot remain unverified."
 else
     echo "Orchard kernel and init only. No installed Omarchy root in this isolated guest."

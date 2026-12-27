@@ -23,6 +23,15 @@ class BootReport(unittest.TestCase):
         with self.assertRaises(ValueError):
             evaluate(header + events + "0.1s observed Launcher3 activity displayed")
 
+    def test_completed_preview_requires_native_audit(self):
+        run = header + "VM primary plane preview enabled\n" + events + home
+        self.assertEqual(evaluate(run)[1], 2)
+        complete = run + "VM native signal scan finished\n"
+        self.assertEqual(evaluate(complete)[1], 0)
+        for event in ("system_server fatal signal", "Bluetooth fatal signal", "native process fatal signal"):
+            self.assertEqual(evaluate(complete + f"31.2s observed {event} via logd")[1], 1)
+        self.assertIn("29.999s", evaluate(complete.replace("29.9", "29.999"))[0])
+
     def test_fault(self):
         self.assertEqual(evaluate(header + events + home + "30.0s observed Zygote termination")[1], 1)
 

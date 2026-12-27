@@ -39,6 +39,41 @@ EVENTS = (
 )
 
 
+def property_events(log):
+    # Restrict these two markers to standalone kernel records. In particular,
+    # never count an init diagnostic quoting a failed /dev/kmsg write.
+    for label, marker in (("SurfaceFlinger", b"J72VM-surfaceflinger-running"),
+                          ("boot completed", b"J72VM-boot-finished")):
+        if b"\xff\xff?" + marker + b"\0" in log:
+            yield label
+
+
+def scan_windows(ram, decoder, cache):
+    # A full RAM pass takes over two seconds on a Pi. AOSP places the next
+    # display record near FallbackHome, sometimes in a neighboring region.
+    # Recheck these regions between batches without excluding other pages.
+    chunk = 16 << 20
+    def regions():
+        end = len(ram)
+        for i, base in enumerate(range((end - 1) // chunk * chunk, -1, -chunk)):
+            if i % 8 == 0 and cache:
+                near = {last + step for last in cache for step in (0, chunk, -chunk)}
+                yield from sorted(offset for offset in near if 0 <= offset < end)
+            yield base
+
+    fallback = False
+    for offset in regions():
+        for name in decoder["displayed_windows"](ram, offset, min(len(ram), offset + chunk + 16)):
+            if len(cache) < 2:
+                cache.add(offset)
+            if name.startswith("com.android.launcher3/"):
+                yield "Launcher3 activity displayed"
+                return
+            if name == "com.android.settings/.FallbackHome" and not fallback:
+                fallback = True
+                yield "temporary fallback screen"
+
+
 def renderer_started(records):
     return any(tag == "SurfaceFlinger" and message == "'Enter boot animation'"
                for _, _, tag, message in records)
@@ -113,7 +148,7 @@ def find_boot_log(ram, orchard):
     return -1
 
 
-def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery="", switch=False, portrait=False):
+def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery="", switch=False, portrait=False, timed_home=False, launch_ns=None):
     seen = set()
     required = milestones(entry, vkms, recovery)
     if portrait:
@@ -125,7 +160,8 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
         decoder = runpy.run_path(str(Path(__file__).with_name("read-vm-logd.py")))
         records = decoder["records"]
     next_scan = 0
-    start = time.monotonic()
+    start = launch_ns / 1e9 if launch_ns is not None else time.monotonic()
+    cache = set()
     offset = -1
     while time.monotonic() - start < timeout:
         if path.is_file() and path.stat().st_size == 2 << 30:
@@ -145,15 +181,28 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                 end = ram.find(START, offset + 1, offset + 524288)
                 log = ram[offset:end if end >= 0 else offset + 524288]
                 orchard = not entry and orchard_log(log)
+                if timed_home:
+                    for name in property_events(log):
+                        if name not in seen:
+                            print(f"{time.monotonic()-start:.3f}s observed {name}", flush=True)
+                            seen.add(name)
                 for name, marker in EVENTS:
                     if name.startswith("Orchard") != orchard or name in seen:
                         continue
                     if marker in log:
-                        print(f"{time.monotonic()-start:.1f}s observed {name}", flush=True)
+                        print(f"{time.monotonic()-start:.3f}s observed {name}", flush=True)
                         seen.add(name)
                 # printk can rate-limit init service messages. A structured
                 # renderer event proves activity independently of init's PID.
-                if entry and "second stage" in seen and time.monotonic() >= next_scan:
+                if (timed_home and time.monotonic() - start < 40 and "boot completed" in seen and
+                        "Launcher3 activity displayed" not in seen and time.monotonic() >= next_scan):
+                    for event in scan_windows(ram, decoder, cache):
+                        if event not in seen:
+                            print(f"{time.monotonic()-start:.3f}s observed {event} via logd", flush=True)
+                            seen.add(event)
+                    next_scan = time.monotonic() + 0.2
+                elif (entry and "second stage" in seen and time.monotonic() >= next_scan
+                      and (not timed_home or time.monotonic() - start >= 40)):
                     next_scan = time.monotonic() + 15
                     tags = (b"BootAnimation", b"ActivityManager", b"ActivityTaskManager",
                             b"PowerManagerService", b"WindowManager")
@@ -169,7 +218,7 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                     if renderer_started(rows):
                         events.add("SurfaceFlinger")
                     for event in sorted(events - seen):
-                        print(f"{time.monotonic()-start:.1f}s observed {event} via logd", flush=True)
+                        print(f"{time.monotonic()-start:.3f}s observed {event} via logd", flush=True)
                         seen.add(event)
                 if recovery.endswith("-failure") and seen.intersection(("first stage", "second stage")):
                     raise SystemExit("Injected failure did not stop Android startup")
@@ -178,15 +227,19 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                         if home_deadline is None:
                             home_deadline = min(start + timeout - 5, time.monotonic() + 600)
                         if time.monotonic() < home_deadline:
-                            time.sleep(1)
+                            time.sleep(0.05 if timed_home else 1)
                             continue
                         if portrait:
                             raise SystemExit("Missing Launcher3 display after portrait boot")
                         print("Boot complete. Launcher3 display remains unconfirmed.", flush=True)
+                    if portrait:
+                        for event in sorted(set(decoder["native_faults"](ram))):
+                            print(f"{time.monotonic()-start:.3f}s observed {event} via logd", flush=True)
+                        print("VM native signal scan finished", flush=True)
                     if "boot completed" not in seen:
                         print("Android boot completion was not observed. Only the return path passed.", flush=True)
                     return
-            time.sleep(1)
+            time.sleep(0.05 if timed_home else 1)
     if required <= seen:
         if portrait and "Launcher3 activity displayed" not in seen:
             raise SystemExit("Missing Launcher3 display after portrait boot")
@@ -197,5 +250,7 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
 
 if __name__ == "__main__":
     observe(Path("ram"), int(sys.argv[1]), "--vkms" in sys.argv[2:], "--vm-entry" in sys.argv[2:],
+            timed_home="--timed-home" in sys.argv[2:],
+            launch_ns=next((int(a.split("=")[1]) for a in sys.argv if a.startswith("--start-ns=")), None),
             portrait="--portrait" in sys.argv[2:], switch="--switch" in sys.argv[2:],
             follow_home=True, recovery=next((a for a in sys.argv[2:] if a.startswith("--vm-") and a != "--vm-entry"), ""))

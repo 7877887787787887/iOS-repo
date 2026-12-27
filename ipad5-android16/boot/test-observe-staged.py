@@ -106,6 +106,24 @@ class StartupTests(unittest.TestCase):
                          {"screen sleep timeout", "screen wake requested", "Launcher3 stop timeout",
                           "notification shade draw timeout"})
 
+    def test_native_crash_marker(self):
+        raw = event(b"libc", b"Fatal signal 11 (SIGSEGV) in tid 555 (Thread<00>), pid 551 (system_server)")
+        fatal = raw[:decoder["HEADER"].size] + b"\x07" + raw[decoder["HEADER"].size+1:]
+        faults = decoder["native_faults"]
+        self.assertEqual(list(faults(fatal)), ["system_server fatal signal"])
+        for bad in (raw, fatal[:-1], fatal.replace(b"pid 551", b"pid 552"), fatal[1:]):
+            self.assertFalse(list(faults(bad)))
+        radio = event(b"libc", b"Fatal signal 6 (SIGABRT) in tid 555 (bt), pid 551 (droid.bluetooth)")
+        self.assertEqual(list(faults(radio.replace(b"\x04libc", b"\x07libc"))), ["Bluetooth fatal signal"])
+
+    def test_vm_property_record(self):
+        parse = observer["property_events"]
+        for token, expected in ((b"J72VM-boot-finished", "boot completed"),
+                                (b"J72VM-surfaceflinger-running", "SurfaceFlinger")):
+            self.assertEqual(list(parse(b"\xff\xff?" + token + b"\0")), [expected])
+            for prefix, end in ((b"invalid write ", b"\0"), (b"\xff\xff?", b" incomplete\0")):
+                self.assertFalse(list(parse(prefix + token + end)))
+
     def test_binary_display_record(self):
         name = b"com.android.launcher3/.uioverrides.QuickstepLauncher"
         payload = (struct.pack("<IBBBiBiBI", 30009, 3, 4, 0, 0, 0, 124, 2, len(name))
@@ -113,10 +131,43 @@ class StartupTests(unittest.TestCase):
         header = decoder["HEADER"].pack(1000, 709, 710, 555, 88, 0, len(payload))
         parse = decoder["displayed_windows"]
         self.assertEqual(list(parse(header + payload)), [name.decode()])
+        cache = set()
+        # Include the tag split across two 16 MiB scan windows.
+        chunk = 16 << 20
+        raw = bytearray(2 * chunk)
+        start = chunk - len(header) - 4
+        raw[start:start+len(header+payload)] = header + payload
+        self.assertEqual(list(observer["scan_windows"](raw, decoder, cache)),
+                         ["Launcher3 activity displayed"])
+        self.assertEqual(cache, {0})
         for raw in (header + payload[:-1], header + payload.replace(b"launcher3", b"launcher4"),
                     header + payload.replace(b"9u", b"8u"), header + payload[:-4] + b"\xff"*4,
                     header + payload[:17] + bytes(4) + payload[21:], bytes(len(header)) + payload):
             self.assertEqual(list(parse(raw)), [])
+
+    def test_rescan_adjacent_regions_without_starving_distant_pages(self):
+        chunk = 16 << 20
+        class VirtualRam:
+            def __len__(self):
+                return 32 * chunk
+        visited = []
+        def delayed(mem, offset, end):
+            idx = offset // chunk
+            visited.append(idx)
+            if idx == 31:
+                yield "com.android.settings/.FallbackHome"
+            if idx == 30 and visited.count(idx) == 2:
+                yield "com.android.launcher3/.uioverrides.QuickstepLauncher"
+        scan = observer["scan_windows"]
+        self.assertEqual(list(scan(VirtualRam(), {"displayed_windows": delayed}, set())),
+                         ["temporary fallback screen", "Launcher3 activity displayed"])
+        self.assertLess(len(visited), 14)
+        visited.clear()
+        def elsewhere(mem, offset, end):
+            visited.append(offset // chunk)
+            return ()
+        self.assertFalse(list(scan(VirtualRam(), {"displayed_windows": elsewhere}, {31 * chunk})))
+        self.assertEqual(set(visited), set(range(32)))
 
     def test_sparse_cold_guest_requires_init_completion(self):
         # The command line starts like Orchard's and the renderer PID
@@ -129,7 +180,8 @@ class StartupTests(unittest.TestCase):
         def fixture_rows(mem, tags):
             return decoder["records"](mem[:2 << 20], tags=tags)
         with tempfile.TemporaryDirectory() as tmp, redirect_stdout(io.StringIO()) as out, \
-             patch("runpy.run_path", return_value={"records": fixture_rows, "displayed_windows": lambda mem: ()}):
+             patch("runpy.run_path", return_value={"records": fixture_rows, "displayed_windows": lambda mem: (),
+                                                   "native_faults": lambda mem: ()}):
             ram = Path(tmp) / "ram"
             with ram.open("wb") as f:
                 f.write(log)
@@ -159,7 +211,8 @@ class StartupTests(unittest.TestCase):
             def tick(seconds):
                 clock[0] += seconds
 
-            with patch("runpy.run_path", return_value={"records": slow_home, "displayed_windows": lambda mem: ()}), \
+            with patch("runpy.run_path", return_value={"records": slow_home, "displayed_windows": lambda mem: (),
+                                                   "native_faults": lambda mem: ()}), \
                  patch("time.sleep", side_effect=tick), \
                  patch("time.monotonic", side_effect=lambda: clock[0]):
                 observer["observe"](ram, 2400, True, True, follow_home=True)

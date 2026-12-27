@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Run from a trusted directory containing this build and the compiled probe.
 set -euo pipefail
-[[ $# == 0 || ( $# == 1 && ( $1 == --pvr || $1 == --app-process ) ) ]]
+[[ $# == 0 || ( $# == 1 && ( $1 == --pvr || $1 == --app-process || $1 == --staged-xrgb || $1 == --staged-xrgb-app-process ) ) ]]
 sudo -n unshare --mount --propagation private --net --ipc --pid --fork --kill-child bash -se -- "$@" <<'TEST'
 set -euo pipefail
 umask 077
@@ -32,7 +32,27 @@ attach(){
  mount -t ext4 -o ro,noload,nodev,nosuid "$dev" "$2"
  findmnt -n -o SOURCE,FSTYPE,OPTIONS "$2"
 }
-if [[ $# == 1 ]]; then
+probe=J72tProbe
+probe_sha=a0989f7e0fc3dd22e2824b0c8c85431f3ba011dd3ce567a1a93ce79a292b95b5
+if [[ ${1:-} == --staged-xrgb || ${1:-} == --staged-xrgb-app-process ]]; then
+    if [[ $1 == --staged-xrgb-app-process ]]; then
+        probe=J72tAppProbe
+        probe_sha=9449420bb1a93c5ba649dc8c9266e3c76521aeceecdc7ab1906d127d16fde398
+        set -- --app-process
+    fi
+    pair=/j72t-android-stage-5a8935f7-b08b039a
+    [[ $(realpath -e "$pair") == "$pair" && $(stat -c %u:%a "$pair") == 0:700 ]]
+    [[ $(stat -c %d "$pair") == "$(stat -c %d /)" ]]
+    for image in system.img vendor.img; do
+        [[ -f $pair/$image && ! -L $pair/$image && $(stat -c %u:%a "$pair/$image") == 0:400 ]]
+    done
+    (cd "$pair" && sha256sum -c -) <<'SUMS'
+5a8935f7c48250e65c362e7b33e062870f3a35d2e1ef2145f644b4015259bfae  system.img
+b08b039adb67ec17082dc88ae8640cdb11ac550eb67e8cf55c7fd07880af7a31  vendor.img
+SUMS
+    attach "$pair/system.img" "$root"
+    attach "$pair/vendor.img" "$root/vendor"
+elif [[ $# == 1 ]]; then
     system=/j72t-android-stage-5a8935f7-98d32674/system.img
     test "$(stat -c %u:%a "$system")" = 0:400
     test "$(findmnt -n -o FSTYPE -T vendor.img)" = tmpfs
@@ -90,7 +110,7 @@ chown -R 65534:65534 "$root/data/dalvik-cache"
 chmod 755 "$root/data/dalvik-cache"{,/arm64}
 ulimit -c 0
 install -m444 J72tFramework.dex "$root/data/probe.dex"
-echo "a0989f7e0fc3dd22e2824b0c8c85431f3ba011dd3ce567a1a93ce79a292b95b5  $root/data/probe.dex"|sha256sum -c -
+echo "$probe_sha  $root/data/probe.dex"|sha256sum -c -
 export BOOTCLASSPATH=/apex/com.android.art/javalib/core-oj.jar:/apex/com.android.art/javalib/core-libart.jar:/apex/com.android.art/javalib/okhttp.jar:/apex/com.android.art/javalib/bouncycastle.jar:/apex/com.android.art/javalib/apache-xml.jar:/system/framework/framework.jar:/system/framework/framework-graphics.jar:/system/framework/framework-location.jar:/system/framework/ext.jar:/system/framework/telephony-common.jar:/system/framework/voip-common.jar:/system/framework/ims-common.jar:/system/framework/framework-ondeviceintelligence-platform.jar:/apex/com.android.i18n/javalib/core-icu4j.jar
 export DEX2OATBOOTCLASSPATH="$BOOTCLASSPATH"
 export BOOTCLASSPATH="$BOOTCLASSPATH:/apex/com.android.adservices/javalib/framework-adservices.jar"
@@ -214,7 +234,7 @@ set +e
 vmopts=(-Xgc:CMC -Xint -Xms8m -Xmx64m -Ximage:/system/framework/boot.art)
 if [[ ${1:-} == --app-process ]]; then
     export CLASSPATH=/data/probe.dex
-    run=(/system/bin/app_process64 "${vmopts[@]}" /system/bin J72tProbe)
+    run=(/system/bin/app_process64 "${vmopts[@]}" /system/bin "$probe")
 else
     run=(/apex/com.android.art/bin/dalvikvm64 "${vmopts[@]}" -cp /data/probe.dex J72tProbe)
 fi
@@ -229,6 +249,21 @@ if [[ ${1:-} == --app-process ]]; then
     grep -Fq 'START com.android.internal.os.RuntimeInit uid 65534' "$dir/log"
     grep -Fxq 'CPU aarch64' "$dir/result"
     ! grep -Fq 'FATAL EXCEPTION' "$dir/log" || exit 1
+    if [[ $probe == J72tAppProbe ]]; then
+        grep -Fxq 'PASS app_process64 has Binder open during main' "$dir/result"
+        grep -Fxq 'PASS local Binder Parcel exchange' "$dir/result"
+        awk '
+            /J72tAppProbe returning from main/ { done=1 }
+            /talkWithDriver in joinThreadPool/ {
+                if (!done || !/FD: -1/) bad=1
+                warnings++
+            }
+            END {
+                if (!done || bad) exit 1
+                print "PASS main finished before any Binder thread exit warnings, count", warnings+0
+            }
+        ' "$dir/log"
+    fi
 fi
 grep -Fxq 'PASS android.util.Base64' "$dir/result"
 grep -Fxq 'PASS android.util.SparseArray' "$dir/result"

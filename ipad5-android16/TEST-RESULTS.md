@@ -1,5 +1,107 @@
 # J72t iPad Android 16 build and runtime audit
 
+## J72t physical checks and ARM64 KVM, 2026-12-27
+
+### iPad running Omarchy
+
+The isolated Android image pair now resides in the new directory
+`/j72t-android-stage-5a8935f7-b08b039a` on the Omarchy root. The original
+images and boot entries remain in place. Both new files are root-owned
+and mode 0400. SHA-256 matched the selected native XRGB trial, including
+a fresh read of both files. The physical boot-menu preflight checked the
+original default, sibling entries, private partition binding, native DTB,
+kernel, ramdisk and free space. Only the check operation ran.
+
+The isolated graphics probe on the real device used the staged Android
+PowerVR HAL. All 3,145,728 pixels matched at 1536 × 2048 with stride 6144.
+Vulkan semaphore import/export, the shared DMA buffer, framebuffer
+registration and release passed. The GPU fault counter read zero.
+The Vulkan implementation reports itself as nonconformant. The isolated
+loader warned about the absent generated linker configuration. No new
+frame was presented to the physical panel.
+
+The iPad ran both dalvikvm64 and app_process64 under UID 65534 against
+read-only image mounts. Android RuntimeInit, Base64, SparseArray, an open
+Binder descriptor and an in-process Parcel exchange passed. Two Binder
+thread warnings came after the end-of-main marker. ART data trust, tracing
+and priority warnings remain. Android modprobe resolved all 15 requested
+drivers to 41 files without inserting them. Three SELinux mappings and
+seven firmware files matched. No new loop devices or Binder clients
+remained. Omarchy reported an active Wi-Fi interface, configured USB,
+a Bluetooth controller and a discharging battery at 87 percent on a
+500 mA USB data connection.
+
+The sender and receiver passed separate load-only tests. The kexec slot
+returned from 0 to 1 to 0 in each. The host checked 209 Orchard modules,
+108 Android modules and 7,438 versioned imports. Both ramdisks rebuilt
+identically. Mixed vendor and ramdisk combinations and changed manifests
+failed verification. Seven sender VM cases held at the expected point.
+
+**Live handoff remains blocked.** The live J72t storage definitions, 18 MiB
+HMB and seven namespaces passed. The running Orchard kernel lacks both
+DT opt-ins and five sender functions. Its root and boot partitions are
+mounted read-write, PID 1 uses ext4 and the sender excludes three active
+drivers. Moving a kernel into RAM cannot replace the running sender.
+No switch, cold boot, boot selection change or physical recovery occurred.
+The boot-menu trial limits Android to one CPU. The separate experimental
+receiver requests two. Neither has shown the Android launcher on the iPad.
+Physical Android input, display, charging, wireless, audio, suspend and
+return to Omarchy remain unverified.
+
+The existing private XRGB archive SHA-256 matched the earlier record.
+All 21 system, vendor, trial, RAM sender and receiver files compared
+byte-for-byte by SHA-256 with the host sources. These files remain
+experimental. Never use the VM archive as a physical image.
+
+### Raspberry Pi 5 KVM runs with new guest data
+
+The new backend uses two virtual ARM64 CPUs and 2 GiB of memory with
+16 KiB pages, 320 dpi, 1536 × 2048 VKMS, synthetic NVMe and SwiftShader.
+The virtual machine shares the J72t system image. Its vendor copy uses
+a different allocator, a software driver and VM-only resources. The
+physical J72t has a separate native vendor image. The Pi timings cannot
+estimate a boot on the iPad.
+
+The first touch experiment reached Launcher3 after 35.476 seconds.
+There were multiple Bluetooth HAL initialization aborts and a fatal
+signal in system_server with SwiftShader on the stack. The subsequent
+configuration removes the two Bluetooth feature declarations from the
+VM and adds the reviewed task snapshot suppression resource. The next
+six guests showed no retained native fatal signal at the end of the
+boot observation. This is a bounded log check. Events can expire.
+
+| Run | Android completion (s) | Launcher3 event observed (s) | Visual or input evidence |
+| --- | ---: | ---: | --- |
+| 9 | 22.020 | 29.664 | Home icons by 29.732 s, tapped Calendar and returned |
+| 10 | 22.097 | 29.599 | Home icons by 29.738 s, keyboard opened Settings, Home tap worked |
+| 11 | 22.235 | 29.881 | Wallpaper and navigation by 29.732 s, icons by 33.031 s |
+| 12 | 22.056 | 30.239 | Archive launcher, icons by 28.532 s, monitor missed deadline |
+| 13 | 21.615 | 28.568 | Updated monitor, icons by 28.531 s |
+| 14 | 22.337 | 29.400 | Calendar tap finished at 29.705 s, visible Calendar by 37.020 s |
+
+All clocks above start before launching QEMU, after host staging and
+verification. Times include the guest kernel, image checks, blank data
+restoration, Android startup and observation latency. No saved Android
+sessions were used. The monitor requires an actual displayed-window
+record and a separate boot completion signal. A Launcher3 process or
+FallbackHome window alone fails. Run 12 remains a timing miss under
+that test. A full RAM scan took about 2.5 seconds. The updated monitor
+rechecks regions neighboring the last display event between batches
+while still covering the rest of guest RAM.
+
+Run 11 logged an Android timeout sleep followed by a wake request.
+The virtual KEY_WAKEUP pulse restored a visible home screen. A tap
+opened Gallery and navigation returned to the launcher. The monitor
+observed no native fatal signal after wake. USB EHCI worked with a
+virtual keyboard and a QEMU tablet translated to single touch. The
+earlier virtual xHCI controller failed allocation. All test guests
+were stopped and released their temporary RAM.
+
+Independent builds of the preview VKMS and VM touchscreen modules
+matched byte for byte. All 20 private KVM archive inputs were verified
+by the ZIP reader and the Pi launcher. Archive SHA-256 is
+`2d77bce461245718f9ead73ab4811df960e397e3c647af33f1971dd3171bb1fd`.
+
 ## Portrait VM and XRGB recovery pair, 2026-12-27
 
 The running J72t reported apple,s8003, two online cores, 1,997,568 KiB

@@ -9,11 +9,15 @@ DONOR = "d91efc793f3c301b54b7153c2cb744092a8783fe48d1076f1c43211ebfcdfae9"
 DRIVER = "6a29cffd058ebfdf16245a0d73d66eba12cafe0652b70f64ed70d88420e4f580"
 
 
+BOARD_ALLOCATOR = "c022dc83f2767b9912907c1348692fdb3db319a67473f9f389efd030f26c7473"
+VM_ALLOCATOR = "a81acdf0b86ce80f8526b3d7d49344ddf88064568c5fcfa7245b349dc58cceef"
+
+
 def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def prepare(image, donor, manifest, *, display_donor=None):
+def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, home=False, tablet=False):
     def check(ok, detail):
         if not ok:
             raise ValueError(detail)
@@ -65,14 +69,50 @@ def prepare(image, donor, manifest, *, display_donor=None):
     cmds += ["rm " + cil, "rm " + compiled]
     files = [(target, driver, "same_process_hal_file"), ("/build.prop", props, "vendor_file"),
              (cil, policy + rules, "vendor_configs_file")]
+    # The VM has no Bluetooth HCI. Match the VM donor's capabilities
+    # so Android does not repeatedly launch the physical adapter service.
+    unsupported = ("/etc/permissions/android.hardware.bluetooth.xml",
+                   "/etc/permissions/android.hardware.bluetooth_le.xml")
+    for path in unsupported:
+        check(read(path) and not read(path, donor), "Unexpected Bluetooth declarations")
+        cmds.append("rm " + path)
+    if kms_allocator:
+        # VKMS exposes a primary DRM node. When the allocator is first to open
+        # it, hand DRM master back before Android's HWC tries to modeset.
+        path = "/lib64/libminigbm_gralloc.so"
+        allocator = read(path, donor)
+        check(digest(read(path)) == BOARD_ALLOCATOR and digest(allocator) == VM_ALLOCATOR,
+              "Wrong allocator pair")
+        check(not Path("libminigbm_gralloc.so").exists() and not Path("libminigbm_gralloc.so").is_symlink(),
+              "Occupied allocator path")
+        cmds.append("rm " + path)
+        files.append((path, allocator, "same_process_hal_file"))
+    if tablet:
+        # Match the VM direct-touch device. Keep the iPad IDC.
+        files.append(("/usr/idc/J72t_VM_Touchscreen.idc",
+                      b"device.internal = 1\ntouch.deviceType = touchScreen\ntouch.orientationAware = 1\n",
+                      "vendor_idc_file"))
+    if home:
+        check(display_donor and kms_allocator, "Home test requires the virtual display inputs")
+        # Read-only milestones. These actions do not set Android properties.
+        marker = (b"on property:init.svc.surfaceflinger=running\n"
+                  b"    write /dev/kmsg J72VM-surfaceflinger-running\n\n"
+                  b"on property:sys.boot_completed=1\n"
+                  b"    write /dev/kmsg J72VM-boot-finished\n")
+        files.append(("/etc/init/j72vm-clock.rc", marker, "vendor_configs_file"))
     if display_donor:
-        # Import only these three resource overlays from the retained VM.
-        # Leave lockscreen policy, system apps and board drivers alone.
+        # Import only reviewed resources from the retained VM.
         pins = {
             "display": "358f2e5aa3e906c75741aa0e20c891eebca76cc31ee1b4548974adb87b477a15",
             "idle": "f356183e4ebd6e58fa905a81b8b0d755753998d09ac1f089185ace5509c4aba3",
             "minimum": "5393879342352bc700d88e6823db81fb4e75b2e7671016d25a9d5105712fe434",
         }
+        if home:
+            # SwiftShader task snapshot work runs in system_server. Avoid
+            # requesting executable memory there. Preserve enforcing policy.
+            pins["previews"] = "14361fa017155660c330aa08fd388f4b4ab9d393828aa092b07cc77b0d5d0939"
+            # Default to the home screen on a fresh, credential-free guest.
+            pins["home"] = "f089f03a62bcfae06777459ca3c798e84fa37fe60d42d5826f14569e03ed1485"
         check(b"/overlay/" not in run("debugfs", "-R", "ls -p /", image),
               "Existing VM overlays")
         cmds += ["mkdir /overlay", "sif /overlay mode 040755",
@@ -86,6 +126,7 @@ def prepare(image, donor, manifest, *, display_donor=None):
             files.append((path, apk, "vendor_overlay_file"))
     for path, data, context in files:
         name = Path(path).name
+        check(not Path(name).exists() and not Path(name).is_symlink(), "Occupied guest scratch name")
         Path(name).write_bytes(data)
         Path(context).write_bytes(f"u:object_r:{context}:s0\0".encode())
         cmds += [f"write {name} {path}", f"sif {path} mode 0100644", f"sif {path} uid 0",
@@ -100,4 +141,5 @@ def prepare(image, donor, manifest, *, display_donor=None):
         check(read(path) == data, "Guest readback mismatch")
         run("debugfs", "-R", f"ea_get -f {context}.check {path} security.selinux", image)
         check(Path(context + ".check").read_bytes() == Path(context).read_bytes(), "Bad guest label")
+    check(all(not read(path) for path in unsupported), "Unexpected VM Bluetooth hardware")
     return manifest.replace(pin.encode(), digest(image.read_bytes()).encode())
