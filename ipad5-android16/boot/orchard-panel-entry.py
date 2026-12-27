@@ -36,6 +36,7 @@ profiles = {
     'panel': (base_pins['initrd'], 'Android 16 J72t trial'),
     'fast': (fast_pin, 'Android 16 J72t fast trial'),
     'storage': ('eb48b5ab092f970af1ef35190a5846bb7030f4d0c540ccee11b2d0ca28690139', 'Android 16 J72t storage trace'),
+    'handoff': ('75d69a92ebb4768644afeb0affbfbffce460604365a7a80b961cbfa773e08400', 'Android 16 J72t init handoff'),
 }
 
 def profile(kind):
@@ -158,7 +159,7 @@ if __name__=='__main__':
     for mode in ('--check', '--add', '--verify'):
         group.add_argument(mode, action='store_const', const=mode, dest='mode')
     variants = parser.add_mutually_exclusive_group()
-    for kind in ('fast', 'storage'):
+    for kind in ('fast', 'storage', 'handoff'):
         variants.add_argument('--'+kind, action='store_const', const=kind, dest='variant')
     args = parser.parse_args()
     main(args.mode or '--check', args.variant or 'panel')

@@ -311,6 +311,7 @@ USB_PREINIT = "76eea3a6e8e9f962a2e9627267ed52ab3a6ba55e015e1ac73c3fa30f8f984434"
 TRACE_PREINIT = "31fd01c7852184b5534bac24e90b575fdf12f86d0d5d4a6fada664cc2b915162"
 FAST_PREINIT = "4707b52485d8e51e5a202fe270bd656934a37ea694a222f008363d6de0223461"
 STORAGE_PREINIT = "2e30cc23d9d11c4304645f16cae713cfaef569e7c57ae5c941cf9b74640619a3"
+HANDOFF_PREINIT = "ade2613c6d38ed669c54df6fd87238efccffed07e73c663517c4bb6af835661e"
 FAST_VERIFIER = "f02c0e9afed2c161a88292b4285908dbdac962afa7bc1bf91bac819e5b281183"
 
 
@@ -330,7 +331,8 @@ def image_root(script, hashes):
     name = stage_name(hashes)
     original = script.replace(name.encode(), b"j72t-android")
     require(script.count(name.encode()) == 4 and hashlib.sha256(original).hexdigest() in
-            (BASE_PREINIT, SERIAL_PREINIT, USB_PREINIT, TRACE_PREINIT, FAST_PREINIT, STORAGE_PREINIT),
+            (BASE_PREINIT, SERIAL_PREINIT, USB_PREINIT, TRACE_PREINIT, FAST_PREINIT, STORAGE_PREINIT,
+             HANDOFF_PREINIT),
             "Unexpected staged first stage")
     return Path("/") / name
 

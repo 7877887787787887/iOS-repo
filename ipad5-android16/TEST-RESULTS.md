@@ -1,5 +1,34 @@
 # J72t iPad Android 16 build and runtime audit
 
+## Init handoff diagnostics, 2026-12-27
+
+The recording of the storage trial showed the first-stage-init checkpoint
+at 12.20 seconds. The sampled image at 12.235 seconds had gone dark.
+No fatal error could be read. On Omarchy, the packaged BusyBox removed
+an unbound test gadget and unmounted private configfs, proc, sysfs and
+devtmpfs mounts successfully. Those checks did not disconnect a live
+USB controller. A connected gadget remains an untested difference.
+
+The separate 75d69a92 diagnostic trial changed only j72t-preinit in the
+unpacked archive. The four simulated cleanup failures and six storage
+failures passed, along with the simulated success paths. The live Orchard
+reader verified the additional entry and preserved the default and existing
+payloads. The handoff trial has not been booted on the physical iPad.
+
+| Timed guest observation, seconds | Baseline | With synthetic root PARTUUID and ro rootflags=noload |
+| --- | ---: | ---: |
+| First-stage init | 34.2 | 36.2 |
+| Second-stage init and SELinux enforcing | 36.2 | 37.2 |
+| Orchard kernel | 302.1 | 302.0 |
+| Orchard init | 303.1 | 303.0 |
+
+Both guests used one CPU, the same kernel and verified system and vendor
+images, virtual NVMe and VKMS. The second guest also reported adbd at
+117.3 seconds. Its Vulkan RenderEngine initialization repeatedly aborted.
+Both observers passed the return criteria. Neither reached Android boot
+completion. The second guest was stopped after observing Orchard init.
+The comparison does not reproduce the tablet's immediate return.
+
 ## Physical fast trial and follow-up diagnostics, 2026-12-27 UTC
 
 On the second cold start Orchard reported starting Android 16 J72t fast

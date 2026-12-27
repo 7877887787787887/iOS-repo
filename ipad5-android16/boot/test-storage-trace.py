@@ -18,7 +18,8 @@ def test(path):
     # BusyBox storage operations below resolve to the shell fixture.
     progress = script[script.index(b"    progress()"):script.index(b"    early_failure()")]
     progress = progress.replace(b"[ -c /dev/kmsg ]", b"false").replace(b"[ -c /dev/ttyGS0 ]", b"true")
-    sequence = script[script.index(b"progress temporary-storage\n"):script.index(b"\nstop_status\n")]
+    marker = b"progress first-stage-init\n"
+    sequence = script[script.index(b"progress temporary-storage\n"):script.index(marker)+len(marker)]
     fixture = b'''set -eu
 bb=fixture
 usb_bound=1
@@ -56,7 +57,49 @@ trap - EXIT
             if (observed != expected or result.returncode != int(not success)
                     or result.stdout.splitlines()[-1:] != [b"delay 600000"]):
                 raise AssertionError((stage, observed, result.returncode, result.stdout))
+        if b"handoff_failure()" in script:
+            check_cleanup(bb, script.split(marker, 1)[1])
     print("PASS six simulated failures, successful handoff marker and final USB delay")
+
+
+def check_cleanup(bb, tail):
+    # Stub all privileged actions. Run the real shell trap with the packaged ash.
+    tail = tail.replace(b"[ -f /orchard/armed ]", b"true")
+    tail = tail.replace(b"exec /orchard/return return", b"trap - EXIT; echo recovery; exit 33")
+    tail = tail.replace(b"exec /init", b"trap - EXIT; echo android; exit 0")
+    fixture = b'''set -eu
+bb=fixture
+fail=$1
+usb_bound=0
+usb_mounted=0
+usb_owned=0
+stage=first-stage-init
+stop_status() { [ "$stage" != "$fail" ]; }
+start_status() { echo reconnect; }
+progress() { echo "J72T $1"; }
+fixture() {
+    case "$1" in
+        umount) [ "$stage" != "$fail" ] ;;
+        mount) echo "restore $5" ;;
+        sleep) echo "delay $2" ;;
+        *) exit 42 ;;
+    esac
+}
+'''
+    for fail, restored in (("usb-cleanup", []), ("proc-unmount", []),
+                           ("sys-unmount", ["restore /proc"]),
+                           ("dev-unmount", ["restore /sys", "restore /proc"]),
+                           ("none", [])):
+        result = subprocess.run(["qemu-aarch64", bb, "sh", "-c", fixture + tail, "sh", fail],
+                                capture_output=True, timeout=4)
+        lines = result.stdout.decode().splitlines()
+        if fail == "none":
+            if result.returncode or lines[-2:] != ["delay 2", "android"]:
+                raise AssertionError(result)
+        elif (result.returncode != 33 or
+              lines != restored + ["reconnect", "J72T failed-" + fail, "delay 5", "recovery"]):
+            raise AssertionError((fail, lines, result.stderr))
+    print("PASS four simulated cleanup failures and successful init dispatch")
 
 
 if __name__ == "__main__":

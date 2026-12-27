@@ -70,7 +70,16 @@ def trace_storage(template):
     return template
 
 
-def build(source, dev, archive, vendor, output, verifier=None, storage_trace=False):
+def trace_handoff(template):
+    require(sha(template) == checks["STORAGE_PREINIT"], "Unexpected handoff input")
+    tail = b'stop_status\n"$bb" umount /proc\n"$bb" umount /sys\n"$bb" umount /dev\nexec /init'
+    require(template.rstrip().endswith(tail), "Unexpected init handoff")
+    extra = Path(__file__).with_name("trace-handoff.sh").read_bytes().replace(b"\r\n", b"\n")
+    return template.rstrip()[:-len(tail)] + extra.rstrip() + b"\n"
+
+
+def build(source, dev, archive, vendor, output, verifier=None, storage_trace=False, handoff=False):
+    storage_trace = storage_trace or handoff
     require(not storage_trace or verifier, "Storage trace requires the verified fast trial")
     require(not output.exists() and not output.is_symlink(), "Choose a new private directory")
     kernel = (dev / "linux").read_bytes()
@@ -109,6 +118,9 @@ def build(source, dev, archive, vendor, output, verifier=None, storage_trace=Fal
         if storage_trace:
             template = trace_storage(template)
             require(sha(template) == checks["STORAGE_PREINIT"], "Wrong storage trace")
+            if handoff:
+                template = trace_handoff(template)
+                require(sha(template) == checks["HANDOFF_PREINIT"], "Wrong handoff trace")
     changes["j72t-preinit"] = template.replace(b"j72t-android", new_name)
     require(checks["image_root"](changes["j72t-preinit"], hashes).name.encode() == new_name, "Wrong stage")
     rebuilt = replace(gzip.decompress(initrd), changes)
@@ -137,6 +149,7 @@ if __name__ == "__main__":
         parser.add_argument(name, type=Path)
     parser.add_argument("--verifier", type=Path, help="Pinned static ARM64 SHA-256 verifier")
     parser.add_argument("--storage-trace", action="store_true", help="Trace temporary storage over USB")
+    parser.add_argument("--handoff", action="store_true", help="Trace storage and final cleanup")
     args = parser.parse_args()
     build(args.source, args.development, args.archive, args.vendor, args.output, args.verifier,
-          args.storage_trace)
+          args.storage_trace, args.handoff)

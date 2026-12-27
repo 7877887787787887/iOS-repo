@@ -35,6 +35,8 @@ class StartupTests(unittest.TestCase):
                b"rdinit=/j72t-preinit androidboot.hardware=j72t"
         self.assertIn(dict(observer["EVENTS"])["Android kernel"], args)
         self.assertNotIn(dict(observer["EVENTS"])["boot completed"], args)
+        self.assertFalse(observer["orchard_log"](args + b" nr_cpus=1 j72t_return=300"))
+        self.assertTrue(observer["orchard_log"](b"Kernel command line: root=PARTUUID=fixture rw rootwait"))
 
     def test_return_does_not_prove_android_completion(self):
         wanted = observer["milestones"](False, False)

@@ -63,6 +63,13 @@ def milestones(entry, vkms):
     return required
 
 
+def orchard_log(log):
+    # The installed Android trial and the returning Orchard kernel both
+    # have a root PARTUUID. Only the former runs the J72t preinit.
+    return (b"Kernel command line: root=PARTUUID=" in log and
+            b"rdinit=/j72t-preinit" not in log)
+
+
 def observe(path, timeout, vkms=False, entry=False, follow_home=False):
     seen = set()
     required = milestones(entry, vkms)
@@ -84,7 +91,7 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False):
                 offset = ram.find(START)
             if offset >= 0:
                 log = ram[offset:offset+524288]
-                orchard = not entry and b"Kernel command line: root=PARTUUID=" in log
+                orchard = not entry and orchard_log(log)
                 for name, marker in EVENTS:
                     if name.startswith("Orchard") != orchard or name in seen:
                         continue

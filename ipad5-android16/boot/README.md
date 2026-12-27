@@ -1,5 +1,30 @@
 # J72t first-stage trial
 
+### Diagnosing the transition to Android init
+
+The `--handoff` build option includes the storage trace and requires the
+same pinned `--verifier`. The optional boot entry is
+`dev-j72t-android-75d69a92`. Use the handoff profile of
+`orchard-panel-entry.py` with the three prior trials present. As with
+the other trials, `--check` and `--verify` are read-only and `--add` is
+the separate installation action. The default remains Omarchy.
+
+The Pi can lose its USB connection normally at first-stage-init. Watch
+the tablet console after this point. A cleanup error reports usb-cleanup,
+proc-unmount, sys-unmount or dev-unmount. The failure trap attempts to
+restore the mounts it removed, reports the failure on serial if possible,
+and pauses five seconds before requesting the existing Orchard recovery.
+USB reconnection is best effort, especially during a failed gadget teardown.
+Successful cleanup prints a console message and pauses two seconds before
+executing /init. Confirmation of Android itself still requires a later event.
+
+For the timed comparison use
+`bash test-staged-nvme.sh --vm-timed-entry TRIAL PAIR PCI_MODULE INITRD_SHA VKMS_MODULE`.
+This uses a synthetic root PARTUUID and the physical trial's read-only
+options, one CPU, recovery timer and unmodified vendor image. VKMS has
+no PowerVR GPU. A successful test here means Android init ran and the
+guest later reached Orchard init. It does not establish a working UI.
+
 ### Physical graphics probes
 
 Use `bash build-vulkan-init.sh AOSP FIXED_PAIR NEW_BINARY` to cross-build

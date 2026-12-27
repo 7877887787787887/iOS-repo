@@ -6,6 +6,12 @@ umask 077
 extended=()
 limit=385
 cores=1
+timed_entry=0
+if [[ ${1:-} == --vm-timed-entry ]]; then
+    timed_entry=1
+    shift
+    [[ $# == 5 ]] || { echo "Timed entry needs VKMS and the unchanged vendor" >&2; exit 2; }
+fi
 if [[ ${1:-} == --vm-entry || ${1:-} == --vm-dual ]]; then
     if [[ $1 == --vm-dual ]]; then cores=2; fi
     shift
@@ -13,7 +19,7 @@ if [[ ${1:-} == --vm-entry || ${1:-} == --vm-dual ]]; then
     extended=(--vm-entry)
     limit=1440
 fi
-[[ $# -ge 4 && $# -le 6 ]] || { echo "Usage: $0 [--vm-entry|--vm-dual] PRIVATE_TRIAL PAIR PCI_MODULE TRUSTED_INITRD_SHA256 [VKMS_MODULE [VM_VENDOR]]" >&2; exit 2; }
+[[ $# -ge 4 && $# -le 6 ]] || { echo "Usage: $0 [--vm-entry|--vm-dual|--vm-timed-entry] PRIVATE_TRIAL PAIR PCI_MODULE TRUSTED_INITRD_SHA256 [VKMS_MODULE [VM_VENDOR]]" >&2; exit 2; }
 display=
 donor=
 wake=()
@@ -118,7 +124,7 @@ PY
 truncate -s 120G disk1
 sgdisk -n 1:2048:4095 -n 2:4096:8191 -n 3:94799872:249999359 -c 3:omarchy-a \
     -t 3:8305 disk1 >/dev/null
-if (( ${#extended[@]} )); then
+if (( ${#extended[@]} || timed_entry )); then
     # Change only QEMU's ephemeral command line. Leave the pinned trial intact.
     guid=$(LC_ALL=C sgdisk -i 3 disk1 | awk '/Partition unique GUID:/ {print tolower($4)}')
     [[ $guid =~ ^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ ]]
@@ -127,7 +133,8 @@ if (( ${#extended[@]} )); then
         line=${line/nr_cpus=1/nr_cpus=2}
         echo "VM only: both virtual CPUs enabled, no physical return test"
     fi
-    printf 'root=PARTUUID=%s ro rootflags=noload %s\n' "$guid" "${line/ j72t_return=300/}" >args
+    if (( ! timed_entry )); then line=${line/ j72t_return=300/}; fi
+    printf 'root=PARTUUID=%s ro rootflags=noload %s\n' "$guid" "$line" >args
     echo "VM-only cold entry simulation with synthetic partition and ${limit}s host deadline"
 fi
 mkfs.ext4 -q -F -b 4096 -d fs -U "$(cat uuid)" -E offset=$((94799872*512)) disk1 524288
