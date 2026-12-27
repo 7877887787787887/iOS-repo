@@ -1,5 +1,18 @@
 # J72t iPad Android 16 build and runtime audit
 
+## Receiving powered storage, 2026-12-27
+
+Compiled the experimental receiver in the ARM64 H9P object. The host
+fixture passed the outgoing simulated register banks to a fresh driver
+instance. Missing authorization, outgoing context, active routing,
+enabled SART, active link training and outstanding mappings prevented
+link startup. Timeout, unexpected reset state, NVMMU allocation error,
+missing readiness and invalid SART readback exercised cleanup. The
+success case trained once and waited 100 ms in simulated time before
+NVMMU setup. GPIO, port state, training and NVMMU operations were mocks.
+No live probe callback was installed. The test cannot establish whether
+the powered state survives the physical transition or early driver setup.
+
 ## Powered storage isolation, 2026-12-27
 
 The ARM64 H9P object includes the experimental port isolation routine.

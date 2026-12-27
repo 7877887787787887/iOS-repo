@@ -15,11 +15,11 @@ static bool j72t_ans_port_valid(u32 ctl, u32 power, u32 clock, u32 ready,
 	       reset == (isolated ? 1 : 0);
 }
 
-static int j72t_ans_port_check(struct apple_h9p_pcie *pcie, bool isolated)
+static int j72t_ans_port_state(struct apple_h9p_pcie *pcie, bool isolated)
 {
 	void __iomem *rc;
 
-	if (!kexec_in_progress || !pcie || pcie->hw != &apple_h9p_hw_s8003 ||
+	if (!pcie || pcie->hw != &apple_h9p_hw_s8003 ||
 	    !of_machine_is_compatible("apple,j72t") ||
 	    !of_machine_is_compatible("apple,s8003") ||
 	    !of_property_read_bool(pcie->dev->of_node, "apple,ans-kexec-handoff"))
@@ -36,6 +36,13 @@ static int j72t_ans_port_check(struct apple_h9p_pcie *pcie, bool isolated)
 				 gpiod_get_value_cansleep(pcie->perst[0]), isolated))
 		return -EIO;
 	return 0;
+}
+
+static int j72t_ans_port_check(struct apple_h9p_pcie *pcie, bool isolated)
+{
+	if (!kexec_in_progress)
+		return -EOPNOTSUPP;
+	return j72t_ans_port_state(pcie, isolated);
 }
 
 /* Private to the outgoing kernel. Never reuse the sleep latch here. */

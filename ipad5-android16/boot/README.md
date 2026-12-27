@@ -33,7 +33,16 @@ keeps the reference clock enabled, asserts reset, stops link training
 and checks the resulting state. Failed transitions block further attempts.
 The fixture exercises these steps with simulated registers. Live use
 still requires stopping deferred work, handling failures before kernel
-transfer and teaching the receiving driver to adopt the powered port.
+transfer and integrating the receiver into initial probe.
+
+The offline receiver consumes a caller-owned one-shot marker. It checks
+port zero, reset, routing, link training and SART before calling the
+existing link startup once. It waits for link settling and requires
+NVMMU setup, readiness and SART readback. It must replace both the cold
+storage setup and the later optional NVMMU call. Never fall through to
+the cold retry loop after a receive error. Integration must still supply
+the marker across kernels, preserve reset through GPIO acquisition and
+common PHY setup, and coordinate secondary ports before enumeration.
 
 The comparison requires dtc, fdtget, fdtput and private scratch space
 under /dev/shm. It checks the J72t hash against the installed DTB and

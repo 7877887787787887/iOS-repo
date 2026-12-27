@@ -31,8 +31,8 @@ static enum failure fault;
 static u32 cfg[16], rc[128], mmu[16], port[64];
 static char trace[32];
 static int gpio;
-struct hw { bool nvmmu_inv_fifo; };
-static const struct hw hardware = {true};
+struct hw { bool nvmmu_inv_fifo; int link_settle_ms; };
+static const struct hw hardware = {true, 100};
 struct apple_h9p_pcie {
     void *base_config, *base_rc, *base_port[1];
     int *perst[1];
@@ -101,6 +101,70 @@ static int j72t_ans_port_check(struct apple_h9p_pcie *p, bool isolated) {
 }
 #include "j72t-ans-isolate.inc"
 
+static bool kexec_in_progress;
+static int training;
+static int j72t_ans_port_state(struct apple_h9p_pcie *p, bool isolated) {
+    assert(p && rc[69] == 0x501);
+    return gpio == (int)isolated ? 0 : -EIO;
+}
+static int apple_s8003_start_link(struct apple_h9p_pcie *p, int n) {
+    assert(p && n == 0 && gpio && !port[32] && !mmu[8]);
+    mark('T');
+    port[32] = 1;
+    gpio = training == 2;
+    return training == 1 ? -ETIMEDOUT : 0;
+}
+static void msleep(int ms) { assert(ms == 100); mark('W'); }
+static int apple_h9p_setup_nvmmu(struct apple_h9p_pcie *p) {
+    assert(!strcmp(trace, "TW") && !gpio && port[32]);
+    mark('N');
+    mmu[8] = training == 5 ? ~0U : 1;
+    p->nvmmu.ready = training != 4;
+    return training == 3 ? -ENOMEM : 0;
+}
+#include "j72t-ans-receive.inc"
+
+static void receive(struct apple_h9p_pcie p) {
+    /* Fresh driver state, same register banks as the outgoing kernel. */
+    p.nvmmu.j72t_phase = J72T_IDLE;
+    bool pending = false;
+    assert(j72t_ans_receive(&p, &pending) == -EOPNOTSUPP);
+    pending = true;
+    kexec_in_progress = true;
+    assert(j72t_ans_receive(&p, &pending) == -EOPNOTSUPP);
+    kexec_in_progress = false;
+    u32 *regs[] = {&cfg[1], &cfg[6], &mmu[8], &port[32]};
+    u32 bits[] = {4, 256, 1, 1};
+    for (int i = 0; i < 4; i++) {
+        pending = true;
+        *regs[i] |= bits[i];
+        assert(j72t_ans_receive(&p, &pending) == -EIO && !pending);
+        *regs[i] &= ~bits[i];
+    }
+    pending = true;
+    p.nvmmu.mapped = 1;
+    assert(j72t_ans_receive(&p, &pending) == -EBUSY && !pending);
+    p.nvmmu.mapped = 0;
+    assert(!strcmp(trace, "CRPGLWSV"));
+    for (training = 5; training >= 0; training--) {
+        pending = true;
+        p.nvmmu.j72t_phase = J72T_IDLE;
+        memset(trace, 0, sizeof(trace));
+        int ret = j72t_ans_receive(&p, &pending);
+        assert(!pending && j72t_ans_receive(&p, &pending) == -EOPNOTSUPP);
+        if (training) {
+            assert(ret == (training == 1 ? -ETIMEDOUT : training == 3 ? -ENOMEM : -EIO));
+            assert(p.nvmmu.j72t_phase == J72T_FAILED);
+            assert(!strcmp(trace, training >= 3 ? "TWNGLS" : "TGLS"));
+            assert(gpio && !port[32] && !mmu[8] && !p.nvmmu.ready);
+        } else {
+            assert(!ret && !strcmp(trace, "TWN") && !gpio && port[32]);
+            assert(p.nvmmu.ready && mmu[8] == 1);
+        }
+    }
+    puts("PASS inherited registers, one-shot training, strict NVMMU setup and cleanup");
+}
+
 int main(void) {
     struct apple_h9p_pcie p = { cfg, rc, {port}, {&gpio}, {mmu, true, false, 0, J72T_IDLE}, &hardware };
     struct device dev = {&p, -ENODEV, 0};
@@ -154,6 +218,7 @@ int main(void) {
         if (fault >= PRECHECK && fault <= POWER_INVALID) assert(!*trace);
         size_t n = strlen(trace);
         assert(j72t_ans_isolate(&p) == -EBUSY && strlen(trace) == n);
+        if (fault == GOOD) receive(p);
     }
     puts("PASS powered isolation order, 11 faults, invalid phases, busy storage and repeated requests");
 }

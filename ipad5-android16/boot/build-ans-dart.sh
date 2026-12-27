@@ -24,7 +24,7 @@ cp "$saved/.config" "$out/.config"
 cp "$src/include/linux/apple-ans.h" "$out/apple-ans.h"
 sed -i '/^struct device;$/a int apple_ans_dart_stop(struct device *dev);\nint apple_ans_dart_can_stop(struct device *dev);\nint j72t_ans_begin(struct device *dev);\nint j72t_ans_confirm(struct device *dev, int result);' "$out/apple-ans.h"
 sed '/^struct apple_h9p_nvmmu {$/a\	u32 j72t_phase;' "$src/drivers/pci/controller/pcie-apple-h9p.c" >"$out/pcie-apple-h9p.c"
-cat "$here/j72t-ans-port.inc" "$here/j72t-ans-isolate.inc" >>"$out/pcie-apple-h9p.c"
+cat "$here/j72t-ans-port.inc" "$here/j72t-ans-isolate.inc" "$here/j72t-ans-receive.inc" >>"$out/pcie-apple-h9p.c"
 cat "$src/drivers/iommu/apple-dart.c" >"$out/apple-dart.c"
 printf '\n#include <linux/kexec.h>\n#include <linux/apple-ans.h>\n' >>"$out/apple-dart.c"
 cat "$here/j72t-ans-dart.inc" >>"$out/apple-dart.c"
@@ -66,6 +66,7 @@ llvm-readelf -h "$out/nvme-check.o" | grep 'Machine:.*AArch64'
 
 host="$out/drivers/pci/controller/pcie-apple-h9p.o"
 llvm-nm "$host" | grep ' t j72t_ans_isolate$'
+llvm-nm "$host" | grep ' t j72t_ans_receive$'
 llvm-nm "$host" | grep ' T j72t_ans_begin$'
 llvm-nm "$host" | grep ' T j72t_ans_confirm$'
 llvm-nm "$out/nvme-check.o" | grep ' t j72t_ans_controller_handoff$'
