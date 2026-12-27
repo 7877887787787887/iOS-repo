@@ -120,6 +120,31 @@ runtime check of composition, frame delivery, touch and stability.
 
 ### ARM64 KVM responsiveness
 
+#### Matching the recovery trial CPU count on 2026-12-27
+
+Run 78 stopped before launch because the virtual button check only
+accepted two cores. The portrait profile now supports that button
+with one core and still verifies the same GPIO driver. Run 79 used
+the run 76–77 settings plus `J72T_VM_SINGLE_CPU=1`. The kernel
+reported one processor at 0.455 s. The original preinit CPU check
+remained in place. Both Settings round trips, the drawer, Home, ART,
+overlay, system log size and exit scan passed. The timing test failed.
+
+| Observed milestone | One virtual CPU | Two virtual CPUs, runs 76–77 |
+| --- | ---: | ---: |
+| First stage | 3.132 s | 2.414–2.597 s |
+| SurfaceFlinger | 8.010 s | 7.183–7.469 s |
+| Android boot complete | 30.299 s | 20.838–21.233 s |
+| Launcher frame | 40.796 s | 26.489–27.184 s |
+| Settings list on first tap | 7.079 s | 4.386–5.066 s |
+| Settings list on repeat tap | 4.219 s | 2.536–2.719 s |
+
+The largest startup gap developed after SurfaceFlinger started.
+Android reported an 8698 ms Launcher3 activity time on one core.
+A single run cannot predict physical Apple A9 timings. The VM uses
+synthetic storage and display devices and omits the physical return
+timer. No physical boot settings were changed.
+
 #### Temporary Home and log retention on 2026-12-27
 
 The portrait H4 KVM trials used 1536 × 2048, 2 GiB RAM, two virtual

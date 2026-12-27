@@ -60,6 +60,27 @@ class ExitScan(unittest.TestCase):
         self.assertEqual(evaluate(log)[1], 0)
         self.assertEqual(evaluate(log + "77.0s observed system log retention failed\n")[1], 1)
 
+    def test_single_cpu_needs_observed_count(self):
+        run = self.run_log + "VM exit scan finished\n"
+        log = run.replace(module["PROFILE"], module["SINGLE"])
+        self.assertEqual(evaluate(log)[1], 1)
+        single = log.replace("two processors", "one processor")
+        self.assertEqual(evaluate(single)[1], 0)
+        self.assertIn("Single-core", evaluate(single)[0])
+        self.assertEqual(evaluate(single.replace("one processor", "unknown"))[1], 2)
+        self.assertEqual(evaluate(run.replace("two processors", "one processor"))[1], 1)
+        self.assertEqual(evaluate(single + "31.0s observed two processors\n")[1], 1)
+        with self.assertRaises(ValueError):
+            evaluate(single + module["PROFILE"] + "\n")
+
+    def test_single_cpu_uses_same_frame_target(self):
+        run = self.run_log.replace(module["PROFILE"], module["SINGLE"])
+        run = run.replace("two processors", "one processor")
+        run += "VM exit scan finished\nVM only: J72t ADBE userspace, test\n"
+        self.assertEqual(evaluate(run)[1], 2)
+        self.assertEqual(evaluate(run + "30.0s observed AR24 launcher frame\n")[1], 1)
+        self.assertEqual(evaluate(run + "29.99s observed AR24 launcher frame\n")[1], 0)
+
     def test_fallback_confirmation(self):
         log = self.run_log + "VM exit scan finished\nVM fallback confirmation required\n"
         self.assertEqual(evaluate(log)[1], 2)

@@ -46,6 +46,15 @@ if [[ ${1:-} == --vm-entry || ${1:-} == --vm-dual || ${1:-} == --vm-six || ${1:-
     limit=2400
     if [[ -n ${J72T_VM_H4_CHECK:-} ]]; then limit=110; fi
 fi
+case ${J72T_VM_SINGLE_CPU:-0} in
+    0) ;;
+    1)
+        [[ $ipad_vm == 1 && -n ${J72T_VM_H4_CHECK:-} && ${J72T_VM_INTERACTIVE:-0} == 0 ]] || exit 2
+        cores=1
+        limit=170
+        ;;
+    *) exit 2 ;;
+esac
 [[ $# -ge 4 && $# -le 6 ]] || { echo "Usage: $0 [--vm-entry|--vm-dual|--vm-six|--vm-j72t|--vm-timed-entry] PRIVATE_TRIAL PAIR PCI_MODULE TRUSTED_INITRD_SHA256 [VKMS_MODULE [VM_VENDOR]]" >&2; exit 2; }
 if [[ -n ${J72T_VM_ADBE:-} ]]; then
     [[ -n ${J72T_VM_BGRA:-} && ${J72T_VM_INTERACTIVE:-0} == 0 && ! -L $J72T_VM_ADBE ]] || exit 2
@@ -101,7 +110,7 @@ display=
 donor=
 wake=()
 if [[ -n ${VM_PL061:-} ]]; then
-    [[ $cores == 2 ]] || { echo "Wake button requires --vm-dual" >&2; exit 2; }
+    [[ $cores == 2 || $ipad_vm == 1 ]] || { echo "Wake button requires --vm-dual or the J72t profile" >&2; exit 2; }
     VM_PL061=$(realpath -e "$VM_PL061")
     export VM_PL061
     wake=(-qmp unix:wake.sock,server=on,wait=off)
@@ -353,7 +362,7 @@ if sys.argv[6]:
             "Wrong display module")
     Path("extra/vkms.ko").write_bytes(data)
     script = script.replace(hook, b'    "$bb" insmod /vkms.ko\n'+hook)
-if sys.argv[8] in ("2", "6"):
+if sys.argv[8] in ("2", "6") or sys.argv[12] == "1":
     import os
     if os.environ.get("VM_PL061"):
         data = Path(os.environ["VM_PL061"]).read_bytes()
@@ -363,6 +372,7 @@ if sys.argv[8] in ("2", "6"):
                 "Wrong QEMU GPIO module")
         Path("extra/gpio-pl061.ko").write_bytes(data)
         script = script.replace(hook, b'    "$bb" insmod /gpio-pl061.ko\n'+hook)
+if sys.argv[8] in ("2", "6"):
     require(dev and (sys.argv[7] or mode.startswith("--vm-dual-")), "Unexpected dual guest")
     cpu_guard = b'cat /sys/devices/system/cpu/possible)" = 0 ]'
     require(script.count(cpu_guard) == 1, "Unexpected CPU guard")
@@ -426,6 +436,9 @@ if (( ${#extended[@]} || timed_entry )); then
         if [[ ${J72T_VM_INTERACTIVE:-0} == 1 ]]; then
             extended+=(--interactive)
             echo "VM only: interactive profile, 2 vCPUs, 2048 MiB, 16K guest pages, 768x1024 VKMS"
+        elif [[ $cores == 1 ]]; then
+            extended+=(--single-cpu)
+            echo "VM only: J72t profile, 1 vCPU, 2048 MiB, 16K guest pages, requested portrait VKMS"
         else
             echo "VM only: J72t profile, 2 vCPUs, 2048 MiB, 16K guest pages, requested portrait VKMS"
         fi
@@ -439,6 +452,7 @@ mkfs.ext4 -q -F -b 4096 -d fs -U "$(cat uuid)" -E offset=$((94799872*512)) disk1
 rm -- "$tmp"/fs/j72t-android-stage-*/system.img "$tmp"/fs/j72t-android-stage-*/vendor.img
 for n in {2..7}; do truncate -s 8M disk$n; done
 vcpus=2
+if [[ $ipad_vm == 1 && $cores == 1 ]]; then vcpus=1; fi
 if [[ $cores == 6 ]]; then vcpus=6; fi
 cpu=(-smp "$vcpus" -m 2048 -nodefaults -display none -nic none)
 machine=virt,gic-version=3

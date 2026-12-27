@@ -338,6 +338,17 @@ the matching H4 directory.
 Measure from guest start through the verified launcher frame.
 Host preparation and the later tap and exit checks are timed separately.
 
+For comparison with the physical trial's CPU limit, add
+`J72T_VM_SINGLE_CPU=1` to that command. This mode gives QEMU one
+virtual processor, preserves nr_cpus=1 and the original preinit
+CPU guard, and requires a one-processor activation record. It keeps
+the same full resolution, RAM, virtual button and touch drivers.
+A contradictory kernel count fails the report. The 170-second host
+deadline allows time for input tests after a slow boot. The pass
+threshold remains strictly below 30 seconds through the Home frame.
+This comparison changes CPU count only. Virtual display, storage,
+interrupts and timing still differ from the physical iPad.
+
 The guarded Settings APK differs from the original, so the default
 VM preparation removes its stale odex and vdex. To rebuild both for
 that exact APK, use the paired Android 16 host compiler, extracted

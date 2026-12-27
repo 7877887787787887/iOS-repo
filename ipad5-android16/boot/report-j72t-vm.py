@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 
 PROFILE = "VM only: J72t profile, 2 vCPUs, 2048 MiB, 16K guest pages, requested portrait VKMS"
+SINGLE = PROFILE.replace("2 vCPUs", "1 vCPU")
 INTERACTIVE = "VM only: interactive profile, 2 vCPUs, 2048 MiB, 16K guest pages, 768x1024 VKMS"
 REQUIRED = ("Android kernel", "two processors", "portrait modeset", "virtual display",
             "first stage", "SELinux enforcing", "second stage", "SurfaceFlinger",
@@ -46,10 +47,15 @@ def navigation(lines):
 
 def evaluate(log):
     lines = log.splitlines()
-    profile = INTERACTIVE if INTERACTIVE in lines else PROFILE
+    profiles = [line for line in lines if line in (PROFILE, SINGLE, INTERACTIVE)]
+    if len(profiles) != 1:
+        raise ValueError("Expected one J72t VM run")
+    profile = profiles[0]
     required = tuple("interactive modeset" if profile == INTERACTIVE and name == "portrait modeset"
                      else name for name in REQUIRED)
-    if lines.count(PROFILE) + lines.count(INTERACTIVE) != 1 or sum(line.startswith("Private guest: ") for line in lines) != 1:
+    if profile == SINGLE:
+        required = tuple("one processor" if name == "two processors" else name for name in required)
+    if sum(line.startswith("Private guest: ") for line in lines) != 1:
         raise ValueError("Expected one J72t VM run")
     if any(line.startswith("VM only: J72t ADBE userspace,") for line in lines):
         required += ("AR24 launcher frame",)
@@ -66,6 +72,8 @@ def evaluate(log):
         name = match[2].removesuffix(" via logd")
         seen.setdefault(name, elapsed)
     faults = sorted(FAULTS.intersection(seen))
+    if ("two processors" if profile == SINGLE else "one processor") in seen:
+        faults.append("CPU count contradicts the VM profile")
     missing = [name for name in required if name not in seen]
     faults.extend(line.removeprefix("VM runtime failure: ") for line in lines
                   if line.startswith("VM runtime failure: "))
@@ -115,6 +123,8 @@ def evaluate(log):
         return (f"Diagnostic VM milestones observed by {duration:.3f}s with CPU tracing enabled. "
                 "Run without tracing for a timing result."), 2
     label = "Interactive 768x1024 VM. " if profile == INTERACTIVE else ""
+    if profile == SINGLE:
+        label = "Single-core portrait VM. "
     return (label + f"Boot completion observed at {seen['boot completed']:.3f}s. "
             f"Launcher display reported at {seen['Launcher3 activity displayed']:.3f}s. "
             f"All milestones observed by {duration:.3f}s. "
