@@ -99,7 +99,7 @@ and display drivers and injects a failure at data attachment.
         ea703e58237a08a473065a8c194cfe35e2b49a1d1d61d53c1730de595e138495 "$VKMS"
 
 This package has no physical installer entry. The one-core selector
-and renewal tool still target their original profiles.
+still targets its original profile. Renewal defaults to one core.
 
 For a separate offline candidate, pass `--direct-init` before the
 four arguments to `bind-h4-dual.py`. That variant drops the fixed
@@ -151,6 +151,22 @@ entry against the current root partitions and default selection.
 The simulated file lookups cover presence and size only. The check
 does not allocate FAT extents, stage the Android pair, select an
 entry, load a kernel or reboot. Run it again after a session change.
+If the independent launch stage already exists, the check requires
+exactly the two expected files and validates their digests, owner,
+mode, link count and filesystem.
+
+To reproduce the separate image stage after a successful preflight,
+export the delta on the Pi. Run the second command only on the
+verified running J72t with the transferred private delta and trusted
+scripts in a private RAM directory.
+
+    python3 -I -B stage-responsive.py --launch export "$ADBE_PAIR" "$LAUNCH/pair" "$DELTA"
+    python3 -I -B stage-responsive.py --launch stage "$DELTA"
+
+The unchanged vendor image requires an empty patch. Both images are
+independently copied and checked before publication. The procedure
+refuses an occupied destination and leaves the boot volume unchanged.
+Recheck both files with the live preflight after staging.
 
 To exercise the two-core package on the KVM host, put the verified
 offline files under `trial` and the bound ADBE images under `pair`
@@ -300,7 +316,12 @@ requires a verified J72t userdebug ADB connection with the return kernel
 loaded, USB configured, SELinux enforcing and battery above 30 percent.
 The Pi monitor also checks the USB device number and stops on disconnect
 or a changed boot. Stopping it leaves the deadline from the last renewal.
-No start-on-boot service is installed by the client.
+No start-on-boot service is installed by the client. The default requires
+one CPU and the exact 420 timer argument. For an explicitly selected
+two-core session, pass `--dual` to the same client. Both probes require
+the exact CPU limit and timer arguments once each, with possible and
+online masks matching. The Pi helper in /run must be deployed again
+after a Pi reboot. These modes do not arm or select a boot.
 
 Use `audit-j72t-logs.py ONE_BOOT_DIRECTORY NEW_PRIVATE_REPORT` for a
 line-by-line index. Keep one boot per input directory. Double-counting

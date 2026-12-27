@@ -61,7 +61,7 @@ def probe(package, current):
     code += f"check_storage(Path('/'), {files['omarchy.uuid.sha256']!r})\n"
     code += """for state in ('possible', 'online'):
     require(Path('/sys/devices/system/cpu', state).read_text().strip() == '0-1', 'CPU mismatch')
-print('PASS live 2-CPU layout and root filesystem only. Images remain on the Pi.')
+print('PASS live 2-CPU layout and root filesystem identity.')
 """
     print(remote("sudo -n python3 -I -B -", code.encode()).decode(), end="")
     runner = (here / "orchard-panel-entry.py").read_bytes()

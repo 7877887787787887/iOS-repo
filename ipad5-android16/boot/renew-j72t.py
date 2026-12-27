@@ -19,12 +19,31 @@ test "$(getenforce)" = Enforcing
 test "$(cat /sys/class/android_usb/android0/state)" = CONFIGURED
 test "$(cat /sys/kernel/kexec/loaded)" = 1
 test "$(cat /sys/class/power_supply/battery/capacity)" -gt 30
-test "$(cat /sys/devices/system/cpu/possible)" = 0
-grep -qw 'j72t_return=420' /proc/cmdline
 test -e /sys/kernel/j72t_renew
 '''
-READ = PROBE + 'cat /proc/sys/kernel/random/boot_id\n'
-WRITE = PROBE + '''test "$(cat /proc/sys/kernel/random/boot_id)" = "{boot}"
+# Require complete, unique arguments. grep -w also matches the hyphen in 420-dual.
+def cpu_probe(dual):
+    mask, cpus, timer = ("0-1", "2", "420-dual") if dual else ("0", "1", "420")
+    return f"""test "$(cat /sys/devices/system/cpu/possible)" = {mask}
+test "$(cat /sys/devices/system/cpu/online)" = {mask}
+set -f
+cpu_count=0
+timer_count=0
+args=$(cat /proc/cmdline)
+for arg in $args; do
+    case "$arg" in
+        nr_cpus={cpus}) cpu_count=$((cpu_count + 1)) ;;
+        j72t_return={timer}) timer_count=$((timer_count + 1)) ;;
+        nr_cpus=*|j72t_return=*) exit 1 ;;
+    esac
+done
+test "$cpu_count" = 1
+test "$timer_count" = 1
+"""
+
+
+READ = 'cat /proc/sys/kernel/random/boot_id\n'
+WRITE = '''test "$(cat /proc/sys/kernel/random/boot_id)" = "{boot}"
 echo renew > /sys/kernel/j72t_renew
 cat /sys/kernel/j72t_renew
 '''
@@ -38,13 +57,14 @@ def adb(body):
     return p.stdout.strip()
 
 
-def renew(port, previous=None, query=adb):
+def renew(port, previous=None, query=adb, *, dual=False):
     if (port / "idVendor").read_text().strip() != "18d1" or (port / "idProduct").read_text().strip() != "4ee7":
         raise RuntimeError("Expected Android USB on Pi port 3-1")
-    boot = query(READ)
+    probe = PROBE + cpu_probe(dual)
+    boot = query(probe + READ)
     if not re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", boot) or (previous and boot != previous):
         raise RuntimeError("Expired Android session")
-    ms = query(WRITE.format(boot=boot))
+    ms = query(probe + WRITE.format(boot=boot))
     if not ms.isdecimal() or not 400000 <= int(ms) <= 420000:
         raise RuntimeError("Failed to verify the seven-minute deadline")
     return boot
@@ -76,7 +96,7 @@ def hold(port, boot, request=renew, sleep=time.sleep):
     raise RuntimeError("USB enumeration changed")
 
 
-def host(client, host_query=subprocess.run, sleep=time.sleep):
+def host(client, host_query=subprocess.run, sleep=time.sleep, *, dual=False):
     if not re.fullmatch(r"(?:[A-Za-z0-9_]+@)?[A-Za-z0-9][A-Za-z0-9_.-]*", client):
         raise ValueError("Specify one SSH host")
     # Only a desktop-side loop can request another extension. Each SSH
@@ -87,6 +107,8 @@ def host(client, host_query=subprocess.run, sleep=time.sleep):
                 "python3", "-I", "-B", "/run/j72t-service/renew-j72t.py", "--once"]
         if previous:
             args.append(previous)
+        if dual:
+            args.append("--dual")
         proc = host_query(args, check=True, capture_output=True, text=True, timeout=25)
         boot = proc.stdout.strip()
         if not re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", boot) or (previous and boot != previous):
@@ -98,14 +120,16 @@ def host(client, host_query=subprocess.run, sleep=time.sleep):
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument('--dual', action='store_true', help='Require the two-core 420-dual profile')
     mode = p.add_mutually_exclusive_group(required=True)
     mode.add_argument("--once", nargs="?", default=None, const="")
     mode.add_argument("--host", help="Pi SSH alias on the debugging workstation")
     mode.add_argument("--hold", metavar="BOOT_ID", help="Pi only, follow this active USB session")
     a = p.parse_args()
     if a.host:
-        host(a.host)
+        host(a.host, dual=a.dual)
     elif a.hold is not None:
-        hold(Path("/sys/bus/usb/devices/3-1"), a.hold)
+        from functools import partial
+        hold(Path("/sys/bus/usb/devices/3-1"), a.hold, request=partial(renew, dual=a.dual))
     else:
-        print(renew(Path("/sys/bus/usb/devices/3-1"), a.once))
+        print(renew(Path("/sys/bus/usb/devices/3-1"), a.once, dual=a.dual))

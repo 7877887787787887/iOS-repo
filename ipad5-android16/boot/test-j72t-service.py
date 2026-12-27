@@ -35,6 +35,42 @@ class Trial(unittest.TestCase):
             self.assertIn(check, self.ops[1])
         self.assertNotIn("echo renew", self.ops[0])
 
+    def test_exact_cpu_timer(self):
+        import subprocess
+        for dual, mask, args in ((False, "0", "nr_cpus=1 j72t_return=420"),
+                                 (True, "0-1", "nr_cpus=2 j72t_return=420-dual")):
+            probe = client["cpu_probe"](dual)
+            def matches(line, possible=mask, online=mask):
+                script = """set -eu
+cat() {
+    case "$1" in
+        */possible) echo "$possible" ;;
+        */online) echo "$online" ;;
+        /proc/cmdline) echo "$line" ;;
+        *) exit 1 ;;
+    esac
+}
+""" + probe
+                return subprocess.run(["sh", "-c", script],
+                                      env={"line": line, "possible": possible, "online": online}).returncode == 0
+            self.assertTrue(matches("quiet " + args + " console=null"))
+            for invalid in ("", args + "-extra", args + " " + args, args + " nr_cpus=1",
+                            args + " j72t_return=420", args.split()[1], "nr_cpus=1 j72t_return=420-dual",
+                            "nr_cpus=2 j72t_return=420"):
+                self.assertFalse(matches(invalid), invalid)
+            self.assertFalse(matches(args, online="1"))
+            self.assertFalse(matches(args, possible="0-2"))
+
+    def test_dual_renewal(self):
+        self.assertEqual(client["renew"](self.port, None, self.query, dual=True), self.boot)
+        for body in self.ops:
+            self.assertIn("j72t_return=420-dual)", body)
+            self.assertIn("nr_cpus=2)", body)
+            self.assertIn("cpu/online", body)
+            self.assertIn("kexec/loaded", body)
+        self.assertNotIn("echo renew", self.ops[0])
+        self.assertIn(self.boot, self.ops[1])
+
     def test_stale(self):
         with self.assertRaises(RuntimeError):
             client["renew"](self.port, "old", self.query)

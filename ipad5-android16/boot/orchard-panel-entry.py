@@ -232,10 +232,25 @@ def simulate_launch(stream):
             and not any(e.problems for e in entries), "Unexpected live boot inventory")
     tag = "dev-j72t-android-65acc02e"
     require(len(entries) < r["MAX_ENTRIES"] and all(e.id.lower() != tag for e in entries)
-            and not os.path.lexists(boot / tag) and not os.path.lexists(boot / "loader/entries" / (tag + ".conf"))
-            and not os.path.lexists("/j72t-android-stage-65f9956e"), "Launch path or entry collision")
+            and not os.path.lexists(boot / tag) and not os.path.lexists(boot / "loader/entries" / (tag + ".conf")),
+            "Launch entry collision")
+    stage = Path("/j72t-android-stage-65f9956e")
+    needed = 1409286144 + 134217728
+    if os.path.lexists(stage):
+        require(stage.is_dir() and stage.resolve() == stage and stage.stat().st_uid == 0
+                and stage.stat().st_mode & 0o777 == 0o700 and
+                {p.name for p in stage.iterdir()} == {"system.img", "vendor.img"}, "Invalid existing stage")
+        for row in files["images.sha256"].decode("ascii").splitlines():
+            pin, name = row.split()
+            image = stage / name
+            info = image.lstat()
+            require(image.resolve() == image and image.is_file() and info.st_uid == 0
+                    and info.st_dev == Path("/").stat().st_dev and info.st_nlink == 1
+                    and info.st_mode & 0o777 == 0o400 and digest(image) == pin, "Invalid launch " + name)
+        needed = 0
+        print("PASS independent staged launch images on the live root")
     require(shutil.disk_usage(boot).free > sum(sizes.values()) + (64 << 20)
-            and shutil.disk_usage("/").free > 1409286144 + 134217728 + (256 << 20), "Storage headroom")
+            and shutil.disk_usage("/").free > needed + (256 << 20), "Storage headroom")
     board = "s8003-j72t.dtb"
     blobs = {f"/{tag}/{n}": files[n] for n in ("linux", "initrd", board)}
 

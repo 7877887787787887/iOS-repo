@@ -120,6 +120,27 @@ runtime check of composition, frame delivery, touch and stability.
 
 ### Physical J72t launch preflight on 2026-12-27
 
+#### Follow-up image staging and timer controls
+
+The subsequent live run published separate read-only system and
+vendor images on the tablet's Omarchy root. Only eight 64 KiB system
+blocks changed. The vendor patch was empty and the vendor copy has
+its own inode. Both passed digest and ext4 checks. The filesystem
+tool warned about a last-write time less than a day in the future.
+A second live preflight verified the files on the iPad, all 14 existing
+entries, the modeled extra entry and the unchanged boot session.
+No launch kernel or menu entry was installed.
+
+The one-core renewal check used a word match that could match the
+prefix of the dual timer argument. Its independent CPU check previously
+blocked two-core operation. The client now checks unique complete
+arguments and matching CPU masks before both queries. Thirteen fixture
+tests passed on the desktop and Pi. The temporary Pi helper was updated
+with a backup. The active DFU service still invokes Orchard directly.
+No real Android renewal, reboot or dual-core selection occurred.
+
+#### Initial read-only pass
+
 The new launch package passed embedded kernel configuration and
 Orchard parser checks. The previous single-core H4 profile also passed.
 A damaged listing, truncated stream, extra byte and modified kernel

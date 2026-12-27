@@ -24,6 +24,10 @@ ADBE = {
     "system.img": (SERVICE["system.img"][1], "ef78dcf8b103b7d1103d892acce0c7a4e282a580db9ecb6eb2df3b2dbb8eb969"),
     "vendor.img": (SERVICE["vendor.img"][1], "8aefed483b76bc23e75d1df80025a9ee9fb39cc7c013a138c6b5a1ce38debbad"),
 }
+LAUNCH = {
+    "system.img": (ADBE["system.img"][1], "65f9956e2abb3115c7c4b9b95f9e715f8208dd1bc3b1522aaf0e567104bc2f91"),
+    "vendor.img": (ADBE["vendor.img"][1], ADBE["vendor.img"][1]),
+}
 BLOCK = 1 << 16
 INDEX = struct.Struct("<I")
 
@@ -56,7 +60,9 @@ def copy_images(original, delta, dest, images=IMAGES):
     for name, (before, after) in images.items():
         src, diff, output = original / name, delta / name, dest / name
         check(src.is_file() and not src.is_symlink() and diff.is_file() and not diff.is_symlink()
-              and 0 < diff.stat().st_size <= ((48 if images is SERVICE else 12 if images is ADBE else 8) << 20), "Expected regular inputs")
+              and (diff.stat().st_size == 0 if before == after else
+                   0 < diff.stat().st_size <= ((48 if images is SERVICE else 12 if images is ADBE else 8) << 20)),
+              "Expected empty patch only for unchanged image")
         with src.open("rb") as source, output.open("xb") as out:
             shutil.copyfileobj(source, out, 1 << 20)
         validate(output, before)
@@ -82,7 +88,7 @@ def copy_images(original, delta, dest, images=IMAGES):
         print("PASS staged digest and ext4 check", name, flush=True)
 
 
-def stage(delta, firmware=False, service=False, adbe=False):
+def stage(delta, firmware=False, service=False, adbe=False, launch=False):
     def read(name):
         return Path(name).read_text().strip()
 
@@ -108,6 +114,9 @@ def stage(delta, firmware=False, service=False, adbe=False):
     if adbe:
         source = Path("/j72t-android-stage-d2c6a2bc")
         target = Path("/j72t-android-stage-ef78dcf8")
+    if launch:
+        source = Path("/j72t-android-stage-ef78dcf8")
+        target = Path("/j72t-android-stage-65f9956e")
     check(source.is_dir() and source.resolve() == source and source.stat().st_uid == 0
           and source.stat().st_mode & 0o777 == 0o700 and source.stat().st_dev == Path("/").stat().st_dev,
           "Expected private original stage")
@@ -116,7 +125,7 @@ def stage(delta, firmware=False, service=False, adbe=False):
     with tempfile.TemporaryDirectory(dir="/", prefix=".j72t-responsive-") as tmp:
         dest = Path(tmp) / "pair"
         dest.mkdir(mode=0o700)
-        copy_images(source, delta, dest, ADBE if adbe else SERVICE if service else FIRMWARE if firmware else IMAGES)
+        copy_images(source, delta, dest, LAUNCH if launch else ADBE if adbe else SERVICE if service else FIRMWARE if firmware else IMAGES)
         # Use no-clobber publication. An interrupted copy cannot become the selected pair.
         subprocess.run(["mv", "-Tn", dest, target], check=True)
         check(not dest.exists(), "Concurrent stage collision")
@@ -131,6 +140,7 @@ if __name__ == "__main__":
     version.add_argument("--firmware", action="store_true")
     version.add_argument("--service", action="store_true")
     version.add_argument("--adbe", action="store_true")
+    version.add_argument("--launch", action="store_true")
     sub = parser.add_subparsers(dest="action", required=True)
     create = sub.add_parser("export")
     for key in ("original", "updated", "destination"):
@@ -138,6 +148,6 @@ if __name__ == "__main__":
     sub.add_parser("stage").add_argument("delta", type=Path)
     args = parser.parse_args()
     if args.action == "export":
-        export(args.original, args.updated, args.destination, ADBE if args.adbe else SERVICE if args.service else FIRMWARE if args.firmware else IMAGES)
+        export(args.original, args.updated, args.destination, LAUNCH if args.launch else ADBE if args.adbe else SERVICE if args.service else FIRMWARE if args.firmware else IMAGES)
     else:
-        stage(args.delta, args.firmware, args.service, args.adbe)
+        stage(args.delta, args.firmware, args.service, args.adbe, args.launch)
