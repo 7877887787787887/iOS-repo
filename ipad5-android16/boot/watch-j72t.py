@@ -208,13 +208,23 @@ def android_status(port, run):
 class RecoveryWatch:
     """Explain markers without treating USB enumeration as a successful boot."""
     def __init__(self):
+        self.ram_hold = None
         self.failure = None
         self.returning = False
         self.unavailable = False
 
     def update(self, status, stages):
         for stage in stages:
-            if stage == "recovery-check":
+            if stage == "ram-checking":
+                self.__init__()
+            elif stage.startswith("ram-hold-") and stage != self.ram_hold:
+                self.ram_hold = stage
+                reason = stage.removeprefix("ram-hold-")
+                if reason == "complete":
+                    yield "RAM check passed. Android kernel loaded and released. Waiting in RAM."
+                else:
+                    yield "RAM check stopped at " + reason + ". Android has not started."
+            elif stage == "recovery-check":
                 self.__init__()
             elif stage.startswith("failed-") and stage != self.failure:
                 self.failure = stage

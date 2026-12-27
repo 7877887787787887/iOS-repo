@@ -42,16 +42,26 @@ python3 -B test-ans-ram.py "$work/ram"
 ```
 
 PID 1 runs from the initramfs and checks the board, storage properties,
+the runtime HMB size, RAM overlap, no-map and phandle binding,
 module exclusions and empty kexec slot. It verifies the embedded files,
 loads the receiver, checks the slot and unloads it. Every path ends in a
-diagnostic hold. There is no storage mount, USB recovery service or
-kernel execution step. Keep this artifact off physical boot menus.
+diagnostic hold. Serial status uses the same CDC ACM functions as the
+Android preinit and repeats the hold reason for a late Pi connection.
+There is no storage mount, USB command service or kernel execution step. Keep this artifact off physical boot menus.
 
 QEMU uses temporary RAM and a virtual device tree with synthetic identity
 and property nodes. A fresh tag per run distinguishes runtime output
 from unexecuted script text. No physical DMA, NVMe or HMB validation
 occurs in this rehearsal. The test modifies only temporary copies for
-negative cases.
+negative cases. The guest tests include a mismatched HMB reference
+and a reservation overlapping guest RAM.
+
+On the Pi run `python3 -B test-ans-serial.py ./busybox` with the pinned
+ARM64 BusyBox and `python3 -B test-watch-j72t.py`. The first test uses
+a pseudo-terminal to feed the sender's fragmented messages into the Pi
+reader. For a future trial use `python3 -B watch-j72t.py 3-1 --early --seconds 600`
+after confirming the paired USB path. The message `ram-hold-complete`
+means the kexec slot was cleared after loading. Android has not run.
 
 ### Offscreen Android graphics checks
 

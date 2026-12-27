@@ -1,5 +1,23 @@
 # J72t iPad Android 16 build and runtime audit
 
+## RAM sender USB diagnostics and HMB check, 2026-12-27
+
+The 26,943,586-byte diagnostic initrd SHA-256 was
+13e508ad51cd5b4f61a094b45c4089155c2081492aad736f7e37d0ba390213d3.
+All seven QEMU cases passed. A valid synthetic HMB allowed load and
+release. A mismatched phandle and overlapping RAM each stopped at the
+memory check. The corrupt arguments, wrong board and both missing and
+malformed flag cases also stopped before loading.
+
+The Pi ran the extracted memory checker on a snapshot of the running
+iPad's three RAM ranges, HMB properties and PCIe reference. Only the
+BusyBox path was adjusted. This passed for the current Omarchy tree.
+The Pi also passed the pseudo-terminal test with the exact ARM64 BusyBox
+and the observer fixtures. Its physical USB port still reported Omarchy
+and the live kexec slot was empty. USB enumeration by the new sender,
+device-tree fixups on a future boot and physical storage handoff remain
+untested.
+
 ## RAM sender rehearsal, 2026-12-27
 
 Two independent builds produced identical manifests. The 26,942,325-byte

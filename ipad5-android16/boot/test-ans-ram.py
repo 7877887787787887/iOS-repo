@@ -31,6 +31,15 @@ def trial(case):
         call("fdtput", "-p", "vm.dtb", "/soc/pcie@610000000", "apple,ans-kexec-handoff")
         if case != "flags":
             call("fdtput", "-p", "vm.dtb", "/soc/iommu@601008000", "apple,ans-dart-handoff")
+        # 768 MiB of VM RAM starts at 0x40000000. Keep the dummy HMB
+        # outside it except in the overlap refusal case.
+        hmb = "/reserved-memory/nvme-hmb@0"
+        call("fdtput", "-p", "-t", "x", "vm.dtb", hmb, "phandle", "7070")
+        call("fdtput", "-t", "x", "vm.dtb", "/soc/pcie@610000000",
+             "apple,nvme-hmb", "7071" if case == "binding" else "7070")
+        call("fdtput", "vm.dtb", hmb, "no-map")
+        call("fdtput", "-t", "x", "vm.dtb", hmb, "reg", "0",
+             "60000000" if case == "overlap" else "80000000", "0", "1200000")
         initrd = bundle / "initrd"
         if case == "malformed":
             call("fdtput", "-t", "i", "vm.dtb", "/soc/iommu@601008000", "apple,ans-dart-handoff", "1")
@@ -59,7 +68,8 @@ def trial(case):
                             break
                         time.sleep(0.25)
                     events = re.findall(prefix + rb"(HOLD [a-z]+|VERIFIED|LOADED|RELEASED)", ram)
-                    expected = [b"HOLD " + (b"flags" if case == "malformed" else case.encode())]
+                    reason = {"overlap": "memory", "binding": "memory", "malformed": "flags"}.get(case, case)
+                    expected = [b"HOLD " + reason.encode()]
                     if case == "complete":
                         expected[:0] = [b"VERIFIED", b"LOADED", b"RELEASED"]
                     if (proc.poll() is not None or set(events) != set(expected)
@@ -74,5 +84,5 @@ def trial(case):
                     proc.wait()
 
 
-for scenario in ("integrity", "malformed", "complete", "board", "flags"):
+for scenario in ("complete", "binding", "overlap", "integrity", "malformed", "board", "flags"):
     trial(scenario)
