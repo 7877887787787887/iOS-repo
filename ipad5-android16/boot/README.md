@@ -720,8 +720,44 @@ The assembler checks the archived Android pair and compares the partition
 binding before adding the four recovery files and a checksum list. It
 leaves the armed marker absent. The running first stage must successfully
 load the return image before it can arm the fallback. This output has
-no boot entry or static device tree. A failed or hung handoff can still
+no boot entry. Only the staged development trace includes a static template.
+A failed or hung handoff can still
 require physical recovery.
+
+For an already running J72t Omarchy session, `bash check-orchard-pair.sh`
+as root verifies the specific development pair in a private mount namespace.
+It needs two free loop devices. It never executes files from the images.
+The module and USB script filenames retain the port's j72s naming. Check
+the actual vendor properties and controller inside them.
+
+`python3 -B check-ram-boot.py --orchard-ram-status` is a separate
+read-only check of the prerequisites in Orchard 0.4.5's
+`boot/initramfs/recovery/orchard-warm-restart.c`. Exit 1 indicates active
+controllers or modules. The RAM-session helper refuses an active NVMe
+controller. Do not unload the installed system's root storage to satisfy
+that check. The installed-system restart experiment described in Orchard's
+`docs/bring-up/fast-restart.md` was tested on J71t. It does not establish
+that this J72t installation supports the same transition.
+
+### Combined vendor experiment
+
+The original development pair lacks the software KeyMint and Gatekeeper
+APEX packages. Keep it as a diagnostic input. The separate, offline
+`build-tools/merge-orchard-vendor.py BASE_VENDOR DEV_VENDOR NEW_VENDOR`
+starts from the security-enabled image, replaces its module set and checks
+the resulting filesystem. It needs e2fsprogs and a new private output path.
+The inputs are pinned by digest. Rebuilding the filesystem can change its
+timestamps and digest. Never substitute a new digest without revalidation.
+
+`merge-orchard-trial.py STARTUP_TRACE DEV_TRACE STARTUP_ZIP NEW_VENDOR OUTPUT`
+combines the two specific private trial directories with the verified pair.
+It retains the startup init, templates and recovery, replaces both NVMe
+modules, and rebinds the digest manifest and stage path. A different
+vendor for the same system gets a separate directory using both prefixes.
+Keep the full digests for validation. The original on-device pair must
+stay intact. The tool does not install or boot anything.
+Use `bash check-orchard-pair.sh --combined` on the running J72t for
+read-only verification of the separately staged combined pair.
 
 ### Timed kernel and VM fixture
 

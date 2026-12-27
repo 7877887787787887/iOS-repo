@@ -299,7 +299,12 @@ TRACE_PREINIT = "76eea3a6e8e9f962a2e9627267ed52ab3a6ba55e015e1ac73c3fa30f8f98443
 
 def stage_name(hashes):
     require(re.fullmatch("[0-9a-f]{64}", hashes["system.img"]), "Invalid system digest")
-    return "j72t-android-stage-" + hashes["system.img"][:8]
+    name = "j72t-android-stage-" + hashes["system.img"][:8]
+    if hashes["system.img"] == "5a8935f7c48250e65c362e7b33e062870f3a35d2e1ef2145f644b4015259bfae":
+        if hashes["vendor.img"] != "c9700ebe1593d5c888fbe0347a6203b5174db5d8af4a951a53c6ba63f201a439":
+            require(re.fullmatch("[0-9a-f]{64}", hashes["vendor.img"]), "Invalid vendor digest")
+            name += "-" + hashes["vendor.img"][:8]
+    return name
 
 
 def image_root(script, hashes):
@@ -313,9 +318,30 @@ def image_root(script, hashes):
     return Path("/") / name
 
 
+def orchard_ram_conflicts(sysroot=Path("/sys")):
+    """Read-only comparison with Orchard 0.4.5 orchard-warm-restart.c."""
+    controllers = sysroot / "class/nvme"
+    modules = sysroot / "module"
+    require(controllers.is_dir() and modules.is_dir(), "Missing NVMe or module inventory")
+    conflicts = sorted(p.name for p in controllers.iterdir() if re.fullmatch(r"nvme[0-9]+", p.name))
+    conflicts.extend(name for name in ("powervr", "apple_vxd", "apple_aop") if (modules / name).exists())
+    return conflicts
+
+
+def report_orchard_ram():
+    conflicts = orchard_ram_conflicts()
+    if conflicts:
+        print("Orchard RAM-session restart prerequisites unmet: " + ", ".join(conflicts))
+        print("Keep root storage online. Installed-system handoff needs separate validation.")
+    else:
+        print("No listed Orchard RAM-session conflicts detected. Handoff remains unverified.")
+    return conflicts
+
+
 def check_live(kernel_sha, initrd_sha):
     dt = Path("/proc/device-tree")
     require(dt.is_dir(), "No live device tree. For an offline check use --archive")
+    report_orchard_ram()
     check_handoff()
     for name in ("linux", "initrd"):
         require(not Path(name).is_symlink() and Path(name).is_file(), f"Expected regular {name}")
@@ -335,11 +361,17 @@ def check_live(kernel_sha, initrd_sha):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--orchard-ram-status", action="store_true",
+                        help="Only report active controllers and drivers relevant to Orchard RAM restart")
     parser.add_argument("--archive", type=Path, help="Verify the private startup ZIP without accessing a device")
     parser.add_argument("--linux-sha256", default=LINUX, help="Independently trusted compressed kernel digest")
     parser.add_argument("--initrd-sha256", default=INITRD, help="Independently trusted bound ramdisk digest")
     args = parser.parse_args()
     try:
+        if args.orchard_ram_status:
+            if args.archive:
+                parser.error("Choose a live inventory or an archive check")
+            raise SystemExit(1 if report_orchard_ram() else 0)
         if args.archive:
             check_archive(args.archive, args.linux_sha256, args.initrd_sha256)
         else:

@@ -54,7 +54,11 @@ def records(mem):
 
 if __name__ == "__main__":
     path = Path(sys.argv[1]).resolve()
-    if (path.parent != Path("/dev/shm") or not path.name.startswith("j72-ram-")
+    regular = path.parent == Path("/dev/shm") and path.name.startswith("j72-ram-")
+    staged = (path.name == "ram" and path.parent.parent == Path("/dev/shm")
+              and re.fullmatch(r"j72t-staged-[A-Za-z0-9]{8}", path.parent.name)
+              and path.parent.stat().st_uid == os.getuid() and not path.parent.stat().st_mode & 0o077)
+    if (not (regular or staged)
             or not path.is_file() or path.stat().st_uid != os.getuid()
             or path.stat().st_size != 2 << 30):
         sys.exit("Expected the current user's 2 GiB J72t VM memory file")

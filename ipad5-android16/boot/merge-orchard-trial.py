@@ -1,0 +1,84 @@
+"""Combine two verified host trials without changing either trial or a device."""
+import argparse
+import gzip
+from pathlib import Path
+import runpy
+import tempfile
+import zipfile
+
+tools = runpy.run_path(str(Path(__file__).with_name("prepare-return.py")))
+checks = tools["checks"]
+require, sha = tools["require"], tools["sha"]
+SYSTEM = "5a8935f7c48250e65c362e7b33e062870f3a35d2e1ef2145f644b4015259bfae"
+VENDOR = "1a98dccd1d599d770ac16c66a74c3b23706b1d072fa5305bf721203e4800a33d"
+
+
+def replace(raw, changes):
+    modes, offsets = {}, {}
+    before, _ = tools["entries"](raw, modes, offsets)
+    for name in sorted(changes, key=lambda k: offsets[k], reverse=True):
+        header, start = offsets[name]
+        end = (start + len(before[name]) + 3) & ~3
+        payload = changes[name]
+        raw = (raw[:header + 54] + f"{len(payload):08x}".encode() + raw[header + 62:start]
+               + payload + bytes(-len(payload) % 4) + raw[end:])
+    raw += bytes(-len(raw) % 512)
+    new_modes = {}
+    after, _ = tools["entries"](raw, new_modes)
+    require(after == {**before, **changes} and modes == new_modes, "Unexpected initrd changes")
+    return gzip.compress(raw, mtime=0)
+
+
+def build(source, dev, archive, vendor, output):
+    require(not output.exists() and not output.is_symlink(), "Choose a new private directory")
+    kernel = (dev / "linux").read_bytes()
+    board = tools["BOARD"]
+    dtb = (dev / board).read_bytes()
+    require(sha(dtb) == tools["ORCHARD_DTB"], "Wrong Orchard tree")
+    _, files, _ = checks["verify_inputs"](kernel, (dev / "initrd").read_bytes(), tools["DEV_TIMER"],
+                                          "e6b9d695f4eb0377ff1a8dd5c0754b31acb50a4d68fdac3aa3308a76141ec15a")
+    tools["check_tools"](kernel, files["orchard/return"], True)
+    initrd = (source / "initrd").read_bytes()
+    _, old, _ = checks["verify_inputs"]((source / "linux").read_bytes(), initrd, tools["TIMER"],
+                                        "70b7190834d0a321c135d8a6da9ab1b32df781f32078dfcd1a6fc39ddbe6cc55")
+    for name in ("orchard/Image", "orchard/initrd", "orchard/return", "orchard/cmdline",
+                 "orchard/SHA256SUMS", "omarchy.uuid.sha256"):
+        require(old[name] == files[name], "Recovery or device mismatch")
+    require("orchard/armed" not in old, "Unexpected armed state")
+    cmd = (dev / "required-args.txt").read_bytes()
+    require(cmd == b"rdinit=/j72t-preinit androidboot.hardware=j72t androidboot.fstab_suffix=j72t "
+            b"nr_cpus=1 j72t_return=300 console=tty0 fbcon=nodefer loglevel=7 j72t.usbtrace=1\n",
+            "Command line changed")
+    manifest = f"{SYSTEM}  system.img\n{VENDOR}  vendor.img\n".encode()
+    hashes = checks["manifest"](manifest)
+    new_name = checks["stage_name"](hashes).encode()
+    old_name = checks["image_root"](old["j72t-preinit"], checks["manifest"](old["images.sha256"]))
+    require(old_name.name.encode() != new_name, "Staged directories collide")
+    changes = {k: files[k] for k in ("storage/nvme-core.ko", "storage/nvme.ko")}
+    changes["images.sha256"] = manifest
+    changes["j72t-preinit"] = old["j72t-preinit"].replace(old_name.name.encode(), new_name)
+    require(checks["image_root"](changes["j72t-preinit"], hashes).name.encode() == new_name, "Wrong stage")
+    rebuilt = replace(gzip.decompress(initrd), changes)
+    checks["verify_inputs"](kernel, rebuilt, tools["DEV_TIMER"], sha(rebuilt))
+    with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
+        trial = Path(tmp) / "trial"
+        trial.mkdir(mode=0o700)
+        artifacts = {"linux": kernel, "initrd": rebuilt, board: dtb, "images.sha256": manifest,
+                     "required-args.txt": cmd, "HOST-ONLY.txt": b"Offline only. No proven hardware return.\n"}
+        for name, payload in artifacts.items():
+            (trial / name).write_bytes(payload)
+        (trial / "SHA256SUMS").write_text("".join(f"{sha(v)}  {k}\n" for k, v in artifacts.items()))
+        with zipfile.ZipFile(archive) as z, z.open("pair/system.img") as f:
+            checks["verify_image"](f, SYSTEM, "system.img")
+        with vendor.open("rb") as f:
+            checks["verify_image"](f, VENDOR, "vendor.img")
+        trial.rename(output)
+    print("Private ramdisk SHA256", sha(rebuilt))
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    for name in ("source", "development", "archive", "vendor", "output"):
+        parser.add_argument(name, type=Path)
+    args = parser.parse_args()
+    build(args.source, args.development, args.archive, args.vendor, args.output)

@@ -1,5 +1,37 @@
 # J72t iPad Android 16 build and runtime audit
 
+## Combined Orchard development trial, 26 December 2026
+
+The J72t development vendor lacked the software KeyMint and Gatekeeper
+APEX packages, J72t fstab and power service found in the startup vendor.
+An offline rebuild used the latter as the base. All 41 driver modules
+and four index files matched the development vendor, and no extracted
+file content differed outside the module directory from the startup base.
+All 15 startup modules resolved and the dependency graph had no cycles.
+The two early NVMe modules and 41 vendor modules matched 3,638 versioned
+imports against the saved development timer kernel symbol table.
+
+The new vendor measured 100,663,296 bytes with SHA-256
+`1a98dccd1d599d770ac16c66a74c3b23706b1d072fa5305bf721203e4800a33d`.
+The 1,409,286,144-byte startup system stayed unchanged. The pair was
+staged separately under `/j72t-android-stage-5a8935f7-1a98dccd`. Both
+digests, read-only mounts, ARM64 executable headers, J72t properties,
+USB controller and security package presence passed on the running
+tablet. The new preinit passed in inspection mode only. No kernel was
+loaded for this test. On Omarchy a 16 KiB display buffer exported by
+ADBE was imported by the PowerVR render node. This does not establish
+Android composition, scanout or rendering.
+
+In the isolated guest with the combined ramdisk, the observer saw Android
+init stages at 56.2 and 57.2 seconds. SELinux entered enforcing mode.
+Guest logs showed security service lookups and a running adbd. The
+minigbm allocator reported driver initialization failure without the
+Apple DRM devices. Its restart cycle terminated SurfaceFlinger and
+Zygote. No home screen or boot completion was confirmed. The timed
+return reached the Orchard kernel at 302.4 seconds and its init at
+303.4 seconds. This guest has no installed Omarchy root. No return on
+physical hardware has been demonstrated.
+
 ## Follow-up trials, 26 December 2026
 
 Two one-shot handoffs were requested from the running tablet. Both lost
@@ -16,6 +48,16 @@ both on-device SHA-256 checks in its own directory. Its J72t DTB matched
 the installed Orchard template byte for byte. The Orchard 0.4.5 reference
 reader accepted a synthetic entry and rejected RAM arguments without
 a root partition. No Android root partition was created.
+
+The recovered J72t accepted an unbound diagnostic NCM and ACM configuration
+and released it with the original USB link still configured. The RAM
+restart inventory found nvme0, powervr, apple_vxd and apple_aop active.
+This excludes Orchard's RAM-only restart helper in that session. It does
+not identify the precise point where the previous kexec attempts stopped.
+The development images mounted read-only with journal replay disabled in
+a private namespace. ARM64 init, app_process64 and surfaceflinger passed
+ELF checks. The checked Android USB controller matched the live UDC.
+Package presence does not prove execution or graphics acceleration.
 
 The isolated staged NVMe guest with the original pair reached Android
 first and second stage, enforcing SELinux, Zygote and the return kernel.

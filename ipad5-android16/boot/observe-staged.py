@@ -13,8 +13,13 @@ EVENTS = (
     ("vendor digest", b"vendor.img: OK"),
     ("first stage", b"init first stage started!"),
     ("second stage", b"init second stage started!"),
+    ("SELinux enforcing", b"enforcing=1 old_enforcing=0"),
+    ("ADB daemon running", b"service 'adbd' requested start, but it is already running"),
     ("zygote", b"started service 'zygote' has pid"),
     ("SurfaceFlinger", b"started service 'surfaceflinger' has pid"),
+    ("Zygote termination", b"Sending signal 9 to service 'zygote' (pid "),
+    ("SurfaceFlinger termination", b"Sending signal 9 to service 'surfaceflinger' (pid "),
+    ("repeated graphics failures", b"'vendor.graphics.allocator' exited 4 times before boot completed"),
     ("boot completed", b"processing action (sys.boot_completed=1)"),
     ("return requested", b"J72t trial deadline reached, requesting Orchard return"),
     ("Orchard kernel", b"Kernel command line: root=PARTUUID="),
@@ -37,7 +42,7 @@ def observe(path, timeout):
             if offset < 0 or ram[offset:offset+len(START)] != START:
                 offset = ram.find(START)
             if offset >= 0:
-                log = ram[offset:offset+131072]
+                log = ram[offset:offset+524288]
                 orchard = b"Kernel command line: root=PARTUUID=" in log
                 for name, marker in EVENTS:
                     if name.startswith("Orchard") != orchard or name in seen:

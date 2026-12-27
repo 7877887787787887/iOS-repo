@@ -24,6 +24,29 @@ def ext4():
 
 
 class TrialChecks(unittest.TestCase):
+    def test_separate_vendor_stage(self):
+        hashes = {"system.img": "5a8935f7c48250e65c362e7b33e062870f3a35d2e1ef2145f644b4015259bfae",
+                  "vendor.img": "c9700ebe1593d5c888fbe0347a6203b5174db5d8af4a951a53c6ba63f201a439"}
+        self.assertEqual(check["stage_name"](hashes), "j72t-android-stage-5a8935f7")
+        hashes["vendor.img"] = "1a98dccd1d599d770ac16c66a74c3b23706b1d072fa5305bf721203e4800a33d"
+        self.assertEqual(check["stage_name"](hashes), "j72t-android-stage-5a8935f7-1a98dccd")
+        hashes["vendor.img"] = "../bad"
+        with self.assertRaises(ValueError):
+            check["stage_name"](hashes)
+
+    def test_orchard_ram_inventory(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            inspect = check["orchard_ram_conflicts"]
+            with self.assertRaises(ValueError):
+                inspect(root)
+            (root / "class/nvme").mkdir(parents=True)
+            (root / "module").mkdir()
+            self.assertEqual(inspect(root), [])
+            for name in ("class/nvme/nvme0", "module/powervr", "module/apple_aop", "module/apple_vxd"):
+                (root / name).mkdir()
+            self.assertEqual(inspect(root), ["nvme0", "powervr", "apple_vxd", "apple_aop"])
+
     def test_capture_rechecks_live_state_before_emitting_any_bytes(self):
         tool = runpy.run_path(str(Path(__file__).with_name("prepare-return.py")))
         capture = tool["capture"]
