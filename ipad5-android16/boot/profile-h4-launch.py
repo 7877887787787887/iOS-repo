@@ -6,6 +6,7 @@ import runpy
 import struct
 import sys
 import time
+from typing import NamedTuple
 
 logd = runpy.run_path(str(Path(__file__).with_name("read-vm-logd.py")))
 HEADER = logd["HEADER"]
@@ -33,6 +34,79 @@ TASKBAR_TAGS = {b"TaskbarManager": TASKBAR, b"TouchInteractionService": QUICKSTE
                 b"IDP": {b"After initGrid:": "grid-ready"}}
 STEPS = ("user", "unlock", "recreate", "profile", "clear", "build", "attach", "attach-layout",
          "add-view", "activity")
+
+
+class Sample(NamedTuple):
+    time_ns: int
+    index: int
+    uptime_cs: int
+    start: int
+    state: str
+    ticks: int
+    nice: int
+    core: int
+    cpu_ns: int
+    wait_ns: int
+
+
+def scheduler_samples(mem, launcher):
+    """Match only structured Android shell records for this launcher's main thread."""
+    key = b"\x04J72LaunchCPU\0"
+    rows = {}
+    for hit in re.finditer(re.escape(key), mem):
+        pos = hit.start() - HEADER.size
+        if pos < 0:
+            continue
+        header = HEADER.unpack_from(mem, pos)
+        uid, pid, tid, seq, sec, ns, size = header
+        if not (uid == 2000 and 0 < pid == tid < 4194304 and 0 < seq < 1 << 48
+                and ns < 10**9 and len(key) < size <= 160):
+            continue
+        data = mem[hit.start():hit.start()+size]
+        if len(data) != size or HEADER.unpack_from(mem, pos) != header or not data.startswith(key):
+            continue
+        match = re.fullmatch(rb"(\d{1,2}) (\d+) (\d+\.\d\d) (\d+) ([RSD]) (\d+) (\d+) (-?\d+) "
+                             rb"([01]) (\d+|-) (\d+|-)\n?\0", data[len(key):])
+        if not match or int(match[2]) != launcher:
+            continue
+        sample = Sample(sec * 10**9 + ns, int(match[1]), int(match[3].replace(b".", b"")),
+                        int(match[4]), match[5].decode(), int(match[6]) + int(match[7]),
+                        int(match[8]), int(match[9]), *(-1 if v == b"-" else int(v)
+                                                      for v in (match[10], match[11])))
+        if (sample.index >= 75 or not -20 <= sample.nice <= 19
+                or not 0 < sample.start <= sample.uptime_cs + 1
+                or (sample.cpu_ns < 0) != (sample.wait_ns < 0)
+                or rows.setdefault(seq, sample) != sample):
+            return []
+    ordered = [rows[i] for i in sorted(rows)]
+    for a, b in zip(ordered, ordered[1:]):
+        elapsed = b.time_ns - a.time_ns
+        if (a.start != b.start or b.index <= a.index or b.uptime_cs <= a.uptime_cs or elapsed <= 0
+                or abs(elapsed - (b.uptime_cs-a.uptime_cs) * 10**7) > 100_000_000
+                or (a.cpu_ns < 0) != (b.cpu_ns < 0) or b.cpu_ns < a.cpu_ns or b.wait_ns < a.wait_ns
+                or b.ticks < a.ticks):
+            return []
+    return ordered
+
+
+def scheduler_report(mem, marks):
+    users = [(time_ns, pid) for time_ns, pid, label in marks if label == "user"]
+    if len(users) != 1 or len({pid for _, pid, _ in marks}) != 1:
+        return []
+    origin, pid = users[0]
+    samples = scheduler_samples(mem, pid)
+    if len(samples) < 2:
+        return []
+    result = []
+    for a, b in zip(samples, samples[1:]):
+        if b.index != a.index + 1:
+            continue
+        run = (f"{(b.cpu_ns - a.cpu_ns)/1e6:.1f} ms" if b.cpu_ns > 0
+               else f"{b.ticks - a.ticks} ticks")
+        wait = f"{(b.wait_ns - a.wait_ns)/1e6:.1f} ms" if b.wait_ns > 0 else "unavailable"
+        result.append(f"VM Launcher CPU {(a.time_ns-origin)/1e6:.1f} to {(b.time_ns-origin)/1e6:.1f} ms "
+                      f"ran {run} queued {wait} state {b.state} nice {b.nice} cpu {b.core}")
+    return result
 
 
 def taskbar_events(mem):
@@ -90,8 +164,9 @@ def taskbar_phases(marks):
         ("attach", "attach", "add-view"), ("to-activity", "add-view", "activity"))]
 
 
-def taskbar_report(mem):
-    marks = taskbar_events(mem)
+def taskbar_report(mem, marks=None):
+    if marks is None:
+        marks = taskbar_events(mem)
     if not marks or len({pid for _, pid, _ in marks}) != 1:
         return []
     unlocks = [t for t, _, label in marks if label == "user"]

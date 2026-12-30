@@ -329,10 +329,14 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                             trace = os.environ.get("J72T_VM_PACING") == "trace"
                             if trace:
                                 timeline = runpy.run_path(str(Path(__file__).with_name("profile-h4-launch.py")))
-                                report = timeline["taskbar_report"](ram)
+                                marks = timeline["taskbar_events"](ram)
+                                report = timeline["taskbar_report"](ram, marks)
                                 if not report:
                                     print("VM Quickstep timestamps incomplete", flush=True)
                                 for line in report:
+                                    print(line, flush=True)
+                                rows = timeline["scheduler_report"](ram, marks)
+                                for line in rows or ["VM Launcher CPU samples unavailable"]:
                                     print(line, flush=True)
                             runner = runpy.run_path(str(Path(__file__).with_name("h4-input-check.py")))
                             runner["run"](path.parent, Path(os.environ["J72T_VM_H4_CHECK"]))

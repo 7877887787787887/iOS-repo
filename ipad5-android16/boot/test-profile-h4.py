@@ -15,6 +15,42 @@ def frame(tag=30009, seq=1, name=probe["LAUNCHER"][0], duration=5000):
 
 
 class Test(unittest.TestCase):
+    @staticmethod
+    def sample(seq, ms, i, values, uid=2000, pid=321, start=1900, uptime=None, newline=True):
+        uptime = f"{(22000+ms)/1000:.2f}" if uptime is None else uptime
+        data = b"\x04J72LaunchCPU\0" + f"{i} {pid} {uptime} {start} {values}".encode()
+        data += b"\n\0" if newline else b"\0"
+        return probe["HEADER"].pack(uid, 351, 351, seq, 100, ms*10**6, len(data)) + data
+
+    def test_scheduler_intervals(self):
+        a = self.sample(10, 10, 1, "R 4 2 -2 0 60000000 200000000")
+        b = self.sample(11, 240, 2, "S 13 4 -4 1 170000000 290000000")
+        marks = [(100100000000, 321, "user")]
+        report = probe["scheduler_report"]
+        self.assertEqual(report(b + a + b, marks), [
+            "VM Launcher CPU -90.0 to 140.0 ms ran 110.0 ms queued 90.0 ms state S nice -4 cpu 1"])
+        for invalid in ([], marks * 2, marks + [(100500000000, 432, "activity")]):
+            self.assertEqual(report(a+b, invalid), [])
+        for bad in (self.sample(10, 240, 2, "R 13 4 0 1 170000000 290000000"),
+                    self.sample(11, 240, 2, "S 13 4 -4 1 170000000 290000000", start=2000),
+                    self.sample(11, 240, 2, "S 13 4 -4 1 170000000 120000000"),
+                    self.sample(11, 240, 2, "S 13 4 -4 1 170000000 290000000", uptime="25.00")):
+            self.assertFalse(report(a + bad, marks))
+
+    def test_scheduler_without_schedstat(self):
+        a = self.sample(1, 10, 0, "R 9 2 0 0 - -")
+        b = self.sample(2, 240, 1, "R 14 3 0 1 - -", newline=False)
+        report = probe["scheduler_report"]
+        marks = [(100100000000, 321, "user")]
+        self.assertIn("ran 6 ticks queued unavailable", report(a+b, marks)[0])
+        for bad in (b[:-1], b[1:], b.replace(b"\x04J72", b"\x05J72"),
+                    self.sample(2, 240, 1, "R 14 3 0 1 - -", uid=1000),
+                    self.sample(2, 240, 1, "R 14 3 0 1 - -", pid=555),
+                    self.sample(2, 240, 1, "R 14 3 0 1 80000000 0"),
+                    self.sample(2, 240, 1, "R 14 3 0 1 - - junk"),
+                    self.sample(2, 240, 2, "R 14 3 0 1 - -")):
+            self.assertEqual(report(a+bad, marks), [])
+
     def test_taskbar_timing(self):
         def record(tag, msg, seq, ms, tid=321, level=3):
             data = bytes([level]) + tag + b"\0" + msg + b"\0"

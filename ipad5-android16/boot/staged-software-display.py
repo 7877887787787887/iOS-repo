@@ -292,6 +292,13 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
                        b'on property:debug.j72vm.sftrace=failed\n'
                        b'    write /dev/kmsg J72VM-sf-trace-error\n')
         if pacing == "trace":
+            sample = Path(__file__).with_name("sample-h4-launch.sh").read_bytes().replace(b"\r\n", b"\n")
+            check(digest(sample) == "92637fce77a95a47c4bdae2499af50afbb4c00019906226191587f75ff11027c",
+                  "Unexpected VM thread sampler")
+            files.append(("/etc/j72vm-launch.sh", sample, "vendor_configs_file"))
+            marker += (b'\non property:init.svc.surfaceflinger=running\n'
+                       b'    exec_background u:r:shell:s0 shell shell readproc -- '
+                       b'/system/bin/sh /vendor/etc/j72vm-launch.sh\n')
             # logd compresses main in chunks one quarter of the ring size.
             # Keep a longer contiguous interval through the launcher callback.
             marker += (b'\non property:init.svc.surfaceflinger=running\n'

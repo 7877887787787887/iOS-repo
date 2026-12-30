@@ -601,6 +601,44 @@ Synthetic comparison cycles verified the guest order and rejected
 reversed worker builds, a wrong bundle and an incomplete argument list.
 No physical iPad test or installation was performed.
 
+### Launcher3 main thread during taskbar setup, 2026-12-30
+
+The existing Looper diagnostic now samples Launcher3's main thread
+from inside the disposable ARM64 guest. It reads the task's stat and,
+when available, schedstat counters. The host pairs adjacent samples
+from one launcher process with the Quickstep user unlock event.
+It omits gaps and rejects conflicting sequences, restarted processes
+and inconsistent clocks. The figures are differences between counter
+samples, rounded to 0.1 ms. A sleep state is a point observation.
+
+| Diagnostic VM | Boot property | Visible Home | Main dispatch | Retained CPU intervals |
+| --- | --- | --- | --- | --- |
+| 162 | 20.250 s | 27.965 s | 4158 ms | Unavailable in saved log |
+| 163 | 20.336 s | 31.294 s | 7814 ms | 72 |
+| 164 | 20.593 s | 26.710 s | 2767 ms | 58 |
+
+The Android logging utility retained the line ending in the first
+run. Updating the parser recovered samples from the still-running
+guest. The saved 162 log remains incomplete. Guest 163 included an
+extra system trace attempt which returned no usable wake records.
+The trace was removed before guest 164. Guest 163's CPU data is useful,
+although the missing final activity marker prevents a complete taskbar
+timeline in 163. These runs cannot establish a performance change.
+
+From 3964.3 to 7528.4 ms after unlock in 163, all 13 adjacent intervals
+during taskbar creation showed 0.0 ms of execution and 0.0 ms of
+runnable wait. Every sample ended in the sleeping state. In 164 the
+same pattern occurred from 1439.2 to 2380.7 ms. This evidence directs
+the next investigation toward the outstanding work Launcher3 waits
+for. It does not identify a specific lock, graphics operation or IPC.
+
+Use the normal bound H4 guest with Settings and Files and set
+`J72T_VM_PACING=trace` for this diagnostic. Each of the three runs
+passed the exit scan, returned diagnostic status 2 and was rejected
+by the app timing comparison. The packaged image and normal timing
+profile are unchanged. Ten desktop suites passed 141 tests. Seven
+ARM64 host suites passed 98 tests.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.
