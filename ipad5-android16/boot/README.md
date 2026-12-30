@@ -1901,6 +1901,47 @@ and Search with a return to Home after each. The longer diagnostic
 timeout only allows extra gestures after startup. It does not alter
 the timing target. This extended run is excluded from packaging.
 
+### H4 Settings and DocumentsUI software Canvas
+
+This is an optional app-rendering comparison for the styled launcher.
+It requires the same private H4 image, static startup title and launcher
+Canvas files as above. The two additional APKs request software window
+drawing. The driver and compositor remain active, as do normal window
+policies in other apps. The regular H4 and launcher-only paths are
+unchanged. These are AOSP test builds for the disposable ARM64 guest.
+
+Build in the boot directory on the x86-64 AOSP host. APP_BUNDLE must
+be a new directory path. The build checks the original and new APK
+signers, alignment, the entire decoded manifest and all other entries.
+Transfer the two output files in a private directory to the KVM host.
+
+    python3 -IB h4-app-canvas.py "$PACKAGE/pair/system.img" "$AOSP" "$APP_BUNDLE"
+
+Use a new log directory on the KVM host. Run the static launcher series
+above without the app bundle for a control. Use this command for the
+candidate.
+
+    bash "$BOOT/repeat-h4-kvm.sh" 3 "$PACKAGE" "$RESPONSIVE_VM" "$H4_FILES" "$APP_LOGS" --tablet-apps "$CANVAS_BUNDLE" "$LAYOUT_APK" "$APP_BUNDLE"
+
+To bundle a qualifying series, run the following on a host with all
+three private inputs and the complete log directory.
+
+    python3 -IB "$BOOT/pack-h4-canvas.py" "$CANVAS_BUNDLE" "$NEW_ZIP" "$APP_LOGS" --static-progress "$LAYOUT_APK" --apps "$APP_BUNDLE"
+
+The new profile requires separate reference hashes for Settings and
+Files. Repeated app opens count independently of initial launches.
+The single-guest equivalent sets J72T_VM_APP_CANVAS to the absolute
+app directory in the static launcher profile. Leave this variable
+unset to restore the original Settings and Files packages. All changes
+to Android images are confined to private guest copies.
+
+The exit scan checks retained Android logs for repeated display
+buffer import, registration, commit and composition errors. Counts
+are per category after removing duplicate records. Three errors of
+one type or a single failure to clean up active composition fail the
+run. The counters describe records still readable at exit. They cannot
+rule out earlier events lost from the log buffer.
+
 ### Compare taskbar shadow drawing on the packaged launcher
 
 On the x86-64 build host, use the pinned Android 16 tree and a fresh

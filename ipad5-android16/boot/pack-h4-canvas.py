@@ -12,7 +12,9 @@ style = runpy.run_path(str(here / "h4-tablet-style.py"))
 apps = runpy.run_path(str(here / "report-h4-apps.py"))
 
 
-def verified_runs(paths, static=False):
+def verified_runs(paths, static=False, app_canvas=False):
+    if app_canvas and not static:
+        raise ValueError("App Canvas requires the static progress layout")
     if len(paths) < 3:
         raise ValueError("Supply at least three completed fresh guest logs")
     guests = set()
@@ -21,6 +23,8 @@ def verified_runs(paths, static=False):
         text = path.read_text()
         guest, profile, home, actions = apps["read"](text)
         expected = "tablet-canvas-static" if static else "tablet-canvas"
+        if app_canvas:
+            expected = "tablet-canvas-apps"
         if profile != expected or guest in guests:
             raise ValueError("Repeated guest or wrong launcher profile")
         guests.add(guest)
@@ -43,7 +47,7 @@ def series(directory):
     return ordered
 
 
-def package(folder, output, directory, layout=None):
+def package(folder, output, directory, layout=None, app_bundle=None):
     # Inventory returns the exact reviewed bytes. Do not recopy a path
     # after validating it. Keep guest names, paths and raw captures private.
     inputs = style["canvas_inventory"](folder.absolute())
@@ -51,7 +55,11 @@ def package(folder, output, directory, layout=None):
     if layout is not None:
         stage = runpy.run_path(str(here / "staged-software-display.py"))
         entries["progress/J72tVmfallback.apk"] = stage["static_progress_apk"](layout)
-    runs = verified_runs(series(directory), layout is not None)
+    runs = verified_runs(series(directory), layout is not None, app_bundle is not None)
+    if app_bundle is not None:
+        app = runpy.run_path(str(here / "h4-app-canvas.py"))
+        entries.update({"apps/" + name + ".apk": data
+                        for name, data in app["inventory"](app_bundle.absolute()).items()})
     entries["trials.json"] = (json.dumps(runs, indent=2, sort_keys=True) + "\n").encode()
     entries["README.md"] = (here / "tablet-style" / "CANVAS.md").read_bytes()
     entries["SHA256SUMS"] = "".join(
@@ -76,5 +84,6 @@ if __name__ == "__main__":
     parser.add_argument("new_zip", type=Path)
     parser.add_argument("log_directory", type=Path)
     parser.add_argument("--static-progress", type=Path)
+    parser.add_argument("--apps", type=Path)
     a = parser.parse_args()
-    package(a.bundle, a.new_zip, a.log_directory, a.static_progress)
+    package(a.bundle, a.new_zip, a.log_directory, a.static_progress, a.apps)

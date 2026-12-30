@@ -63,15 +63,6 @@ def make_apk(aosp, original, temp, dest, *, style=None, cpu_icons=False, canvas=
               and digest(source.with_name("ShadowGenerator.java")) ==
               "bb090d975101de3e4f7f5ab3302def83df1dd76ead37b2e06e2ca8817d0ccbd6",
               "Unexpected AOSP bitmap or shadow renderer")
-    tools = aosp / "prebuilts/sdk/tools/linux"
-    java = aosp / "prebuilts/jdk/jdk21/linux-x86/bin/java"
-    signer = [java, "-jar", tools / "lib/apksigner.jar"]
-    key = aosp / "build/make/target/product/security/testkey"
-    def verify(apk):
-        report = subprocess.check_output([*signer, "verify", "--print-certs", apk])
-        check(b"Signer #1 certificate SHA-256 digest: " + CERT.encode() in report, "Expected AOSP test signer")
-        subprocess.run([tools / "bin/zipalign", "-c", "4", apk], check=True)
-    verify(original)
     with zipfile.ZipFile(original) as old:
         edits = (style(aosp, old, temp) if style else
                  {"classes.dex": software_shadow(old.read("classes.dex"))})
@@ -85,9 +76,23 @@ def make_apk(aosp, original, temp, dest, *, style=None, cpu_icons=False, canvas=
             edits["classes.dex"] = software_shadow(old.read("classes.dex"), dot=True)
         if canvas:
             edits["AndroidManifest.xml"] = canvas_manifest(old.read("AndroidManifest.xml"))
+    repack(aosp, original, temp, dest, edits, "testkey", CERT)
+
+
+def repack(aosp, original, temp, dest, edits, key_name, cert):
+    tools = aosp / "prebuilts/sdk/tools/linux"
+    java = aosp / "prebuilts/jdk/jdk21/linux-x86/bin/java"
+    signer = [java, "-jar", tools / "lib/apksigner.jar"]
+    key = aosp / "build/make/target/product/security" / key_name
+    def verify(apk):
+        report = subprocess.check_output([*signer, "verify", "--print-certs", apk])
+        check(b"Signer #1 certificate SHA-256 digest: " + cert.encode() in report, "Expected AOSP test signer")
+        subprocess.run([tools / "bin/zipalign", "-c", "4", apk], check=True)
+    verify(original)
     unsigned, aligned = temp / "unsigned.apk", temp / "aligned.apk"
     signatures = {"META-INF/" + n for n in ("CERT.SF", "CERT.RSA", "MANIFEST.MF")}
     with zipfile.ZipFile(original) as old:
+        added = edits.keys() - set(old.namelist())
         with zipfile.ZipFile(unsigned, "x") as out:
             for item in old.infolist():
                 if item.filename in signatures:

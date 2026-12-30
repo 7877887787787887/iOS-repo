@@ -150,6 +150,33 @@ class TestApps(unittest.TestCase):
             with self.assertRaises(ValueError):
                 theme["canvas_inventory"](Path(tmp))
 
+    def test_app_canvas_profile(self):
+        style = ("PASS VM-only system.img 1409286144 bytes, clean header and matching bound digest\n"
+                 "VM only: Launcher3 tablet Canvas with matched ART\n")
+        static = ("VM only: verified static startup layout\nVM fallback confirmation required\n"
+                  "103.0s observed fallback overlay enabled\n")
+        marker = "VM only: software Canvas apps Settings and DocumentsUI\n"
+        retained = "51.0s observed system log retention verified\n"
+        complete = style + marker + log().replace(retained, retained + static)
+        self.assertEqual(read(complete)[1], "tablet-canvas-apps")
+        for wrong in (complete.replace(marker, marker * 2), complete.replace(static, ""),
+                      complete.replace(marker, marker.replace(" and DocumentsUI", "")),
+                      complete.replace(style, ""), complete.replace("tablet Canvas", "tablet style")):
+            with self.assertRaises(ValueError):
+                read(wrong)
+        apps = runpy.run_path(str(Path(__file__).with_name("h4-app-canvas.py")))
+        for name in apps["pins"]:
+            with self.assertRaises(ValueError):
+                apps["manifest"](name, bytes(358660))
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            with self.assertRaises(ValueError):
+                apps["inventory"](folder)
+            for name in apps["pins"]:
+                (folder / (name + ".apk")).write_bytes(b"invalid")
+            with self.assertRaises(ValueError):
+                apps["inventory"](folder)
+
     def test_canvas_packaging_requires_a_complete_series(self):
         pack = runpy.run_path(str(Path(__file__).with_name("pack-h4-canvas.py")))
         validate = pack["verified_runs"]
@@ -172,6 +199,8 @@ class TestApps(unittest.TestCase):
                 path.write_text(trial(i))
             self.assertEqual(pack["series"](root), paths)
             self.assertEqual(len(validate(paths)), 3)
+            with self.assertRaises(ValueError):
+                validate(paths, static=True, app_canvas=True)
             self.assertNotIn("guest1", json.dumps(validate(paths)))
             with self.assertRaises(ValueError):
                 validate(paths[:2])
@@ -185,6 +214,17 @@ class TestApps(unittest.TestCase):
             self.assertEqual(len(validate(paths, static=True)), 3)
             with self.assertRaises(ValueError):
                 validate(paths)
+            marker = "VM only: software Canvas apps Settings and DocumentsUI\n"
+            paths[0].write_text(marker + trial(1, static))
+            with self.assertRaises(ValueError):
+                validate(paths, static=True, app_canvas=True)
+            for i, path in enumerate(paths, 1):
+                path.write_text(marker + trial(i, static))
+            self.assertEqual(len(validate(paths, static=True, app_canvas=True)), 3)
+            with self.assertRaises(ValueError):
+                validate(paths, static=True)
+            with self.assertRaises(ValueError):
+                validate(paths, app_canvas=True)
             paths[1].unlink()
             with self.assertRaises(ValueError):
                 pack["series"](root)

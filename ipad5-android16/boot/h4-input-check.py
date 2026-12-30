@@ -28,11 +28,17 @@ def drawer(fmt, rgb):
     return hashlib.sha256(region).hexdigest() == expected and not vk["striped_frame"](rgb)
 
 
+def app_digest(default, canvas):
+    return canvas if os.getenv("J72T_VM_APP_CANVAS") else default
+
+
 def settings_sample(data):
     # Green channel, one pixel in four, rows 32 through 459. Compare
     # the upper Settings list below search and above the taskbar tutorial.
     region = data[(62-32)*96:(245-32)*96]
-    return hashlib.sha256(region).hexdigest() == "e3a723eb7d043e9b152fcf2a776d80db7668a801c74b281d029de1a6faf6931c"
+    return hashlib.sha256(region).hexdigest() == app_digest(
+        "e3a723eb7d043e9b152fcf2a776d80db7668a801c74b281d029de1a6faf6931c",
+        "a63cf37f8aaac9b3e97eb49b4e68d08f3887f4aa982a056bd6bee55a7b15f8c4")
 
 
 def drawer_sample(data):
@@ -59,7 +65,9 @@ def settings(fmt, rgb):
     if fmt != "AR24" or len(rgb) != 384*512*3 or vk["striped_frame"](rgb):
         return False
     region = b"".join(rgb[(384*y+10)*3:(384*y+190)*3] for y in range(62, 245))
-    return hashlib.sha256(region).hexdigest() == "5bfe2077b2a3076db03df620e7507868dbade58bbdfd816af3af52b1da045d9e"
+    return hashlib.sha256(region).hexdigest() == app_digest(
+        "5bfe2077b2a3076db03df620e7507868dbade58bbdfd816af3af52b1da045d9e",
+        "a3ac31ae17833c8df6110d2a9a78b3b3fd287a63a4714b63ae646e4ee0bc4e8b")
 
 
 def settings_uncovered(fmt, rgb):
@@ -68,18 +76,24 @@ def settings_uncovered(fmt, rgb):
     if not settings(fmt, rgb):
         return False
     rows = b"".join(rgb[(384*y+10)*3:(384*y+300)*3] for y in range(268, 378))
-    return hashlib.sha256(rows).hexdigest() == "c9be64f80c8fa4241026c223b66919b42a1d2a75153726dc806fd05788dc1a3c"
+    return hashlib.sha256(rows).hexdigest() == app_digest(
+        "c9be64f80c8fa4241026c223b66919b42a1d2a75153726dc806fd05788dc1a3c",
+        "8b274d2d486bed02827d28fe459c7c870de1970194ce951c42dbe831270e0bac")
 
 
 def files_sample(data):
     # Empty Downloads folder after opening Files on a fresh VM.
-    return hashlib.sha256(data[:266*96]).hexdigest() == "54790065b46b8933af1ea7ad46ba9fb86d2d68c631cbe36d57e834136a7ab4fa"
+    return hashlib.sha256(data[:266*96]).hexdigest() == app_digest(
+        "54790065b46b8933af1ea7ad46ba9fb86d2d68c631cbe36d57e834136a7ab4fa",
+        "524dbd336dec31c030c17e86c8fb466d76f1e60e069c416aad6028b97f6d37ef")
 
 
 def downloads(fmt, rgb):
     return (fmt == "AR24" and len(rgb) == 384*512*3 and not vk["striped_frame"](rgb)
             and hashlib.sha256(rgb[32*1152:298*1152]).hexdigest() ==
-            "15a1d2db4cf581611beda6c08a467e00f32d73d9c7fcd14f5bd49bea0142c782")
+            app_digest(
+                "15a1d2db4cf581611beda6c08a467e00f32d73d9c7fcd14f5bd49bea0142c782",
+                "9e8512ee1ca47bca63538e531259b6bd4108c037cc2f977cd6b4bec76347eeb6"))
 
 
 def toolbar_checks(full_pin, grid_pin):

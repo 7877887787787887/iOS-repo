@@ -187,6 +187,17 @@ class TestFrame(unittest.TestCase):
                 self.assertFalse(h4["drawer"]("AR24", bytes(384 * 512 * 3)))
                 self.assertFalse(code["launcher_sample"]("AR24", bytes(384 * 512 * 3)))
 
+    def test_app_renderer_selection(self):
+        from unittest.mock import patch
+        h4 = runpy.run_path(str(Path(__file__).with_name("h4-input-check.py")))
+        for value, expected in (("", "normal"), ("/tmp/apps", "software")):
+            with patch.dict("os.environ", J72T_VM_APP_CANVAS=value, J72T_VM_LAUNCHER_CANVAS="1"):
+                self.assertEqual(h4["app_digest"]("normal", "software"), expected)
+                for name in ("settings", "settings_uncovered", "downloads"):
+                    self.assertFalse(h4[name]("AR24", bytes(384*512*3)))
+                for name in ("settings_sample", "files_sample"):
+                    self.assertFalse(h4[name](bytes(428*96)))
+
     def test_quick_tap_controls_reject_invalid_frames(self):
         h4 = runpy.run_path(str(Path(__file__).with_name("h4-input-check.py")))
         for label in ("clock", "search"):

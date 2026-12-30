@@ -1105,6 +1105,62 @@ Tapping the header clock and search field opened their respective apps
 in 2.660 and 1.898 s. All four Home returns matched. This checks the
 destination screens, without executing queries or setting alarms.
 
+### Software Canvas for Settings and Files, 2026-12-30
+
+The ARM64 comparison keeps the Launcher3 tablet layout, static
+temporary title, Android animation, driver, virtual display, CPU and
+RAM profile used by guests 203 through 205. Only the two test-signed
+APK files in the scratch image differ. Settings disables the existing
+hardwareAccelerated flag. DocumentsUI adds it at application scope
+with a value of false. The decoded manifest comparison covered the
+whole tree. Both APKs retained the original AOSP platform test
+identity, code and resources. Two independent APK builds matched.
+Rebuilding Launcher3 with the shared signing helper also reproduced
+the existing APK, ODEX and VDEX exactly.
+
+Guest 207 collected calibration frames and deliberately exited without
+a score. Software drawing changes text and icon rasterization. At the
+384 x 512 preview scale, the mean absolute change from guest 203
+below the first ten rows was 0.149 per 8-bit channel for first-open
+Settings and 0.104 for Files. The same regions now have separate
+exact signatures. The second Settings opening must expose the Display
+row below the initial taskbar tutorial. The validators also reject the
+other renderer's frames.
+
+| Guest | Boot complete | Home | First drawer | Settings first / repeat | Files first / repeat |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 208 | 20.727 s | 24.691 s | 26.910 s | 3629.8 / 2849.5 ms | 3482.2 / 2431.5 ms |
+| 209 | 20.495 s | 23.799 s | 27.405 s | 5332.7 / 3021.1 ms | 3106.5 / 2165.7 ms |
+| 210 | 19.856 s | 23.926 s | 25.849 s | 4728.6 / 2921.1 ms | 2990.0 / 2292.1 ms |
+
+The three guests passed all 42 gesture windows and exit checks. The
+median Home time was 23.926 s and the median first open drawer was
+26.910 s from VM launch. Compared with the preceding launcher-only
+group, the median first Settings and Files screen times fell 27.0%
+and 22.7%. Reopening took 3.9% and 15.7% longer respectively. The
+median time to the first 32 changed samples on initial Settings input
+rose from 424.8 ms to 668.5 ms even though the destination appeared
+sooner. These samples can include unrelated screen changes. The
+comparison uses two small sequential groups. Keep this optional
+while investigating earlier input feedback and repeat launch costs.
+
+The standard exit scanner ran on all three guests.
+An independent scan after the last gesture on guests 209 and 210
+found zero retained errors in each of six DRM categories. The extra
+scanner was not running for 208.
+The extra scanner looks for the error messages emitted by the paired
+Android DRM framebuffer importer and atomic state manager. Duplicate
+copies of log records count once. Retained records are incomplete by
+nature. A clean scan cannot establish physical display reliability.
+
+All 167 host tests across ten suites passed. The original H4 kernel,
+initrd, device tree and image checksum files verified. The original
+system and vendor image bytes matched their digests. The ARM64 BusyBox
+renderer from the original initrd passed all 20 checkpoint patterns.
+The original image path, a symlink bundle and a mismatched launcher
+control were rejected in separate checks. No physical launch or iPad
+storage change was made. See the [reproduction steps](boot/README.md#h4-settings-and-documentsui-software-canvas).
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.

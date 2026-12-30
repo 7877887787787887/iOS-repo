@@ -333,6 +333,10 @@ require(canvas in ("0", "1") and (canvas == "0" or cpu_icons == "1"),
 require(cpu_icons in ("0", "1") and (cpu_icons == "0" or (
         style and paired and not dual_driver and (static_progress is None or canvas == "1"))),
         "CPU icon test requires the styled bound H4 control")
+app_canvas = os.getenv("J72T_VM_APP_CANVAS")
+if app_canvas is not None:
+    require(canvas == "1" and paired and static_progress and Path(app_canvas).is_absolute(),
+            "App Canvas needs the static Canvas H4 profile")
 shortcuts = os.getenv("J72T_VM_SHORTCUT_TEST", "0")
 require(shortcuts in ("0", "1") and (shortcuts == "0" or
         (canvas == "1" and os.getenv("J72T_VM_NAV_TEST", "0") == "0"
@@ -386,6 +390,10 @@ if package_home and os.getenv("J72T_VM_PACKAGE_DEVICES") == "1":
         require(hashes["system.img"] == experiment["art"]["SYSTEM"], "Wrong launcher baseline")
         method = "stage_canvas" if canvas == "1" else "stage_cpu_icons" if cpu_icons == "1" else "stage"
         updated = experiment[method](root / "system.img", Path(shadow))
+        if app_canvas:
+            apps = runpy.run_path(str(src / "h4-app-canvas.py"))
+            updated = apps["stage"](root / "system.img", Path(app_canvas))
+            print("VM only: software Canvas apps Settings and DocumentsUI")
         manifest = manifest.replace(hashes["system.img"].encode(), updated.encode())
         require(c["manifest"](manifest)["system.img"] == updated, "Missing launcher image pin")
         with (root / "system.img").open("rb") as stream:

@@ -214,6 +214,25 @@ class ExitScan(unittest.TestCase):
         self.check(self.uptime + entry(message, tag=b"drmhwc", uid=11000), 0)
         self.check(self.uptime + entry(b"could not create drm fb -22", tag=b"drmhwc"), 0)
 
+    def test_drm_retained_failures(self):
+        def record(msg, seq, **kwargs):
+            return entry(msg, tag=b"drmhwc", seq=seq, **kwargs)
+        for msg in (b"Failed to import prime fd 61 ret=-22", b"failed to import prime fd 32 errno=22",
+                    b"could not create drm fb -22", b"Failed to commit pset ret=-22\n",
+                    b"Composite failed for pipeline private"):
+            two = self.uptime + record(msg, 10) + record(msg, 11, uid=1003)
+            self.check(two + record(msg, 10) * 5, 0)
+            self.check(two + record(msg, 12), 1)
+            for invalid in (record(msg, 12, uid=11111), record(msg, 12, priority=4),
+                            record(msg, 12)[:-1], record(msg + b"\0private", 12), msg):
+                self.check(two + invalid, 0)
+        mixed = self.uptime + record(b"Failed to import prime fd 45 ret=-22", 8)
+        mixed += record(b"failed to import prime fd 81 errno=22", 9)
+        mixed += record(b"Failed to import prime fd 9 ret=-22", 10)
+        self.assertIn("DRM PRIME import errors (3)", self.check(mixed, 1))
+        self.check(self.uptime + record(b"Failed to clean-up active composition for pipeline private", 55), 1)
+        self.assertIn("Files crash", self.check(entry(self.crash.replace(b"settings", b"documentsui")), 1))
+
     def test_runtime_and_native(self):
         native = entry(b"Fatal signal 6 (SIGABRT) in tid 228 (bt), pid 225 (droid.bluetooth)",
                        tag=b"libc", priority=7)

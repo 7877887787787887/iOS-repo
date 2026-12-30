@@ -2,8 +2,8 @@
 # Fresh two-core H4 VMs, with a combined timing verdict after the last guest.
 set -euo pipefail
 umask 077
-[[ $# -ge 5 && $# -le 8 && $1 =~ ^([2-9]|1[0-9]|20)$ ]] || {
-    echo "Usage: $0 COUNT(2..20) PACKAGE RESPONSIVE_VM H4_FILES NEW_LOG_DIR [SWIZZLE_DRIVER | --sf-workers ONE_DRIVER TWO_DRIVER | --server-art BUNDLE | --launcher-shadow BUNDLE | --geometry DRIVER SWIZZLE_DRIVER | --small DRIVER GEOMETRY_DRIVER | --tablet-geometry STYLE_BUNDLE GEOMETRY_DRIVER | --tablet-static STYLE_BUNDLE LAYOUT_APK | --tablet-shadows CPU_BUNDLE STYLE_BUNDLE | --tablet-canvas CANVAS_BUNDLE [LAYOUT_APK]]" >&2
+[[ $# -ge 5 && ($# -le 8 || ( $# == 9 && $6 == --tablet-apps )) && $1 =~ ^([2-9]|1[0-9]|20)$ ]] || {
+    echo "Usage: $0 COUNT(2..20) PACKAGE RESPONSIVE_VM H4_FILES NEW_LOG_DIR [SWIZZLE_DRIVER | --sf-workers ONE_DRIVER TWO_DRIVER | --server-art BUNDLE | --launcher-shadow BUNDLE | --geometry DRIVER SWIZZLE_DRIVER | --small DRIVER GEOMETRY_DRIVER | --tablet-geometry STYLE_BUNDLE GEOMETRY_DRIVER | --tablet-static STYLE_BUNDLE LAYOUT_APK | --tablet-shadows CPU_BUNDLE STYLE_BUNDLE | --tablet-canvas CANVAS_BUNDLE [LAYOUT_APK] | --tablet-apps CANVAS_BUNDLE LAYOUT_APK APP_BUNDLE]" >&2
     exit 2
 }
 here=$(cd -- "$(dirname -- "$0")" && pwd)
@@ -15,7 +15,7 @@ deadline=()
 if [[ $# -gt 5 ]]; then
     # Canvas repeatability uses one fixed profile and the complete swipe
     # deadline. Comparative runs need balanced four-guest cycles.
-    if [[ $# -ge 7 && $6 == --tablet-canvas ]]; then
+    if [[ $# -ge 7 && ( $6 == --tablet-canvas || $6 == --tablet-apps ) ]]; then
         deadline=(--require-drawer)
     elif (( $1 % 4 )); then
         echo "Comparison needs a multiple of four" >&2
@@ -59,6 +59,10 @@ elif len(args) == 3 and args[0] == "--geometry":
         raise SystemExit("Expected geometry and conversion drivers in order")
 elif len(args) == 2 and args[0] == "--server-art":
     runpy.run_path(str(here / "h4-app-art.py"))["server_inventory"](Path(args[1]))
+elif len(args) == 4 and args[0] == "--tablet-apps":
+    runpy.run_path(str(here / "h4-tablet-style.py"))["canvas_inventory"](Path(args[1]).absolute())
+    stage["static_progress_apk"](args[2])
+    runpy.run_path(str(here / "h4-app-canvas.py"))["inventory"](Path(args[3]).absolute())
 elif len(args) in (2, 3) and args[0] == "--tablet-canvas":
     runpy.run_path(str(here / "h4-tablet-style.py"))["canvas_inventory"](Path(args[1]).absolute())
     if len(args) == 3:
@@ -71,6 +75,7 @@ CHECK
     case $# in
         6) candidate=$(realpath -e "$6") ;;
         7) candidate=$(realpath -e "$7") ;;
+        9) candidate=$(realpath -e "$7"); control=$(realpath -e "$8"); apps=$(realpath -e "$9") ;;
         8) candidate=$(realpath -e "$7"); control=$(realpath -e "$8") ;;
     esac
     report=report-h4-apps.py
@@ -97,6 +102,10 @@ for ((i=1; i<=$1; i++)); do
             --server-art-control) options+=(J72T_VM_SERVER_ART=baseline); expected=system-server-control ;;
             --sf-workers-test) options+=("J72T_VM_DUAL_DRIVER=$candidate"); expected=sf-workers-1 ;;
             --sf-workers-control) options+=("J72T_VM_DUAL_DRIVER=$control"); expected=sf-workers-2 ;;
+            --tablet-apps-test|--tablet-apps-control)
+                options+=("J72T_VM_TABLET_STYLE=$candidate" J72T_VM_CPU_ICONS=1 J72T_VM_LAUNCHER_CANVAS=1
+                          "J72T_VM_STATIC_PROGRESS=$control" "J72T_VM_APP_CANVAS=$apps")
+                expected=tablet-canvas-apps ;;
             --tablet-canvas-test|--tablet-canvas-control)
                 options+=("J72T_VM_TABLET_STYLE=$candidate" J72T_VM_CPU_ICONS=1 J72T_VM_LAUNCHER_CANVAS=1)
                 expected=tablet-canvas

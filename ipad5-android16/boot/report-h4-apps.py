@@ -147,6 +147,11 @@ def read(text, *, phases=None):
         if overlay != (1, 1, 1) or driver not in ("tablet-style", "tablet-canvas"):
             raise ValueError("Inconsistent static startup layout evidence")
         driver = "tablet-canvas-static" if driver == "tablet-canvas" else "tablet-static"
+    app_markers = [s for s in lines if s.startswith("VM only: software Canvas apps")]
+    if app_markers:
+        if driver != "tablet-canvas-static" or app_markers != ["VM only: software Canvas apps Settings and DocumentsUI"]:
+            raise ValueError("Inconsistent app Canvas evidence")
+        driver = "tablet-canvas-apps"
     if phases is not None:
         phases.setdefault(driver, []).append((boot, home - boot, home - activity, elapsed / 1000))
     return guest, driver, home, row

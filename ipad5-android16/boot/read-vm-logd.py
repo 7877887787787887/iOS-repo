@@ -141,6 +141,7 @@ def java_faults(mem):
     # RuntimeInit.logUncaught emits the thread and process in a single crash
     # record. Never join fragments from unrelated pages or expose a stack.
     labels = {b"com.android.systemui": "SystemUI", b"com.android.settings": "Settings",
+              b"com.android.documentsui": "Files", b"com.android.deskclock": "Clock",
               b"com.android.launcher3": "Launcher3", b"com.android.bluetooth": "Bluetooth"}
     for uid, pid, _, priority, msg in text_entries(mem, b"AndroidRuntime"):
         if priority != 6 or b"\0" in msg:
@@ -167,20 +168,42 @@ def last_display_event(mem):
     return max(events)[1] if events else None
 
 
+# Match the paired drm_hwcomposer's messages, including errors before the
+# existing client-layer check. Several implementations probe an unsupported
+# format once. Count distinct serialized errors, not copies of logd pages.
+DRM_ERRORS = {
+    "client layer": re.compile(rb".*Client layer must be always usable by DRM/KMS.*"),
+    "PRIME import": re.compile(rb"(?:Failed to import prime fd -?\d+ ret=-?\d+|failed to import prime fd -?\d+ errno=\d+)"),
+    "framebuffer registration": re.compile(rb"could not create drm fb -?\d+"),
+    "atomic commit": re.compile(rb"Failed to commit pset ret=-?\d+"),
+    "composition": re.compile(rb"Composite failed for pipeline .+"),
+    "composition cleanup": re.compile(rb"Failed to clean-up active composition for pipeline .+"),
+}
+
+
+def drm_counts(mem):
+    seen = {label: set() for label in DRM_ERRORS}
+    for uid, pid, seq, priority, msg in text_entries(mem, b"drmhwc"):
+        if uid not in (1000, 1003) or priority < 6 or b"\0" in msg:
+            continue
+        for label, pattern in DRM_ERRORS.items():
+            if pattern.fullmatch(msg.rstrip(b"\r\n")):
+                seen[label].add((pid, seq))
+                break
+    return {label: len(rows) for label, rows in seen.items()}
+
+
 def check_exit(mem):
     # The earlier observer stops when Home appears. Check the retained guest
     # records again after input tests, before the temporary RAM file is removed.
     faults = set(native_faults(mem))
     faults.update(java_faults(mem))
-    # A first-frame rejection can be transient. Deduplicate retained copies.
-    rejected = set()
-    for uid, pid, seq, priority, message in text_entries(mem, b"drmhwc"):
-        if (uid in (1000, 1003) and priority >= 6
-                and b"Client layer must be always usable by DRM/KMS" in message):
-            rejected.add((pid, seq))
-            if len(rejected) >= 3:
-                faults.add("DRM repeatedly rejected the client layer")
-                break
+    counts = drm_counts(mem)
+    print("VM retained DRM error counts", ", ".join(f"{k}={v}" for k, v in counts.items()))
+    for label, n in counts.items():
+        if n >= 3 or (label == "composition cleanup" and n):
+            faults.add("DRM repeatedly rejected the client layer" if label == "client layer"
+                       else f"DRM {label} errors ({n})")
     if not faults and not any(uid == 1000 for uid, *_ in text_entries(mem, b"ActivityManager")):
         print("No retained ActivityManager records for VM exit scan")
         return 2
