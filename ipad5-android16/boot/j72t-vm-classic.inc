@@ -23,6 +23,9 @@ static struct apple_z2 decoder = {
 };
 static int tablet_x, tablet_y;
 static bool physical_tip, reported_tip;
+#ifdef J72T_VM_PINCH
+static bool second_tip, reported_second;
+#endif
 
 static void contact(u8 *c, u8 id, u8 state, int x, int y)
 {
@@ -80,7 +83,11 @@ static void submit_classic(bool pressed)
     static int start_y, track;
     static bool moved, verified;
     struct input_mt_slot *s = touch->mt->slots;
+#ifdef J72T_VM_PINCH
+    u8 frame[62] = { 0x43, 0, 22, [17] = 20 };
+#else
     u8 frame[42] = { 0x43, 0, 22, [17] = 20 };
+#endif
 
     if (pressed) {
         frame[16] = 1;
@@ -88,7 +95,23 @@ static void submit_classic(bool pressed)
                 DIV_ROUND_CLOSEST(tablet_x * 15000, 32767) - 7500,
                 10000 - DIV_ROUND_CLOSEST(tablet_y * 20000, 32767));
     }
+#ifdef J72T_VM_PINCH
+    // QEMU's second button mirrors the first contact about the search
+    // field's horizontal center. Keep IDs stable when either tip lifts.
+    if (second_tip && pressed) {
+        int center = DIV_ROUND_CLOSEST(258 * 32767, 383);
+        int mirror = clamp(2 * center - tablet_x, 0, 32767);
+
+        frame[16] = 2;
+        contact(frame + 42, 7, reported_second ? APPLE_Z2_TOUCH_MOVED : APPLE_Z2_TOUCH_STARTED,
+                DIV_ROUND_CLOSEST(mirror * 15000, 32767) - 7500,
+                10000 - DIV_ROUND_CLOSEST(tablet_y * 20000, 32767));
+    }
+    reported_second = second_tip && pressed;
+    if ((pressed || reported_tip) && !decode_frame(frame, 22 + 20 * frame[16], false))
+#else
     if ((pressed || reported_tip) && !decode_frame(frame, pressed ? 42 : 22, false))
+#endif
         return;
     if (!verified && pressed && input_mt_is_active(s) && s->key == 3) {
         int y = input_mt_get_value(s, ABS_MT_POSITION_Y);

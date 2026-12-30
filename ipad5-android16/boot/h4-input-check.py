@@ -117,7 +117,55 @@ search, search_sample = toolbar_checks(
     "a6603d5652d3e61053aa09ba30eb43bab7294bf17f65875844b07de7408e0e0a")
 
 
-def check(work, output, origin=None):
+def spread_header(fmt, rgb):
+    # The test widget only applies its 1.25x zoom after two tracked fingers,
+    # ScaleGestureDetector callbacks and the final release. Check the larger
+    # search field on both axes and the unchanged app row below it.
+    if fmt != "AR24" or len(rgb) != 384*512*3 or vk["striped_frame"](rgb):
+        return False
+    def bright(x, y):
+        i = (384*y+x)*3
+        return min(rgb[i:i+3]) > 210
+    icons = b"".join(rgb[(384*y+89)*3:(384*y+296)*3] for y in range(377, 419))
+    return (hashlib.sha256(icons).hexdigest() ==
+            vk["CANVAS_APP_ROW"]
+            and sum(bright(x, 44) for x in range(128, 154)) >= 15
+            and sum(bright(260, y) for y in range(16, 74)) in range(31, 35)
+            and sum(bright(x, y) for x in range(32, 110) for y in range(24, 64)) > 100
+            and not bright(360, 44)
+            and not bright(260, 20) and not bright(260, 70))
+
+
+def pinch_input(stream, expand):
+    if not any(m["current"] and m["absolute"] and m["name"] == "QEMU HID Tablet"
+               for m in command(stream, "query-mice")):
+        raise RuntimeError("Missing QEMU tablet")
+    def send(*events):
+        command(stream, "input-send-event", events=list(events))
+    def axis(name, value, maximum):
+        return dict(type="abs", data=dict(axis=name, value=round(value * 32767 / maximum)))
+    def button(name, pressed):
+        return dict(type="btn", data=dict(button=name, down=pressed))
+    # Tablet Android ends scale callbacks below 32 mm (about 101 sample
+    # pixels here). Finish the pinch above that floor, at 116 / 218.
+    start, end = (237, 178) if expand else (149, 200)
+    try:
+        send(axis("x", start, 383), axis("y", 44, 511), button("left", True))
+        time.sleep(.12)
+        send(button("right", True))
+        time.sleep(.22)
+        for step in range(1, 13):
+            send(axis("x", start + step * (end - start) / 12, 383))
+            time.sleep(.075)
+    finally:
+        try:
+            send(button("right", False))
+            time.sleep(.12)
+        finally:
+            send(button("left", False))
+
+
+def check(work, output, origin=None, stream=None):
     def expect(name, match, previous=0):
         deadline = time.monotonic() + 10
         while time.monotonic() < deadline:
@@ -183,6 +231,13 @@ def check(work, output, origin=None):
         if name.startswith(("tap", "home")):
             channel = "VM shortcut"
         print(channel, name, json.dumps(result, sort_keys=True), flush=True)
+        if name == "return" and os.getenv("J72T_VM_PINCH_TEST") == "1":
+            pinch_input(stream, True)
+            seq = expect("spread", spread_header, seq)
+            print("VM pinch header enlarged", flush=True)
+            pinch_input(stream, False)
+            seq = expect("pinch", vk["launcher_sample"], seq)
+            print("VM pinch header restored", flush=True)
         if channel == "VM shortcut" and result.get("match_ms") is None:
             raise RuntimeError("Missed direct shortcut window for " + name)
     if quick:
@@ -212,7 +267,7 @@ def run(work, destination, origin=None):
                 raise RuntimeError("VM already stopped")
             try:
                 destination.mkdir(mode=0o700)
-                check(work, destination, origin)
+                check(work, destination, origin, stream)
             finally:
                 # Allow the harness to scan retained logd data before guest RAM is released.
                 command(stream, "quit")

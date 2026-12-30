@@ -198,6 +198,54 @@ class TestFrame(unittest.TestCase):
                 for name in ("settings_sample", "files_sample"):
                     self.assertFalse(h4[name](bytes(428*96)))
 
+    def test_pinch_input_releases_both_tips(self):
+        from unittest.mock import patch
+        h4 = runpy.run_path(str(Path(__file__).with_name("h4-input-check.py")))
+        send = h4["pinch_input"]
+        for fail in (None, 4, 15):
+            events = []
+            def qmp(stream, op, **args):
+                if op == "query-mice":
+                    return [dict(current=True, absolute=True, name="QEMU HID Tablet")]
+                self.assertEqual(op, "input-send-event")
+                events.append(args["events"])
+                if len(events) == fail:
+                    raise RuntimeError("lost command")
+            with patch.dict(send.__globals__, command=qmp), patch.object(h4["time"], "sleep"):
+                if fail:
+                    with self.assertRaisesRegex(RuntimeError, "lost command"):
+                        send(None, True)
+                else:
+                    send(None, True)
+                    self.assertEqual(len(events), 16)
+                    self.assertEqual(events[0][-1]["data"], dict(button="left", down=True))
+                    self.assertEqual(events[1][0]["data"], dict(button="right", down=True))
+                    xs = [e[0]["data"]["value"] for e in events[2:14]]
+                    self.assertTrue(all(a > b for a, b in zip(xs, xs[1:])))
+            self.assertEqual(events[-2][0]["data"], dict(button="right", down=False))
+            self.assertEqual(events[-1][0]["data"], dict(button="left", down=False))
+        self.assertFalse(h4["spread_header"]("AR24", bytes(384*512*3)))
+        self.assertFalse(h4["spread_header"]("AR24", bytes([255]) * 384*512*3))
+
+    def test_pinch_finishes_above_tablet_minimum_span(self):
+        from unittest.mock import patch
+        send = runpy.run_path(str(Path(__file__).with_name("h4-input-check.py")))["pinch_input"]
+        xs = []
+        def qmp(stream, op, **args):
+            if op == "query-mice":
+                return [dict(current=True, absolute=True, name="QEMU HID Tablet")]
+            for event in args["events"]:
+                data = event["data"]
+                if data.get("axis") == "x":
+                    xs.append(data["value"] * 383 / 32767)
+        with patch.dict(send.__globals__, command=qmp), patch.object(send.__globals__["time"], "sleep"):
+            send(None, False)
+        spans = [2 * (258 - x) for x in xs]
+        self.assertEqual(len(spans), 13)
+        self.assertTrue(all(a > b for a, b in zip(spans, spans[1:])))
+        self.assertGreater(min(spans), 32 * 160 / 25.4 / 2)
+        self.assertLess(spans[-1] / spans[0], .6)
+
     def test_quick_tap_controls_reject_invalid_frames(self):
         h4 = runpy.run_path(str(Path(__file__).with_name("h4-input-check.py")))
         for label in ("clock", "search"):

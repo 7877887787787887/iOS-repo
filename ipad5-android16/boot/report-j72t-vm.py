@@ -189,6 +189,10 @@ def evaluate(log):
             or seen.get("classic Z2 attached", 0) > seen.get("AR24 launcher frame", float("inf"))
             or "VM H4 app drawer and Home verified" not in lines):
         missing.append("classic Z2 slot check, attachment and swipe")
+    pinch = [s for s in lines if s.startswith("VM pinch ")]
+    if pinch and (pinch != ["VM pinch header required", "VM pinch header enlarged", "VM pinch header restored"]
+                  or not packet or lines.count("VM direct shortcuts required") != 1):
+        missing.append("Z2 pinch and restore")
     if "VM direct shortcuts required" in lines and not shortcuts_ok(lines):
         missing.append("Home shortcuts")
     if "VM repeated navigation required" in lines:

@@ -13,6 +13,7 @@ import zlib
 HEADER = struct.Struct("<I4sII4sIQ")
 OFFSET = 0x90000000 - 0x40000000
 WIDTH, HEIGHT = 384, 512
+CANVAS_APP_ROW = "cfe1b09d6c6b203de6f4c2295ccee30751f77b09f4ec08f394cb68541aaf94ce"
 SIZE = HEADER.size + WIDTH * HEIGHT * 4
 
 
@@ -84,7 +85,7 @@ def launcher_sample(fmt, rgb):
                     "a129807ec58355f4058180a64b52d880b300a7e9566c9d53f5881f653da2af0a")
                 and region(89, 377, 296, 419) == tablet_digest(
                     "b44847e70d70960f28bcbff4d094297718e20c219da703bd75e39a3cfcac917d",
-                    "cfe1b09d6c6b203de6f4c2295ccee30751f77b09f4ec08f394cb68541aaf94ce")
+                    CANVAS_APP_ROW)
                 and count(32, 24, 85, 40, white) > 100
                 and count(260, 452, 84, 15, white) > 55
                 and count(83, 444, 27, 28, lambda r, g, b: g > r + 50) > 110

@@ -160,6 +160,8 @@ def read(text, *, phases=None, shortcuts=False):
         driver += "-z2"
     if "VM only: Z2 Gen2 packet checks enabled" in lines:
         driver += "-gen2"
+    if "VM pinch header required" in lines:
+        driver += "-pinch"
     if shortcuts:
         driver += "-shortcuts"
         for line in lines:
@@ -192,6 +194,7 @@ def drawer_time(text, home, row):
 def classic_shortcuts(text):
     _, profile_name, home, actions = read(text, shortcuts=True)
     if profile_name not in ("tablet-canvas-static-z2-gen2-shortcuts",
+                            "tablet-canvas-static-z2-gen2-pinch-shortcuts",
                             "tablet-canvas-apps-z2-gen2-shortcuts"):
         raise ValueError("Expected an H4 Gen2 app guest with shortcut tests")
     order = [s.split()[2] for s in text.splitlines()

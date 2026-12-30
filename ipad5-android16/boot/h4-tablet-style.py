@@ -54,7 +54,7 @@ def icon_layouts(original):
         yield path, data.replace(old, new)
 
 
-def resources(aosp, original, temp):
+def resources(aosp, original, temp, *, pinch=False):
     src = here / "tablet-style"
     jdk = aosp / "prebuilts/jdk/jdk21/linux-x86/bin"
     sdk = aosp / "prebuilts/sdk/36/public/android.jar"
@@ -69,7 +69,10 @@ def resources(aosp, original, temp):
     compile_java = [jdk / "javac", "-Xlint:-options", "-g:none", "-source", "8", "-target", "8",
                     "-bootclasspath", str(sdk) + ":" + str(tools / "core-lambda-stubs.jar")]
     run(*compile_java, "-d", stubs, *launcher_types(temp))
-    run(*compile_java, "-cp", stubs, "-d", classes, *sorted(src.glob("*.java")))
+    sources = sorted(src.glob("*.java"))
+    if pinch:
+        sources.append(src / "diagnostic/PinchHeader.java")
+    run(*compile_java, "-cp", stubs, "-d", classes, *sources)
     run(jdk / "java", "-cp", aosp / "prebuilts/r8/r8.jar", "com.android.tools.r8.D8",
         "--release", "--min-api", "36", "--lib", sdk, "--classpath", stubs, "--output", temp,
         *sorted(classes.rglob("*.class")))
@@ -83,7 +86,12 @@ def resources(aosp, original, temp):
     (temp / workspace).parent.mkdir(parents=True)
     (temp / workspace).write_text(normal.replace("</favorites>", shortcuts + "</favorites>"))
     (temp / layout).parent.mkdir(parents=True)
-    (temp / layout).write_text((src / layout).read_text())
+    widget = (src / layout).read_text()
+    if pinch:
+        widget = ('<org.j72t.home.PinchHeader xmlns:android="http://schemas.android.com/apk/res/android" '
+                  'android:layout_width="match_parent" android:layout_height="match_parent">'
+                  + widget + '</org.j72t.home.PinchHeader>')
+    (temp / layout).write_text(widget)
     (temp / "AndroidManifest.xml").write_text('<manifest package="com.android.launcher3"/>')
     run(aapt, "compile", "--dir", "res", "-o", "resources.zip")
     run(aapt, "link", "-I", sdk, "--manifest", "AndroidManifest.xml",
@@ -123,6 +131,22 @@ CANVAS_FILES = dict(CPU_FILES, **{".apk": (FILES[".apk"][0],
 CANVAS_SYSTEM = "d65528d8f7b36626c5b4603c563676cd4aff5913bde998eb67f79d9ec69c3954"
 
 
+PINCH_FILES = {ext: (FILES[ext][0], pin) for ext, pin in {
+    ".apk": "fa1176f8a466c983b1cd9f755ee0a63196c419849bd98f63ec25e623b9bfd1b6",
+    ".odex": "10272cbc25376a2ba62937dececebd0f4ac38343d92ac4325ab075094d50e926",
+    ".vdex": "5292bfd667596d7614cce5ad7bb4d92692f8057b08e24277a7c592c8cd1f3b0b",
+}.items()}
+PINCH_SYSTEM = "4248e2c005d64f175af2aace681666cdc916b4b0e9f5a4d46383120145874f2b"
+
+
+def pinch_inventory(folder):
+    return base["inventory"](folder, PINCH_FILES)
+
+
+def stage_pinch(image, folder):
+    return base["stage"](image, folder, PINCH_FILES, PINCH_SYSTEM)
+
+
 def canvas_inventory(folder):
     return base["inventory"](folder, CANVAS_FILES)
 
@@ -149,10 +173,13 @@ def stage(image, folder):
 
 if __name__ == "__main__":
     os.umask(0o077)
-    canvas = sys.argv[1:2] == ["--canvas"]
+    pinch = sys.argv[1:2] == ["--pinch"]
+    canvas = pinch or sys.argv[1:2] == ["--canvas"]
     cpu = canvas or sys.argv[1:2] == ["--cpu-icons"]
     args = sys.argv[2:] if cpu else sys.argv[1:]
     if len(args) != 3:
-        raise SystemExit("Expected [--cpu-icons | --canvas] SYSTEM AOSP NEW_DIR")
-    base["build"](*(Path(p).absolute() for p in args), style=resources, cpu_icons=cpu,
-                  canvas=canvas, validate=canvas_inventory if canvas else cpu_inventory if cpu else inventory)
+        raise SystemExit("Expected [--cpu-icons | --canvas | --pinch] SYSTEM AOSP NEW_DIR")
+    from functools import partial
+    validate = pinch_inventory if pinch else canvas_inventory if canvas else cpu_inventory if cpu else inventory
+    base["build"](*(Path(p).absolute() for p in args), style=partial(resources, pinch=pinch),
+                  cpu_icons=cpu, canvas=canvas, validate=validate)

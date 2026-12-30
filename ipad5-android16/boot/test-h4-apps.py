@@ -171,6 +171,14 @@ class TestApps(unittest.TestCase):
         parts = "\n".join(lines).split('"hold_ms"')
         text = parts[0] + "".join(f'"input_since_boot_ms": {25000+j*10000}, "hold_ms"' + part
                                   for j, part in enumerate(parts[1:]))
+        zoom = ("VM pinch header required\n" + text).replace(
+            "VM app apps ", "VM pinch header enlarged\nVM pinch header restored\nVM app apps ")
+        self.assertIn("pinch", app["classic_shortcuts"](zoom)["profile"])
+        for phase in ("required", "enlarged", "restored"):
+            marker = "VM pinch header " + phase + "\n"
+            for change in ("", marker * 2):
+                with self.assertRaises(ValueError):
+                    app["classic_shortcuts"](zoom.replace(marker, change))
         result = app["classic_shortcuts"](text)
         self.assertEqual(result["drawer_open_s"], 25.5)
         self.assertEqual(len(result["actions_ms"]), 22)

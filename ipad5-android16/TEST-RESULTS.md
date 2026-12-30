@@ -1204,6 +1204,46 @@ two-contact check runs before Android starts. Hardware calibration,
 real multitouch gestures in apps, touch-to-display latency and the
 physical GPU remain unverified. See the [build and test guide](boot/README.md#run-the-h4-classic-multitouch-decoder-in-the-vm).
 
+### Two contacts in the Android launcher, 2026-12-30
+
+Two fresh static-layout guests repeated the standard Gen2 trial.
+A separate opt-in launcher and module add the two-contact diagnostic.
+All measurements start at guest launch, excluding host staging. The
+drawer measurement includes the automated delay before the first swipe.
+
+| Guest | Boot property | Confirmed Home | Open drawer | Checks |
+| --- | ---: | ---: | ---: | --- |
+| 215 | 20.534 s | 23.517 s | 25.7964 s | 14 timed actions |
+| 216 | 20.251 s | 25.970 s | 27.9487 s | 14 timed actions |
+| 219 | 20.553 s | 24.254 s | 27.2687 s | 22 timed actions plus spread and pinch |
+
+Guest 217 enlarged the whole header. The app row verifier had a
+mistyped digest and the captured image showed a clipped clock. The
+verifier now uses the normal Canvas row digest. The diagnostic scales
+only the search field. Guest 218 passed expansion and failed restoration.
+Both failures are excluded from the successful table. Android's tablet
+configuration specifies a minimum scaling span of 32 mm. The revised
+pinch runs from 218 to 116 sample pixels, keeping its final samples
+above the nominal minimum while still shrinking to less than 60 percent.
+
+Guest 219 exercised two mirrored contacts through the pinned Gen2
+parser, Linux slots and Android ScaleGestureDetector. The search
+field grew by 25 percent and returned to normal. The tests required
+a fresh frame for each change, a visible clock and the original app
+row. The eight shortcut actions followed the two-contact test.
+The six retained DRM error counters were zero. The first Settings
+and Files matches took 6.256 and 3.822 s. The four shortcut matches
+took 1.793 to 2.695 s each. These measure time to recognized content,
+including rendering, and do not establish touch latency. The two launcher builds
+produced identical APK, ODEX and VDEX files. Two builds of the optional
+module matched as well. The normal module kept its existing digest.
+
+These are portrait H4 VM results using two virtual CPUs, 2 GiB of
+guest RAM and 16 KiB pages. The diagnostic leaves the normal Android
+launcher bundle unchanged. It exercises a synthetic second contact
+in one app. Independent fingers, the physical SPI controller, GPU,
+panel, touch latency and native boot on the iPad remain unverified.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.

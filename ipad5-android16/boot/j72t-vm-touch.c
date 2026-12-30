@@ -37,6 +37,10 @@ static void event(struct input_handle *h, unsigned int type, unsigned int code, 
         tablet_y = clamp(value, 0, 32767);
     else if (type == EV_KEY && code == BTN_LEFT)
         physical_tip = !!value;
+#ifdef J72T_VM_PINCH
+    else if (type == EV_KEY && code == BTN_RIGHT)
+        second_tip = !!value;
+#endif
     else if (type == EV_SYN && code == SYN_REPORT)
         submit_classic(physical_tip);
 #else
@@ -83,6 +87,9 @@ static void disconnect(struct input_handle *handle)
     handle->dev = NULL;
 #ifdef J72T_VM_CLASSIC
     physical_tip = false;
+#ifdef J72T_VM_PINCH
+    second_tip = false;
+#endif
     submit_classic(false);
 #else
     input_report_key(touch, BTN_TOUCH, 0);

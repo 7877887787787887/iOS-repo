@@ -1997,6 +1997,53 @@ and open drawer deadlines are both strictly below 30 seconds. Unset
 both extra variables in a fresh guest to restore ordinary input.
 Classic results are kept separate from the original Canvas archives.
 
+### Exercise a two-finger gesture in Launcher3
+
+This optional diagnostic wraps the existing Android clock and search
+widget in a FrameLayout. The Android ScaleGestureDetector checks
+two touchscreen pointers, their IDs, finger tool types, multiple
+scale callbacks, span change and the final finger release. The search field
+switches to 1.25 times its original size after spreading and restores
+its original scale after pinching. This is a test of two contacts in
+an app. It does not enable system magnification or change pinch
+behavior in other applications.
+
+Use the same pinned build inputs as the [classic decoder](#run-the-h4-classic-multitouch-decoder-in-the-vm).
+Build the launcher and the module in new private directories on the
+Linux build machine. Keep the regular files intact.
+
+    python3 -IB h4-tablet-style.py --pinch "$PACKAGE/pair/system.img" "$AOSP" "$PINCH_BUNDLE"
+    bash build-vm-touch.sh "$CANDIDATE" "$SAVED_BUILD" "$AOSP" "$NEW_OUTPUT" --pinch "$TOUCH_BUILD"
+
+Only the diagnostic module maps the second QEMU button to a mirrored
+contact. Two simultaneous records go through the same Gen2 validation,
+classic parser, coordinate transform and Linux slots as the prior test.
+The two tips cannot move independently. No physical input is needed.
+
+On the ARM64 KVM host, start a clean shell configured for the private
+H4 guest. Use the three launcher files as PINCH_BUNDLE and keep
+the separate module as PINCH_MODULE. LAYOUT_APK is the existing
+static startup resource. Use absolute paths. J72T_VM_APP_CANVAS is excluded
+so the original Settings and Files stay in place.
+
+    export J72T_VM_PACKAGE="$PACKAGE" J72T_VM_SPLIT_CPUS=1 J72T_VM_SETTINGS_TEST=1
+    export J72T_VM_PACKAGE_DEVICES=1 J72T_VM_RETAIN_SYSTEM=1 J72T_VM_BOUND_LAUNCH=1
+    export J72T_VM_DIRECT_INIT=1 J72T_VM_PACING=check J72T_VM_FILES_TEST=1
+    export J72T_VM_TABLET_STYLE="$PINCH_BUNDLE" J72T_VM_CPU_ICONS=1
+    export J72T_VM_LAUNCHER_CANVAS=1 J72T_VM_STATIC_PROGRESS="$LAYOUT_APK"
+    export J72T_VM_CLASSIC_TOUCH="$PINCH_MODULE" J72T_VM_PINCH_TEST=1 J72T_VM_SHORTCUT_TEST=1
+    unset J72T_VM_APP_CANVAS
+    bash "$BOOT/test-h4-kvm.sh" "$RESPONSIVE_VM" "$H4_FILES" > "$NEW_LOG" 2>&1
+    python3 -IB "$BOOT/report-h4-apps.py" --classic-shortcuts "$NEW_LOG"
+
+The extra gestures start after the first drawer round trip. Verify
+the two images in the private results directory under touch/spread.png
+and touch/pinch.png. The automatic checks require a new frame, the
+enlarged search field, an unchanged application row and a return to
+the original Home screen. Settings, Files, Clock and Search are then
+exercised. The ordinary timing series excludes diagnostic guests.
+Use a fresh shell and the original launcher and module to revert.
+
 ### Compare taskbar shadow drawing on the packaged launcher
 
 On the x86-64 build host, use the pinned Android 16 tree and a fresh

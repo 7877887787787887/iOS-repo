@@ -341,6 +341,10 @@ shortcuts = os.getenv("J72T_VM_SHORTCUT_TEST", "0")
 require(shortcuts in ("0", "1") and (shortcuts == "0" or
         (canvas == "1" and os.getenv("J72T_VM_NAV_TEST", "0") == "0"
          and os.getenv("J72T_VM_SWIPE_TEST", "0") == "0")), "Shortcut test requires a Canvas app guest")
+pinch = os.getenv("J72T_VM_PINCH_TEST", "0")
+require(pinch in ("0", "1") and (pinch == "0" or (
+    os.getenv("J72T_VM_CLASSIC_TOUCH") and canvas == "1" and shortcuts == "1"
+    and app_canvas is None and static_progress and paired)), "Pinch needs the Z2 launcher shortcut test")
 if static_progress is not None:
     require(style and paired and not dual_driver and Path(static_progress).is_absolute(),
             "Static progress requires the styled bound H4 control")
@@ -389,6 +393,9 @@ if package_home and os.getenv("J72T_VM_PACKAGE_DEVICES") == "1":
         experiment = runpy.run_path(str(src / ("h4-tablet-style.py" if style else "h4-launcher-shadow.py")))
         require(hashes["system.img"] == experiment["art"]["SYSTEM"], "Wrong launcher baseline")
         method = "stage_canvas" if canvas == "1" else "stage_cpu_icons" if cpu_icons == "1" else "stage"
+        if pinch == "1":
+            method = "stage_pinch"
+            print("VM pinch header required")
         updated = experiment[method](root / "system.img", Path(shadow))
         if app_canvas:
             apps = runpy.run_path(str(src / "h4-app-canvas.py"))
@@ -604,7 +611,9 @@ if sys.argv[12] == "1":
             require(paired and canvas == "1" and static_progress and os.getenv("J72T_VM_H4_CHECK")
                     and os.getenv("J72T_VM_SETTINGS_TEST") == "1" and os.getenv("J72T_VM_PACKAGE_DEVICES") == "1",
                     "Classic Z2 input requires a complete H4 tablet app guest")
-            require(sha(touch) == "34e614274d39466d726b9185af044d256608a8690331cac8162323fc4378fc0f",
+            expected_touch = ("1de4977d251e1fe20a10eaa0910a93000683f64b5e0abebbe97163f066cd85a9"
+                              if pinch == "1" else "34e614274d39466d726b9185af044d256608a8690331cac8162323fc4378fc0f")
+            require(sha(touch) == expected_touch,
                     "Unexpected classic decoder module")
             print("VM classic Z2 touch required")
             print("VM only: Z2 Gen2 packet checks enabled")
