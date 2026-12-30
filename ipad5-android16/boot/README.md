@@ -34,6 +34,26 @@ Use J72T_VM_PIN_WORKERS=1 only for a separate experiment assigning KVM
 workers to host CPUs 2 and 3. This changes host scheduling only. The
 series report rejects mixed worker or fallback style configurations.
 
+For a separate timing diagnostic, run the following on the KVM host
+after the Android boot property appears in the current guest log. Use
+the private guest directory printed by the same test.
+
+    nice -n 18 taskset -c 0 python3 -B profile-h4-launch.py "$GUEST/ram" --collect
+
+The read-only probe searches the disposable VM's Android event records
+for Launcher3 through display or a 16-second sampling window. Omit
+--collect for one pass. Keep the guest alive during sampling. Collecting
+on the observer CPU may affect timings, so separate these runs from
+unprobed benchmarks. Run test-profile-h4.py for decoder fixtures.
+
+Time zero is estimated from the display record and Android's reported
+activity duration. The breakdown uses the actual creation request and
+onCreate callback records. Missing or compressed log chunks can leave
+the breakdown unavailable. The delay before onCreate may include main
+thread work, framework dispatch and scheduling. The interval after the
+callback includes more than drawing. These intervals cannot identify
+individual blocking calls or establish physical display latency.
+
 ### J72t ADBE and USB service trials
 
 The latest **experimental** one-time entry is `dev-j72t-android-91d64777`.

@@ -168,26 +168,42 @@ preinit and incorrect image bindings. Audio schema checks passed.
 
 | VM configuration | Runs | Visible Home range | Median | Under 30 s |
 | --- | --- | --- | --- | --- |
-| Bound launch, default split scheduling | 106?113 | 26.225?31.256 s | 27.788 s | 6/8 |
-| Temporary FallbackHome style | 114?116 | 25.838?32.176 s | 31.557 s | 1/3 |
-| Default style, separate host cores for KVM workers | 118?120 | 27.392?31.138 s | 28.301 s | 2/3 |
+| Bound launch, default split scheduling | 106–113 | 26.225–31.256 s | 27.788 s | 6/8 |
+| Temporary FallbackHome style | 114–116 | 25.838–32.176 s | 31.557 s | 1/3 |
+| Default style, separate host cores for KVM workers | 118–120 | 27.392–31.138 s | 28.301 s | 2/3 |
 
 Run 117 stopped at the host affinity check because QEMU did not name
 its workers. Enabling debug thread names fixed identification. This
 aborted setup had no Home measurement. Every completed guest passed
-the navigation and exit checks. Runs 110?113 tested extra navigation
-instead of Settings. On 106?109 Settings matched at median 3847 ms
-then 1832 ms. Boot completion in 106?113 ranged from 20.274 to 20.851 s.
-Launcher3 took 5359?8525 ms of activity time. The frame followed its
-display event by 6?111 ms. Neither optional configuration showed a
+the navigation and exit checks. Runs 110–113 tested extra navigation
+instead of Settings. On 106–109 Settings matched at median 3847 ms
+then 1832 ms. Boot completion in 106–113 ranged from 20.274 to 20.851 s.
+Launcher3 took 5359–8525 ms of activity time. The frame followed its
+display event by 6–111 ms. Neither optional configuration showed a
 consistent improvement. The series checker returned failure for all
 three groups because each missed the deadline at least once.
 
 All timings are from fresh ARM64 KVM guests with two vCPUs, 2 GiB,
-virtual touch, 1536 ? 2048 VKMS and software rendering. Physical panel,
+virtual touch, 1536 x 2048 VKMS and software rendering. Physical panel,
 PowerVR acceleration, charging, Wi-Fi, sound, suspend and automatic
 return remain unverified on the new combination. No hardware boot
 files or default selection changed.
+
+### Launcher3 timing diagnostics, 2026-12-30
+
+In the follow-up series, guest 4 reached the visible Home frame at
+31.551 s. Android reported an 8741 ms activity launch. The process
+bound 4338.7 ms before the estimated launch origin. The creation request
+arrived at 0.5 ms, onCreate returned at 6934.2 ms and the callback
+duration was 182 ms. Approximately 6752 ms passed between the request
+and entry to the callback. Guest 5 reached Home at 30.435 s. The
+corresponding pre-callback interval was 6470.1 ms, the callback was
+187 ms and the remaining time to the display event was 1973.3 ms.
+These were diagnostic runs with additional CPU 0 reads. They do not
+isolate the cause of the delay or demonstrate a speed improvement.
+Guest 3 retained only the display event when sampled. The decoder
+excludes incomplete breakdowns. Five host fixtures passed on both
+the Linux desktop environment and the ARM64 KVM host.
 
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
