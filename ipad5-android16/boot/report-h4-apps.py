@@ -111,11 +111,15 @@ def startup(text):
     return boot, activity, home, int(elapsed)
 
 
-def read(text, *, phases=None):
+def read(text, *, phases=None, shortcuts=False):
     lines = text.splitlines()
     if any(lines.count(s) != 1 for s in required):
         raise ValueError("Missing or duplicated H4 test evidence")
-    if any(s in lines for s in ("VM KVM worker cores verified 2 and 3", "VM direct shortcuts required",
+    if (lines.count("VM direct shortcuts required") != int(shortcuts)
+            or lines.count("VM direct shortcuts verified") != int(shortcuts)
+            or sum(s.startswith("VM shortcut ") for s in lines) != (8 if shortcuts else 0)):
+        raise ValueError("Unexpected Home shortcut profile")
+    if any(s in lines for s in ("VM KVM worker cores verified 2 and 3",
                                 "VM diagnostic Looper trace required", "VM diagnostic CPU trace requested")):
         raise ValueError("Different timing profile")
     report, status = suite["vm"]["evaluate"](text)
@@ -152,6 +156,16 @@ def read(text, *, phases=None):
         if driver != "tablet-canvas-static" or app_markers != ["VM only: software Canvas apps Settings and DocumentsUI"]:
             raise ValueError("Inconsistent app Canvas evidence")
         driver = "tablet-canvas-apps"
+    if "VM classic Z2 touch required" in lines:
+        driver += "-z2"
+    if "VM only: Z2 Gen2 packet checks enabled" in lines:
+        driver += "-gen2"
+    if shortcuts:
+        driver += "-shortcuts"
+        for line in lines:
+            if line.startswith("VM shortcut "):
+                _, _, name, payload = line.split(" ", 3)
+                row[name] = json.loads(payload)["match_ms"]
     if phases is not None:
         phases.setdefault(driver, []).append((boot, home - boot, home - activity, elapsed / 1000))
     return guest, driver, home, row
@@ -160,7 +174,7 @@ def read(text, *, phases=None):
 def drawer_time(text, home, row):
     """Boot to first matched app drawer. Older logs have only gesture-relative times."""
     actions = [json.loads(line.split(" ", 3)[3]) for line in text.splitlines()
-               if re.match(r"VM (?:touch|app|Files) \w+ \{", line)]
+               if re.match(r"VM (?:touch|app|Files|shortcut) \w+ \{", line)]
     if not any("input_since_boot_ms" in action for action in actions):
         return None
     earliest = home * 1000
@@ -173,6 +187,23 @@ def drawer_time(text, home, row):
     if row["drawer"] is None:
         return None
     return (actions[0]["input_since_boot_ms"] + row["drawer"]) / 1000
+
+
+def classic_shortcuts(text):
+    _, profile_name, home, actions = read(text, shortcuts=True)
+    if profile_name not in ("tablet-canvas-static-z2-gen2-shortcuts",
+                            "tablet-canvas-apps-z2-gen2-shortcuts"):
+        raise ValueError("Expected an H4 Gen2 app guest with shortcut tests")
+    order = [s.split()[2] for s in text.splitlines()
+             if re.match(r"VM (?:touch|app|Files|shortcut) \w+ \{", s)]
+    if list(actions) != order or len(actions) != 22:
+        raise ValueError("Unexpected gesture order")
+    opened = drawer_time(text, home, actions)
+    if opened is None or any(v is None for v in actions.values()):
+        raise ValueError("Missing matched gesture frame or input timestamp")
+    return {"profile": profile_name, "boot_completed_s": startup(text)[0],
+            "home_s": home, "drawer_open_s": round(opened, 4), "actions_ms": actions,
+            "under_30_seconds": home < 30 and opened < 30}
 
 
 def summarize(paths, *, require_drawer=False):
@@ -227,6 +258,12 @@ def summarize(paths, *, require_drawer=False):
 
 
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["--classic-shortcuts"]:
+        if len(sys.argv) != 3:
+            raise SystemExit("Expected --classic-shortcuts LOG")
+        report = classic_shortcuts(Path(sys.argv[2]).read_text())
+        print(json.dumps(report, indent=2))
+        sys.exit(int(not report["under_30_seconds"]))
     strict = sys.argv[1:2] == ["--require-drawer"]
     args = sys.argv[2:] if strict else sys.argv[1:]
     if not args:

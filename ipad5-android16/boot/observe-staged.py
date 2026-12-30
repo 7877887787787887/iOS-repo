@@ -8,6 +8,7 @@ import time
 START = b"Booting Linux on physical CPU 0x0"
 EVENTS = (
     ("kexec into Android", b"J72VM switched into Android"),
+    ("classic Z2 attached", b"J72VM classic Z2 slots checked and tablet attached"),
     ("one processor", b"SMP: Total of 1 processors activated."),
     ("two processors", b"SMP: Total of 2 processors activated."),
     ("interactive modeset", b"J72VM active 768x1024 by "),
@@ -358,6 +359,9 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                             if (os.environ.get("J72T_VM_SETTINGS_ART") or os.environ.get("J72T_VM_FALLBACK_APK")
                                     or os.environ.get("J72T_VM_PACING", "off") != "off"):
                                 final = ram[offset:end if end >= 0 else offset + 524288]
+                                if (os.environ.get("J72T_VM_CLASSIC_TOUCH") and
+                                        b"J72VM classic Z2 tracked upward swipe and release" in final):
+                                    print("VM classic Z2 swipe verified", flush=True)
                                 for event in set(property_events(final)) - seen:
                                     if event.startswith(("Settings ART ", "extra ART ", "SF tracing ", "SF workers ",
                                                          "fallback overlay ", "system server ART ",

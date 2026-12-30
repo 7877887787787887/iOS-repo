@@ -150,6 +150,38 @@ class TestApps(unittest.TestCase):
             with self.assertRaises(ValueError):
                 theme["canvas_inventory"](Path(tmp))
 
+    def test_classic_shortcut_gestures(self):
+        evidence = ["PASS VM-only system.img 1409286144 bytes, clean header and matching bound digest",
+                    "VM only: Launcher3 tablet Canvas with matched ART", "VM classic Z2 touch required",
+                    "VM only: Z2 Gen2 packet checks enabled", "VM direct shortcuts required",
+                    "VM only: verified static startup layout", "VM fallback confirmation required"]
+        lines = evidence + log(24.1).splitlines()
+        i = lines.index("51.0s observed system log retention verified")
+        lines[i:i] = ["50.5s observed fallback overlay enabled"]
+        lines.insert(lines.index("24.1s observed AR24 launcher frame"), "10.2s observed classic Z2 attached")
+        i = lines.index("VM H4 app drawer and Home verified")
+        shortcuts = []
+        for label, x, y in (("Settings", 277, 391), ("Files", 221, 391),
+                            ("Clock", 57, 44), ("Search", 249, 44)):
+            for name, u, v, t in (("tap", x, y, 8), ("home", 302, 498, 4)):
+                values = dict(x=u, y=v, hold_ms=65.1, duration_s=t, first_commit_ms=120.1,
+                              frames=5, match_ms=875, swipe_to=None)
+                shortcuts.append("VM shortcut " + name + label + " " + json.dumps(values))
+        lines[i:i] = shortcuts + ["VM direct shortcuts verified", "VM classic Z2 swipe verified"]
+        parts = "\n".join(lines).split('"hold_ms"')
+        text = parts[0] + "".join(f'"input_since_boot_ms": {25000+j*10000}, "hold_ms"' + part
+                                  for j, part in enumerate(parts[1:]))
+        result = app["classic_shortcuts"](text)
+        self.assertEqual(result["drawer_open_s"], 25.5)
+        self.assertEqual(len(result["actions_ms"]), 22)
+        self.assertFalse(app["classic_shortcuts"](text.replace(": 25000,", ": 29500,"))["under_30_seconds"])
+        with self.assertRaises(ValueError):
+            read(text)
+        for bad in (text.replace("tapClock", "tapFiles"), text.replace(": 235000,", ": 25000,"),
+                    text.replace(evidence[3], ""), text.replace("VM classic Z2 swipe verified", "")):
+            with self.assertRaises(ValueError):
+                app["classic_shortcuts"](bad)
+
     def test_app_canvas_profile(self):
         style = ("PASS VM-only system.img 1409286144 bytes, clean header and matching bound digest\n"
                  "VM only: Launcher3 tablet Canvas with matched ART\n")

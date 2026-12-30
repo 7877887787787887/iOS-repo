@@ -600,8 +600,17 @@ if sys.argv[8] in ("2", "6") and not packaged:
 if sys.argv[12] == "1":
     if os.environ.get("J72T_VM_TOUCH"):
         touch = Path(os.environ["J72T_VM_TOUCH"]).read_bytes()
-        require(sha(touch) == "6060ad25887503b559b6ad0c44917186b75df73c26ef97f19df5d511c74d8c39",
-                "Unexpected QEMU touch module")
+        if "J72T_VM_CLASSIC_TOUCH" in os.environ:
+            require(paired and canvas == "1" and static_progress and os.getenv("J72T_VM_H4_CHECK")
+                    and os.getenv("J72T_VM_SETTINGS_TEST") == "1" and os.getenv("J72T_VM_PACKAGE_DEVICES") == "1",
+                    "Classic Z2 input requires a complete H4 tablet app guest")
+            require(sha(touch) == "34e614274d39466d726b9185af044d256608a8690331cac8162323fc4378fc0f",
+                    "Unexpected classic decoder module")
+            print("VM classic Z2 touch required")
+            print("VM only: Z2 Gen2 packet checks enabled")
+        else:
+            require(sha(touch) == "6060ad25887503b559b6ad0c44917186b75df73c26ef97f19df5d511c74d8c39",
+                    "Unexpected QEMU touch module")
         Path("extra/j72t-vm-touch.ko").write_bytes(touch)
         script = script.replace(hook, b'    "$bb" insmod /j72t-vm-touch.ko\n'+hook)
     # Poll faster in the VM while preserving the 20 s namespace deadline.

@@ -23,6 +23,25 @@ class ExitScan(unittest.TestCase):
     uptime = entry(b"Boot completed", tag=b"ActivityManager", priority=4)
     crash = b"FATAL EXCEPTION: main\nProcess: com.android.settings, PID: 225\nprivate stack"
 
+    def test_classic_requires_slot_and_swipe_evidence(self):
+        flag = "VM classic Z2 touch required\n"
+        attached = "0.000s observed classic Z2 attached\n"
+        verified = "VM classic Z2 swipe verified\n"
+        checks = "VM H4 app drawer and Home verified\n"
+        complete = flag + header + attached + events + home + checks + verified
+        self.assertEqual(evaluate(complete)[1], 0)
+        packet = "VM only: Z2 Gen2 packet checks enabled\n"
+        self.assertEqual(evaluate(packet + complete)[1], 0)
+        self.assertEqual(evaluate(packet * 2 + complete)[1], 2)
+        self.assertEqual(evaluate(packet + header + events + home)[1], 2)
+        for part in (flag, attached, checks, verified):
+            self.assertEqual(evaluate(complete.replace(part, ""))[1], 2)
+        for part in (flag, attached, verified):
+            self.assertEqual(evaluate(complete.replace(part, part * 2))[1], 2)
+        source = runpy.run_path(str(Path(__file__).with_name("extract-vm-classic.py")))
+        with self.assertRaises(ValueError):
+            source["extract"](b"/* wrong decoder */")
+
     def test_shortcuts_need_complete_round_trips(self):
         log = self.run_log + "VM exit scan finished\nVM direct shortcuts required\n"
         lines = []

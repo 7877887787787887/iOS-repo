@@ -1942,6 +1942,61 @@ one type or a single failure to clean up active composition fail the
 run. The counters describe records still readable at exit. They cannot
 rule out earlier events lost from the log buffer.
 
+### Run the H4 classic multitouch decoder in the VM
+
+The H4 J72t device tree selects apple,j71t-touchscreen. This uses the
+iPad6,11 Touchscreen input configuration and the N1 interrupt handler.
+The adaptive 8 and 16 ms delays in the other J72 polling branch
+are not a measurement or setting of this board's interrupt rate.
+
+This optional ARM64 guest module runs the pinned vendor source's Gen2
+packet validator, coordinate scaling and classic contact parser. It
+uses Linux multitouch slots, the touchscreen position helper, portrait
+1536 x 2048 coordinates and inverted Y. The QEMU tablet provides a
+single stream of gestures. A separate initramfs test generates a pair
+of simultaneous contacts and checks tracking IDs, corner coordinates,
+motion, reversed record order, removal of one contact and final
+release. It also rejects a truncated packet, trailing byte, header
+error and payload error before attaching USB. The swipe marker requires
+one tracked contact to move upward across the screen and release.
+
+The signed sensor endpoints and packet source are synthetic. This
+checks the input path from a generated packet to Android and the
+rendered screen. Physical SPI, touch firmware, interrupt timing,
+calibration, palm rejection and pinch behavior inside apps still need
+hardware tests. Never install this QEMU-only module in vendor.img or
+on a physical system. Keep the base VM module unchanged.
+
+From the boot directory on the Linux build host, use the pinned kernel
+checkout, saved module build, AOSP checkout, H4 package and output
+from build-j72t-touch.sh. Use a new output directory.
+
+    python3 -IB ../test-j72t-touch.py --launch "$PACKAGE" --touch-build "$TOUCH_BUILD"
+    bash build-vm-touch.sh "$CANDIDATE" "$SAVED_BUILD" "$AOSP" "$NEW_OUTPUT" --classic "$TOUCH_BUILD"
+
+Transfer only NEW_OUTPUT/module/j72t-vm-touch.ko to a separate private
+directory on the KVM host. It must match SHA256
+`34e614274d39466d726b9185af044d256608a8690331cac8162323fc4378fc0f`.
+Set J72T_VM_CLASSIC_TOUCH to its absolute path. Use the existing
+H4 environment and a static Canvas launcher. The optional app variant
+can be included as in the following example. Use a new log directory.
+
+    export J72T_VM_CLASSIC_TOUCH="$PRIVATE_DIR/j72t-vm-touch.ko"
+    bash "$BOOT/repeat-h4-kvm.sh" 3 "$PACKAGE" "$RESPONSIVE_VM" "$H4_FILES" "$NEW_LOG_DIR" --tablet-apps "$CANVAS_BUNDLE" "$LAYOUT_APK" "$APP_BUNDLE"
+
+To check Home shortcuts as well, follow the single-guest setup in
+tablet-style/CANVAS.md. Export J72T_VM_CLASSIC_TOUCH as above and
+J72T_VM_SHORTCUT_TEST=1. Capture the complete output in a new log.
+
+    bash "$BOOT/test-h4-kvm.sh" "$RESPONSIVE_VM" "$H4_FILES" > "$NEW_LOG" 2>&1
+    python3 -IB "$BOOT/report-h4-apps.py" --classic-shortcuts "$NEW_LOG"
+
+The extended result requires 22 timed gestures, the ordinary boot
+checks, touch attachment, a traced swipe and the exit scan. The Home
+and open drawer deadlines are both strictly below 30 seconds. Unset
+both extra variables in a fresh guest to restore ordinary input.
+Classic results are kept separate from the original Canvas archives.
+
 ### Compare taskbar shadow drawing on the packaged launcher
 
 On the x86-64 build host, use the pinned Android 16 tree and a fresh

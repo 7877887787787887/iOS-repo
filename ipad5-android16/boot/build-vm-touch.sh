@@ -2,7 +2,7 @@
 # Compile the direct input module for the disposable virt guest only.
 set -euo pipefail
 umask 077
-[[ $# == 4 ]] || { echo "Usage: $0 CANDIDATE SAVED_BUILD AOSP NEW_OUTPUT" >&2; exit 2; }
+[[ $# == 4 || ($# == 6 && $5 == --classic) ]] || { echo "Usage: $0 CANDIDATE SAVED_BUILD AOSP NEW_OUTPUT [--classic TOUCH_BUILD]" >&2; exit 2; }
 candidate=$(realpath -e "$1")
 old=$(realpath -e "$2")
 clang=$(realpath -e "$3/prebuilts/clang/host/linux-x86/clang-r547379/bin")
@@ -23,5 +23,11 @@ make -s -C "$src" -j6 O="$d/build" modules_prepare
 cmp "$old/.config" "$d/build/.config"
 cp "$(dirname "$0")/j72t-vm-touch.c" "$d/module/"
 echo 'obj-m := j72t-vm-touch.o' >"$d/module/Makefile"
+if [[ $# == 6 ]]; then
+    here=$(dirname "$(realpath "$0")")
+    cp "$here/j72t-vm-classic.inc" "$d/module/"
+    python3 -IB "$here/extract-vm-classic.py" "$6/module/apple_z2.c" "$d/module/classic-decoder.inc"
+    echo 'ccflags-y += -DJ72T_VM_CLASSIC' >>"$d/module/Makefile"
+fi
 make -s -C "$src" -j6 O="$d/build" M="$d/module" modules
 sha256sum "$d/module/j72t-vm-touch.ko"

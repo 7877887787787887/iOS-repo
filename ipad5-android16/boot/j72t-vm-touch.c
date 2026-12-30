@@ -8,6 +8,10 @@
 static struct input_dev *touch;
 static struct input_handle tablet;
 
+#ifdef J72T_VM_CLASSIC
+#include "j72t-vm-classic.inc"
+#endif
+
 static const struct input_device_id tablet_ids[] = {
     { .flags = INPUT_DEVICE_ID_MATCH_BUS | INPUT_DEVICE_ID_MATCH_VENDOR |
                INPUT_DEVICE_ID_MATCH_PRODUCT,
@@ -26,12 +30,23 @@ static bool matches(struct input_handler *handler, struct input_dev *dev)
 
 static void event(struct input_handle *h, unsigned int type, unsigned int code, int value)
 {
+#ifdef J72T_VM_CLASSIC
+    if (type == EV_ABS && code == ABS_X)
+        tablet_x = clamp(value, 0, 32767);
+    else if (type == EV_ABS && code == ABS_Y)
+        tablet_y = clamp(value, 0, 32767);
+    else if (type == EV_KEY && code == BTN_LEFT)
+        physical_tip = !!value;
+    else if (type == EV_SYN && code == SYN_REPORT)
+        submit_classic(physical_tip);
+#else
     if (type == EV_ABS && (code == ABS_X || code == ABS_Y))
         input_report_abs(touch, code, value);
     else if (type == EV_KEY && code == BTN_LEFT)
         input_report_key(touch, BTN_TOUCH, value);
     else if (type == EV_SYN && code == SYN_REPORT)
         input_sync(touch);
+#endif
 }
 
 static int connect(struct input_handler *handler, struct input_dev *dev,
@@ -48,7 +63,11 @@ static int connect(struct input_handler *handler, struct input_dev *dev,
     if (!error) {
         error = input_open_device(&tablet);
         if (!error) {
+#ifdef J72T_VM_CLASSIC
+            pr_info("J72VM classic Z2 slots checked and tablet attached\n");
+#else
             pr_info("J72VM direct tablet attached\n");
+#endif
             return 0;
         }
         input_unregister_handle(&tablet);
@@ -62,8 +81,13 @@ static void disconnect(struct input_handle *handle)
     input_close_device(handle);
     input_unregister_handle(handle);
     handle->dev = NULL;
+#ifdef J72T_VM_CLASSIC
+    physical_tip = false;
+    submit_classic(false);
+#else
     input_report_key(touch, BTN_TOUCH, 0);
     input_sync(touch);
+#endif
 }
 
 static struct input_handler handler = {
@@ -86,17 +110,32 @@ static int __init vm_touch_init(void)
     touch = input_allocate_device();
     if (!touch)
         return -ENOMEM;
+#ifdef J72T_VM_CLASSIC
+    error = configure_classic();
+    if (error) {
+        input_free_device(touch);
+        return error;
+    }
+#else
     touch->name = "J72t VM Touchscreen";
     touch->id.bustype = BUS_VIRTUAL;
     __set_bit(INPUT_PROP_DIRECT, touch->propbit);
     input_set_abs_params(touch, ABS_X, 0, 32767, 0, 0);
     input_set_abs_params(touch, ABS_Y, 0, 32767, 0, 0);
     input_set_capability(touch, EV_KEY, BTN_TOUCH);
+#endif
     error = input_register_device(touch);
     if (error) {
         input_free_device(touch);
         return error;
     }
+#ifdef J72T_VM_CLASSIC
+    if (!check_classic()) {
+        pr_err("J72VM classic Z2 slot validation failed\n");
+        input_unregister_device(touch);
+        return -EINVAL;
+    }
+#endif
     error = input_register_handler(&handler);
     if (error)
         input_unregister_device(touch);
@@ -112,4 +151,8 @@ static void __exit vm_touch_exit(void)
 module_init(vm_touch_init);
 module_exit(vm_touch_exit);
 MODULE_LICENSE("GPL");
+#ifdef J72T_VM_CLASSIC
+MODULE_DESCRIPTION("QEMU J72t synthetic reports through H4 classic multitouch decoder");
+#else
 MODULE_DESCRIPTION("QEMU J72t guest direct single-touch input");
+#endif

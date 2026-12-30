@@ -1161,6 +1161,49 @@ The original image path, a symlink bundle and a mismatched launcher
 control were rejected in separate checks. No physical launch or iPad
 storage change was made. See the [reproduction steps](boot/README.md#h4-settings-and-documentsui-software-canvas).
 
+### Classic Z2 input on ARM64 KVM, 2026-12-30
+
+The J72t launch104 tree selects apple,j71t-touchscreen. Its matching
+vendor module uses the J71T classic parser and the N1 IRQ handler.
+The similarly named J72 delayed work path is gated on a different
+variant. Its adaptive delay values do not establish a physical touch
+report rate for this device.
+
+The original virtual tablet converted USB directly to single-touch
+events. The optional input module generates classic frames from the
+same QEMU source, runs the bound driver's parser and uses real Linux
+multitouch slots. Two contacts in the pre-Android self-test cover the
+panel extremes, Y inversion, stable tracking across reordered reports,
+motion, dropped contacts and final release. A separate event in the
+kernel log confirms a tracked upward swipe and release during Android.
+The guest input name matches the original iPad6_11_Touchscreen.idc
+file in the verified vendor image. No physical SPI transfer is simulated.
+
+Guest 213 used the decoder without packet framing and the static
+launcher. It completed boot at 20.328 s, displayed Home at 24.955 s
+and opened the drawer at 27.363 s. All 14 actions matched. The
+final module also checks the Gen2 framing with the driver's validator.
+The startup check includes corrupt header, corrupt payload, truncated
+packet and trailing-byte cases. All 29 versioned imports matched the
+pinned kernel. Two builds of the final module were byte-identical.
+Rebuilding the original mode still yielded the previous module hash.
+
+Guest 214 used the final module, the static launcher, Canvas apps
+and extended shortcut checks. Its attachment marker appeared at
+1.889 s. Boot completed at 21.236 s, Home matched at 25.260 s and
+the drawer matched at 27.540 s. All 22 actions matched in order,
+including Clock and Search from the header and Home after each tap.
+Initial Settings and Files times were 4872.1 and 3200.8 ms. Their
+second opens took 2733.2 and 2264.5 ms. All six retained DRM error
+counts were zero in both guests. The ten desktop suites passed 169
+tests. The three Pi suites passed 75 tests after the missing source
+extractor was copied into the host test directory.
+
+These runs exercise synthetic packets and Android navigation. The
+two-contact check runs before Android starts. Hardware calibration,
+real multitouch gestures in apps, touch-to-display latency and the
+physical GPU remain unverified. See the [build and test guide](boot/README.md#run-the-h4-classic-multitouch-decoder-in-the-vm).
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.

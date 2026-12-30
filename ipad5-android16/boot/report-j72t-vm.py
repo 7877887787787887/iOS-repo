@@ -180,6 +180,15 @@ def evaluate(log):
         missing.append("H4 touch round trip")
     if "VM animator setting check required" in lines and "animator duration scale verified zero" not in seen:
         missing.append("animator setting readback")
+    classic = (lines.count("VM classic Z2 touch required"),
+               len(re.findall(r"^\d+\.\d+s observed classic Z2 attached$", log, re.M)),
+               lines.count("VM classic Z2 swipe verified"))
+    packet = lines.count("VM only: Z2 Gen2 packet checks enabled")
+    if (packet or any(classic)) and (
+            packet > 1 or classic != (1, 1, 1) or "classic Z2 attached" not in seen
+            or seen.get("classic Z2 attached", 0) > seen.get("AR24 launcher frame", float("inf"))
+            or "VM H4 app drawer and Home verified" not in lines):
+        missing.append("classic Z2 slot check, attachment and swipe")
     if "VM direct shortcuts required" in lines and not shortcuts_ok(lines):
         missing.append("Home shortcuts")
     if "VM repeated navigation required" in lines:

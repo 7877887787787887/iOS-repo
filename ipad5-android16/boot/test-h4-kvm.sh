@@ -23,6 +23,10 @@ echo "Private results $results"
 unset VM_CHUNK_CHECK VM_SWITCH_INPUTS ANS_VM_BUILD J72T_VM_INTERACTIVE J72T_VM_HOLD_DEV
 export J72T_VM_ACCEL=kvm J72T_VM_KMS_ALLOCATOR=1 J72T_VM_HOME=1 J72T_VM_INPUT=1
 export J72T_VM_TOUCH="$PWD/j72t-vm-touch.ko" J72T_VM_RESTORE="$PWD/verify-images"
+if [[ -n ${J72T_VM_CLASSIC_TOUCH+x} ]]; then
+    [[ $J72T_VM_CLASSIC_TOUCH == /* && -f $J72T_VM_CLASSIC_TOUCH && ! -L $J72T_VM_CLASSIC_TOUCH ]] || exit 2
+    export J72T_VM_TOUCH="$J72T_VM_CLASSIC_TOUCH"
+fi
 export VM_PL061="$PWD/gpio-pl061.ko" VM_DISPLAY_DONOR="$PWD/overlays"
 export J72T_VM_MOTION=1 J72T_VM_SETTINGS=1 J72T_VM_DIAG=1 J72T_VM_PANEL_PROPS=1
 export J72T_VM_ADBE="$panel/j72t-adbe-local.so" J72T_VM_BGRA="$panel/j72t-bgra-engine"

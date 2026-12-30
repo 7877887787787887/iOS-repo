@@ -12,6 +12,12 @@ responsive=$(realpath -e "$3")
 panel=$(realpath -e "$4")
 report=report-h4-series.py
 deadline=()
+classic=${J72T_VM_CLASSIC_TOUCH-}
+if [[ -n ${J72T_VM_CLASSIC_TOUCH+x} ]]; then
+    [[ ($# == 8 && $6 == --tablet-canvas) || ($# == 9 && $6 == --tablet-apps) ]] || exit 2
+    [[ $classic == /* && -f $classic && ! -L $classic ]] || exit 2
+    [[ $(sha256sum < "$classic") == "34e614274d39466d726b9185af044d256608a8690331cac8162323fc4378fc0f  -" ]] || exit 2
+fi
 if [[ $# -gt 5 ]]; then
     # Canvas repeatability uses one fixed profile and the complete swipe
     # deadline. Comparative runs need balanced four-guest cycles.
@@ -133,6 +139,10 @@ for ((i=1; i<=$1; i++)); do
             --geometry-test) options+=("J72T_VM_DUAL_DRIVER=$candidate"); expected=geometry ;;
             --geometry-control) options+=("J72T_VM_DUAL_DRIVER=$control"); expected=swizzle ;;
         esac
+    fi
+    if [[ -n $classic ]]; then
+        options+=("J72T_VM_CLASSIC_TOUCH=$classic")
+        expected+=-z2-gen2
     fi
     env -i HOME="$HOME" PATH="$PATH" LANG=C.UTF-8 \
         QEMU_MODULE_DIR="${QEMU_MODULE_DIR:-}" LD_LIBRARY_PATH="${LD_LIBRARY_PATH:-}" \
