@@ -40,6 +40,27 @@ class ExitScan(unittest.TestCase):
         self.assertEqual(status, 2)
         self.assertIn("Diagnostic VM", message)
 
+    def test_display_period_marker(self):
+        text = self.run_log + "VM exit scan finished\nVM display pacing check required\n"
+        self.assertEqual(evaluate(text)[1], 2)
+        text += "37.5s observed display pacing verified\n"
+        self.assertEqual(evaluate(text)[1], 0)
+        self.assertEqual(evaluate(text + "52.3s observed display pacing failed\n")[1], 1)
+        text += "VM diagnostic Looper trace required\nVM Looper scan finished\n"
+        self.assertIn("Awaiting", evaluate(text)[0])
+        text += "37.8s observed Looper threshold verified\n"
+        message, code = evaluate(text)
+        self.assertEqual(code, 2)
+        self.assertIn("Diagnostic VM", message)
+
+    def test_looper_timings(self):
+        body = (b"Slow dispatch took 673ms main app=com.android.launcher3 main=true "
+                b"group=top-app h=android.app.ActivityThread$H c=private m=159")
+        row = entry(body, tag=b"Looper", priority=5)
+        data = row * 2 + row[:-2] + entry(body.replace(b"launcher3", b"unrelated"), tag=b"Looper", priority=5)
+        self.assertEqual(list(decoder["slow_dispatch"](data)),
+                         [(98, "launcher3", "dispatch", 673, "android.app.ActivityThread$H", 159)])
+
     def test_worker_samples(self):
         body = b"66.8   0 J72tSFWorker    surfaceflinger"
         def row(msg, seq=1104, uid=2000):

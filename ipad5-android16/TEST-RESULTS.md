@@ -205,6 +205,152 @@ Guest 3 retained only the display event when sampled. The decoder
 excludes incomplete breakdowns. Five host fixtures passed on both
 the Linux desktop environment and the ARM64 KVM host.
 
+### Samsung One UI Home on the H4 system image, 2026-12-30
+
+The signed Samsung launcher 17.0.11.95 remains incompatible. The earlier
+guest logged a failure in DeviceStateManagerWrapper. The signed DEX
+references DeviceStateManager() directly. The H4 framework.jar contains
+that constructor. Its ART class data marks that member blocked for
+ordinary apps. This check reads the API flags from the exact packaged
+DEX in declaration order. It leaves the APK, app privileges, boot class
+path and platform access rules intact. The separate donor SystemUI APK
+had failed its integrity check and was excluded.
+
+The offline checker confirmed the Home APK digest and API 36 signer
+and checked the pinned system image. It resolved the 45 boot JAR paths
+recorded in Settings.odex plus two window libraries from the system
+and unpacked APEX files. Counts are distinct static references. Some
+methods move between columns when a missing class gains a definition.
+These counts are neither runtime failures nor a percentage of readiness.
+
+| Library set | Missing classes | Methods | Fields | Members of absent classes | Total |
+| --- | --- | --- | --- | --- | --- |
+| H4 packaged | 175 | 210 | 15 | 485 | 885 |
+| H4 with existing experimental adapters | 159 | 221 | 15 | 411 | 806 |
+| H4 with adapters including popup | 158 | 221 | 15 | 403 | 797 |
+
+The experimental SemTipPopup implements the referenced constructor
+and seven other members using public Android widgets. The SDK 36
+build and host placement checks passed in portrait, landscape and
+narrow windows. The isolated staging test added the library and its
+conditional dependency to a temporary RAM copy, read back the bytes
+and labels and passed read-only e2fsck. The original digest still
+matched after cleanup. The popup and Samsung Home have no successful
+runtime result on H4. All launcher timings in the H4 results concern
+AOSP Launcher3. No Samsung APK is included in the build.
+
+Run from the boot source directory on the Linux build host with the
+private inputs. The checker needs Python 3.11+, e2fsprogs, the pinned
+AOSP prebuilts and over 2 GiB free on /dev/shm. Exit success means the
+audit reproduced the recorded results, including the incompatibility.
+
+```bash
+python3 -I -B home-compat/check-h4-home.py "$package/pair/system.img" "$home_apk" "$aosp" --verify-adapter
+python3 -I -B home-compat/test-h4-home.py
+python3 -I -B test-home-launch.py
+( cd "$aosp" && bash "$boot/home-compat/test-tips.sh" )
+```
+
+### H4 frame pacing and app tests, 2026-12-30
+
+The J72t display driver exposes a single 60 Hz mode. Its vblank
+handler is interrupt driven. In the current virtual display profile
+SurfaceFlinger reported a period in the range 16,650,000 to 16,669,999
+ns. A 60 Hz scheduler gives about 16.67 ms per frame. Rendering can
+take much longer. The guest also confirmed precompiled Settings code.
+
+The optional read-only physical test is for a later Android boot.
+It checks J72t product properties, screen size and the Apple SPI
+touchscreen path. It reads retained HWUI frame timing for Launcher3,
+Settings and Files. Frame completion can precede or differ from actual
+panel presentation. The optional 12-second touch test filters the
+evdev stream on the tablet. Only timestamps of moving reports are
+returned. Gaps over 100 ms are counted separately. This measures
+motion report intervals. It cannot infer the sensor clock or physical
+touch-to-photon latency. Insufficient history or missing device access
+prevents a complete result. No persistent setting, UI event or driver
+change is required. Host parser and filter tests passed. The hardware
+check awaits the physical iPad.
+
+```bash
+python3 -I -B test-j72t-panel.py
+python3 -I -B measure-j72t-panel.py "$adb_serial" --touch
+```
+
+Ten fresh in-memory guests (121-130) completed launch, navigation and
+the exit scan. Visible Home ranged from 27.275 to 33.636 s with a
+median of 29.878 s. Six met the strict 30 s limit. Median Settings
+times were 4073.5 and 1980.65 ms. Four runs also had a host timing
+observer. A separate Looper diagnostic (131) recorded a 3380 ms main
+thread dispatch in Launcher3 and frame callbacks lasting 2714 ms in
+Settings and 1925 ms in Files. The trace does not isolate the exact
+cause. Diagnostic results are excluded from the timings below.
+
+The desktop build produced two experimental ARM64 SwiftShader drivers
+at JIT level 1. The two-cluster variant reduced raster ticket lanes
+from 16 to two. The alternate LLVM variant reduced machine-code
+optimization. Queue and pixel tests passed in isolation, including
+forward and reverse channel conversion with padding checks. Run 133
+stopped before guest creation at a profile check. The subsequent
+harness allowed a controlled comparison on private VM copies only.
+In 134 the LLVM variant reached Home in 29.070 s but missed six
+action windows, including the nine-second first Settings window.
+Files first matched at 6047.2 ms. This variant was removed from the
+VM allowlist. Run 136 with two raster clusters took 32.409 s to Home
+and 4347.8 ms for the first Settings screen. Neither change was
+adopted for the tablet.
+
+For the matched app checks, runs 132 and 135 were followed by a
+four-guest sequence with the conversion candidate first and last.
+Each used two virtual CPUs, 2 GiB, 16 KiB pages, 1536 x 2048 portrait
+VKMS with AR24, synthetic input and temporary data. The Home timer
+ends at a verified Launcher3 frame. The app timer starts at virtual
+touch down and ends at a matching screen sample. A separate frame
+check verifies the destination after each measurement window.
+
+| VM driver | Runs | Home median | Below 30 s | Settings first / second | Files first / second |
+| --- | --- | --- | --- | --- | --- |
+| Packaged | 132, 138, 139 | 30.546 s | 1/3 | 4644 / 1711 ms | 4115 / 1652 ms |
+| Channel conversion | 135, 137, 140 | 27.133 s | 2/3 | 4057 / 2104 ms | 4028 / 1795 ms |
+
+Both groups passed the exit checks and eventually reached all screen
+destinations. Each group missed one of the 15 drawer measurement
+windows. The four-guest sequence alone recorded 28.605 s median for
+the packaged driver and 28.913 s for the candidate. The extra runs
+did not establish a reliable improvement. Both groups failed the
+strict comparison. Neither candidate is selected in the iPad image.
+
+The repeat runner accepts a sixth argument for the reviewed conversion
+driver. It uses a fresh log directory and cycles of four guests in
+candidate, packaged, packaged, candidate order. The normal five-argument
+mode retains the previous workload. Replay of saved logs exercised both
+modes. The per-guest exit code tracks the Home deadline. The combined
+app report also fails on an incomplete timing window. Diagnostic runs,
+unexpected driver evidence, missed checks and duplicate guests cannot
+be used for the comparison.
+
+```bash
+python3 -I -B test-h4-apps.py
+python3 -I -B test-j72t-report.py
+bash repeat-h4-kvm.sh 4 "$package" "$responsive_vm" "$h4_files" "$new_logs" "$swizzle_driver"
+python3 -I -B report-h4-apps.py "$new_logs"/guest-*.log
+```
+
+Run 141 was a separate recheck of the packaged driver. The first
+Settings view showed the taskbar tutorial. The timing sample covers
+the upper portion of the list. Reopening Settings must also expose
+the Display row. This extra final-frame check distinguished all six
+pairs of saved first and second launches and passed in the fresh VM.
+Run 141 reached Android completion at 20.621 s and Home at 26.874 s.
+All 14 timing windows matched. Settings took 5592.8 and 1675.1 ms,
+Files took 3906.8 and 1591.8 ms. The five drawer transitions had a
+median of 1073.9 ms and the five Home returns 2211.5 ms. The retained
+exit scan, scheduler and ART checks passed. The first launch is still
+slow. Rechecking the original H4 launch package after the adapter
+test passed the binding, filesystem, signature, ELF and module checks.
+The same 16 runtime or optional link targets were absent offline.
+The seven host regression suites ran 67 tests with no failures.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.

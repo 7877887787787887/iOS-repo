@@ -1,0 +1,91 @@
+"""Synthetic evidence for comparison checks only. No Android images required."""
+import io
+import json
+from contextlib import redirect_stdout
+from pathlib import Path
+import runpy
+import tempfile
+import unittest
+
+app = runpy.run_path(str(Path(__file__).with_name("report-h4-apps.py")))
+read = app["read"]
+
+
+def log(frame=29.8, driver="packaged", late=None):
+    lines = ["Private guest: guest1"] + app["required"]
+    if driver == "packaged":
+        lines += [app["packaged"], app["stock"]]
+    else:
+        lines += [app["converted"], *app["conversion"]]
+        if driver == "two-clusters":
+            lines.append("VM only: two raster clusters")
+    lines += [f"{idx}.0s observed {name}" for idx, name in enumerate(app["suite"]["vm"]["REQUIRED"])]
+    lines += ["Android activity time Launcher3 5100 ms",
+              "10.0s observed armed recovery", "10.1s observed dual service timer",
+              f"{frame}s observed AR24 launcher frame",
+              "41.0s observed display pacing verified", "50.0s observed Settings ART verified",
+              "51.0s observed system log retention verified"]
+    for channel, steps in (("touch", "drawer return"),
+                           ("app", "apps settings leave apps2 settings2 leave2"),
+                           ("Files", "filemenu files fileexit filemenu2 files2 fileexit2")):
+        for name in steps.split():
+            if name.startswith(("drawer", "apps", "filemenu")):
+                spec = 184, 392, 115, 3, 150.5
+            elif name.startswith("settings"):
+                spec = 118, 168, None, 9, 66.1
+            elif name.startswith("files"):
+                spec = 266, 89, None, 8, 66.1
+            else:
+                spec = 302, 498, None, 3 if name == "return" else 4, 65.2
+            x, y, end, seconds, hold = spec
+            row = dict(x=x, y=y, swipe_to=end, duration_s=seconds, hold_ms=hold,
+                       frames=4, first_commit_ms=25.0, match_ms=None if name == late else 500.0)
+            lines.append(f"VM {channel} {name} " + json.dumps(row))
+    lines.append("VM H4 app drawer and Home verified")
+    report, _ = app["suite"]["vm"]["evaluate"]("\n".join(lines))
+    return "\n".join(lines + [report, ""])
+
+
+class TestApps(unittest.TestCase):
+    def test_profiles(self):
+        for driver in ("packaged", "swizzle", "two-clusters"):
+            _, label, home, row = read(log(driver=driver))
+            self.assertEqual((label, home, len(row)), (driver, 29.8, 14))
+        with self.assertRaises(ValueError):
+            app["suite"]["one"](log())
+
+    def test_inconsistent_evidence(self):
+        for before, after in (("VM Files fileexit2", "VM Files files2"),
+                              ("VM exit scan finished", ""),
+                              ("VM primary plane preview enabled", ""),
+                              ("VM Settings ART confirmation required", ""),
+                              ("display pacing verified", "display pacing failed"),
+                              ("activity time Launcher3 5100", "activity time Launcher3 9500"),
+                              ('"x": 118', '"x": 119'), ('"hold_ms": 66.1', '"hold_ms": 5.0'),
+                              ('"match_ms": 500.0', '"match_ms": 23.9'),
+                              ('"match_ms": 500.0', '"match_ms": 10000'),
+                              ('"match_ms": 500.0', '"match_ms": NaN'),
+                              ("Under 30s.", "30s target missed.")):
+            with self.subTest(before=before), self.assertRaises(ValueError):
+                read(log().replace(before, after, 1))
+        for extra in (app["converted"], app["conversion"][0], "VM only: two raster clusters",
+                      "VM fallback confirmation required", "VM diagnostic Looper trace required",
+                      "VM only: normal nice level requested for SF software workers"):
+            with self.subTest(extra=extra), self.assertRaises(ValueError):
+                read(extra + "\n" + log())
+
+    def test_count_late_and_duplicate(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "guest.log"
+            output = io.StringIO()
+            with redirect_stdout(output):
+                for text, code in ((log(), 0), (log(30.0), 1), (log(late="files2"), 1)):
+                    path.write_text(text)
+                    self.assertEqual(app["summarize"]([path]), code)
+                with self.assertRaisesRegex(ValueError, "Duplicate guest"):
+                    app["summarize"]([path, path])
+            self.assertIn("files2 0/1 incomplete", output.getvalue())
+
+
+if __name__ == "__main__":
+    unittest.main()

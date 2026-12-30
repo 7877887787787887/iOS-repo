@@ -54,6 +54,7 @@ if [[ ${1:-} == --vm-entry || ${1:-} == --vm-dual || ${1:-} == --vm-six || ${1:-
     limit=2400
     if [[ -n ${J72T_VM_H4_CHECK:-} ]]; then
         limit=110
+        if [[ ${J72T_VM_FILES_TEST:-0} == 1 ]]; then limit=160; fi
         # Additional gestures run after the measured launcher frame.
         if [[ ${J72T_VM_NAV_TEST:-0} == 1 || ${J72T_VM_SWIPE_TEST:-0} == 1 ]]; then
             limit=170
@@ -185,9 +186,11 @@ if package_home:
             "Expected packaged portrait H4")
 direct_init = os.getenv("J72T_VM_DIRECT_INIT", "0")
 bound_launch = os.getenv("J72T_VM_BOUND_LAUNCH", "0")
+paired = (package_home and bound_launch == "1" and os.getenv("J72T_VM_PACING") == "check"
+          and os.getenv("J72T_VM_FILES_TEST") == "1" and not os.getenv("J72T_VM_FALLBACK_APK"))
 require(bound_launch in ("0", "1") and (bound_launch == "0" or
         (direct_init == "1" and os.getenv("J72T_VM_PACKAGE_DOTS", "0") == "0"
-         and os.getenv("J72T_VM_PRELOAD_GL", "0") == "0" and not os.getenv("J72T_VM_DUAL_DRIVER"))),
+         and os.getenv("J72T_VM_PRELOAD_GL", "0") == "0" and (paired or not os.getenv("J72T_VM_DUAL_DRIVER")))),
         "Bound launch requires direct init without duplicate edits")
 require(direct_init in ("0", "1") and (direct_init == "0" or package_home or
         mode == "--vm-dual-service-failure"), "Unexpected direct init profile")
@@ -301,14 +304,18 @@ if compiled is not None:
 if dual_driver:
     print("VM only: testing the CPU driver with two-queue support")
     if package_home:
-        require(preload and retain == "1" and os.getenv("J72T_VM_FALLBACK_APK")
-                and direct_init == "1", "Expected packaged H4 comparison profile")
+        require(((preload and os.getenv("J72T_VM_FALLBACK_APK")) or paired)
+                and retain == "1" and direct_init == "1", "Expected packaged H4 comparison profile")
     require((sys.argv[7] or package_home) and os.environ.get("J72T_VM_PANEL_PROPS") == "1"
             and os.environ.get("J72T_VM_ADBE"), "Expected a VM H4 panel")
 if os.environ.get("J72T_VM_NO_ANIM") == "1":
     require(sys.argv[7] and os.environ.get("J72T_VM_H4_CHECK"), "Expected automated H4 motion trial")
     print("VM animator setting check required")
 package_overlay = os.environ.get("J72T_VM_FALLBACK_APK") if package_home else None
+pacing = os.getenv("J72T_VM_PACING", "off")
+require(pacing == "off" or (pacing in ("trace", "check") and package_home and retain == "1"
+        and os.getenv("J72T_VM_BOUND_LAUNCH") == "1" and os.getenv("J72T_VM_SETTINGS_TEST") == "1"
+        and os.getenv("J72T_VM_PACKAGE_DEVICES") == "1"), "Expected bound H4 Settings test")
 if package_overlay is not None:
     require(package_overlay and os.getenv("J72T_VM_PACKAGE_DEVICES") == "1"
             and os.getenv("J72T_VM_SETTINGS_TEST") == "1",
@@ -320,7 +327,7 @@ if package_home and os.getenv("J72T_VM_PACKAGE_DEVICES") == "1":
                        kms_allocator=True, home=True, tablet=True, motion=True,
                        adbe=os.environ["J72T_VM_ADBE"], panel_props=True, packaged=True, dual_driver=dual_driver,
                        retain_system=retain == "1", fallback=package_overlay,
-                       settings_probe=bool(package_overlay))
+                       settings_probe=bool(package_overlay) or pacing != "off", pacing=pacing)
     if os.getenv("J72T_VM_PACKAGE_DOTS") == "1":
         helpers = runpy.run_path(str(src / "responsive-images.py"))
         updated = runpy.run_path(str(src / "vm-boot-dots.py"))["install"](
@@ -635,12 +642,20 @@ if [[ -n ${J72T_VM_H4_CHECK:-} ]]; then
        -z ${VM_SWITCH_INPUTS:-} ]]
     touch h4-selftest
     echo "VM H4 app drawer and Home required"
+    if [[ ${J72T_VM_FILES_TEST:-0} == 1 ]]; then
+        [[ ${J72T_VM_SETTINGS_TEST:-0} == 1 && ${J72T_VM_PACING:-off} != off ]]
+        echo "VM Files round trip required"
+    fi
+    if [[ ${J72T_VM_PACING:-off} != off ]]; then
+        echo "VM display pacing check required"
+        if [[ $J72T_VM_PACING == trace ]]; then echo "VM diagnostic Looper trace required"; fi
+    fi
     if [[ ${J72T_VM_RETAIN_SYSTEM:-0} == 1 ]]; then echo "VM system log retention required"; fi
     if [[ ${J72T_VM_CPU_TRACE:-0} == 1 ]]; then echo "VM diagnostic CPU trace requested"; fi
     if [[ ${J72T_VM_SETTINGS_TEST:-0} == 1 ]]; then
         echo "VM Settings round trip required"
         if [[ -n ${J72T_VM_FALLBACK_APK:-} ]]; then echo "VM fallback confirmation required"; fi
-        if [[ -n ${J72T_VM_SETTINGS_ART:-} || ( -n ${J72T_VM_PACKAGE:-} && -n ${J72T_VM_FALLBACK_APK:-} ) ]]; then
+        if [[ ${J72T_VM_PACING:-off} != off || -n ${J72T_VM_SETTINGS_ART:-} || ( -n ${J72T_VM_PACKAGE:-} && -n ${J72T_VM_FALLBACK_APK:-} ) ]]; then
             echo "VM Settings ART confirmation required"
         fi
     fi

@@ -20,7 +20,9 @@ def digest(data):
 ALL_QUEUES = "9311d42cd74281044178eef0b6493d75712691c1a1a8439c9f4e24a8b982a1eb"
 SWIZZLE = "c4f54e61f9872e75077c55c58b8604dff581ddf1b55aec8e2032f15888f850fe"
 FAIR = "b1ec17daf23190ec720389bb1d3bc5c8cbce244e6966124d47460195b26963c8"
+TWO_CLUSTERS = "ddd712a709777cc4d22088aba5cbdeae86f2d1af4d93fa34e72dd1ff100781f0"
 VM_DRIVER_LEVELS = {
+    TWO_CLUSTERS: 1,
     FAIR: 1,
     SWIZZLE: 1,
     ALL_QUEUES: 1,
@@ -41,18 +43,23 @@ def load_dual_driver(path):
     print("VM only: cross-queue semaphore fix")
     if key == FAIR:
         print("VM only: normal nice level requested for SF software workers")
-    if key in (SWIZZLE, FAIR):
+    if key == TWO_CLUSTERS:
+        print("VM only: two raster clusters")
+    if key in (SWIZZLE, FAIR, TWO_CLUSTERS):
         print("VM only: full image RGBA/BGRA conversion enabled")
     return data
 
 
 def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, home=False, tablet=False,
             interactive=False, motion=False, adbe=None, panel_props=False, dual_driver=None, reduced_motion=False,
-            settings_probe=False, cpu_trace=False, fallback=None, retain_system=False, packaged=False):
+            settings_probe=False, cpu_trace=False, fallback=None, retain_system=False, packaged=False,
+            pacing="off"):
     def check(ok, detail):
         if not ok:
             raise ValueError(detail)
 
+    check(pacing == "off" or (pacing in ("check", "trace") and packaged and retain_system
+          and settings_probe and panel_props and adbe and home), "Unexpected H4 timing probe")
     if fallback is not None:
         check(settings_probe and display_donor, "Fallback overlay requires guarded H4 Settings")
     if retain_system:
@@ -103,8 +110,10 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
                   read("/build.prop").splitlines().count(b"ro.hardware.vulkan=pastel") == 1,
                   "Unexpected packaged SwiftShader input")
             candidate = load_dual_driver(Path(dual_driver))
-            check(digest(candidate) == SWIZZLE, "Require the reviewed H4 conversion driver")
-            original[target] = SWIZZLE
+            key = digest(candidate)
+            check(key == SWIZZLE or (key == TWO_CLUSTERS and pacing == "check"),
+                  "Require the reviewed H4 conversion driver")
+            original[target] = key
             cmds.append("rm " + target)
             files.append((target, candidate, "same_process_hal_file"))
             print("VM only: H4 conversion experiment with packaged policy and composer")
@@ -118,6 +127,7 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
         if dual_driver:
             check(panel_props and adbe, "Two queues require the VM H4 panel")
             driver = load_dual_driver(Path(dual_driver))
+            check(digest(driver) != TWO_CLUSTERS, "Two raster clusters require the bound H4 test")
         props = read("/build.prop")
         check(props.count(b"\nro.hardware.vulkan=j72s\n") == 1, "Unexpected graphics properties")
         props = props.replace(b"\nro.hardware.vulkan=j72s\n", b"\nro.hardware.vulkan=pastel\n")
@@ -207,6 +217,28 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
                        b'    write /dev/kmsg J72VM-retention-4m\n\n'
                        b'on property:debug.j72vm.retention=failed\n'
                        b'    write /dev/kmsg J72VM-retention-error\n')
+        if pacing != "off":
+            # Sample Android's scheduler after the boot measurement, not the
+            # boot animation's independent content frame rate.
+            marker += (b'\non property:sys.boot_completed=1\n'
+                       b'    exec_background u:r:shell:s0 shell shell -- /system/bin/sh -c "'
+                       b'sleep 17; dumpsys SurfaceFlinger --latency | head -n 1 | '
+                       b"grep -Ex '166[56][0-9]{4}' >/dev/null && "
+                       b'setprop debug.j72vm.pacing confirmed || setprop debug.j72vm.pacing failed"\n\n'
+                       b'on property:debug.j72vm.pacing=confirmed\n'
+                       b'    write /dev/kmsg J72VM-display-60hz\n\n'
+                       b'on property:debug.j72vm.pacing=failed\n'
+                       b'    write /dev/kmsg J72VM-display-error\n')
+        if pacing == "trace":
+            marker += (b'\non property:init.svc.surfaceflinger=running\n'
+                       b'    exec_background u:r:shell:s0 shell shell -- /system/bin/sh -c "'
+                       b'setprop log.looper.any.main.slow 150 && '
+                       b'getprop log.looper.any.main.slow | grep -qx 150 && '
+                       b'setprop debug.j72vm.looper confirmed || setprop debug.j72vm.looper failed"\n\n'
+                       b'on property:debug.j72vm.looper=confirmed\n'
+                       b'    write /dev/kmsg J72VM-looper-150\n\n'
+                       b'on property:debug.j72vm.looper=failed\n'
+                       b'    write /dev/kmsg J72VM-looper-error\n')
         if settings_probe:
             marker += (b'\non property:sys.boot_completed=1\n'
                        b'    exec_background u:r:shell:s0 shell shell -- /system/bin/sh -c "'

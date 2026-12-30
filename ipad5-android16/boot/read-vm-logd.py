@@ -104,6 +104,20 @@ def text_entries(mem, tag):
         yield uid, pid, seq, payload[0], payload[1 + len(key):-1]
 
 
+def slow_dispatch(mem):
+    """Retained Android main-thread event times. Do not print message data."""
+    rows = set()
+    for uid, _, seq, priority, msg in text_entries(mem, b"Looper"):
+        if uid < 1000 or priority != 5:
+            continue
+        m = re.fullmatch(rb"Slow (dispatch|delivery) took (\d+)ms main app=com\.android\."
+                         rb"(launcher3|settings|documentsui|systemui) main=true group=[^ ]+ "
+                         rb"h=([\w.$]+) c=[^\x00\n]* m=(-?\d+)", msg)
+        if m and 150 <= int(m[2]) <= 120000:
+            rows.add((seq, m[3].decode(), m[1].decode(), int(m[2]), m[4].decode(), int(m[5])))
+    yield from sorted(rows)
+
+
 def worker_samples(mem):
     # Keep only known VM threads. RAM can hold duplicate or partial
     # log chunks, so don't add these samples or treat gaps as zero load.

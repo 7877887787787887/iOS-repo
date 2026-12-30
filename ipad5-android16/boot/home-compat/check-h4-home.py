@@ -1,0 +1,170 @@
+"""Check the signed Samsung launcher against the APKs and JARs in the pinned H4 system."""
+import argparse
+import os
+from pathlib import Path
+import runpy
+import shutil
+import struct
+import subprocess
+import tempfile
+import zipfile
+
+HERE = Path(__file__).resolve().parent
+audit = runpy.run_path(str(HERE.parent / "audit-h4-package.py"))
+scanner = runpy.run_path(str(HERE / "scan-launcher.py"))
+check = audit["require"]
+APK = "1bb1ad1cdfeeadd6d267b4e61b16e56adc1524b83caca74f71566a06f79c6c73"
+CERT = "34df0e7a9f1cf1892e45c056b4973cd81ccf148a4050d11aea4ac5a65f900a42"
+MANAGER = "Landroid/hardware/devicestate/DeviceStateManager;"
+CONSTRUCTOR = "<init>()V"
+
+
+def class_flags(data, count, index, members):
+    """Read the API 36 ART HiddenapiClassData stream in class_data_item order."""
+    def word(offset):
+        check(0 <= offset <= len(data) - 4, "Truncated DEX")
+        return struct.unpack_from("<I", data, offset)[0]
+
+    check(0 <= index < count == word(96) and members > 0, "Bad DEX class index")
+    table = word(52)
+    entries = word(table)
+    check(table >= 112 and entries <= (len(data) - table - 4) // 12, "Invalid DEX map")
+    items = [i for i in range(table + 4, table + 4 + 12 * entries, 12)
+             if word(i) & 0xffff == 0xf000]
+    check(len(items) == 1 and word(items[0] + 4) == 1, "Missing or ambiguous API policy")
+    start = word(items[0] + 8)
+    size = word(start)
+    header = 4 + 4 * count
+    check(header <= size <= len(data) - start, "Invalid API policy size")
+    offsets = struct.unpack_from(f"<{count}I", data, start + 4)
+    offset = offsets[index]
+    check(header <= offset < size and offsets.count(offset) == 1, "No distinct flags for class")
+    limit = min((x for x in offsets if x > offset), default=size)
+    check(limit <= size, "Bad flags boundary")
+    result = []
+    # All defined Android 16 API list values and domain bits fit in six bits.
+    for _ in range(members):
+        check(offset < limit, "Truncated member flags")
+        flags = data[start + offset]
+        check(flags < 64 and (flags & 15) <= 7, "Unknown member policy")
+        result.append(flags & 15)
+        offset += 1
+    return result
+
+
+def inspect_startup(jars, apk, cache):
+    # A declaration can exist and still be unavailable to an ordinary app.
+    _, (_, refs, _), _ = scanner["load"](apk, cache, True)
+    check(MANAGER + "->" + CONSTRUCTOR in refs, "Unexpected launcher API references")
+    framework, = [p for p in jars if p.name == "framework.jar"]
+    policies = []
+    with zipfile.ZipFile(framework) as jar:
+        for name in jar.namelist():
+            if not name.endswith(".dex"):
+                continue
+            data = jar.read(name)
+            if MANAGER.encode() + b"\0" not in data:
+                continue
+            definitions, _ = scanner["dex"](data, False)
+            if MANAGER not in definitions:
+                continue
+            _, members = definitions[MANAGER]
+            check(members.count(CONSTRUCTOR) == 1, "Missing or duplicate constructor")
+            flags = class_flags(data, len(definitions), list(definitions).index(MANAGER), len(members))
+            policies.append(flags[members.index(CONSTRUCTOR)])
+    check(policies == [2], "DeviceStateManager policy changed, recheck the launch failure")
+    print("INCOMPATIBLE signed Home references DeviceStateManager() marked blocked in this framework")
+
+
+def classpath(root):
+    # Resolve the boot JARs used when compiling this particular system's Settings.
+    odex = root / "system/system/system_ext/priv-app/Settings/oat/arm64/Settings.odex"
+    with odex.open("rb") as f:
+        header = f.read(32768)
+    bcp = header.split(b"bootclasspath\0")[1].split(b"\0")[0].decode().split(":")
+    check(len(bcp) == len(set(bcp)) == 45, "Unexpected J72t boot class path")
+    bcp += ["/system/system_ext/framework/androidx.window." + name + ".jar"
+            for name in ("extensions", "sidecar")]
+    for name in bcp:
+        check(name.startswith(("/apex/", "/system/")) and name.endswith(".jar"), "Bad class path")
+        base = root if name.startswith("/apex/") else root / "system"
+        path = base / name[1:]
+        check(path.resolve(strict=True) == path and path.is_file(), "Unexpected library path")
+        yield path
+
+
+def verify_adapter(system, aosp):
+    """Exercise the optional library on a private unmounted copy, then discard it."""
+    stage = runpy.run_path(str(HERE / "stage.py"))["stage"]
+    previous = Path.cwd()
+    with tempfile.TemporaryDirectory(prefix="nvme-vm-", dir="/dev/shm") as temp:
+        image = Path(temp) / "fs/j72t-android/system.img"
+        image.parent.mkdir(parents=True)
+        shutil.copyfile(system, image)
+        try:
+            os.chdir(temp)
+            stage(aosp, image, performance=True, edge=True, roles=True, window=True, blur=True,
+                  prebuilt_tools=True, tips=True)
+            subprocess.run(["e2fsck", "-fn", image], check=True, capture_output=True)
+        finally:
+            os.chdir(previous)
+    with system.open("rb") as f:
+        audit["c"]["verify_image"](f, audit["d"]["LAUNCH"]["system.img"], "system.img")
+    print("PASS disposable adapter image filesystem and original image digest")
+
+
+def compare(system, apk, aosp, verify_copy=False):
+    tools = aosp / "prebuilts"
+    check(apk.is_file() and not apk.is_symlink() and scanner["digest"](apk) == APK,
+          "Expected signed One UI Home 17.0.11.95")
+    result = audit["cmd"](tools / "jdk/jdk21/linux-x86/bin/java", "-jar",
+                          tools / "sdk/tools/linux/lib/apksigner.jar", "verify", "--print-certs",
+                          "--min-sdk-version", "36", "--max-sdk-version", "36", apk)
+    check("Signer #1 certificate SHA-256 digest: " + CERT in result.splitlines(), "Wrong signer")
+    print("PASS signed Samsung launcher and API 36 verification")
+    check(system.is_file() and not system.is_symlink(), "Expected system.img")
+    with system.open("rb") as f:
+        audit["c"]["verify_image"](f, audit["d"]["LAUNCH"]["system.img"], "system.img")
+    check(shutil.disk_usage("/dev/shm").free > 2 << 30, "Insufficient temporary space")
+    avb = runpy.run_path(str(aosp / "external/avb/avbtool.py"))
+    with tempfile.TemporaryDirectory(dir="/dev/shm", prefix="j72t-home-") as directory:
+        root = Path(directory)
+        for child in ("apex", "originals", "adapter", "tips"):
+            (root / child).mkdir()
+        audit["extract"](system, root / "system")
+        for pkg in sorted((root / "system/system/apex").glob("*")):
+            if pkg.suffix in (".apex", ".capex"):
+                audit["unpack_apex"](pkg, root / "apex", avb, root / "originals")
+        jars = list(classpath(root))
+        check(len(jars) == 47, "Incomplete boot or window extension path")
+        compile_library = runpy.run_path(str(HERE / "stage.py"))["compile_library"]
+        for mode in ("adapter", "tips"):
+            compile_library(aosp, root / mode, True, True, True, True, True,
+                            prebuilt_tools=True, tips=mode == "tips")
+        reports = []
+        for name, libs in [("Packaged platform", jars),
+                           ("With local adapters (analysis only)", jars + [root / "adapter/compat.jar"]),
+                           ("With popup adapter (analysis only)", jars + [root / "tips/compat.jar"])]:
+            report = scanner["scan"](apk, libs, root / "cache")
+            print(name, "unresolved DEX references", report["counts"])
+            reports.append(report)
+        tip = "Lcom/samsung/android/widget/SemTipPopup;"
+        def unresolved(row):
+            return {s for group in row["missing"].values() for s in group if s.startswith(tip)}
+        check(len(unresolved(reports[1])) == 9 and not unresolved(reports[2]), "Incomplete popup API")
+        print("PASS popup class and eight referenced members resolved in offline DEX scan")
+        inspect_startup(jars, apk, root / "cache")
+        print("Audit completed. Only the previous failing constructor was checked for API policy.")
+    if verify_copy:
+        verify_adapter(system.absolute(), aosp)
+
+
+if __name__ == "__main__":
+    os.umask(0o077)
+    parser = argparse.ArgumentParser(description=__doc__)
+    for arg in ("system", "apk", "aosp"):
+        parser.add_argument(arg, type=Path)
+    parser.add_argument("--verify-adapter", action="store_true",
+                        help="Check library staging and e2fsck on a new, disposable RAM copy")
+    args = parser.parse_args()
+    compare(args.system, args.apk, args.aosp.resolve(strict=True), args.verify_adapter)

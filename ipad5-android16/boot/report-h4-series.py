@@ -21,6 +21,8 @@ must = (vm["PROFILE"], "VM H4 service timer required", "VM system log retention 
 
 def one(text):
     lines = text.splitlines()
+    if "VM Files round trip required" in lines or "VM display pacing check required" in lines:
+        raise ValueError("Use report-h4-apps.py for the Settings and Files comparison")
     for proof in must:
         if lines.count(proof) != 1:
             raise ValueError("Missing or duplicated evidence: " + proof)

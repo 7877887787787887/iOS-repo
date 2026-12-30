@@ -79,6 +79,13 @@ def evaluate(log):
     if ("two processors" if profile == SINGLE else "one processor") in seen:
         faults.append("CPU count contradicts the VM profile")
     missing = [name for name in required if name not in seen]
+    if "display pacing failed" in seen or "Looper threshold failed" in seen:
+        faults.append("display or Looper readback failed")
+    if "VM display pacing check required" in lines and "display pacing verified" not in seen:
+        missing.append("60 Hz scheduler period")
+    if "VM diagnostic Looper trace required" in lines and (
+            "Looper threshold verified" not in seen or "VM Looper scan finished" not in lines):
+        missing.append("Looper diagnostics")
     faults.extend(line.removeprefix("VM runtime failure: ") for line in lines
                   if line.startswith("VM runtime failure: "))
     if "fallback overlay failed" in seen:
@@ -116,6 +123,11 @@ def evaluate(log):
         if (apps != ["apps", "settings", "leave", "apps2", "settings2", "leave2"]
                 or "VM H4 app drawer and Home verified" not in lines):
             missing.append("Settings launch and return to Home")
+    if "VM Files round trip required" in lines:
+        names = [line.split()[2] for line in lines if line.startswith("VM Files file")]
+        if (names != ["filemenu", "files", "fileexit", "filemenu2", "files2", "fileexit2"]
+                or "VM H4 app drawer and Home verified" not in lines):
+            missing.append("Files launch and return to Home")
     if "VM drawer swipe test required" in lines:
         swipes = [line.split()[2] for line in lines if line.startswith("VM swipe ") and len(line.split()) > 2]
         if swipes != ["open1", "close1", "open2", "close2", "open3", "close3"] or "VM H4 app drawer and Home verified" not in lines:
@@ -123,6 +135,8 @@ def evaluate(log):
     if missing:
         return "Awaiting evidence for " + ", ".join(missing), 2
     duration = max(seen[key] for key in required)
+    if "VM diagnostic Looper trace required" in lines:
+        return f"Diagnostic VM milestones observed by {duration:.3f}s with Looper logging enabled.", 2
     if "VM diagnostic CPU trace requested" in lines:
         return (f"Diagnostic VM milestones observed by {duration:.3f}s with CPU tracing enabled. "
                 "Run without tracing for a timing result."), 2

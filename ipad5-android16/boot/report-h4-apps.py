@@ -1,0 +1,129 @@
+"""Compare complete H4 Settings and Files trials, retaining slow and incomplete timings."""
+import json
+from pathlib import Path
+import re
+import runpy
+from statistics import median
+import sys
+
+suite = runpy.run_path(str(Path(__file__).with_name("report-h4-series.py")))
+stock = "PASS packaged graphics, policy and property digests"
+converted = "PASS H4 conversion driver, companion graphics, policy and property digests"
+packaged = "VM only: packaged graphics, virtual touch and launcher overlays, no Bluetooth HCI"
+conversion = ("VM only: testing the CPU driver with two-queue support",
+              "VM only: verified per-instance queues and JIT level 1",
+              "VM only: cross-queue semaphore fix",
+              "VM only: full image RGBA/BGRA conversion enabled",
+              "VM only: H4 conversion experiment with packaged policy and composer")
+required = [s for s in suite["must"] if s != stock and not s.startswith("VM only: packaged graphics,")]
+required += ["VM display pacing check required", "VM Settings ART confirmation required",
+             "VM Files round trip required", "VM Settings round trip required",
+             "VM primary plane preview enabled", "VM native signal scan finished",
+             "PASS kernel, bound initrd, loop mount policy and volatile data/metadata templates",
+             "PASS system.img 1409286144 bytes, clean header and matching bound digest",
+             "PASS vendor.img 134217728 bytes, clean header and matching bound digest",
+             "PASS VM-only vendor.img 134217728 bytes, clean header and matching bound digest"]
+
+
+def profile(lines):
+    labels = {"VM only: LLVM fast machine code generation": "fast-codegen",
+              "VM only: two raster clusters": "two-clusters"}
+    found = [labels[line] for line in lines if line in labels]
+    if "VM only: normal nice level requested for SF software workers" in lines:
+        raise ValueError("Different scheduling policy")
+    evidence = lines.count(stock), lines.count(packaged), lines.count(converted)
+    if evidence == (1, 1, 0) and not found and not any(s in lines for s in conversion):
+        return "packaged"
+    if evidence == (0, 0, 1) and len(found) <= 1 and all(lines.count(s) == 1 for s in conversion):
+        return found[0] if found else "swizzle"
+    raise ValueError("Inconsistent driver evidence")
+
+
+def action(line, name, expected):
+    prefix, point, duration = expected
+    if not line.startswith("VM " + prefix + " " + name + " "):
+        raise ValueError("Wrong event order at " + name)
+    data = json.loads(line.split(" ", 3)[3])
+    hold = 65 if point[2] is None else 150
+    if ((data["x"], data["y"], data["swipe_to"]) != point or data["duration_s"] != duration
+            or type(data["hold_ms"]) not in (int, float) or not hold <= data["hold_ms"] <= hold + 25
+            or type(data["frames"]) != int or data["frames"] <= 0
+            or type(data["first_commit_ms"]) not in (float, int)
+            or not 0 <= data["first_commit_ms"] <= duration * 1000 + 5):
+        raise ValueError("Wrong action at " + name)
+    match = data["match_ms"]
+    if match is None:
+        return None
+    if (type(match) not in (float, int) or not 0 < match <= duration * 1000 + 5
+            or data["first_commit_ms"] > match):
+        raise ValueError("Invalid frame timing at " + name)
+    return match
+
+
+def read(text):
+    lines = text.splitlines()
+    if any(lines.count(s) != 1 for s in required):
+        raise ValueError("Missing or duplicated H4 test evidence")
+    if any(s in lines for s in ("VM fallback confirmation required", "VM KVM worker cores verified 2 and 3",
+                                "VM diagnostic Looper trace required", "VM diagnostic CPU trace requested")):
+        raise ValueError("Different timing profile")
+    report, status = suite["vm"]["evaluate"](text)
+    if status not in (0, 1) or report != lines[-1] or "All milestones observed by " not in report:
+        raise ValueError("Incomplete launch or exit checks")
+    guest, = [s for s in lines if s.startswith("Private guest: ")]
+    def milestone(name):
+        stamp, = re.findall(r"^(\d+\.\d+)s observed " + re.escape(name) + r"(?: via logd)?$", text, re.M)
+        return float(stamp)
+    boot, activity, home = map(milestone, ("boot completed", "Launcher3 activity displayed", "AR24 launcher frame"))
+    elapsed, = re.findall(r"^Android activity time Launcher3 (\d+) ms$", text, re.M)
+    if (not 0 < boot <= activity <= home or not 0 < int(elapsed) <= activity * 1000
+            or int(home >= 30) != status):
+        raise ValueError("Inconsistent timing result")
+    expected = {}
+    swipe = (184, 392, 115)
+    key = (302, 498, None)
+    expected["drawer"] = ("touch", swipe, 3)
+    expected["return"] = ("touch", key, 3)
+    for channel, menu, app, back, tap, seconds in (
+            ("app", "apps", "settings", "leave", (118, 168, None), 9),
+            ("Files", "filemenu", "files", "fileexit", (266, 89, None), 8)):
+        for suffix in ("", "2"):
+            expected[menu + suffix] = (channel, swipe, 3)
+            expected[app + suffix] = (channel, tap, seconds)
+            expected[back + suffix] = (channel, key, 4)
+    samples = [line for line in lines if re.match(r"VM (?:touch|app|Files) \w+ \{", line)]
+    row = {name: action(line, name, spec) for (name, spec), line in zip(expected.items(), samples, strict=True)}
+    return guest, profile(lines), home, row
+
+
+def summarize(paths):
+    groups = {}
+    seen = set()
+    failed = False
+    for path in paths:
+        guest, driver, home, row = read(path.read_text())
+        if guest in seen:
+            raise ValueError("Duplicate guest")
+        seen.add(guest)
+        late = [name for name, value in row.items() if value is None]
+        failed |= bool(late) or home >= 30
+        if late:
+            print(driver, "unmeasured within action window", ", ".join(late))
+        groups.setdefault(driver, []).append((home, row))
+    for driver, entries in groups.items():
+        print(f"{driver} n={len(entries)} Home <30s {sum(h < 30 for h, _ in entries)} "
+              f"median {median(h for h, _ in entries):.3f}s")
+        for keys in (("settings",), ("settings2",), ("files",), ("files2",),
+                     ("drawer", "apps", "apps2", "filemenu", "filemenu2"),
+                     ("return", "leave", "leave2", "fileexit", "fileexit2")):
+            samples = [row[k] for _, row in entries for k in keys]
+            valid = [s for s in samples if s is not None]
+            stats = f"median {median(valid):.1f} max {max(valid):.1f} ms" if len(valid) == len(samples) else "incomplete"
+            print(f"  {keys[0]} {len(valid)}/{len(samples)} {stats}")
+    return int(failed)
+
+
+if __name__ == "__main__":
+    if not sys.argv[1:]:
+        raise SystemExit("Expected H4 timing logs")
+    sys.exit(summarize([Path(s) for s in sys.argv[1:]]))

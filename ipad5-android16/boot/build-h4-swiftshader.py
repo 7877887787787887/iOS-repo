@@ -101,7 +101,8 @@ def driver_sources(out, all_queues):
     verified(out / name, "c3244ca7d529ea7fe7f1e7a29aa8019d6f5c0abbb80fb4b2cf89716a81e72cc5")
 
 
-def generate(commands, out, jit=2, short_spin=False, all_queues=False, swizzle=False, fair_workers=False):
+def generate(commands, out, jit=2, short_spin=False, all_queues=False, swizzle=False, fair_workers=False,
+             fast_codegen=False, two_clusters=False):
     log = verified(commands, "0272f241811f1d449084f44639b04ad213393e2c8111a251e998a0012f19976c")
     out = out.absolute()
     check(out.parent.is_dir() and not out.is_symlink() and not any(c in str(out) for c in " $\n:"),
@@ -109,6 +110,30 @@ def generate(commands, out, jit=2, short_spin=False, all_queues=False, swizzle=F
     out.mkdir(mode=0o700, exist_ok=True)
     check(out.stat().st_uid == os.getuid() and not out.stat().st_mode & 0o077, "Private build required")
     driver_sources(out, all_queues)
+    if two_clusters:
+        check(jit == 1 and swizzle and not (short_spin or all_queues or fair_workers or fast_codegen),
+              "Two-cluster trial requires the per-instance swizzle profile")
+        device = Path("external/swiftshader/src/Device")
+        verified(device / "Renderer.hpp", "2e6c5fdccd5275b895317ca43261817ce9ef03742d49a75f3b985fb834b744e4")
+        verified(device / "QuadRasterizer.cpp", "fd08acf248093edf4094a03255fd59e64a70d7bc270a4f7f704d756f4d50e574")
+        renderer = verified(device / "Renderer.cpp", "4a9cef99d283ad4763b4bf1bbf530b57d8d2b39609098d2ddcf32b2276ab8183")
+        # Keep all shared structures unchanged. Use the same two lanes for
+        # ticket allocation, cancellation, completion, occlusion and row stride.
+        check(renderer.count("cluster < MaxClusterCount") == 5
+              and renderer.count("cluster, MaxClusterCount, draw->data") == 1, "Unexpected rasterizer")
+        renderer = renderer.replace("cluster < MaxClusterCount", "cluster < 2")
+        renderer = renderer.replace("cluster, MaxClusterCount, draw->data", "cluster, 2, draw->data")
+        write(out / "Renderer.cpp", renderer)
+    if fast_codegen:
+        check(jit == 1 and swizzle and not (short_spin or all_queues or fair_workers),
+              "Fast code generation requires the per-instance swizzle profile")
+        # Retain the shader IR transforms, including SROA and InstCombine.
+        # This experiment changes only the LLVM machine-code pass selection.
+        llvm = verified(Path("external/swiftshader/src/Reactor/LLVMJIT.cpp"),
+                        "e0b7f58cc4a9b387bcc34bef7d9f1dd457b4505d7b8a0e37cd097934fabe1691")
+        setting = "case 1: return llvm::CodeGenOpt::Less;"
+        check(llvm.count(setting) == 1, "Unexpected LLVM codegen selection")
+        write(out / "LLVMJIT.cpp", llvm.replace(setting, "case 1: return llvm::CodeGenOpt::None;"))
     if swizzle:
         blit = verified(Path("external/swiftshader/src/Device/Blitter.cpp"),
                         "b462012898c995cbcae4538e7d56a766b7b9cb6b871f0d3d4b9e1ce76332a7fe")
@@ -168,6 +193,8 @@ def generate(commands, out, jit=2, short_spin=False, all_queues=False, swizzle=F
         # Produce native objects and bound link memory on a 16 GiB host.
         if source.name in ("VkDeviceMemoryExternalAndroid.cpp", "VkPhysicalDevice.cpp", "VkSemaphore.cpp") or (
                 source.name == "SwiftConfig.cpp" and fair_workers) or (
+                source.name == "LLVMJIT.cpp" and fast_codegen) or (
+                source == Path("external/swiftshader/src/Device/Renderer.cpp") and two_clusters) or (
                 source.name == "Blitter.cpp" and swizzle) or (
                 source.name == "Pragma.cpp" and jit != 2) or (
                 source.name == "scheduler.cpp" and lib == "swiftshader_marl" and short_spin):
@@ -200,5 +227,8 @@ if __name__ == "__main__":
     parser.add_argument("--all-queues", action="store_true")
     parser.add_argument("--swizzle", action="store_true")
     parser.add_argument("--fair-workers", action="store_true")
+    parser.add_argument("--fast-codegen", action="store_true")
+    parser.add_argument("--two-clusters", action="store_true")
     args = parser.parse_args()
-    generate(args.commands, args.build, args.jit, args.short_spin, args.all_queues, args.swizzle, args.fair_workers)
+    generate(args.commands, args.build, args.jit, args.short_spin, args.all_queues, args.swizzle,
+             args.fair_workers, args.fast_codegen, args.two_clusters)

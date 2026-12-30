@@ -24,7 +24,8 @@ def read(image, cmd):
     return subprocess.check_output(["debugfs", "-R", cmd, image], stderr=subprocess.DEVNULL)
 
 
-def compile_library(root, tmp, performance=False, edge=False, roles=False, window=False, blur=False):
+def compile_library(root, tmp, performance=False, edge=False, roles=False, window=False, blur=False,
+                    *, prebuilt_tools=False, tips=False):
     java = root / "prebuilts/jdk/jdk21/linux-x86/bin"
     sdk = root / "prebuilts/sdk/36/public/android.jar"
     classes = tmp / "classes"
@@ -40,12 +41,17 @@ def compile_library(root, tmp, performance=False, edge=False, roles=False, windo
         sources.extend(sorted(SOURCE.with_name("window").rglob("*.java")))
     if blur:
         sources.extend(sorted(SOURCE.with_name("blur").rglob("*.java")))
+    if tips:
+        sources.extend(sorted(SOURCE.with_name("tips").rglob("*.java")))
     subprocess.run([java / "javac", "--release", "17", "-proc:none", "-cp", sdk,
                     "-d", classes, *sources], check=True)
-    subprocess.run([java / "java", "-Xmx512m", "-cp", root / "out-j72t/host/linux-x86/framework/d8.jar",
+    tools = root / "prebuilts/sdk/tools/linux"
+    d8 = root / "prebuilts/r8/r8.jar" if prebuilt_tools else root / "out-j72t/host/linux-x86/framework/d8.jar"
+    align = tools / "bin/zipalign" if prebuilt_tools else root / "out-j72t/host/linux-x86/bin/zipalign"
+    subprocess.run([java / "java", "-Xmx512m", "-cp", d8,
                     "com.android.tools.r8.D8", "--min-api", "36", "--lib", sdk,
                     "--output", tmp / "raw.jar", *sorted(classes.rglob("*.class"))], check=True)
-    subprocess.run([root / "out-j72t/host/linux-x86/bin/zipalign", "4",
+    subprocess.run([align, "4",
                     tmp / "raw.jar", tmp / "compat.jar"], check=True)
 
 
@@ -78,7 +84,7 @@ def framework_changes(bundle, tmp, image, display=False, users=False):
 
 
 def stage(root, image, bundle=None, performance=False, edge=False, display=False, roles=False, users=False,
-          window=False, blur=False):
+          window=False, blur=False, *, prebuilt_tools=False, tips=False):
     if (not image.is_file() or image.is_symlink() or image.stat().st_nlink != 1
             or image.resolve().parent != Path.cwd() / "fs/j72t-android"
             or Path.cwd().parent != Path("/dev/shm") or not Path.cwd().name.startswith("nvme-vm-")):
@@ -97,7 +103,8 @@ def stage(root, image, bundle=None, performance=False, edge=False, display=False
     ET.SubElement(config, "library", name=LIB, file=JAR.removeprefix("/system"))
     with tempfile.TemporaryDirectory(dir=Path.cwd()) as scratch:
         tmp = Path(scratch)
-        compile_library(root, tmp, performance, edge, roles, window, blur)
+        compile_library(root, tmp, performance, edge, roles, window, blur,
+                        prebuilt_tools=prebuilt_tools, tips=tips)
         (tmp / "label").write_bytes(LABEL)
         (tmp / "config.xml").write_bytes(ET.tostring(config))
         changes = [(JAR, "compat.jar"), (CONFIG, "config.xml")]

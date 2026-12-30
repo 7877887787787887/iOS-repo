@@ -31,11 +31,43 @@ def settings_sample(data):
     return hashlib.sha256(region).hexdigest() == "e3a723eb7d043e9b152fcf2a776d80db7668a801c74b281d029de1a6faf6931c"
 
 
+def drawer_sample(data):
+    # The same icon rows checked by drawer(), on the timing grid.
+    region = b"".join(data[y*96+13:y*96+82] for y in range(41, 162))
+    return hashlib.sha256(region).hexdigest() == "c8d294154ea67d7bd7a84293629e17e059a9355986e222b9ecd0e6bfd28fdaa4"
+
+
+def dock_sample(data):
+    # Time the settled dock icons, excluding the navigation keys.
+    region = b"".join(data[y*96+20:y*96+62] for y in range(413, 428))
+    return hashlib.sha256(region).hexdigest() == "ab2d0dfad43286c6f09e251ff6f7bbb50d1d9e4cf630bfd5f09f50bd7ace4a44"
+
+
 def settings(fmt, rgb):
     if fmt != "AR24" or len(rgb) != 384*512*3 or vk["striped_frame"](rgb):
         return False
     region = b"".join(rgb[(384*y+10)*3:(384*y+190)*3] for y in range(62, 245))
     return hashlib.sha256(region).hexdigest() == "5bfe2077b2a3076db03df620e7507868dbade58bbdfd816af3af52b1da045d9e"
+
+
+def settings_uncovered(fmt, rgb):
+    # On the first launch Launcher3 may show its taskbar tutorial. After
+    # returning Home and reopening Settings the Display row must be exposed.
+    if not settings(fmt, rgb):
+        return False
+    rows = b"".join(rgb[(384*y+10)*3:(384*y+300)*3] for y in range(268, 378))
+    return hashlib.sha256(rows).hexdigest() == "c9be64f80c8fa4241026c223b66919b42a1d2a75153726dc806fd05788dc1a3c"
+
+
+def files_sample(data):
+    # Empty Downloads folder after opening Files on a fresh VM.
+    return hashlib.sha256(data[:266*96]).hexdigest() == "54790065b46b8933af1ea7ad46ba9fb86d2d68c631cbe36d57e834136a7ab4fa"
+
+
+def downloads(fmt, rgb):
+    return (fmt == "AR24" and len(rgb) == 384*512*3 and not vk["striped_frame"](rgb)
+            and hashlib.sha256(rgb[32*1152:298*1152]).hexdigest() ==
+            "15a1d2db4cf581611beda6c08a467e00f32d73d9c7fcd14f5bd49bea0142c782")
 
 
 def check(work, output):
@@ -77,13 +109,23 @@ def check(work, output):
             actions.extend([("apps" + suffix, actions[0][1], drawer),
                             ("settings" + suffix, (118, 168, 65, 9, None), settings),
                             ("leave" + suffix, (302, 498, 65, 4, None), vk["launcher_sample"])])
+    if os.environ.get("J72T_VM_FILES_TEST") == "1":
+        for suffix in ("", "2"):
+            actions.extend([("filemenu" + suffix, actions[0][1], drawer),
+                            ("files" + suffix, (266, 89, 65, 8, None), downloads),
+                            ("fileexit" + suffix, (302, 498, 65, 4, None), vk["launcher_sample"])])
+    samples = {settings: settings_sample, drawer: drawer_sample, vk["launcher_sample"]: dock_sample,
+               downloads: files_sample}
     for name, action, match in actions:
-        result = measure(work, *action, match=settings_sample if match is settings else None)
-        seq = expect(name, match, seq)
+        result = measure(work, *action, match=samples[match])
+        final = settings_uncovered if name == "settings2" and os.environ.get("J72T_VM_FILES_TEST") == "1" else match
+        seq = expect(name, final, seq)
         stats[name] = result
         channel = "VM swipe" if name.startswith(("open", "close")) else "VM touch"
         if name.startswith(("apps", "settings", "leave")):
             channel = "VM app"
+        if name.startswith("file"):
+            channel = "VM Files"
         print(channel, name, json.dumps(result, sort_keys=True), flush=True)
     with (output / "input.json").open("x") as out:
         json.dump(stats, out, indent=2)
