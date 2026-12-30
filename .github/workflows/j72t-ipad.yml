@@ -1,0 +1,29 @@
+name: J72t iPad file checker
+on:
+  push:
+    branches: [codex/j72t-android16]
+    paths:
+      - '.github/workflows/j72t-ipad.yml'
+      - 'ipad5-android16/ipad-app/**'
+permissions:
+  contents: read
+jobs:
+  unsigned-ipad:
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: ipad5-android16/ipad-app
+      - name: Check file reader and compile for iPadOS
+        run: bash ipad5-android16/ipad-app/build.sh "$RUNNER_TEMP/J72Check"
+      - name: Collect unsigned app and checksum
+        uses: actions/upload-artifact@v4
+        with:
+          name: J72Check-unsigned
+          if-no-files-found: error
+          retention-days: 14
+          path: |
+            ${{ runner.temp }}/J72Check/J72Check-unsigned.ipa
+            ${{ runner.temp }}/J72Check/J72Check-unsigned.ipa.sha256

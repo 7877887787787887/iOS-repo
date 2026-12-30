@@ -7,6 +7,10 @@ from pathlib import Path
 
 BRANCH = "codex/j72t-android16"
 DEST = "https://github.com/7877887787787887/iOS-repo.git"
+# Only project sources. Keep local Xcode settings, provisioning and build products out.
+IPAD_APP = {"ipad5-android16/ipad-app/" + p for p in (
+    "J72Check.swift", "BundleCheck.swift", "Tests/CheckTests.swift", "J72Check.xcodeproj/project.pbxproj"
+)}
 SAFE = {".md", ".sh", ".py", ".c", ".cc", ".cpp", ".h", ".hpp", ".java", ".kt", ".xml",
         ".ps1", ".cmd", ".json", ".yml", ".yaml", ".config", ".patch", ".mk", ".bp",
         ".rc", ".inc", ".list", ".te", ".idc", ".txt", ".j72t", ".prop", ".gitignore",
@@ -43,7 +47,7 @@ def audit(rev):
         path = Path(name)
         if (not name.startswith(("ipad5-android16/", ".github/workflows/j72t"))
                 or re.search(r"(^|/)(outputs|private|\.ssh|vendor-inputs|vendor-vulkan|secrets?|credentials)(/|$)", name, re.I)
-                or path.suffix.lower() not in SAFE and path.name not in
+                or name not in IPAD_APP and path.suffix.lower() not in SAFE and path.name not in
                 {"j72t-preinit", "restore-volatile", ".gitattributes", ".gitignore", "file_contexts", "service_contexts"}):
             raise ValueError("Review path manually: " + name)
         field = git("--literal-pathspecs", "ls-tree", "-z", rev, "--", name).split(b"\t")[0]
