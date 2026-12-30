@@ -1,0 +1,6 @@
+<favorites>
+    <favorite screen="0" x="1" y="4" packageName="com.android.contacts" className="com.android.contacts.activities.PeopleActivity" />
+    <favorite screen="0" x="2" y="4" packageName="com.android.deskclock" className="com.android.deskclock.DeskClock" />
+    <favorite screen="0" x="3" y="4" packageName="com.android.documentsui" className="com.android.documentsui.LauncherActivity" />
+    <favorite screen="0" x="4" y="4" packageName="com.android.settings" className="com.android.settings.Settings" />
+</favorites>

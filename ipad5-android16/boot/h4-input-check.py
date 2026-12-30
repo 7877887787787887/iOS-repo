@@ -21,7 +21,9 @@ def drawer(fmt, rgb):
     if fmt != "AR24" or len(rgb) != 384*512*3:
         return False
     region = b"".join(rgb[(384*y+50)*3:(384*y+330)*3] for y in range(73, 194))
-    return hashlib.sha256(region).hexdigest() == DRAWER and not vk["striped_frame"](rgb)
+    expected = ("117dc71053e6b5fc2735e077ab524339745fdd6c66c06be5870b9c2128ddd39d"
+                if os.environ.get("J72T_VM_TABLET_STYLE") else DRAWER)
+    return hashlib.sha256(region).hexdigest() == expected and not vk["striped_frame"](rgb)
 
 
 def settings_sample(data):
@@ -34,12 +36,16 @@ def settings_sample(data):
 def drawer_sample(data):
     # The same icon rows checked by drawer(), on the timing grid.
     region = b"".join(data[y*96+13:y*96+82] for y in range(41, 162))
+    if os.environ.get("J72T_VM_TABLET_STYLE"):
+        return hashlib.sha256(region).hexdigest() == "47235ae9c08898c483f50d91dad8c1f11070d7bd47c0651e8430c2e607b90529"
     return hashlib.sha256(region).hexdigest() == "c8d294154ea67d7bd7a84293629e17e059a9355986e222b9ecd0e6bfd28fdaa4"
 
 
 def dock_sample(data):
     # Time the settled dock icons, excluding the navigation keys.
     region = b"".join(data[y*96+20:y*96+62] for y in range(413, 428))
+    if os.environ.get("J72T_VM_TABLET_STYLE"):
+        return hashlib.sha256(region).hexdigest() == "7aedd60a72bb207e23bedaff7502a5c2b4d69253fbc9f2c1baeef955a914bbdd"
     return hashlib.sha256(region).hexdigest() == "ab2d0dfad43286c6f09e251ff6f7bbb50d1d9e4cf630bfd5f09f50bd7ace4a44"
 
 

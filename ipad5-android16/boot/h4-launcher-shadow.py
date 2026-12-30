@@ -35,7 +35,7 @@ def software_shadow(dex):
     return bytes(data)
 
 
-def make_apk(aosp, original, temp, dest):
+def make_apk(aosp, original, temp, dest, *, style=None):
     check(digest(original) == BASE, "Wrong H4 Launcher3QuickStep")
     source = aosp / "frameworks/libs/systemui/iconloaderlib/src/com/android/launcher3/icons/BaseIconFactory.java"
     check(digest(source) == "929da1e7b6225829330bafeeb53e243b1854ec2a1e9af8df02b9ddd21aac5e27",
@@ -49,6 +49,15 @@ def make_apk(aosp, original, temp, dest):
         check(b"Signer #1 certificate SHA-256 digest: " + CERT.encode() in report, "Expected AOSP test signer")
         subprocess.run([tools / "bin/zipalign", "-c", "4", apk], check=True)
     verify(original)
+    with zipfile.ZipFile(original) as old:
+        edits = (style(aosp, old, temp) if style else
+                 {"classes.dex": software_shadow(old.read("classes.dex"))})
+        added = edits.keys() - set(old.namelist())
+        check(not style or (added == {"classes2.dex"} and set(edits) == {
+            "classes2.dex", "res/xml/device_profiles.xml", "res/xml/default_workspace_6x5.xml",
+            "res/layout/search_container_workspace.xml", "res/layout/app_icon.xml",
+            "res/layout/all_apps_icon.xml", "res/layout/all_apps_icon_twoline.xml",
+            "res/layout/taskbar_app_icon.xml"}), "Unexpected style inputs")
     unsigned, aligned = temp / "unsigned.apk", temp / "aligned.apk"
     signatures = {"META-INF/" + n for n in ("CERT.SF", "CERT.RSA", "MANIFEST.MF")}
     with zipfile.ZipFile(original) as old:
@@ -56,25 +65,24 @@ def make_apk(aosp, original, temp, dest):
             for item in old.infolist():
                 if item.filename in signatures:
                     continue
-                data = old.read(item)
-                if item.filename == "classes.dex":
-                    data = software_shadow(data)
+                data = edits.get(item.filename, old.read(item))
                 entry = zipfile.ZipInfo(item.filename, item.date_time)
                 out.writestr(entry, data, compress_type=item.compress_type)
+            for name in sorted(added):
+                out.writestr(zipfile.ZipInfo(name, (2009, 1, 1, 0, 0, 0)), edits[name])
         subprocess.run([tools / "bin/zipalign", "4", unsigned, aligned], check=True)
         subprocess.run([*signer, "sign", "--key", key.with_suffix(".pk8"), "--cert", key.with_suffix(".x509.pem"),
                         "--v1-signer-name", "CERT", "--v4-signing-enabled", "false",
                         "--out", dest, aligned], check=True)
         verify(dest)
         with zipfile.ZipFile(dest) as new:
-            check(set(new.namelist()) - signatures == set(old.namelist()) - signatures, "APK contents changed")
-            for name in set(old.namelist()) - signatures:
-                data = old.read(name)
-                check(new.read(name) == (software_shadow(data) if name == "classes.dex" else data),
+            check(set(new.namelist()) - signatures == (set(old.namelist()) - signatures) | added, "APK contents changed")
+            for name in set(new.namelist()) - signatures:
+                check(new.read(name) == (edits[name] if name in edits else old.read(name)),
                       "Unexpected APK change")
 
 
-def build(system, aosp, output):
+def build(system, aosp, output, *, style=None, validate=None):
     check(digest(system) == art["SYSTEM"] and not output.exists(), "Expected original H4 and new output")
     check(shutil.disk_usage("/dev/shm").free > 2 << 30, "Insufficient workspace")
     compiler = aosp / "prebuilts/module_sdk/art/current/host-exports/x86_64/bin/dex2oat64"
@@ -88,7 +96,7 @@ def build(system, aosp, output):
         sysroot = root / "source/system"
         src = sysroot / REL
         apk = Path(tmp) / (NAME + ".apk")
-        make_apk(aosp, src / apk.name, Path(tmp), apk)
+        make_apk(aosp, src / apk.name, Path(tmp), apk, style=style)
         for name in ("apex", "originals"):
             (root / name).mkdir()
         for path in sorted((sysroot / "apex").iterdir()):
@@ -97,7 +105,7 @@ def build(system, aosp, output):
         ref = src / "oat/arm64" / (NAME + ".odex")
         api["compile_app"](compiler, sysroot, root / "apex", ref, apk, stage, REL)
         apk.rename(stage / apk.name)
-        inventory(stage)
+        (validate or inventory)(stage)
         stage.rename(output)
         print("PASS Launcher3 test APK, ARM64 speed code and VDEX")
 
@@ -111,11 +119,11 @@ FILES = {
 }
 
 
-def inventory(folder):
+def inventory(folder, pins=FILES):
     check(folder.is_absolute() and folder.is_dir() and not folder.is_symlink()
           and {p.name for p in folder.iterdir()} == {NAME + ext for ext in FILES}, "Wrong launcher bundle")
     result = {}
-    for ext, (old, new) in FILES.items():
+    for ext, (old, new) in pins.items():
         path = folder / (NAME + ext)
         check(path.is_file() and not path.is_symlink(), "Expected a private launcher file")
         data = path.read_bytes()
@@ -125,12 +133,12 @@ def inventory(folder):
     return result
 
 
-def stage(image, folder):
+def stage(image, folder, pins=FILES, expected="78e02a56d8a9acbba2315753cda24edfb8d86df02e3c9b67465d97fa406cc81d"):
     art["check_copy"](image, art["SYSTEM"])
-    for path, (old, data) in inventory(folder).items():
+    for path, (old, data) in inventory(folder, pins).items():
         art["images"]["update"](image, path, "system_file", old, lambda _, data=data: data)
     updated = digest(image)
-    check(updated == "78e02a56d8a9acbba2315753cda24edfb8d86df02e3c9b67465d97fa406cc81d",
+    check(updated == expected,
           "Unexpected VM launcher image")
     return updated
 

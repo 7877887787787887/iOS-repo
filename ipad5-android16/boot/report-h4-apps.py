@@ -45,13 +45,15 @@ def profile(lines):
     server = [s for s in lines if s.startswith("VM system server image ")]
     sf = [s for s in lines if s.startswith("VM SF tracing ")]
     off = "VM only: SurfaceFlinger transaction tracing disabled in system.img"
-    shadow = [s for s in lines if s.startswith("VM only: Launcher3 software")]
+    variants = {"VM only: Launcher3 software white shadow with matched ART": "launcher-shadow",
+                "VM only: Launcher3 tablet style with matched ART": "tablet-style"}
+    shadow = [s for s in lines if s.startswith("VM only: Launcher3 ")]
     if shadow:
-        if (shadow == ["VM only: Launcher3 software white shadow with matched ART"]
+        if (len(shadow) == 1 and shadow[0] in variants
                 and evidence == (1, 1, 0) and not found and not art and not sf and not server
                 and off not in lines and staged[0] not in lines and lines.count(staged[1]) == 1
                 and not any(s in lines for s in conversion)):
-            return "launcher-shadow"
+            return variants[shadow[0]]
         raise ValueError("Inconsistent launcher experiment evidence")
     if server:
         if (evidence == (1, 1, 0) and not found and not art and not sf and off not in lines

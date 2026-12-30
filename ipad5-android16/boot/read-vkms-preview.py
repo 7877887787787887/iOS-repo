@@ -1,5 +1,6 @@
 """Save a coherent 384 x 512 sample of the diagnostic VM primary plane."""
 import argparse
+import hashlib
 import mmap
 import os
 from pathlib import Path
@@ -66,6 +67,20 @@ def launcher_sample(fmt, rgb):
     # White and blue dock icons, the dark gap between them and the navigation dots.
     def white(r, g, b):
         return min(r, g, b) > 224
+    if os.environ.get("J72T_VM_TABLET_STYLE"):
+        # The widget time is live. Compare the search field and the first
+        # row of launch targets separately from the changing clock and dock.
+        def region(x, y, right, bottom):
+            return hashlib.sha256(b"".join(rgb[(r*WIDTH+x)*3:(r*WIDTH+right)*3]
+                                            for r in range(y, bottom))).hexdigest()
+        return (region(180, 35, 336, 53) == "3e867280c06628279b2c6e038b9a1bdd0d57fe6656c0122dcbaecdcdcd89db22"
+                and region(89, 377, 296, 419) == "b44847e70d70960f28bcbff4d094297718e20c219da703bd75e39a3cfcac917d"
+                and count(32, 24, 85, 40, white) > 100
+                and count(260, 452, 84, 15, white) > 55
+                and count(83, 444, 27, 28, lambda r, g, b: g > r + 50) > 110
+                and count(127, 444, 27, 28, lambda r, g, b: r > g + 75) > 140
+                and count(214, 444, 28, 28, lambda r, g, b: b > r + 50) > 140
+                and not striped_frame(rgb))
     return (count(83, 444, 27, 28, white) > 180
             and count(127, 444, 27, 28, lambda r, g, b: b > 180 and b > r + 52) > 130
             and count(214, 444, 28, 28, white) > 180

@@ -860,6 +860,44 @@ The four-guest report exited 1 for three missed Home deadlines. Keep
 the candidate experimental. Two guests per driver with this spread
 cannot establish a reliable improvement. No physical iPad was used.
 
+### Original tablet style for Launcher3, 2026-12-30
+
+The AOSP launcher has an optional tablet layout with a live clock and
+date, a search control, four workspace shortcuts, an original curved
+gradient background and nine rounded app icons. The style covers Home,
+the drawer and taskbar icons. Android's Settings screens, notifications
+and application interiors retain their original designs. The style
+uses the existing AOSP test key and original Launcher3 code, with a
+second DEX and changes to selected layout and grid resources. The app
+manifest and signing identity are unchanged. No Samsung code is included.
+
+Two independent builds of the final APK, ARM64 speed code and VDEX
+matched byte for byte. The prior software-shadow launcher also rebuilt
+to its original digest. Staging pins each launcher file separately and
+verifies the updated disposable system image. The base system and vendor
+files stay in the original package.
+
+Guest 184 tested the new widget and workspace with the original icons.
+All 14 action windows matched. Home appeared at 30.020 s. Guest 185
+added the rounded icons. Its separate preview collector tried to create
+a directory under an absent parent, so its timing report is invalid.
+The live VM remained accessible. Direct synthetic gestures on that guest
+opened the drawer, Search, Clock, Settings and Files. The clock advanced
+a minute and the launcher returned after the app tests. These are
+observations from the preview session only. The diagnostic collector
+is absent from the timed runner.
+
+Guest 186 started fresh with the final files. Its visual checks require
+the new shortcut row, clock area, search field, dock icons and app
+drawer. The stock and styled checks reject each other's captured Home
+and drawer frames. The system reported the Launcher3 activity at
+30.550 s and the matching frame at 30.610 s. The first matched drawer
+arrived at 34.239 s. All 14 input windows matched, including two visits
+each to Settings and Files. The report returned 1 for the missed Home
+deadline. The 157 local regression tests and 109 tests on the Pi passed.
+These results are from ARM64 virtual guests. The physical iPad and its
+boot selection remain untouched.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.

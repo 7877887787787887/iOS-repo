@@ -98,6 +98,27 @@ class TestApps(unittest.TestCase):
             with self.assertRaises(ValueError):
                 read(bad)
 
+    def test_style_is_separate(self):
+        marker = "VM only: Launcher3 tablet style with matched ART\n"
+        stage = "PASS VM-only system.img 1409286144 bytes, clean header and matching bound digest\n"
+        candidate = stage + marker
+        self.assertEqual(read(candidate + log())[1], "tablet-style")
+        for bad in (marker + log(), marker + candidate + log(), candidate + log(driver="swizzle"),
+                    candidate + "VM only: Launcher3 software white shadow with matched ART\n" + log(),
+                    candidate + "VM system server image speed\n" + log(),
+                    candidate + stage + log(), candidate.replace("tablet", "other") + log()):
+            with self.assertRaises(ValueError):
+                read(bad)
+        theme = runpy.run_path(str(Path(__file__).with_name("h4-tablet-style.py")))
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            with self.assertRaises(ValueError):
+                theme["inventory"](folder)
+            for ext in theme["FILES"]:
+                (folder / (theme["NAME"] + ext)).write_bytes(b"invalid")
+            with self.assertRaises(ValueError):
+                theme["inventory"](folder)
+
     def test_shadow_inputs_are_pinned(self):
         shadow = runpy.run_path(str(Path(__file__).with_name("h4-launcher-shadow.py")))
         with self.assertRaises(ValueError):

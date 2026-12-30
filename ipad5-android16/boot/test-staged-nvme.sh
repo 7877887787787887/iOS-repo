@@ -321,6 +321,10 @@ app_art = os.getenv("J72T_VM_APP_ART")
 sf_trace = os.getenv("J72T_VM_SF_TRACE")
 server_art = os.getenv("J72T_VM_SERVER_ART")
 shadow = os.getenv("J72T_VM_LAUNCHER_SHADOW")
+style = os.getenv("J72T_VM_TABLET_STYLE")
+if style is not None:
+    require(shadow is None and paired, "Use tablet style only on a dedicated bound H4 app comparison")
+    shadow = style
 if shadow is not None:
     diagnostic = (pacing == "trace" and package_home and os.getenv("J72T_VM_FILES_TEST") == "1"
                   and not package_overlay)
@@ -359,14 +363,15 @@ if package_home and os.getenv("J72T_VM_PACKAGE_DEVICES") == "1":
                        app_art=app_art, sf_trace=sf_trace,
                        server_probe=server_filter if server_trace == "1" else None)
     if shadow is not None:
-        experiment = runpy.run_path(str(src / "h4-launcher-shadow.py"))
+        experiment = runpy.run_path(str(src / ("h4-tablet-style.py" if style else "h4-launcher-shadow.py")))
         require(hashes["system.img"] == experiment["art"]["SYSTEM"], "Wrong launcher baseline")
         updated = experiment["stage"](root / "system.img", Path(shadow))
         manifest = manifest.replace(hashes["system.img"].encode(), updated.encode())
         require(c["manifest"](manifest)["system.img"] == updated, "Missing launcher image pin")
         with (root / "system.img").open("rb") as stream:
             c["verify_image"](stream, updated, "VM-only system.img")
-        print("VM only: Launcher3 software white shadow with matched ART")
+        print("VM only: Launcher3 tablet style with matched ART" if style else
+              "VM only: Launcher3 software white shadow with matched ART")
     if server_filter:
         if server_filter == "speed" or server_trace == "1":
             art_api = runpy.run_path(str(src / "h4-app-art.py"))

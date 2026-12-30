@@ -1730,6 +1730,47 @@ instructions execute. Omitting `--check-swap` asks whether the audit reproduced 
 expected findings, which include the incompatibility. A Home APK alone
 cannot supply Samsung SystemUI, Settings or the Samsung framework.
 
+### Tablet home style on H4
+
+This optional AOSP Launcher3 variant uses an original blue and violet
+background, a live clock and date, a rounded search control and a
+matching icon set for the nine bundled apps. The clock and search
+controls launch the installed apps. Four ordinary movable app shortcuts
+appear on the bottom row of a fresh six-column workspace. Existing
+launcher databases are preserved. Other apps retain their icons.
+
+The style runs inside Launcher3 without an additional service. Its
+background is drawn once per workspace aspect change. The clock uses
+the system TextClock view. The original classes.dex, package identity,
+manifest, permission set, signing identity and all apps outside the
+launcher are unchanged. The build compiles a second DEX against the
+pinned interfaces. The compile-only Java declarations stay out of the
+APK. The generated ARM64 speed code and VDEX belong to this exact APK.
+
+Build from the boot directory on the x86-64 AOSP host into a new private
+directory. Keep the three output files together. These are VM inputs
+for this particular test image. Do not install the APK separately.
+
+    python3 -IB h4-tablet-style.py "$PACKAGE/pair/system.img" "$AOSP" "$STYLE_BUNDLE"
+
+Use absolute paths on the ARM64 KVM host. Start with a clean environment
+and the same QEMU environment as the bound H4 app test.
+
+```bash
+export J72T_VM_PACKAGE="$PACKAGE"
+export J72T_VM_SPLIT_CPUS=1 J72T_VM_SETTINGS_TEST=1 J72T_VM_FILES_TEST=1
+export J72T_VM_PACKAGE_DEVICES=1 J72T_VM_RETAIN_SYSTEM=1 J72T_VM_PACING=check
+export J72T_VM_BOUND_LAUNCH=1 J72T_VM_DIRECT_INIT=1
+export J72T_VM_TABLET_STYLE="$STYLE_BUNDLE"
+bash "$BOOT/test-h4-kvm.sh" "$RESPONSIVE_VM" "$H4_FILES"
+```
+
+Use `report-h4-apps.py` for the timing log. The style test checks the
+search field, dock, shortcut row and drawer separately from the standard
+launcher. Keep diagnostic captures separate from timed runs. To return
+to the original VM, unset `J72T_VM_TABLET_STYLE` and start a fresh guest.
+The system image changes apply only to a private scratch copy.
+
 ### Compare taskbar shadow drawing on the packaged launcher
 
 On the x86-64 build host, use the pinned Android 16 tree and a fresh

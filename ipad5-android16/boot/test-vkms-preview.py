@@ -161,6 +161,18 @@ class TestFrame(unittest.TestCase):
                 self.assertFalse(check(fmt, pixel * (384 * 512)))
         self.assertFalse(check("AR24", b""))
 
+    def test_tablet_style_rejects_blank_and_foreign_frames(self):
+        from unittest.mock import patch
+        h4 = runpy.run_path(str(Path(__file__).with_name("h4-input-check.py")))
+        with patch.dict("os.environ", J72T_VM_TABLET_STYLE="private-trial"):
+            for fmt in ("AR24", "XR24"):
+                for rgb in (b"", b"\xff" * (384*512*3), b"\x10\x30\x99" * (384*512)):
+                    self.assertFalse(code["launcher_sample"](fmt, rgb))
+                    self.assertFalse(h4["drawer"](fmt, rgb))
+            for grid in (b"", bytes(428*96)):
+                self.assertFalse(h4["dock_sample"](grid))
+                self.assertFalse(h4["drawer_sample"](grid))
+
     def test_h4_input_boundaries(self):
         h4 = runpy.run_path(str(Path(__file__).with_name("h4-input-check.py")))
         for pixel in (bytes(3), bytes([255, 255, 255])):
