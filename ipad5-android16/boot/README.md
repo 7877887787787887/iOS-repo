@@ -1853,6 +1853,54 @@ For one startup layout trial keep the standard styled launcher and
 set `J72T_VM_STATIC_PROGRESS="$LAYOUT_APK"`. The options are mutually
 exclusive. Remove these settings and use a new scratch guest to revert.
 
+### Repeat the H4 launcher Canvas trial
+
+Use the same H4 ARM64 VM, packaged graphics driver, app tests and
+portrait resolution. Launcher3 requests software window drawing in
+this experiment. The two software bitmap changes remain enabled.
+The manifest change is scoped to Launcher3. Never reuse the original
+launcher APK with this package. The ODEX and VDEX match the CPU icon
+trial because both DEX files are identical.
+
+Build in the boot directory on the x86-64 AOSP host and transfer the
+three files privately to a new directory on the ARM64 KVM host.
+
+    python3 -IB h4-tablet-style.py --canvas "$PACKAGE/pair/system.img" "$AOSP" "$CANVAS_BUNDLE"
+
+Run a series on the KVM host from a clean QEMU shell. Use a fresh log
+directory for each series. Supplying the optional static startup layout
+selects it on every guest in that series. Without it the runner uses the
+original animated progress bar. The Android boot animation stays on
+in both series.
+
+```bash
+bash "$BOOT/repeat-h4-kvm.sh" 3 "$PACKAGE" "$RESPONSIVE_VM" "$H4_FILES" "$ANIMATED_LOGS" --tablet-canvas "$CANVAS_BUNDLE"
+bash "$BOOT/repeat-h4-kvm.sh" 3 "$PACKAGE" "$RESPONSIVE_VM" "$H4_FILES" "$STATIC_LOGS" --tablet-canvas "$CANVAS_BUNDLE" "$LAYOUT_APK"
+```
+
+The runner always requires the first matched drawer within 30 seconds.
+The final report can fail even if each individual Home check succeeds.
+The host checks the same icon, search and drawer regions in both
+renderers using separate reference hashes. The first matching frame
+is followed by the unchanged input and exit checks.
+
+To create a private VM add-on, use a complete repeat directory with at
+least three distinct guests. Every guest must use the requested variant,
+reach Home and the first drawer before 30 seconds, match all 14 action
+windows and pass the ordinary H4 checks. The packer includes launcher
+bytes, the optional layout, numeric results, instructions and hashes.
+The original Android images, raw logs and VM previews stay separate.
+
+    python3 -IB "$BOOT/pack-h4-canvas.py" "$CANVAS_BUNDLE" "$NEW_ZIP" "$STATIC_LOGS" --static-progress "$LAYOUT_APK"
+
+For a series with the animated bar, omit `--static-progress` and its
+argument and use ANIMATED_LOGS. For a separate test of Home controls,
+follow the [single-guest instructions](tablet-style/CANVAS.md) with
+`J72T_VM_SHORTCUT_TEST=1`. This checks taps on Settings, Files, Clock
+and Search with a return to Home after each. The longer diagnostic
+timeout only allows extra gestures after startup. It does not alter
+the timing target. This extended run is excluded from packaging.
+
 ### Compare taskbar shadow drawing on the packaged launcher
 
 On the x86-64 build host, use the pinned Android 16 tree and a fresh

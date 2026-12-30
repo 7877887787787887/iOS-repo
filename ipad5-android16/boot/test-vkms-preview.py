@@ -173,6 +173,29 @@ class TestFrame(unittest.TestCase):
                 self.assertFalse(h4["dock_sample"](grid))
                 self.assertFalse(h4["drawer_sample"](grid))
 
+    def test_canvas_separates_rasterization_profiles(self):
+        from unittest.mock import patch
+        h4 = runpy.run_path(str(Path(__file__).with_name("h4-input-check.py")))
+        choose = code["tablet_digest"]
+        for setting, expected in (("1", "canvas"), ("0", "normal")):
+            with patch.dict("os.environ", J72T_VM_TABLET_STYLE="private-trial",
+                            J72T_VM_LAUNCHER_CANVAS=setting):
+                self.assertEqual(choose("normal", "canvas"), expected)
+                self.assertEqual(h4["vk"]["tablet_digest"]("normal", "canvas"), expected)
+                self.assertFalse(h4["drawer_sample"](bytes(428 * 96)))
+                self.assertFalse(h4["dock_sample"](bytes(428 * 96)))
+                self.assertFalse(h4["drawer"]("AR24", bytes(384 * 512 * 3)))
+                self.assertFalse(code["launcher_sample"]("AR24", bytes(384 * 512 * 3)))
+
+    def test_quick_tap_controls_reject_invalid_frames(self):
+        h4 = runpy.run_path(str(Path(__file__).with_name("h4-input-check.py")))
+        for label in ("clock", "search"):
+            for rgb in (b"", bytes(384*512*3), b"\xff" * (384*512*3)):
+                self.assertFalse(h4[label]("AR24", rgb))
+                self.assertFalse(h4[label]("XR24", rgb))
+            for grid in (b"", bytes(428*96), b"\xff" * (428*96)):
+                self.assertFalse(h4[label+"_sample"](grid))
+
     def test_h4_input_boundaries(self):
         h4 = runpy.run_path(str(Path(__file__).with_name("h4-input-check.py")))
         for pixel in (bytes(3), bytes([255, 255, 255])):

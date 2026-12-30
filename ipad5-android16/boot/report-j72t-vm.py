@@ -45,6 +45,42 @@ def navigation(lines):
     return rows
 
 
+def action(line, name, expected):
+    prefix, point, duration = expected
+    if not line.startswith("VM " + prefix + " " + name + " "):
+        raise ValueError("Wrong event order at " + name)
+    data = json.loads(line.split(" ", 3)[3])
+    hold = 65 if point[2] is None else 150
+    if ((data["x"], data["y"], data["swipe_to"]) != point or data["duration_s"] != duration
+            or type(data["hold_ms"]) not in (int, float) or not hold <= data["hold_ms"] <= hold + 25
+            or type(data["frames"]) != int or data["frames"] <= 0
+            or type(data["first_commit_ms"]) not in (float, int)
+            or not 0 <= data["first_commit_ms"] <= duration * 1000 + 5):
+        raise ValueError("Wrong action at " + name)
+    match = data["match_ms"]
+    if match is None:
+        return None
+    if (type(match) not in (float, int) or not 0 < match <= duration * 1000 + 5
+            or data["first_commit_ms"] > match):
+        raise ValueError("Invalid frame timing at " + name)
+    return match
+
+
+def shortcuts_ok(lines):
+    expected = {}
+    for name, point in (("Settings", (277, 391)), ("Files", (221, 391)),
+                        ("Clock", (57, 44)), ("Search", (249, 44))):
+        expected["tap" + name] = ("shortcut", (*point, None), 8)
+        expected["home" + name] = ("shortcut", (302, 498, None), 4)
+    recorded = [s for s in lines if s.startswith("VM shortcut ")]
+    try:
+        return (len(recorded) == len(expected) and lines.count("VM direct shortcuts verified") == 1
+                and all(action(s, name, spec) is not None for s, (name, spec)
+                        in zip(recorded, expected.items(), strict=True)))
+    except (TypeError, KeyError, ValueError, IndexError):
+        return False
+
+
 def evaluate(log):
     lines = log.splitlines()
     profiles = [line for line in lines if line in (PROFILE, SINGLE, INTERACTIVE)]
@@ -144,6 +180,8 @@ def evaluate(log):
         missing.append("H4 touch round trip")
     if "VM animator setting check required" in lines and "animator duration scale verified zero" not in seen:
         missing.append("animator setting readback")
+    if "VM direct shortcuts required" in lines and not shortcuts_ok(lines):
+        missing.append("Home shortcuts")
     if "VM repeated navigation required" in lines:
         gestures = [line.split()[2] for line in lines if line.startswith("VM touch ") and len(line.split()) > 2]
         if gestures != ["drawer", "return", "drawer2", "return2", "drawer3", "back3",

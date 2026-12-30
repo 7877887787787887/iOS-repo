@@ -46,6 +46,7 @@ def profile(lines):
     sf = [s for s in lines if s.startswith("VM SF tracing ")]
     off = "VM only: SurfaceFlinger transaction tracing disabled in system.img"
     variants = {"VM only: Launcher3 software white shadow with matched ART": "launcher-shadow",
+                "VM only: Launcher3 tablet Canvas with matched ART": "tablet-canvas",
                 "VM only: Launcher3 tablet software shadows with matched ART": "tablet-cpu-icons",
                 "VM only: Launcher3 tablet style with matched ART": "tablet-style"}
     shadow = [s for s in lines if s.startswith("VM only: Launcher3 ")]
@@ -95,25 +96,7 @@ def profile(lines):
     raise ValueError("Inconsistent driver evidence")
 
 
-def action(line, name, expected):
-    prefix, point, duration = expected
-    if not line.startswith("VM " + prefix + " " + name + " "):
-        raise ValueError("Wrong event order at " + name)
-    data = json.loads(line.split(" ", 3)[3])
-    hold = 65 if point[2] is None else 150
-    if ((data["x"], data["y"], data["swipe_to"]) != point or data["duration_s"] != duration
-            or type(data["hold_ms"]) not in (int, float) or not hold <= data["hold_ms"] <= hold + 25
-            or type(data["frames"]) != int or data["frames"] <= 0
-            or type(data["first_commit_ms"]) not in (float, int)
-            or not 0 <= data["first_commit_ms"] <= duration * 1000 + 5):
-        raise ValueError("Wrong action at " + name)
-    match = data["match_ms"]
-    if match is None:
-        return None
-    if (type(match) not in (float, int) or not 0 < match <= duration * 1000 + 5
-            or data["first_commit_ms"] > match):
-        raise ValueError("Invalid frame timing at " + name)
-    return match
+action = suite["vm"]["action"]
 
 
 def startup(text):
@@ -132,7 +115,7 @@ def read(text, *, phases=None):
     lines = text.splitlines()
     if any(lines.count(s) != 1 for s in required):
         raise ValueError("Missing or duplicated H4 test evidence")
-    if any(s in lines for s in ("VM KVM worker cores verified 2 and 3",
+    if any(s in lines for s in ("VM KVM worker cores verified 2 and 3", "VM direct shortcuts required",
                                 "VM diagnostic Looper trace required", "VM diagnostic CPU trace requested")):
         raise ValueError("Different timing profile")
     report, status = suite["vm"]["evaluate"](text)
@@ -161,9 +144,9 @@ def read(text, *, phases=None):
                lines.count("VM fallback confirmation required"),
                len(re.findall(r"^\d+\.\d+s observed fallback overlay enabled$", text, re.M)))
     if any(overlay):
-        if overlay != (1, 1, 1) or driver != "tablet-style":
+        if overlay != (1, 1, 1) or driver not in ("tablet-style", "tablet-canvas"):
             raise ValueError("Inconsistent static startup layout evidence")
-        driver = "tablet-static"
+        driver = "tablet-canvas-static" if driver == "tablet-canvas" else "tablet-static"
     if phases is not None:
         phases.setdefault(driver, []).append((boot, home - boot, home - activity, elapsed / 1000))
     return guest, driver, home, row

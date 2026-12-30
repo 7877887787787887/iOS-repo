@@ -117,6 +117,20 @@ CPU_FILES = {ext: (FILES[ext][0], pin) for ext, pin in {
 CPU_SYSTEM = "e0e8b4044b179448cab6f5b6d47f55ad05f827d931775995b82596808839a215"
 
 
+# Only the manifest differs from CPU_FILES. Their DEX and ART are identical.
+CANVAS_FILES = dict(CPU_FILES, **{".apk": (FILES[".apk"][0],
+    "6eaa6ff9723338233a75651154c65de0d711223bb84e35687322740edf6571fd")})
+CANVAS_SYSTEM = "d65528d8f7b36626c5b4603c563676cd4aff5913bde998eb67f79d9ec69c3954"
+
+
+def canvas_inventory(folder):
+    return base["inventory"](folder, CANVAS_FILES)
+
+
+def stage_canvas(image, folder):
+    return base["stage"](image, folder, CANVAS_FILES, CANVAS_SYSTEM)
+
+
 def cpu_inventory(folder):
     return base["inventory"](folder, CPU_FILES)
 
@@ -135,9 +149,10 @@ def stage(image, folder):
 
 if __name__ == "__main__":
     os.umask(0o077)
-    cpu = sys.argv[1:2] == ["--cpu-icons"]
+    canvas = sys.argv[1:2] == ["--canvas"]
+    cpu = canvas or sys.argv[1:2] == ["--cpu-icons"]
     args = sys.argv[2:] if cpu else sys.argv[1:]
     if len(args) != 3:
-        raise SystemExit("Expected [--cpu-icons] SYSTEM AOSP NEW_DIR")
+        raise SystemExit("Expected [--cpu-icons | --canvas] SYSTEM AOSP NEW_DIR")
     base["build"](*(Path(p).absolute() for p in args), style=resources, cpu_icons=cpu,
-                  validate=cpu_inventory if cpu else inventory)
+                  canvas=canvas, validate=canvas_inventory if canvas else cpu_inventory if cpu else inventory)

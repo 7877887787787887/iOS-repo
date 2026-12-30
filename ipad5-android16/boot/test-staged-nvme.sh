@@ -55,6 +55,7 @@ if [[ ${1:-} == --vm-entry || ${1:-} == --vm-dual || ${1:-} == --vm-six || ${1:-
     if [[ -n ${J72T_VM_H4_CHECK:-} ]]; then
         limit=110
         if [[ ${J72T_VM_FILES_TEST:-0} == 1 ]]; then limit=160; fi
+        if [[ ${J72T_VM_SHORTCUT_TEST:-0} == 1 ]]; then limit=220; fi
         # Additional gestures run after the measured launcher frame.
         if [[ ${J72T_VM_NAV_TEST:-0} == 1 || ${J72T_VM_SWIPE_TEST:-0} == 1 ]]; then
             limit=170
@@ -326,9 +327,16 @@ diagnostic = (pacing == "trace" and package_home and os.getenv("J72T_VM_FILES_TE
               and not package_overlay)
 static_progress = os.getenv("J72T_VM_STATIC_PROGRESS")
 cpu_icons = os.getenv("J72T_VM_CPU_ICONS", "0")
+canvas = os.getenv("J72T_VM_LAUNCHER_CANVAS", "0")
+require(canvas in ("0", "1") and (canvas == "0" or cpu_icons == "1"),
+        "Launcher Canvas requires CPU icon shadows")
 require(cpu_icons in ("0", "1") and (cpu_icons == "0" or (
-        style and paired and not dual_driver and static_progress is None)),
+        style and paired and not dual_driver and (static_progress is None or canvas == "1"))),
         "CPU icon test requires the styled bound H4 control")
+shortcuts = os.getenv("J72T_VM_SHORTCUT_TEST", "0")
+require(shortcuts in ("0", "1") and (shortcuts == "0" or
+        (canvas == "1" and os.getenv("J72T_VM_NAV_TEST", "0") == "0"
+         and os.getenv("J72T_VM_SWIPE_TEST", "0") == "0")), "Shortcut test requires a Canvas app guest")
 if static_progress is not None:
     require(style and paired and not dual_driver and Path(static_progress).is_absolute(),
             "Static progress requires the styled bound H4 control")
@@ -376,12 +384,14 @@ if package_home and os.getenv("J72T_VM_PACKAGE_DEVICES") == "1":
     if shadow is not None:
         experiment = runpy.run_path(str(src / ("h4-tablet-style.py" if style else "h4-launcher-shadow.py")))
         require(hashes["system.img"] == experiment["art"]["SYSTEM"], "Wrong launcher baseline")
-        updated = experiment["stage_cpu_icons" if cpu_icons == "1" else "stage"](root / "system.img", Path(shadow))
+        method = "stage_canvas" if canvas == "1" else "stage_cpu_icons" if cpu_icons == "1" else "stage"
+        updated = experiment[method](root / "system.img", Path(shadow))
         manifest = manifest.replace(hashes["system.img"].encode(), updated.encode())
         require(c["manifest"](manifest)["system.img"] == updated, "Missing launcher image pin")
         with (root / "system.img").open("rb") as stream:
             c["verify_image"](stream, updated, "VM-only system.img")
-        print("VM only: Launcher3 tablet software shadows with matched ART" if cpu_icons == "1" else
+        print("VM only: Launcher3 tablet Canvas with matched ART" if canvas == "1" else
+              "VM only: Launcher3 tablet software shadows with matched ART" if cpu_icons == "1" else
               "VM only: Launcher3 tablet style with matched ART" if style else
               "VM only: Launcher3 software white shadow with matched ART")
     if server_filter:
@@ -733,6 +743,7 @@ if [[ -n ${J72T_VM_H4_CHECK:-} ]]; then
        -z ${VM_SWITCH_INPUTS:-} ]]
     touch h4-selftest
     echo "VM H4 app drawer and Home required"
+    if [[ ${J72T_VM_SHORTCUT_TEST:-0} == 1 ]]; then echo "VM direct shortcuts required"; fi
     if [[ ${J72T_VM_FILES_TEST:-0} == 1 ]]; then
         [[ ${J72T_VM_SETTINGS_TEST:-0} == 1 && ${J72T_VM_PACING:-off} != off ]]
         echo "VM Files round trip required"

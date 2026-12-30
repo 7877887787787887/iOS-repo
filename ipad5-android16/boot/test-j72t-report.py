@@ -1,5 +1,6 @@
 from contextlib import redirect_stdout
 import io
+import json
 import runpy
 import unittest
 from pathlib import Path
@@ -21,6 +22,23 @@ class ExitScan(unittest.TestCase):
     run_log = header + "VM exit scan required\n" + events + home
     uptime = entry(b"Boot completed", tag=b"ActivityManager", priority=4)
     crash = b"FATAL EXCEPTION: main\nProcess: com.android.settings, PID: 225\nprivate stack"
+
+    def test_shortcuts_need_complete_round_trips(self):
+        log = self.run_log + "VM exit scan finished\nVM direct shortcuts required\n"
+        lines = []
+        for name, x, y in (("Settings", 277, 391), ("Files", 221, 391),
+                           ("Clock", 57, 44), ("Search", 249, 44)):
+            for prefix, px, py, duration in (("tap", x, y, 8), ("home", 302, 498, 4)):
+                data = dict(x=px, y=py, hold_ms=65.8, duration_s=duration, frames=3,
+                            swipe_to=None, first_commit_ms=66.0, match_ms=458.1)
+                lines.append("VM shortcut " + prefix + name + " " + json.dumps(data) + "\n")
+        done = "VM direct shortcuts verified\n"
+        complete = "".join(lines)
+        for bad in ("", complete, done, "".join(lines[:-1]) + done, complete + done * 2,
+                    complete.replace("tapClock", "tapFiles") + done, complete * 2 + done,
+                    complete.replace("458.1", "null") + done, complete.replace("277", "222") + done):
+            self.assertEqual(evaluate(log + bad)[1], 2)
+        self.assertEqual(evaluate(log + complete + done)[1], 0)
 
     def test_repeated_navigation_requires_each_gesture_and_setting(self):
         log = (self.run_log + "VM exit scan finished\nVM H4 app drawer and Home verified\n"

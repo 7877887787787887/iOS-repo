@@ -1035,6 +1035,76 @@ rejected reversed launcher inputs before creating a trial. Neither
 experiment is enabled by default. No iPad partition or boot selection
 changed. See the [reproduction instructions](boot/README.md#measure-the-complete-first-swipe-on-tablet-home).
 
+### Software Canvas on styled Launcher3, 2026-12-30
+
+The new H4 variant changes the application-level hardwareAccelerated
+boolean on the test-signed AOSP launcher. It uses both CPU bitmap paths
+from guest 198. The DEX files, ODEX and VDEX match that trial, as do
+all non-signature APK entries except four bytes of the manifest. Two
+independent builds matched. The original driver, boot animation,
+portrait resolution, two virtual CPUs, 2 GiB RAM and 16 KiB page
+profile stay in place. Other Android processes retain their normal
+graphics paths. There is no physical GPU measurement in this series.
+
+Guest 199 reported Launcher3 at 23.155 s. The old pixel signatures
+rejected its rendered Home. Four captured frames showed a functional
+launcher. Separate gestures on that calibration guest opened the
+drawer, Settings and Files and returned Home. This failed trial is
+excluded from timing results. The new checks use the same screen
+regions, with exact Canvas-specific hashes. Cross-checks rejected each
+renderer on the other renderer's captures. At the sampled 384 x 512
+resolution, guest 200 and guest 198 differed by a mean absolute value
+of 0.117 per 8-bit channel on returned Home and 0.086 in the drawer,
+excluding the first ten rows.
+
+Each guest starts with blank data. Timing begins at VM launch after
+host staging. It includes Android startup, the activity display event,
+a matching frame and the first successful swipe. Drawer time includes
+input test preparation. The Launcher column is the activity duration
+reported by Android.
+
+| Guest | Temporary startup | Boot complete | Launcher | Home | Drawer open |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 200 | Animated bar | 20.554 s | 3.461 s | 24.854 s | 26.775 s |
+| 201 | Animated bar | 20.371 s | 7.148 s | 29.373 s | 31.712 s |
+| 202 | Animated bar | 20.601 s | 5.986 s | 27.632 s | 29.614 s |
+| 203 | Static title | 20.806 s | 2.539 s | 24.852 s | 27.078 s |
+| 204 | Static title | 20.115 s | 3.271 s | 25.563 s | 27.465 s |
+| 205 | Static title | 20.351 s | 2.224 s | 23.157 s | 26.910 s |
+
+The original progress bar series missed the interaction target on
+guest 201. The strict report returned 1 and the packer refused to
+produce an archive. The static series had a median of 24.852 s to
+Home and 27.078 s to the open drawer. The three first swipes took
+997.6, 641.5 and 2516.6 ms. Earlier Home can coincide with a slower
+swipe. These are consecutive groups of three fresh boots, with no
+claim about long-term reliability or a physical iPad.
+
+All 42 gesture windows in the static group matched. Median times from
+input to matching frame were 6.477 s and 2.812 s for the first and
+second Settings launches, 4.017 s and 1.980 s for Files, and 2.176 s
+for returning Home across all 15 returns. The physical display and
+touchscreen were outside this test. The H4 image audit and synthetic
+Apple touch decoder checks also passed separately.
+
+Independent desktop and Pi packers produced identical private archives
+with SHA256
+`1e9a99e3c0a190ece6c47dc9387003c032a77238da216f77235f165ae4bc8110`.
+The extracted files matched all six checksums. Applying the extracted
+launcher to a fresh temporary H4 copy reproduced CANVAS_SYSTEM. The
+add-on includes the temporary static title, the three matched Launcher3
+files, the three numeric results and reproduction instructions.
+
+Guest 206 ran separately with four additional Home controls. Boot
+completion occurred at 20.346 s, Home at 24.021 s and the first open
+drawer at 26.472 s. The extended observation period is for the extra
+gestures. This guest is excluded from the packaged results.
+All 22 actions matched and the exit scan passed. From Home, tapping
+Settings and Files after their earlier launches took 2.400 and 2.720 s.
+Tapping the header clock and search field opened their respective apps
+in 2.660 and 1.898 s. All four Home returns matched. This checks the
+destination screens, without executing queries or setting alarms.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.

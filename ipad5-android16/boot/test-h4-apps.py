@@ -129,6 +129,66 @@ class TestApps(unittest.TestCase):
             with self.assertRaises(ValueError):
                 read(bad)
 
+    def test_tablet_canvas(self):
+        style = ("PASS VM-only system.img 1409286144 bytes, clean header and matching bound digest\n"
+                 "VM only: Launcher3 tablet Canvas with matched ART\n")
+        self.assertEqual(read(style + log())[1], "tablet-canvas")
+        for invalid in (style + style + log(), style + log(driver="swizzle"),
+                        style + "VM only: verified static startup layout\n" + log(),
+                        style + "VM only: Launcher3 tablet software shadows with matched ART\n" + log(),
+                        style + "VM only: Launcher3 tablet style with matched ART\n" + log()):
+            with self.assertRaises(ValueError):
+                read(invalid)
+        theme = runpy.run_path(str(Path(__file__).with_name("h4-tablet-style.py")))
+        cpu, canvas = theme["CPU_FILES"], theme["CANVAS_FILES"]
+        self.assertEqual({ext for ext in cpu if cpu[ext] != canvas[ext]}, {".apk"})
+        self.assertNotEqual(theme["CPU_SYSTEM"], theme["CANVAS_SYSTEM"])
+        with self.assertRaises(ValueError):
+            theme["base"]["canvas_manifest"](bytes(15284) + bytes.fromhex(
+                "9a000000 1f000000 ffffffff 08000012 ffffffff"))
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaises(ValueError):
+                theme["canvas_inventory"](Path(tmp))
+
+    def test_canvas_packaging_requires_a_complete_series(self):
+        pack = runpy.run_path(str(Path(__file__).with_name("pack-h4-canvas.py")))
+        validate = pack["verified_runs"]
+        style = ("PASS VM-only system.img 1409286144 bytes, clean header and matching bound digest\n"
+                 "VM only: Launcher3 tablet Canvas with matched ART\n")
+        static = ("VM only: verified static startup layout\nVM fallback confirmation required\n"
+                  "103.0s observed fallback overlay enabled\n")
+
+        def trial(i, extra="", start=27000, late=None):
+            parts = log(25.0, late=late).replace("guest1", f"guest{i}").split('"hold_ms"')
+            timed = parts[0] + "".join(f'"input_since_boot_ms": {start+j*10000}, "hold_ms"' + part
+                                       for j, part in enumerate(parts[1:]))
+            return style + timed.replace("51.0s observed system log retention verified\n",
+                                         "51.0s observed system log retention verified\n" + extra)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            paths = [root / f"guest-{i}.log" for i in range(1, 4)]
+            for i, path in enumerate(paths, 1):
+                path.write_text(trial(i))
+            self.assertEqual(pack["series"](root), paths)
+            self.assertEqual(len(validate(paths)), 3)
+            self.assertNotIn("guest1", json.dumps(validate(paths)))
+            with self.assertRaises(ValueError):
+                validate(paths[:2])
+            for invalid in (trial(1), trial(2, static), trial(2, start=29500), trial(2, late="files2"),
+                            trial(2).replace("input_since_boot_ms", "old")):
+                paths[1].write_text(invalid)
+                with self.assertRaises(ValueError):
+                    validate(paths)
+            for i, path in enumerate(paths, 1):
+                path.write_text(trial(i, static))
+            self.assertEqual(len(validate(paths, static=True)), 3)
+            with self.assertRaises(ValueError):
+                validate(paths)
+            paths[1].unlink()
+            with self.assertRaises(ValueError):
+                pack["series"](root)
+
     def test_tablet_cpu_icons(self):
         style = ("PASS VM-only system.img 1409286144 bytes, clean header and matching bound digest\n"
                  "VM only: Launcher3 tablet software shadows with matched ART\n")
@@ -304,7 +364,7 @@ class TestApps(unittest.TestCase):
             with self.subTest(before=before), self.assertRaises(ValueError):
                 read(log().replace(before, after, 1))
         for extra in (app["converted"], app["conversion"][0], "VM only: two raster clusters",
-                      "VM fallback confirmation required", "VM diagnostic Looper trace required",
+                      "VM direct shortcuts required", "VM fallback confirmation required", "VM diagnostic Looper trace required",
                       "VM only: normal nice level requested for SF software workers"):
             with self.subTest(extra=extra), self.assertRaises(ValueError):
                 read(extra + "\n" + log())

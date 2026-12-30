@@ -55,6 +55,12 @@ def striped_frame(rgb):
     return False
 
 
+def tablet_digest(standard, canvas):
+    # Same rectangles, different rasterization and anti-aliasing. Never
+    # accept a hash from the other renderer in a timed comparison.
+    return canvas if os.getenv("J72T_VM_LAUNCHER_CANVAS") == "1" else standard
+
+
 def launcher_sample(fmt, rgb):
     """Heuristic for the fixed portrait VM image, alongside the logd activity event."""
     if fmt != "AR24" or len(rgb) != WIDTH * HEIGHT * 3:
@@ -73,8 +79,12 @@ def launcher_sample(fmt, rgb):
         def region(x, y, right, bottom):
             return hashlib.sha256(b"".join(rgb[(r*WIDTH+x)*3:(r*WIDTH+right)*3]
                                             for r in range(y, bottom))).hexdigest()
-        return (region(180, 35, 336, 53) == "3e867280c06628279b2c6e038b9a1bdd0d57fe6656c0122dcbaecdcdcd89db22"
-                and region(89, 377, 296, 419) == "b44847e70d70960f28bcbff4d094297718e20c219da703bd75e39a3cfcac917d"
+        return (region(180, 35, 336, 53) == tablet_digest(
+                    "3e867280c06628279b2c6e038b9a1bdd0d57fe6656c0122dcbaecdcdcd89db22",
+                    "a129807ec58355f4058180a64b52d880b300a7e9566c9d53f5881f653da2af0a")
+                and region(89, 377, 296, 419) == tablet_digest(
+                    "b44847e70d70960f28bcbff4d094297718e20c219da703bd75e39a3cfcac917d",
+                    "cfe1b09d6c6b203de6f4c2295ccee30751f77b09f4ec08f394cb68541aaf94ce")
                 and count(32, 24, 85, 40, white) > 100
                 and count(260, 452, 84, 15, white) > 55
                 and count(83, 444, 27, 28, lambda r, g, b: g > r + 50) > 110

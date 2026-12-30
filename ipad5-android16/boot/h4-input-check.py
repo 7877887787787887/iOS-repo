@@ -21,7 +21,9 @@ def drawer(fmt, rgb):
     if fmt != "AR24" or len(rgb) != 384*512*3:
         return False
     region = b"".join(rgb[(384*y+50)*3:(384*y+330)*3] for y in range(73, 194))
-    expected = ("117dc71053e6b5fc2735e077ab524339745fdd6c66c06be5870b9c2128ddd39d"
+    expected = (vk["tablet_digest"](
+            "117dc71053e6b5fc2735e077ab524339745fdd6c66c06be5870b9c2128ddd39d",
+            "86c15a4cb4fcef9c1186463c93c8599ffae2be8b1c98fe6123863b21daa96519")
                 if os.environ.get("J72T_VM_TABLET_STYLE") else DRAWER)
     return hashlib.sha256(region).hexdigest() == expected and not vk["striped_frame"](rgb)
 
@@ -37,7 +39,9 @@ def drawer_sample(data):
     # The same icon rows checked by drawer(), on the timing grid.
     region = b"".join(data[y*96+13:y*96+82] for y in range(41, 162))
     if os.environ.get("J72T_VM_TABLET_STYLE"):
-        return hashlib.sha256(region).hexdigest() == "47235ae9c08898c483f50d91dad8c1f11070d7bd47c0651e8430c2e607b90529"
+        return hashlib.sha256(region).hexdigest() == vk["tablet_digest"](
+            "47235ae9c08898c483f50d91dad8c1f11070d7bd47c0651e8430c2e607b90529",
+            "6d712a1336ec2c8311d2fba2a3508feff2bc7077945307800a3a432b3bc226c7")
     return hashlib.sha256(region).hexdigest() == "c8d294154ea67d7bd7a84293629e17e059a9355986e222b9ecd0e6bfd28fdaa4"
 
 
@@ -45,7 +49,9 @@ def dock_sample(data):
     # Time the settled dock icons, excluding the navigation keys.
     region = b"".join(data[y*96+20:y*96+62] for y in range(413, 428))
     if os.environ.get("J72T_VM_TABLET_STYLE"):
-        return hashlib.sha256(region).hexdigest() == "7aedd60a72bb207e23bedaff7502a5c2b4d69253fbc9f2c1baeef955a914bbdd"
+        return hashlib.sha256(region).hexdigest() == vk["tablet_digest"](
+            "7aedd60a72bb207e23bedaff7502a5c2b4d69253fbc9f2c1baeef955a914bbdd",
+            "3b0639f1d68f2c899a531cf4625bebcf85fa112b4b1ed986aab5baf4872bf114")
     return hashlib.sha256(region).hexdigest() == "ab2d0dfad43286c6f09e251ff6f7bbb50d1d9e4cf630bfd5f09f50bd7ace4a44"
 
 
@@ -74,6 +80,27 @@ def downloads(fmt, rgb):
     return (fmt == "AR24" and len(rgb) == 384*512*3 and not vk["striped_frame"](rgb)
             and hashlib.sha256(rgb[32*1152:298*1152]).hexdigest() ==
             "15a1d2db4cf581611beda6c08a467e00f32d73d9c7fcd14f5bd49bea0142c782")
+
+
+def toolbar_checks(full_pin, grid_pin):
+    # Clock time and date are live. Check only the fixed app controls
+    # above the digits. Search has a distinct bar and microphone icon.
+    def full(fmt, rgb):
+        return (fmt == "AR24" and len(rgb) == 384*512*3 and not vk["striped_frame"](rgb)
+                and hashlib.sha256(rgb[13*1152:52*1152]).hexdigest() == full_pin)
+
+    def sample(data):
+        return len(data) == 428*96 and hashlib.sha256(data[:20*96]).hexdigest() == grid_pin
+
+    return full, sample
+
+
+clock, clock_sample = toolbar_checks(
+    "5cd6f0a3e575e8da00fa9416b1e12277cce4a12360f106b04790c0cfc7df497d",
+    "681e1bcffa7dc715fd262e2dbb3cb610de7e1a090cda217ba501b3a90fedb959")
+search, search_sample = toolbar_checks(
+    "4e1c69720168ae65412eafcd6204d3820412c1d796ee6b05e2aa2ae764c23ad6",
+    "a6603d5652d3e61053aa09ba30eb43bab7294bf17f65875844b07de7408e0e0a")
 
 
 def check(work, output, origin=None):
@@ -121,10 +148,17 @@ def check(work, output, origin=None):
                             ("files" + suffix, (266, 89, 65, 8, None), downloads),
                             ("fileexit" + suffix, (302, 498, 65, 4, None), vk["launcher_sample"])])
     samples = {settings: settings_sample, drawer: drawer_sample, vk["launcher_sample"]: dock_sample,
-               downloads: files_sample}
+               downloads: files_sample, clock: clock_sample, search: search_sample}
+    quick = os.getenv("J72T_VM_SHORTCUT_TEST") == "1"
+    if quick:
+        for label, x, y, match in (("Settings", 277, 391, settings), ("Files", 221, 391, downloads),
+                                   ("Clock", 57, 44, clock), ("Search", 249, 44, search)):
+            actions.append(("tap" + label, (x, y, 65, 8, None), match))
+            actions.append(("home" + label, (302, 498, 65, 4, None), vk["launcher_sample"]))
     for name, action, match in actions:
         result = measure(work, *action, match=samples[match], origin=origin)
-        final = settings_uncovered if name == "settings2" and os.environ.get("J72T_VM_FILES_TEST") == "1" else match
+        second = name in ("settings2", "tapSettings") and os.environ.get("J72T_VM_FILES_TEST") == "1"
+        final = settings_uncovered if second else match
         seq = expect(name, final, seq)
         stats[name] = result
         channel = "VM swipe" if name.startswith(("open", "close")) else "VM touch"
@@ -132,7 +166,13 @@ def check(work, output, origin=None):
             channel = "VM app"
         if name.startswith("file"):
             channel = "VM Files"
+        if name.startswith(("tap", "home")):
+            channel = "VM shortcut"
         print(channel, name, json.dumps(result, sort_keys=True), flush=True)
+        if channel == "VM shortcut" and result.get("match_ms") is None:
+            raise RuntimeError("Missed direct shortcut window for " + name)
+    if quick:
+        print("VM direct shortcuts verified", flush=True)
     with (output / "input.json").open("x") as out:
         json.dump(stats, out, indent=2)
     print("VM H4 app drawer and Home verified", flush=True)

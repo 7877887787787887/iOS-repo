@@ -42,7 +42,17 @@ def software_shadow(dex, *, dot=False):
     return bytes(data)
 
 
-def make_apk(aosp, original, temp, dest, *, style=None, cpu_icons=False):
+def canvas_manifest(data):
+    # The pinned AOSP Launcher3 APK declares android:hardwareAccelerated
+    # once at application scope. Only change the typed boolean value.
+    field = bytes.fromhex("9a000000 1f000000 ffffffff 08000012 ffffffff")
+    check(hashlib.sha256(data).hexdigest() == "d7ea43e7dfd2e9535411de9ffd494be00b01b1b364bef0090eedee60b01437da"
+          and data[15284:15304] == field and data.count(field) == 1, "Unknown Launcher3 manifest")
+    return data[:15300] + bytes(4) + data[15304:]
+
+
+def make_apk(aosp, original, temp, dest, *, style=None, cpu_icons=False, canvas=False):
+    check(not canvas or cpu_icons, "Canvas test needs both software shadows")
     check(digest(original) == BASE, "Wrong H4 Launcher3QuickStep")
     source = aosp / "frameworks/libs/systemui/iconloaderlib/src/com/android/launcher3/icons/BaseIconFactory.java"
     check(digest(source) == "929da1e7b6225829330bafeeb53e243b1854ec2a1e9af8df02b9ddd21aac5e27",
@@ -73,6 +83,8 @@ def make_apk(aosp, original, temp, dest, *, style=None, cpu_icons=False):
             "res/layout/taskbar_app_icon.xml"}), "Unexpected style inputs")
         if cpu_icons:
             edits["classes.dex"] = software_shadow(old.read("classes.dex"), dot=True)
+        if canvas:
+            edits["AndroidManifest.xml"] = canvas_manifest(old.read("AndroidManifest.xml"))
     unsigned, aligned = temp / "unsigned.apk", temp / "aligned.apk"
     signatures = {"META-INF/" + n for n in ("CERT.SF", "CERT.RSA", "MANIFEST.MF")}
     with zipfile.ZipFile(original) as old:
@@ -97,7 +109,7 @@ def make_apk(aosp, original, temp, dest, *, style=None, cpu_icons=False):
                       "Unexpected APK change")
 
 
-def build(system, aosp, output, *, style=None, validate=None, cpu_icons=False):
+def build(system, aosp, output, *, style=None, validate=None, cpu_icons=False, canvas=False):
     check(digest(system) == art["SYSTEM"] and not output.exists(), "Expected original H4 and new output")
     check(shutil.disk_usage("/dev/shm").free > 2 << 30, "Insufficient workspace")
     compiler = aosp / "prebuilts/module_sdk/art/current/host-exports/x86_64/bin/dex2oat64"
@@ -111,7 +123,7 @@ def build(system, aosp, output, *, style=None, validate=None, cpu_icons=False):
         sysroot = root / "source/system"
         src = sysroot / REL
         apk = Path(tmp) / (NAME + ".apk")
-        make_apk(aosp, src / apk.name, Path(tmp), apk, style=style, cpu_icons=cpu_icons)
+        make_apk(aosp, src / apk.name, Path(tmp), apk, style=style, cpu_icons=cpu_icons, canvas=canvas)
         for name in ("apex", "originals"):
             (root / name).mkdir()
         for path in sorted((sysroot / "apex").iterdir()):
