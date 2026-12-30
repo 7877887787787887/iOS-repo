@@ -10,6 +10,7 @@ DONOR = "d91efc793f3c301b54b7153c2cb744092a8783fe48d1076f1c43211ebfcdfae9"
 DRIVER = "6a29cffd058ebfdf16245a0d73d66eba12cafe0652b70f64ed70d88420e4f580"
 
 
+LAUNCH_SAMPLER = "308009d6f8552da0c9eb45ede291ca117c3901723dc260dd6a4112b87ebdfa58"
 BOARD_ALLOCATOR = "c022dc83f2767b9912907c1348692fdb3db319a67473f9f389efd030f26c7473"
 VM_ALLOCATOR = "a81acdf0b86ce80f8526b3d7d49344ddf88064568c5fcfa7245b349dc58cceef"
 
@@ -71,13 +72,17 @@ def load_dual_driver(path):
 def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, home=False, tablet=False,
             interactive=False, motion=False, adbe=None, panel_props=False, dual_driver=None, reduced_motion=False,
             settings_probe=False, cpu_trace=False, fallback=None, retain_system=False, packaged=False,
-            pacing="off", app_art=None, sf_trace=None, server_probe=None):
+            pacing="off", app_art=None, sf_trace=None, server_probe=None, tablet_style=False):
     def check(ok, detail):
         if not ok:
             raise ValueError(detail)
 
     check(pacing == "off" or (pacing in ("check", "trace") and packaged and retain_system
           and settings_probe and panel_props and adbe and home), "Unexpected H4 timing probe")
+    if tablet_style:
+        check(packaged and pacing in ("check", "trace") and not fallback and sf_trace is None
+              and app_art is None and server_probe is None and not cpu_trace,
+              "Unexpected tablet style profile")
     if server_probe is not None:
         check(pacing == "check" and not dual_driver and not fallback and sf_trace is None and app_art is None
               and server_probe in ("speed-profile", "speed"), "Unexpected system server probe")
@@ -139,6 +144,11 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
                   "Unexpected packaged SwiftShader input")
             candidate = load_dual_driver(Path(dual_driver))
             key = digest(candidate)
+            if tablet_style:
+                check((key == GEOMETRY and pacing == "check") or (key == TIMING and pacing == "trace"),
+                      "Unexpected driver for styled Home")
+                if key == GEOMETRY:
+                    print("VM only: verified tablet style geometry pairing")
             worker_count = SF_WORKERS.get(key)
             check((key == TIMING and pacing == "trace") or (key == SWIZZLE and pacing != "trace") or
                   ((key in (TWO_CLUSTERS, GEOMETRY, SMALL) or worker_count) and pacing == "check"),
@@ -307,8 +317,7 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
                        b'    write /dev/kmsg J72VM-sf-trace-error\n')
         if pacing == "trace":
             sample = Path(__file__).with_name("sample-h4-launch.sh").read_bytes().replace(b"\r\n", b"\n")
-            check(digest(sample) == "9dbc5ed0d1b8310586f44defae535c1590be6d245604ddd103ee314b3a9e1383",
-                  "Unexpected VM thread sampler")
+            check(digest(sample) == LAUNCH_SAMPLER, "Unexpected VM thread sampler")
             files.append(("/etc/j72vm-launch.sh", sample, "vendor_configs_file"))
             marker += (b'\non property:init.svc.surfaceflinger=running\n'
                        b'    exec_background u:r:shell:s0 shell shell readproc readtracefs -- '

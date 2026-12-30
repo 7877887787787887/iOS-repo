@@ -145,6 +145,68 @@ def trace_clock(marks, samples):
     return pid, origin - sorted(offsets)[len(offsets)//2]
 
 
+CPU_GROUPS = ("launcher", "server", "compositor", "systemui", "bootanim", "compiler",
+              "zygote", "media", "graphics", "settings", "kernel", "tools", "network",
+              "providers", "packages", "other")
+
+
+def load_intervals(records, pid):
+    """Validate successive process-counter differences without joining across gaps."""
+    rows = {}
+    source = None
+    for uid, writer, seq, level, line in records:
+        if uid != 2000 or level != 4 or line in (b"", b"\n"):
+            continue
+        if source is None:
+            source = writer
+        if (writer != source or not re.fullmatch(
+                rb"\d{1,7} \d{1,2} \d{1,4}\.\d\d \d{1,4}\.\d\d \d{1,4}(?: \d{1,4}){23}\n?", line)):
+            return []
+        app, index, start, end, count, scan, *ticks = (int(f.replace(b".", b"")) for f in line.split())
+        ticks, workers = ticks[:16], ticks[16:]
+        # Several threads can inherit a RenderThread name. Bound work by
+        # the last read in this scan and the first in the preceding one.
+        span = end + scan - start
+        for limit, (n, ran, queued) in ((8, workers[:3]), (2, workers[3:])):
+            if n > limit or (n == 0 and (ran or queued)) or ran + queued > n * (10*span + 100):
+                return []
+        # The counters use 100 Hz ticks. Reads of different processes are not
+        # simultaneous, so give rounding and scan overhead a small allowance.
+        if (app != pid or not 1 <= index <= 31 or count < 1 or not 30 <= end-start <= 300
+                or scan > 60 or sum(ticks) > 2*span + 20
+                or rows.setdefault(seq, (index, start, end, ticks, workers, scan))
+                != (index, start, end, ticks, workers, scan)):
+            return []
+    ordered = [rows[key] for key in sorted(rows)]
+    for a, b in zip(ordered, ordered[1:]):
+        if b[0] <= a[0] or b[1] < a[2] or ((b[0] == a[0]+1) != (b[1] == a[2])):
+            return []
+    return ordered
+
+
+def load_report(mem, marks, samples):
+    clock = trace_clock(marks, samples)
+    if clock is None:
+        return []
+    pid, base = clock
+    rows = load_intervals(logd["text_entries"](mem, b"J72Load"), pid)
+    if not rows or rows[0][1] < samples[0].start - 1:
+        return []
+    result = []
+    for index, start, end, ticks, workers, scan in rows:
+        a, b = start * 10 - base/1e6, end * 10 - base/1e6
+        if not -15000 <= a < b <= 30000:
+            return []
+        fields = " ".join(f"{name}={cpu*10}" for name, cpu in zip(CPU_GROUPS, ticks) if cpu)
+        result.append(f"VM process CPU {index} {a:.1f} to {b:.1f} ms CPU-ms {fields}".rstrip())
+        if scan:
+            result.append(f"VM process scan {index} duration {scan*10} ms")
+        for name, (n, ran, queued) in (("render", workers[:3]), ("numbered", workers[3:])):
+            if n:
+                result.append(f"VM Launcher workers {index} {name} n={n} ran {ran} ms queued {queued} ms")
+    return result
+
+
 def wake_report(mem, marks, samples):
     clock = trace_clock(marks, samples)
     if clock is None:

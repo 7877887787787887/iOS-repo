@@ -2,6 +2,7 @@ import runpy
 from pathlib import Path
 import shutil
 import struct
+import tempfile
 import subprocess
 import unittest
 from unittest.mock import patch
@@ -94,6 +95,65 @@ RenderThread-75 (  222) [000] ..... 24.500011: tracing_mark_write: E|222
         data = b"\x04J72LaunchCPU\0" + f"{i} {pid} {uptime} {start} {values}".encode()
         data += b"\n\0" if newline else b"\0"
         return probe["HEADER"].pack(uid, 351, 351, seq, 100, ms*10**6, len(data)) + data
+
+    @unittest.skipUnless(shutil.which("awk"), "needs awk")
+    def test_sampler_matches_staged_digest(self):
+        stage = runpy.run_path(str(Path(__file__).with_name("staged-software-display.py")))
+        sample = Path(__file__).with_name("sample-h4-launch.sh").read_bytes().replace(b"\r\n", b"\n")
+        self.assertEqual(stage["digest"](sample), stage["LAUNCH_SAMPLER"])
+
+    def test_cpu_group_sampler(self):
+        shell = Path(__file__).with_name("sample-h4-launch.sh").read_text()
+        awk = shell.split("""awk -v uptime=/proc/uptime -v launcher="$pid" '""")[1].split("' | log -t J72Load")[0]
+        with tempfile.TemporaryDirectory() as directory:
+            def stat(label, pid, ticks, start=10):
+                path = Path(directory) / f"sample-{pid}-{ticks}-{start}"
+                path.write_text(f"{pid} ({label}) S " + "0 "*10 + f"{ticks} 1 " + "0 "*6 + str(start) + "\n")
+                return str(path)
+            data = ""
+            for i in range(3):
+                files = [stat("launcher", 1, i*4), stat("system_server", 2, i*9),
+                         stat("surfaceflinger", 3, i*8), stat("other) app", 4, i*7),
+                         stat("dex2oat", 6, i*13, i+1)]
+                if i != 1:
+                    files.append(stat("bootanimation", 5, i*5))
+                thread = Path(directory) / "task" / str(i)
+                thread.mkdir(parents=True)
+                (thread / "stat").write_text("12 (Thread<00>) S " + "0 "*18 + "17\n")
+                (thread / "schedstat").write_text(f"{i*23000000} {i*49000000} 2\n")
+                files.append(str(thread / "stat"))
+                data += f"{22+i*.4:.2f} " + " ".join(files) + "\n"
+            output = subprocess.check_output(["awk", "-v", "launcher=1", awk], input=data, text=True)
+        suffix = "4 0 4 9 8 " + "0 "*12 + "7 0 0 0 1 23 49"
+        self.assertEqual(output.splitlines(), ["1 1 22.00 22.40 " + suffix, "1 2 22.40 22.80 " + suffix])
+
+    def test_process_cpu_uses_paired_clock(self):
+        samples = probe["scheduler_samples"](self.sample(1, 10, 0, "S 1 1 0 1 - -")
+                                              + self.sample(2, 230, 1, "S 2 2 0 1 - -"), 321)
+        def record(seq, msg, writer=450):
+            data = b"\x04J72Load\0" + msg + b"\n\0"
+            return probe["HEADER"].pack(2000, writer, writer, seq, 110, 0, len(data)) + data
+        row = b"321 1 22.00 22.40 98 0 23 3 9" + b" 0"*13 + b" 1 18 10 2 180 120"
+        later = b"321 2 22.40 22.81 97 0 25 4 0" + b" 0"*19
+        a, b = record(10, row), record(11, later)
+        marks = [(100100000000, 321, "user")]
+        report = lambda data: probe["load_report"](data, marks, samples)
+        self.assertEqual(report(b+a+a), [
+            "VM process CPU 1 -100.0 to 300.0 ms CPU-ms launcher=230 server=30 compositor=90",
+            "VM Launcher workers 1 render n=1 ran 18 ms queued 10 ms",
+            "VM Launcher workers 1 numbered n=2 ran 180 ms queued 120 ms",
+            "VM process CPU 2 300.0 to 710.0 ms CPU-ms launcher=250 server=40"])
+        skew = a.replace(b"98 0 23", b"98 9 99").replace(b"1 18 10", b"4 18 10")
+        self.assertIn("VM process scan 1 duration 90 ms", report(skew))
+        self.assertIn("VM Launcher workers 1 render n=4 ran 18 ms queued 10 ms", report(skew))
+        for bad in (skew.replace(b"98 9", b"98 1"), a.replace(b"1 18 10", b"9 18 10"),
+                    a + record(11, later, 451), a + record(10, later), a + record(11, row),
+                    a + b.replace(b"22.40", b"22.39"), a.replace(b" 23 ", b" 99 "),
+                    a.replace(b"321", b"322"), a.replace(b" 23 ", b" bad "),
+                    record(10, row.replace(b" 2 180", b" 0 180")),
+                    record(10, row.replace(b" 2 180", b" 2 9999")),
+                    record(10, row.rsplit(b" ", 1)[0]), record(10, row + b" 0")):
+            self.assertEqual(report(bad), [])
 
     def test_scheduler_intervals(self):
         a = self.sample(10, 10, 1, "R 4 2 -2 0 60000000 200000000")

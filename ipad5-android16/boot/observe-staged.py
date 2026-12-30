@@ -339,6 +339,9 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                                 rows = timeline["scheduler_report"](ram, marks, samples=samples)
                                 for line in rows or ["VM Launcher CPU samples unavailable"]:
                                     print(line, flush=True)
+                                loads = timeline["load_report"](ram, marks, samples)
+                                for line in loads or ["VM process CPU unavailable"]:
+                                    print(line, flush=True)
                                 if os.environ.get("J72T_VM_DUAL_DRIVER"):
                                     calls = timeline["driver_report"](ram, marks, samples)
                                     for line in calls or ["VM GPU timings unavailable"]:

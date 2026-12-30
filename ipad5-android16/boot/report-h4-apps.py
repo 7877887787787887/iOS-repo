@@ -48,6 +48,14 @@ def profile(lines):
     variants = {"VM only: Launcher3 software white shadow with matched ART": "launcher-shadow",
                 "VM only: Launcher3 tablet style with matched ART": "tablet-style"}
     shadow = [s for s in lines if s.startswith("VM only: Launcher3 ")]
+    pairing = "VM only: verified tablet style geometry pairing"
+    if pairing in lines:
+        if (lines.count(pairing) == 1 and len(shadow) == 1 and variants.get(shadow[0]) == "tablet-style"
+                and evidence == (0, 0, 1) and found == ["geometry"] and not art and not sf and not server
+                and off not in lines and staged[0] not in lines and lines.count(staged[1]) == 1
+                and all(lines.count(s) == 1 for s in conversion)):
+            return "tablet-geometry"
+        raise ValueError("Inconsistent tablet driver evidence")
     if shadow:
         if (len(shadow) == 1 and shadow[0] in variants
                 and evidence == (1, 1, 0) and not found and not art and not sf and not server

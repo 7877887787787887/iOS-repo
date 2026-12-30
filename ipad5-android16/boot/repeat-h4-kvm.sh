@@ -3,7 +3,7 @@
 set -euo pipefail
 umask 077
 [[ $# -ge 5 && $# -le 8 && $1 =~ ^([2-9]|1[0-9]|20)$ ]] || {
-    echo "Usage: $0 COUNT(2..20) PACKAGE RESPONSIVE_VM H4_FILES NEW_LOG_DIR [SWIZZLE_DRIVER | --sf-workers ONE_DRIVER TWO_DRIVER | --server-art BUNDLE | --launcher-shadow BUNDLE | --geometry DRIVER SWIZZLE_DRIVER | --small DRIVER GEOMETRY_DRIVER]" >&2
+    echo "Usage: $0 COUNT(2..20) PACKAGE RESPONSIVE_VM H4_FILES NEW_LOG_DIR [SWIZZLE_DRIVER | --sf-workers ONE_DRIVER TWO_DRIVER | --server-art BUNDLE | --launcher-shadow BUNDLE | --geometry DRIVER SWIZZLE_DRIVER | --small DRIVER GEOMETRY_DRIVER | --tablet-geometry STYLE_BUNDLE GEOMETRY_DRIVER]" >&2
     exit 2
 }
 here=$(cd -- "$(dirname -- "$0")" && pwd)
@@ -35,6 +35,10 @@ if len(args) == 1:
 elif len(args) == 3 and args[0] == "--sf-workers":
     if [stage["SF_WORKERS"].get(pin(path)) for path in args[1:]] != [1, 2]:
         raise SystemExit("Expected one-worker and two-worker drivers in order")
+elif len(args) == 3 and args[0] == "--tablet-geometry":
+    runpy.run_path(str(here / "h4-tablet-style.py"))["inventory"](Path(args[1]).absolute())
+    if pin(args[2]) != stage["GEOMETRY"]:
+        raise SystemExit("Expected the geometry driver for styled Home")
 elif len(args) == 3 and args[0] == "--small":
     if [pin(path) for path in args[1:]] != [stage["SMALL"], stage["GEOMETRY"]]:
         raise SystemExit("Expected small-target and geometry drivers in order")
@@ -77,6 +81,12 @@ for ((i=1; i<=$1; i++)); do
             --server-art-control) options+=(J72T_VM_SERVER_ART=baseline); expected=system-server-control ;;
             --sf-workers-test) options+=("J72T_VM_DUAL_DRIVER=$candidate"); expected=sf-workers-1 ;;
             --sf-workers-control) options+=("J72T_VM_DUAL_DRIVER=$control"); expected=sf-workers-2 ;;
+            --tablet-geometry-test)
+                options+=("J72T_VM_TABLET_STYLE=$candidate" "J72T_VM_DUAL_DRIVER=$control")
+                expected=tablet-geometry ;;
+            --tablet-geometry-control)
+                options+=("J72T_VM_TABLET_STYLE=$candidate")
+                expected=tablet-style ;;
             --small-test) options+=("J72T_VM_DUAL_DRIVER=$candidate"); expected=small ;;
             --small-control) options+=("J72T_VM_DUAL_DRIVER=$control"); expected=geometry ;;
             --geometry-test) options+=("J72T_VM_DUAL_DRIVER=$candidate"); expected=geometry ;;

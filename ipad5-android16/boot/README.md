@@ -1771,6 +1771,34 @@ launcher. Keep diagnostic captures separate from timed runs. To return
 to the original VM, unset `J72T_VM_TABLET_STYLE` and start a fresh guest.
 The system image changes apply only to a private scratch copy.
 
+### Compare graphics drivers with the same tablet style
+
+Run from a fresh shell with the QEMU environment configured. Use a new
+log directory. The runner pins the three launcher files and the geometry
+driver. Both paths use the same styled launcher, input windows and full
+portrait resolution. The order for four boots is experimental, packaged,
+packaged, experimental. A missed deadline does not skip the remaining
+boots. The report separates the first matched Home frame from the first
+observed open drawer, which also includes test setup and the swipe.
+
+    bash "$BOOT/repeat-h4-kvm.sh" 4 "$PACKAGE" "$RESPONSIVE_VM" "$H4_FILES" "$NEW_LOG_DIR" --tablet-geometry "$STYLE_BUNDLE" "$GEOMETRY_HAL"
+
+For a separate diagnostic, use the single-guest style example above
+with `J72T_VM_PACING=trace`. To include graphics timings, set
+`J72T_VM_DUAL_DRIVER` to the pinned timing driver. The timing driver is
+for diagnosis only. Exclude trace runs from every performance comparison.
+
+The guest samples CPU counters about every 400 ms. Each process must
+appear in consecutive samples with the same name, start time and ID.
+Only numeric totals by category enter the log. The host aligns those
+intervals to the launcher unlock event. Values are CPU milliseconds
+summed across threads on two virtual cores. Short-lived or inaccessible
+processes can be missed. Names can be truncated and groupings are
+approximate. Thread-level runtime is already part of launcher CPU.
+Queued time can overlap across threads. Do not add it to elapsed time.
+Missing counters, malformed rows or a missing clock reference can leave
+a diagnostic unavailable.
+
 ### Compare taskbar shadow drawing on the packaged launcher
 
 On the x86-64 build host, use the pinned Android 16 tree and a fresh

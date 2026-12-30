@@ -98,6 +98,22 @@ class TestApps(unittest.TestCase):
             with self.assertRaises(ValueError):
                 read(bad)
 
+    def test_styled_geometry_pair(self):
+        pair = "VM only: verified tablet style geometry pairing\n"
+        geometry = "VM only: LLVM fast vertex and setup code generation\n"
+        theme = "VM only: Launcher3 tablet style with matched ART\n"
+        image = "PASS VM-only system.img 1409286144 bytes, clean header and matching bound digest\n"
+        valid = pair + geometry + theme + image + log(driver="swizzle")
+        self.assertEqual(read(valid)[1], "tablet-geometry")
+        for marker in (pair, geometry, theme, image):
+            for bad in (valid.replace(marker, ""), marker + valid):
+                with self.assertRaises(ValueError):
+                    read(bad)
+        for bad in (pair + geometry + theme + image + log(), valid.replace("tablet style with", "software white shadow with"),
+                    valid.replace(geometry, "VM only: LLVM fast geometry and small single-sample targets\n")):
+            with self.assertRaises(ValueError):
+                read(bad)
+
     def test_style_is_separate(self):
         marker = "VM only: Launcher3 tablet style with matched ART\n"
         stage = "PASS VM-only system.img 1409286144 bytes, clean header and matching bound digest\n"

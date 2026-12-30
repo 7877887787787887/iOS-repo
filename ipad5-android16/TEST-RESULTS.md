@@ -898,6 +898,67 @@ deadline. The 157 local regression tests and 109 tests on the Pi passed.
 These results are from ARM64 virtual guests. The physical iPad and its
 boot selection remain untouched.
 
+### Tablet style with two ARM64 software graphics drivers, 2026-12-30
+
+Four fresh H4 KVM guests used the same final Launcher3 files as guest
+186. The geometry variant lowers code generation optimization for
+vertex and setup work. The control uses the packaged driver. Both use
+two virtual CPUs, 2 GiB of RAM, 16 KiB guest pages and a 1536 x 2048
+portrait display. The Launcher column is Android's activity duration.
+All other columns are times from guest start.
+
+| Guest | Driver | Boot complete | Launcher | Home | First swipe | Drawer open |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 187 | Geometry | 20.216 s | 8.303 s | 30.401 s | 31.632 s | 33.532 s |
+| 188 | Packaged | 20.764 s | 6.351 s | 27.872 s | 29.146 s | 31.967 s |
+| 189 | Packaged | 20.604 s | 6.493 s | 27.545 s | 28.781 s | 30.899 s |
+| 190 | Geometry | 20.370 s | 8.789 s | 31.474 s | 32.725 s | 34.364 s |
+
+Both packaged boots showed Home within 30 s. Guest 186 previously took
+30.610 s with those files. The packaged driver stays the default. The
+harness took 1.23 to 1.28 s to send the first swipe after matching Home.
+Even with earlier Home frames, the two packaged guests needed another
+2.82 and 2.12 s from the swipe to the fully matched drawer. These times
+include animation. The 30 s interaction goal remains open.
+
+All 56 action windows passed. The styled Home, drawer and return captures
+passed the corresponding visual checks and failed the stock checks. The
+initial dock on guest 190 passed the icon presence test before matching
+the exact settled dock pixels. All four returns matched the settled
+dock. Drawers and returned Home frames in both pairs matched pixel for
+pixel below the status bar. The first Settings screenshots differed in
+the animated taskbar tutorial. Neither trial changes the iPad.
+
+Separate trace guests used an instrumented driver, scheduler tracing,
+CPU sampling and Looper logging. The harness excludes those runs from
+timed results. Guest 191 exposed two issues in the first sampler. It
+assumed at most two threads named RenderThread and treated a sequential
+scan of hundreds of processes as instantaneous. Its process report was
+rejected. Attempt 192 stopped before guest startup because staging
+detected the changed sampler digest. The revised sampler records scan
+duration and allows multiple threads sharing a name. A regression test
+checks that the exact sampler matches the pinned digest before staging.
+
+Guest 193 reported seven contiguous intervals entirely within the
+launcher unlock to taskbar root view interval, including the final
+scan duration. The sample starts were 132.1 to 3102.1 ms after unlock.
+The last scan took 50 ms. The root view event occurred at 3646.9 ms.
+Of 5200 CPU-ms attributed to observed processes, system_server used
+1090, Launcher3 used 970, SurfaceFlinger used 740 and SystemUI used 720.
+Across six of those intervals the launcher's RenderThread group ran
+for 717 ms and spent 1407 ms runnable in the queue, summed over threads.
+Those waits can overlap. The longest retained graphics release was
+1485 ms, of which 1194 ms overlapped recorded compiler calls. This
+points to both CPU contention and software graphics compilation as
+candidates for further measurement. It does not establish the impact
+of changing either on the packaged driver or the physical iPad.
+
+All 161 host checks and 113 Pi checks in the selected regression suites
+passed. The real-image guard also rejected incompatible driver and
+launcher combinations before modifying the staged image. The style
+archive passed its ten file checksums. Home and drawer in the archive
+matched both packaged runs byte for byte.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.

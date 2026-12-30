@@ -322,13 +322,15 @@ sf_trace = os.getenv("J72T_VM_SF_TRACE")
 server_art = os.getenv("J72T_VM_SERVER_ART")
 shadow = os.getenv("J72T_VM_LAUNCHER_SHADOW")
 style = os.getenv("J72T_VM_TABLET_STYLE")
+diagnostic = (pacing == "trace" and package_home and os.getenv("J72T_VM_FILES_TEST") == "1"
+              and not package_overlay)
 if style is not None:
-    require(shadow is None and paired, "Use tablet style only on a dedicated bound H4 app comparison")
+    require(shadow is None and bound_launch == "1" and (paired or diagnostic),
+            "Use tablet style only on a dedicated bound H4 app comparison")
     shadow = style
 if shadow is not None:
-    diagnostic = (pacing == "trace" and package_home and os.getenv("J72T_VM_FILES_TEST") == "1"
-                  and not package_overlay)
-    require((paired or diagnostic) and not dual_driver and sf_trace is None and app_art is None and server_art is None
+    require((paired or diagnostic) and (not dual_driver or style is not None) and sf_trace is None
+            and app_art is None and server_art is None
             and Path(shadow).is_absolute(), "Launcher comparison requires the bound H4 app profile")
 server_trace = os.getenv("J72T_VM_SERVER_TRACE", "0")
 require(server_trace in ("0", "1") and (server_trace == "0" or server_art),
@@ -361,7 +363,7 @@ if package_home and os.getenv("J72T_VM_PACKAGE_DEVICES") == "1":
                        retain_system=retain == "1", fallback=package_overlay,
                        settings_probe=bool(package_overlay) or pacing != "off", pacing=pacing,
                        app_art=app_art, sf_trace=sf_trace,
-                       server_probe=server_filter if server_trace == "1" else None)
+                       server_probe=server_filter if server_trace == "1" else None, tablet_style=style is not None)
     if shadow is not None:
         experiment = runpy.run_path(str(src / ("h4-tablet-style.py" if style else "h4-launcher-shadow.py")))
         require(hashes["system.img"] == experiment["art"]["SYSTEM"], "Wrong launcher baseline")

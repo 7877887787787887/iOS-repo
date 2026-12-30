@@ -37,12 +37,18 @@ with tempfile.TemporaryDirectory(prefix="j72t-staged-", dir="/dev/shm") as temp:
             if digest(small.read_bytes()) != module["SMALL"]:
                 raise ValueError("Wrong small-target driver")
             inputs.extend([(small, "trace", rejected), (small, "off", rejected)])
+        style_error = "Unexpected driver for styled Home"
+        inputs.append((other, "check", style_error))
+        if extra:
+            inputs.extend([(geometry, "trace", style_error), (timing, "check", style_error)])
+        if len(extra) == 3:
+            inputs.append((small, "check", style_error))
         for candidate, pacing, expected in inputs:
             try:
                 module["prepare"](image, donor, manifest, packaged=True, adbe=True,
                                   home=True, tablet=True, kms_allocator=True, motion=True,
                                   panel_props=True, dual_driver=candidate, pacing=pacing,
-                                  retain_system=True, settings_probe=True)
+                                  retain_system=True, settings_probe=True, tablet_style=expected == style_error)
             except ValueError as error:
                 if str(error) != expected:
                     raise
@@ -54,6 +60,7 @@ with tempfile.TemporaryDirectory(prefix="j72t-staged-", dir="/dev/shm") as temp:
         os.chdir(start)
 if digest(source.read_bytes()) != before:
     raise RuntimeError("Native input changed")
+print("PASS incompatible tablet driver rejected before mutation")
 print("PASS unrelated reviewed driver, symlink and wrong size rejected before mutation")
 if extra:
     print("PASS geometry and timing driver mix-ups rejected before mutation")

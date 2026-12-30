@@ -1,6 +1,6 @@
 #!/system/bin/sh
-# Read the main thread of the disposable guest's launcher only. The task
-# stat record omits time charged to other threads in the same process.
+# Track Launcher3 main-thread counters and aggregate guest process CPU
+# separately. Raw process records never enter the Android log.
 set -f
 sleep 9
 tries=0
@@ -15,6 +15,103 @@ while [ "$tries" -lt 40 ]; do
 done
 case "$pid" in ''|*[!0-9]*) exit 1 ;; esac
 task="/proc/$pid/task/$pid"
+# Sample process-wide ticks separately from the main-thread counters.
+# Only fixed numeric categories leave the guest sampler. Skipped and
+# short-lived processes can make these totals lower than actual CPU use.
+(
+    set +f
+    n=0
+    while [ "$n" -lt 32 ]; do
+        read -r clock rest < /proc/uptime || exit 1
+        echo "$clock" /proc/[0-9]*/stat /proc/"$pid"/task/[0-9]*/stat
+        n=$((n + 1))
+        sleep 0.4
+    done
+) | awk -v uptime=/proc/uptime -v launcher="$pid" '
+    function stamp(fallback, record, fields) {
+        if (!uptime) return fallback
+        if ((getline record < uptime) != 1 || split(record,fields," ") < 1) exit 1
+        close(uptime)
+        return fields[1]+0
+    }
+    function group(id, name) {
+        if (id == launcher) return 1
+        if (name == "system_server") return 2
+        if (name == "surfaceflinger") return 3
+        if (name ~ /droid.systemui$/) return 4
+        if (name ~ /bootanimation/) return 5
+        if (name ~ /dex2oat|artd|installd|odrefresh/) return 6
+        if (name ~ /zygote|usap/) return 7
+        if (name ~ /media|camera|audio/) return 8
+        if (name ~ /composer|allocator|graphics/) return 9
+        if (name ~ /settings$/) return 10
+        if (name ~ /kworker|kswapd|ksoftirqd|rcu_/) return 11
+        if (name ~ /^(awk|atrace|logd|grep|sh|sleep|log)$/) return 12
+        if (name ~ /bluetooth|network|wifi|phone/) return 13
+        if (name ~ /provider|contacts|calendar/) return 14
+        if (name ~ /permission|package|intent|launcher/) return 15
+        return 16
+    }
+    function workers(path, id, title, key, statpath, record, v, kind) {
+        if (id == launcher) return
+        if (title == "RenderThread") kind=1
+        else if (title ~ /^Thread<0[01]>$/) kind=2
+        else return
+        statpath=path
+        sub(/\/stat$/, "/schedstat",statpath)
+        if ((getline record < statpath) == 1 && split(record,v," ") == 3) {
+            if (on[key]==NR-1 && NR>1 && v[1]>=cpu[key] && v[2]>=waited[key]) {
+                threads[kind]++
+                runtime[kind]+=v[1]-cpu[key]
+                delay[kind]+=v[2]-waited[key]
+            }
+            on[key]=NR
+            cpu[key]=v[1]
+            waited[key]=v[2]
+        }
+        close(statpath)
+    }
+    {
+        begin=stamp($1)
+        for (j=1;j<=16;j++) sum[j]=0
+        for (j=1;j<=2;j++) threads[j]=runtime[j]=delay[j]=0
+        seen=0
+        for (i=2;i<=NF;i++) {
+            file=$i
+            ret=(getline line < file)
+            close(file)
+            if (ret != 1 || !match(line, /^[0-9]+ \(.*\) /)) continue
+            titlelen=RLENGTH
+            prefix=substr(line,1,titlelen)
+            id=prefix+0
+            sub(/^[0-9]+ \(/,"",prefix)
+            sub(/\) $/,"",prefix)
+            if (split(substr(line,titlelen+1),a," ")<20) continue
+            key=id ":" a[20] ":" prefix
+            if (file ~ /\/task\//) {
+                workers(file,id,prefix,key)
+                continue
+            }
+            ticks=a[12]+a[13]
+            if (last[key] == NR-1 && NR>1 && ticks>=prev[key]) {
+                sum[group(id,prefix)]+=ticks-prev[key]
+                seen++
+            }
+            prev[key]=ticks
+            last[key]=NR
+        }
+        if (NR>1) {
+            # Scans are non-atomic. Bound the last possible counter read.
+            printf "%d %d %.2f %.2f %d %.0f",launcher,NR-1,old,begin,seen,100*(stamp(begin)-begin)
+            for (j=1;j<=16;j++) printf " %d",sum[j]
+            for (j=1;j<=2;j++)
+                printf " %d %.0f %.0f",threads[j],runtime[j]/1000000,delay[j]/1000000
+            printf "\n"
+            fflush()
+        }
+        old=begin
+    }
+' | log -t J72Load &
 # Guest-only diagnostic. Keep scheduler waits for the launcher main thread
 # and discard raw trace records, application names and task identifiers.
 (
