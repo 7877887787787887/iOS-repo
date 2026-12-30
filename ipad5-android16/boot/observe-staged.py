@@ -335,12 +335,16 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                                     print("VM Quickstep timestamps incomplete", flush=True)
                                 for line in report:
                                     print(line, flush=True)
-                                rows = timeline["scheduler_report"](ram, marks)
+                                samples = timeline["scheduler_samples"](ram, marks[0][1]) if marks else []
+                                rows = timeline["scheduler_report"](ram, marks, samples=samples)
                                 for line in rows or ["VM Launcher CPU samples unavailable"]:
                                     print(line, flush=True)
                             runner = runpy.run_path(str(Path(__file__).with_name("h4-input-check.py")))
-                            runner["run"](path.parent, Path(os.environ["J72T_VM_H4_CHECK"]))
+                            runner["run"](path.parent, Path(os.environ["J72T_VM_H4_CHECK"]), origin=start)
                             if trace:
+                                events = timeline["wake_report"](ram, marks, samples)
+                                for line in events or ["VM Launcher trace unavailable or incomplete"]:
+                                    print(line, flush=True)
                                 for seq, app, kind, ms, handler, code in decoder["slow_dispatch"](ram):
                                     print(f"VM Looper {seq} {app} {kind} {ms} ms {handler} {code}", flush=True)
                                 print("VM Looper scan finished", flush=True)

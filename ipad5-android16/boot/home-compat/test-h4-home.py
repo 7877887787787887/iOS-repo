@@ -4,7 +4,8 @@ import runpy
 import struct
 import unittest
 
-flags = runpy.run_path(str(Path(__file__).with_name("check-h4-home.py")))["class_flags"]
+audit = runpy.run_path(str(Path(__file__).with_name("check-h4-home.py")))
+flags = audit["class_flags"]
 
 
 def sample():
@@ -19,6 +20,16 @@ def sample():
 
 
 class HiddenApi(unittest.TestCase):
+    def test_direct_constructor_only(self):
+        owner = audit["MANAGER"].encode()
+        site = b"|0021: invoke-direct {v0}, " + owner + b".<init>:()V // method@1234"
+        header = b"|[012c] test.Class.run:()V"
+        unrelated = [site, header, site.replace(b"direct", b"virtual"),
+                     site.replace(b"()V", b"(I)V"), site.replace(owner, b"Lother;")]
+        self.assertEqual(audit["direct_calls"](unrelated), {})
+        self.assertEqual(audit["direct_calls"]([header, site, site.replace(b"direct", b"direct/range")]),
+                         {"test.Class.run:()V": 2})
+
     def test_member_order_and_domain_bits(self):
         self.assertEqual(flags(sample(), 3, 1, 3), [0, 2, 1])
         self.assertEqual(flags(sample(), 3, 2, 1), [5])

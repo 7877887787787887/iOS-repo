@@ -47,6 +47,48 @@ def log(frame=29.8, driver="packaged", late=None):
 
 
 class TestApps(unittest.TestCase):
+    def test_drawer_uses_boot_clock(self):
+        plain = log()
+        _, _, home, row = read(plain)
+        clock = app["drawer_time"]
+        self.assertIsNone(clock(plain, home, row))
+        parts = plain.split('"hold_ms"')
+        timed = parts[0] + "".join(f'"input_since_boot_ms": {30000+i*10000}, "hold_ms"' + part
+                                   for i, part in enumerate(parts[1:]))
+        self.assertEqual(clock(timed, home, row), 30.5)
+        self.assertIsNone(clock(timed, home, dict(row, drawer=None)))
+        for bad in ("100", "38000", "NaN", "null", "true"):
+            with self.assertRaises(ValueError):
+                clock(timed.replace('30000, "hold_ms"', bad + ', "hold_ms"', 1), home, row)
+        with self.assertRaises(ValueError):
+            clock(timed.replace("input_since_boot_ms", "old", 1), home, row)
+
+    def test_shadow_experiment_is_separate(self):
+        marker = "VM only: Launcher3 software white shadow with matched ART\n"
+        stage = "PASS VM-only system.img 1409286144 bytes, clean header and matching bound digest\n"
+        candidate = stage + marker
+        self.assertEqual(read(candidate + log())[1], "launcher-shadow")
+        for bad in (marker + log(), stage + log(), marker + candidate + log(),
+                    candidate + log(driver="swizzle"), candidate + stage + log(),
+                    candidate + "VM system server image speed\n" + log(),
+                    candidate + "VM SF tracing enabled required\n" + log(),
+                    candidate + "VM extra ART speed required\n" + log()):
+            with self.assertRaises(ValueError):
+                read(bad)
+
+    def test_shadow_inputs_are_pinned(self):
+        shadow = runpy.run_path(str(Path(__file__).with_name("h4-launcher-shadow.py")))
+        with self.assertRaises(ValueError):
+            shadow["software_shadow"](b"unrecognized")
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            with self.assertRaises(ValueError):
+                shadow["inventory"](folder)
+            for ext in shadow["FILES"]:
+                (folder / (shadow["NAME"] + ext)).write_bytes(b"wrong")
+            with self.assertRaises(ValueError):
+                shadow["inventory"](folder)
+
     def test_system_server_images_and_probe(self):
         plain = log()
         control = "VM system server image speed-profile\n" + plain

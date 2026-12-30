@@ -70,7 +70,7 @@ def downloads(fmt, rgb):
             "15a1d2db4cf581611beda6c08a467e00f32d73d9c7fcd14f5bd49bea0142c782")
 
 
-def check(work, output):
+def check(work, output, origin=None):
     def expect(name, match, previous=0):
         deadline = time.monotonic() + 10
         while time.monotonic() < deadline:
@@ -117,7 +117,7 @@ def check(work, output):
     samples = {settings: settings_sample, drawer: drawer_sample, vk["launcher_sample"]: dock_sample,
                downloads: files_sample}
     for name, action, match in actions:
-        result = measure(work, *action, match=samples[match])
+        result = measure(work, *action, match=samples[match], origin=origin)
         final = settings_uncovered if name == "settings2" and os.environ.get("J72T_VM_FILES_TEST") == "1" else match
         seq = expect(name, final, seq)
         stats[name] = result
@@ -132,7 +132,7 @@ def check(work, output):
     print("VM H4 app drawer and Home verified", flush=True)
 
 
-def run(work, destination):
+def run(work, destination, origin=None):
     work = work.resolve(strict=True)
     endpoint = work / "state.sock"
     if (work.parent != Path("/dev/shm") or not re.fullmatch("j72t-staged-[a-zA-Z0-9]{8}", work.name)
@@ -152,7 +152,7 @@ def run(work, destination):
                 raise RuntimeError("VM already stopped")
             try:
                 destination.mkdir(mode=0o700)
-                check(work, destination)
+                check(work, destination, origin)
             finally:
                 # Allow the harness to scan retained logd data before guest RAM is released.
                 command(stream, "quit")

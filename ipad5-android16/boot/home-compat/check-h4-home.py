@@ -113,7 +113,30 @@ def verify_adapter(system, aosp):
     print("PASS disposable adapter image filesystem and original image digest")
 
 
-def compare(system, apk, aosp, verify_copy=False):
+def direct_calls(lines):
+    # A symbol in a type table alone does not show that any method invokes it.
+    parse = runpy.run_path(str(HERE / "trace-references.py"))["instructions"]
+    calls = parse(lines, {MANAGER}).get(MANAGER + "->" + CONSTRUCTOR, {})
+    result = {}
+    for key, count in calls.items():
+        caller, opcode = key.rsplit(" ", 1)
+        if opcode in ("invoke-direct", "invoke-direct/range"):
+            result[caller] = result.get(caller, 0) + count
+    return result
+
+
+def check_callers(tools, apk):
+    tool = tools / "sdk/tools/linux/bin/dexdump"
+    with subprocess.Popen([tool, "-d", apk], stdout=subprocess.PIPE) as proc:
+        calls = direct_calls(proc.stdout)
+        check(proc.wait() == 0, "Could not verify the launcher instructions")
+    failed = "com.honeyspace.common.wrapper.DeviceStateManagerWrapper.<init>:()V"
+    check(calls.get(failed) == 1, "Recheck device-state crash against the current APK")
+    print("Confirmed direct constructor call in DeviceStateManagerWrapper and",
+          sum(calls.values()) - 1, "additional call(s) in the signed APK")
+
+
+def compare(system, apk, aosp, verify_copy=False, check_swap=False):
     tools = aosp / "prebuilts"
     check(apk.is_file() and not apk.is_symlink() and scanner["digest"](apk) == APK,
           "Expected signed One UI Home 17.0.11.95")
@@ -154,9 +177,17 @@ def compare(system, apk, aosp, verify_copy=False):
         check(len(unresolved(reports[1])) == 9 and not unresolved(reports[2]), "Incomplete popup API")
         print("PASS popup class and eight referenced members resolved in offline DEX scan")
         inspect_startup(jars, apk, root / "cache")
+        if check_swap:
+            check_callers(tools, apk)
         print("Audit completed. Only the previous failing constructor was checked for API policy.")
     if verify_copy:
         verify_adapter(system.absolute(), aosp)
+    # This check is specific to the pinned pair. It cannot approve a new
+    # version, which would also need a successful isolated launch and input test.
+    if check_swap:
+        print("NO SWAP. One UI Home requires a blocked constructor. Keep Launcher3 available.")
+        return 2
+    return 0
 
 
 if __name__ == "__main__":
@@ -166,5 +197,8 @@ if __name__ == "__main__":
         parser.add_argument(arg, type=Path)
     parser.add_argument("--verify-adapter", action="store_true",
                         help="Check library staging and e2fsck on a new, disposable RAM copy")
+    parser.add_argument("--check-swap", action="store_true",
+                        help="Also check direct calls and exit 2 for the incompatible Home candidate")
     args = parser.parse_args()
-    compare(args.system, args.apk, args.aosp.resolve(strict=True), args.verify_adapter)
+    raise SystemExit(compare(args.system, args.apk, args.aosp.resolve(strict=True),
+                             args.verify_adapter, args.check_swap))

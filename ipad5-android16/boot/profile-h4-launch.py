@@ -89,12 +89,75 @@ def scheduler_samples(mem, launcher):
     return ordered
 
 
-def scheduler_report(mem, marks):
+# Guest-side atrace records use boot time. logd uses wall time. Align them
+# only when the paired CPU samples agree, allowing for shell scheduling and
+# /proc/uptime rounding. A wake label describes context, not causality.
+WAKE = rb"(?:binder|render|loader|server|compositor|art|prefs|fonts|same|other|reply)"
+WORK = rb"(?:main|render) (?:egl|shader|bitmap|draw|inflate|taskbar|frame|resources|init|gpu|sync|present|compile|binder)"
+STAMP = rb"(\d{1,4}\.\d{6}) "
+
+
+def wake_events(records, pid):
+    rows = {}
+    source = None
+    for uid, writer, seq, level, line in records:
+        # Android log can emit an empty record at the end of the pipe.
+        if uid != 2000 or level != 4 or line in (b"", b"\n"):
+            continue
+        fields = line.removesuffix(b"\n").split(b" ", 2)
+        if len(fields) != 3 or fields[1] != str(pid).encode():
+            return []
+        if source is None:
+            source = writer
+        if source != writer or rows.setdefault(seq, fields) != fields or len(rows) > 512:
+            return []
+    if not rows:
+        return []
+    events = []
+    ordered = [rows[i] for i in sorted(rows)]
+    end, _, counts = ordered.pop()
+    if end != b"end" or not re.fullmatch(rb"[1-9]\d{0,6} \d{1,3} 0 1", counts):
+        return []
+    if int(counts.split()[1]) != len(ordered):
+        return []
+    for kind, _, data in ordered:
+        if kind not in (b"wait", b"span"):
+            return []
+        match = re.fullmatch(STAMP + STAMP + (WAKE if kind == b"wait" else WORK), data)
+        if not match:
+            return []
+        a, b = (int(x.replace(b".", b"")) * 1000 for x in match.groups())
+        if not 49_999_000 <= b-a <= 12_000_000_000:
+            return []
+        label = data.split(b" ", 2)[2].decode("ascii")
+        events.append((a, b, "wake " + label if kind == b"wait" else label))
+    return sorted(events)
+
+
+def wake_report(mem, marks, samples):
+    users = [(t, pid) for t, pid, label in marks if label == "user"]
+    if len(users) != 1 or len({pid for _, pid, _ in marks}) != 1 or len(samples) < 2:
+        return []
+    origin, pid = users[0]
+    offsets = [s.time_ns - s.uptime_cs * 10**7 for s in samples]
+    if max(offsets) - min(offsets) > 100_000_000:
+        return []
+    base = origin - sorted(offsets)[len(offsets)//2]
+    events = wake_events(logd["text_entries"](mem, b"J72WakeCPU"), pid)
+    if any(a < samples[0].start * 10**7 - 10**7 or b > samples[-1].uptime_cs * 10**7 + 10**8
+           for a, b, _ in events):
+        return []
+    return [f"VM Launcher trace {(a-base)/1e6:.1f} to {(b-base)/1e6:.1f} ms "
+            f"duration {(b-a)/1e6:.1f} ms {label}" for a, b, label in events]
+
+
+def scheduler_report(mem, marks, *, samples=None):
     users = [(time_ns, pid) for time_ns, pid, label in marks if label == "user"]
     if len(users) != 1 or len({pid for _, pid, _ in marks}) != 1:
         return []
     origin, pid = users[0]
-    samples = scheduler_samples(mem, pid)
+    if samples is None:
+        samples = scheduler_samples(mem, pid)
     if len(samples) < 2:
         return []
     result = []

@@ -1630,6 +1630,52 @@ bash "$project/boot/test-nvme-vm.sh" --probe-home-roles \
 python3 -B "$project/boot/check-home-launch.py" observed-logd.txt --roles
 ```
 
+### Check the signed One UI Home candidate before switching
+
+Run from the boot directory with the private Samsung Home APK, unmodified
+H4 system image and Android 16 source tree. This performs an offline
+test. It does not install the package or change the default Home app.
+
+    python3 -IB home-compat/check-h4-home.py "$PACKAGE/pair/system.img" "$HOME_APK" "$AOSP" --check-swap --verify-adapter
+
+The tested pair exits 2 because the constructor invoked at startup is
+blocked. Errors in signature, input or framework checks also preclude a
+switch. Omitting `--check-swap` asks whether the audit reproduced the
+expected findings, which include the incompatibility. A Home APK alone
+cannot supply Samsung SystemUI, Settings or the Samsung framework.
+
+### Compare taskbar shadow drawing on the packaged launcher
+
+On the x86-64 build host, use the pinned Android 16 tree and a fresh
+private destination. The experiment is confined to the AOSP test-signed
+Launcher3QuickStep in the bound system image.
+
+    python3 -IB h4-launcher-shadow.py "$PACKAGE/pair/system.img" "$AOSP" "$NEW_BUNDLE"
+
+This reproduces a change from MODE_HARDWARE_WITH_SHADOW to MODE_WITH_SHADOW
+inside BaseIconFactory.getWhiteShadowLayer. The experiment updates that
+single constant in the digest-pinned DEX, verifies the rebuilt APK and
+compiles matching ARM64 speed code. Keep all three files together in a
+private directory on the ARM64 KVM host. Leave the original images intact.
+
+    bash repeat-h4-kvm.sh 4 "$PACKAGE" "$RESPONSIVE_VM" "$H4_FILES" "$NEW_LOG_DIR" --launcher-shadow "$BUNDLE"
+    python3 -IB report-h4-apps.py "$NEW_LOG_DIR"/guest-*.log
+
+The first and last guests use the experiment. The middle two use the
+original package. The report separates visible Home from the first
+matched app drawer. The second time includes the native fault scan,
+the initial half-second settling interval, and the test swipe. A late
+or absent match remains unmeasured even if a later screenshot passes.
+Older logs omit the input clock. They cannot prove a boot-to-drawer time.
+
+With J72T_VM_PACING=trace the disposable guest runs a ten-second atrace
+capture during launcher startup using the shell trace group. The report
+contains fixed labels and durations for the launcher threads. Wake names
+describe the context observed at wakeup. Spans can nest and their
+durations must not be added. The timestamps are approximate relative to
+the unlock callback. Missing or incomplete trace data cannot exclude a
+wait. Instrumented runs stay outside the speed comparison.
+
 ### Reuse the launcher scan between builds
 
 Run the following from the local AOSP root with a private cache outside

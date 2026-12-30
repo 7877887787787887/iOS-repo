@@ -239,6 +239,14 @@ matched after cleanup. The popup and Samsung Home have no successful
 runtime result on H4. All launcher timings in the H4 results concern
 AOSP Launcher3. No Samsung APK is included in the build.
 
+The optional `--check-swap` mode disassembled the signed package again
+and matched two direct constructor calls, including the constructor in
+DeviceStateManagerWrapper seen in the earlier crash. With
+`--verify-adapter` the staging checks succeeded, the original digest
+still matched, and the command returned 2 for incompatibility. This
+was a read-only compatibility decision. No Samsung launcher was
+installed or selected.
+
 Run from the boot source directory on the Linux build host with the
 private inputs. The checker needs Python 3.11+, e2fsprogs, the pinned
 AOSP prebuilts and over 2 GiB free on /dev/shm. Exit success means the
@@ -638,6 +646,70 @@ passed the exit scan, returned diagnostic status 2 and was rejected
 by the app timing comparison. The packaged image and normal timing
 profile are unchanged. Ten desktop suites passed 141 tests. Seven
 ARM64 host suites passed 98 tests.
+
+### Launcher drawing and first gesture on H4, 2026-12-30
+
+In a disposable diagnostic VM (167), the launcher main thread slept
+for about 4.87 seconds during taskbar inflation. The interval overlapped
+a 4.87 second draw span on RenderThread. Nested spans include shader work.
+The earlier diagnostic (166) recorded a 2.59 second sleep ending in a
+RenderThread wake. The wake context alone does not identify the cause.
+Diagnostic runs add atrace and log processing and are excluded below.
+
+The taskbar constructs IconButtonView, which calls the icon factory's
+getWhiteShadowLayer. For one test build, this method requested the
+software shadow bitmap path. Only the AOSP test-signed launcher was
+rebuilt. Two builds produced identical APK, ODEX and VDEX files.
+The private test image changes all three together and verifies the
+resulting digest. The packaged Android images stay unchanged.
+
+Trial 168 reached visible Launcher3 at 26.217 s and matched all 14
+gesture windows. A comparison of the 384 by 512 previews against run 160
+found identical Home and Files pixels below the first ten rows.
+The Settings preview differed in the tutorial illustration. This is a
+sampled frame comparison, not a full-resolution or physical display test.
+
+A separate four-guest comparison used the experiment in guests 1 and 4
+and the packaged launcher in guests 2 and 3. All used the same H4
+two-core profile, 2 GiB, 16 KiB guest pages and portrait 1536 by 2048
+AR24 output. The first drawer time adds the observed swipe-to-frame
+delay to the timestamp of the injected swipe on the host boot clock.
+This includes time spent on test preparation after the Home frame.
+
+| Guest | Launcher | Visible Home | First drawer from boot |
+| --- | --- | --- | --- |
+| 169 | Software shadow | 30.761 s | 33.842 s |
+| 170 | Packaged | 27.341 s | No match in the three-second gesture window |
+| 171 | Packaged | 26.829 s | 29.893 s |
+| 172 | Software shadow | 29.656 s | 33.023 s |
+
+The two software shadow runs were slower to Home than both controls.
+Median time to visible Home increased from 27.085 to 30.209 seconds.
+The experiment matched 28 of 28 gesture windows and the controls
+matched 27 of 28. The later full drawer check passed in 170. Runs
+171 and 172 showed the dock icons at different heights during startup.
+Their drawer, return to Home and Files previews matched below the first
+ten rows. All four completed the Android service and exit checks.
+The comparison returned 1 as expected for the misses.
+
+Retain the packaged launcher. This small comparison does not establish
+the underlying cause of variation or repeatable sub-30-second startup.
+See the [reproduction steps](boot/README.md#compare-taskbar-shadow-drawing-on-the-packaged-launcher).
+
+Diagnostic 173 used the shadow candidate and reached Home at 31.780 s
+with additional logging. The original observer marked its trace
+incomplete because Android log added a blank line. A second read of the
+same live guest with the corrected decoder recovered 35 of 35 timed
+records, 474 switches and zero reported trace warnings. That read used
+74 scheduler samples and 16 launcher markers. The test now covers the
+empty record, duplicate sequences and lost or malformed events.
+
+The launcher waited 2949.4 ms for a RenderThread wake during the
+3677.8 ms profile interval. A 2952.9 ms draw span included a 2889.5 ms
+span classified as swap or buffer queue work. Overlapping nested spans
+describe the same interval. The observation cannot separate shader
+compilation, rendering, buffer availability and host scheduling. Check
+those costs before making another change to icon drawing.
 
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 

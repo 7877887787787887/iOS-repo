@@ -1,6 +1,8 @@
 import runpy
 from pathlib import Path
+import shutil
 import struct
+import subprocess
 import unittest
 from unittest.mock import patch
 
@@ -15,6 +17,52 @@ def frame(tag=30009, seq=1, name=probe["LAUNCHER"][0], duration=5000):
 
 
 class Test(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("awk"), "requires awk")
+    def test_anonymous_guest_filter(self):
+        shell = Path(__file__).with_name("sample-h4-launch.sh").read_text()
+        awk = shell.split("""awk -v app="$pid" '""")[1].split("' | log -t J72WakeCPU")[0]
+        trace = """TRACE:
+app-222 (  222) [000] ..... 23.499001: binder_transaction: dest_thread=0 reply=0 flags=0x10 code=0
+app-222 (  222) [000] ..... 23.500001: sched_switch: prev_pid=222 prev_prio=110 prev_state=S ==> next_pid=78
+binder-453 (  453) [001] ..... 23.600001: binder_transaction: dest_thread=222 reply=1 flags=0x0 code=0
+binder-453 (  453) [001] ..... 23.600011: sched_waking: comm=app pid=222 prio=110 target_cpu=0
+RenderThread-76 (  223) [000] ..... 23.700011: tracing_mark_write: B|223|DrawFrames OtherProcess
+RenderThread-75 (  222) [000] ..... 24.000011: tracing_mark_write: B|222|DrawFrames PrivateText
+RenderThread-75 (  222) [000] ..... 24.100011: tracing_mark_write: B|222|GPU work
+RenderThread-75 (  222) [000] ..... 24.300011: tracing_mark_write: E|222
+RenderThread-75 (  222) [000] ..... 24.500011: tracing_mark_write: E|222
+"""
+        result = subprocess.check_output(["awk", "-v", "app=222", awk], input=trace, text=True)
+        self.assertEqual(result.splitlines(), ["wait 222 23.500001 23.600011 reply",
+                                               "span 222 24.100011 24.300011 render gpu",
+                                               "span 222 24.000011 24.500011 render draw",
+                                               "end 222 1 3 0 1"])
+
+    def test_wake_context_and_render_spans(self):
+        def record(seq, msg, writer=351):
+            data = b"\x04J72WakeCPU\0" + msg + b"\n\0"
+            return probe["HEADER"].pack(2000, writer, writer, seq, 110, 0, len(data)) + data
+        wait = record(10, b"wait 321 22.010000 22.201000 render")
+        draw = record(11, b"span 321 22.020000 22.200000 render draw")
+        end = record(12, b"end 321 140 2 0 1")
+        a = self.sample(1, 10, 0, "S 4 2 0 1 - -")
+        b = self.sample(2, 230, 1, "S 4 3 0 1 - -")
+        samples = probe["scheduler_samples"](a+b, 321)
+        report = probe["wake_report"]
+        marks = [(100100000000, 321, "user")]
+        self.assertEqual(report(draw+wait+end+wait+record(13, b""), marks, samples), [
+            "VM Launcher trace -90.0 to 101.0 ms duration 191.0 ms wake render",
+            "VM Launcher trace -80.0 to 100.0 ms duration 180.0 ms render draw"])
+        full = wait+draw+end
+        for bad in (wait+end, wait+draw, full.replace(b"render draw", b"render leak"),
+                    full.replace(b" 2 0 1", b" 2 1 1"), full.replace(b"321", b"322"),
+                    full.replace(b"22.201", b"22.001"), full.replace(b"22.201", b"25.201"),
+                    wait+draw+record(12, b"end 321 140 2 0 1", 352),
+                    full+wait.replace(b"render", b"binder")):
+            self.assertEqual(report(bad, marks, samples), [])
+        self.assertFalse(report(full, marks*2, samples))
+        self.assertFalse(report(full, marks, [samples[0], samples[1]._replace(time_ns=110000000000)]))
+
     @staticmethod
     def sample(seq, ms, i, values, uid=2000, pid=321, start=1900, uptime=None, newline=True):
         uptime = f"{(22000+ms)/1000:.2f}" if uptime is None else uptime

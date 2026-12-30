@@ -1,5 +1,6 @@
 """Compare complete H4 Settings and Files trials, retaining slow and incomplete timings."""
 import json
+import math
 from pathlib import Path
 import re
 import runpy
@@ -40,6 +41,14 @@ def profile(lines):
     server = [s for s in lines if s.startswith("VM system server image ")]
     sf = [s for s in lines if s.startswith("VM SF tracing ")]
     off = "VM only: SurfaceFlinger transaction tracing disabled in system.img"
+    shadow = [s for s in lines if s.startswith("VM only: Launcher3 software")]
+    if shadow:
+        if (shadow == ["VM only: Launcher3 software white shadow with matched ART"]
+                and evidence == (1, 1, 0) and not found and not art and not sf and not server
+                and off not in lines and staged[0] not in lines and lines.count(staged[1]) == 1
+                and not any(s in lines for s in conversion)):
+            return "launcher-shadow"
+        raise ValueError("Inconsistent launcher experiment evidence")
     if server:
         if (evidence == (1, 1, 0) and not found and not art and not sf and off not in lines
                 and staged[0] not in lines and not any(s in lines for s in conversion)):
@@ -128,12 +137,33 @@ def read(text):
     return guest, profile(lines), home, row
 
 
+def drawer_time(text, home, row):
+    """Boot to first matched app drawer. Older logs have only gesture-relative times."""
+    actions = [json.loads(line.split(" ", 3)[3]) for line in text.splitlines()
+               if re.match(r"VM (?:touch|app|Files) \w+ \{", line)]
+    if not any("input_since_boot_ms" in action for action in actions):
+        return None
+    earliest = home * 1000
+    for action in actions:
+        start = action.get("input_since_boot_ms")
+        if (type(start) not in (int, float) or not math.isfinite(start)
+                or start + 0.6 < earliest):
+            raise ValueError("Missing or overlapping VM gesture clock")
+        earliest = start + action["duration_s"] * 1000
+    if row["drawer"] is None:
+        return None
+    return (actions[0]["input_since_boot_ms"] + row["drawer"]) / 1000
+
+
 def summarize(paths):
     groups = {}
+    drawers = {}
     seen = set()
     failed = False
     for path in paths:
-        guest, driver, home, row = read(path.read_text())
+        text = path.read_text()
+        guest, driver, home, row = read(text)
+        drawers.setdefault(driver, []).append(drawer_time(text, home, row))
         if guest in seen:
             raise ValueError("Duplicate guest")
         seen.add(guest)
@@ -145,6 +175,10 @@ def summarize(paths):
     for driver, entries in groups.items():
         print(f"{driver} n={len(entries)} Home <30s {sum(h < 30 for h, _ in entries)} "
               f"median {median(h for h, _ in entries):.3f}s")
+        matches = [t for t in drawers[driver] if t is not None]
+        if matches:
+            print(f"  first drawer since boot n={len(matches)}/{len(entries)} "
+                  f"<30s {sum(t < 30 for t in matches)} median {median(matches):.3f}s")
         for keys in (("settings",), ("settings2",), ("files",), ("files2",),
                      ("drawer", "apps", "apps2", "filemenu", "filemenu2"),
                      ("return", "leave", "leave2", "fileexit", "fileexit2")):

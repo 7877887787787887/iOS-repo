@@ -46,7 +46,7 @@ def baseline(window):
         time.sleep(0.002)
 
 
-def measure(stream, window, x, y, hold, duration, swipe_to=None, *, match=None):
+def measure(stream, window, x, y, hold, duration, swipe_to=None, *, match=None, origin=None):
     if not (0 <= x < 384 and 0 <= y < 512 and 20 <= hold <= 160 and 1 <= duration <= 15):
         raise ValueError("Invalid point, duration or hold time")
     if swipe_to is not None and (not 0 <= swipe_to < 512 or hold < 100 or swipe_to == y):
@@ -92,6 +92,8 @@ def measure(stream, window, x, y, hold, duration, swipe_to=None, *, match=None):
     report["nav_ms"] = summarize(x, y, release, duration, nav, nav_changes, swipe_to)["first_ms"]
     if match is not None:
         report["match_ms"] = next((round(t * 1000, 1) for t, frame in changes if match(frame)), None)
+    if origin is not None:
+        report["input_since_boot_ms"] = round((start - origin) * 1000, 1)
     return report
 
 
@@ -118,7 +120,7 @@ def summarize(x, y, release, duration, original, changes, swipe_to):
                 frames=visible, duration_s=duration)
 
 
-def run(path, *args, match=None):
+def run(path, *args, match=None, origin=None):
     work = path.resolve(strict=True)
     endpoint = work / "wake.sock"
     if (work.parent != Path("/dev/shm") or not re.fullmatch("j72t-staged-[A-Za-z0-9]{8}", work.name)
@@ -142,7 +144,7 @@ def run(path, *args, match=None):
                     m["current"] and m["absolute"] and m["name"] == "QEMU HID Tablet"
                     for m in command(stream, "query-mice")):
                 raise RuntimeError("The expected guest input is unavailable")
-            return measure(stream, window, *args, match=match)
+            return measure(stream, window, *args, match=match, origin=origin)
 
 
 if __name__ == "__main__":
