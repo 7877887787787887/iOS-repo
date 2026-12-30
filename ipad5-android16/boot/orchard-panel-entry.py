@@ -209,8 +209,58 @@ def main(mode, kind='panel'):
         os.sync()
         raise
 
-def simulate_launch(stream):
-    """Validate new payloads in memory. This path never calls the entry writer."""
+def launch_files(files, root):
+    tag = "dev-j72t-android-65acc02e"
+    board = "s8003-j72t.dtb"
+    text = (f"title Android 16 J72t H4 dual 420s\nversion 7.3.0-rc1-j72t-android-dev16k\n"
+            f"sort-key zz-j72t-trial\narchitecture aa64\nlinux /{tag}/linux\n"
+            f"initrd /{tag}/initrd\ndevicetree /{tag}/{board}\n"
+            f"options root=PARTUUID={root} ro rootflags=noload "
+            + files["required-args.txt"].decode("ascii"))
+    return tag, {f"/{tag}/{n}": files[n] for n in ("linux", "initrd", board)}, text
+
+
+def publish_launch(volume, files, root, verify):
+    """Write payloads first, then publish a complete entry without replacing any file."""
+    tag, blobs, text = launch_files(files, root)
+    directory = volume / tag
+    entry = volume / "loader/entries" / (tag + ".conf")
+    pending = entry.with_suffix(".pending")
+    require(not any(os.path.lexists(path) for path in (directory, entry, pending)),
+            "Launch path occupied")
+    created = []
+
+    def put(path, data):
+        with path.open("xb") as out:
+            created.append(path)
+            out.write(data)
+            out.flush()
+            os.fsync(out.fileno())
+        require(path.read_bytes() == data, "Readback failed")
+
+    directory.mkdir()
+    try:
+        for path, data in blobs.items():
+            put(volume / path.lstrip("/"), data)
+        put(pending, text.encode("ascii"))
+        subprocess.run(["sync", "-f", volume], check=True)
+        # Linux renameat2(RENAME_NOREPLACE) fails on a concurrent entry.
+        import ctypes
+        rename = ctypes.CDLL(None, use_errno=True).renameat2
+        if rename(-100, os.fsencode(pending), -100, os.fsencode(entry), 1):
+            raise OSError(ctypes.get_errno(), "Cannot publish launch entry")
+        created[-1] = entry
+        subprocess.run(["sync", "-f", volume], check=True)
+        verify()
+    except BaseException:
+        for path in reversed(created):
+            path.unlink()
+        directory.rmdir()
+        subprocess.run(["sync", "-f", volume], check=True)
+        raise
+
+
+def read_launch(stream):
     sizes = {"linux": 11251509, "initrd": 14934793, "s8003-j72t.dtb": 54509,
              "images.sha256": 154, "required-args.txt": 137, "HOST-ONLY.txt": 41}
     listing = stream.read(470)
@@ -224,13 +274,19 @@ def simulate_launch(stream):
         require(hashlib.sha256(data).hexdigest() == pin, "Bad launch " + name)
         files[name] = data
     require(not stream.read(1) and files.keys() == sizes.keys(), "Unexpected launch stream")
+    return files
+
+
+def simulate_launch(stream):
+    """Validate new payloads in memory. This path never calls the entry writer."""
+    files = read_launch(stream)
     # The installed single-core H4 trial and every existing sibling must still verify.
     main("--verify", "h4")
     disk = subprocess.check_output(["findmnt", "-nro", "SOURCE", "/"], text=True).strip()
     original, entries, roots, pattern = read_boot(Path(disk).name.removesuffix("p3"), details=True)
     require(original and original.id.startswith("omarchy-a-") and original.root in roots
             and not any(e.problems for e in entries), "Unexpected live boot inventory")
-    tag = "dev-j72t-android-65acc02e"
+    tag, blobs, text = launch_files(files, original.root)
     require(len(entries) < r["MAX_ENTRIES"] and all(e.id.lower() != tag for e in entries)
             and not os.path.lexists(boot / tag) and not os.path.lexists(boot / "loader/entries" / (tag + ".conf")),
             "Launch entry collision")
@@ -249,22 +305,15 @@ def simulate_launch(stream):
                     and info.st_mode & 0o777 == 0o400 and digest(image) == pin, "Invalid launch " + name)
         needed = 0
         print("PASS independent staged launch images on the live root")
-    require(shutil.disk_usage(boot).free > sum(sizes.values()) + (64 << 20)
+    require(shutil.disk_usage(boot).free > sum(map(len, files.values())) + (64 << 20)
             and shutil.disk_usage("/").free > needed + (256 << 20), "Storage headroom")
     board = "s8003-j72t.dtb"
-    blobs = {f"/{tag}/{n}": files[n] for n in ("linux", "initrd", board)}
 
     class Pending:
         def file(self, path):
             if path not in blobs:
                 raise r["BootDiskError"]("Missing launch payload")
             return [], len(blobs[path])
-
-    text = (f"title Android 16 J72t H4 dual 420s\nversion 7.3.0-rc1-j72t-android-dev16k\n"
-            f"sort-key zz-j72t-trial\narchitecture aa64\nlinux /{tag}/linux\n"
-            f"initrd /{tag}/initrd\ndevicetree /{tag}/{board}\n"
-            f"options root=PARTUUID={original.root} ro rootflags=noload "
-            + files["required-args.txt"].decode("ascii"))
 
     def parse(content, allowed, device):
         entry = r["parse_entry"](tag, content)

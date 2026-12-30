@@ -118,6 +118,39 @@ alternating at idle. The isolated Android linker warned that its
 generated configuration was absent. The display tests need a separate
 runtime check of composition, frame delivery, touch and stability.
 
+### Bound H4 startup without the temporary FallbackHome overlay, 2026-12-30
+
+Run 106 used the two-core launch package with early GL and the bound
+startup animation. It omitted the temporary FallbackHome style APK.
+The ARM64 KVM guest retained virtual display, touch and launcher
+configuration, no Bluetooth HCI and the 768 MiB blank data template.
+It preserved the packaged graphics driver and compiled policy digests.
+First stage appeared at 2.528 s, SurfaceFlinger at 7.055 s, the Android
+completion property at 20.851 s and the visible AR24 frame at 27.146 s.
+The captured Home frame showed the search bar, wallpaper and dock.
+First drawer change was 98.5 ms and major change 360.7 ms. Settings
+matched at 3821.4 ms and 1578.6 ms. Navigation and exit checks passed.
+The guest did not report an ART verification marker on this profile.
+This is virtual hardware timing. No physical startup was attempted.
+
+### FAT32 trial on a copy of the boot files, 2026-12-27
+
+The Pi read the GPT header and active boot files from the live iPad.
+The test populated a fresh 512 MiB FAT32 loop volume in RAM with the
+58 active files. It used 4096-byte sectors, one sector per cluster,
+eight reserved sectors and two FATs. The test ran as an unprivileged
+user inside a private mount namespace. Original cluster locations,
+free space contents and flash behavior were outside the test.
+
+Orchard read all 14 existing entries. Four simulated fsync errors and
+one injected failure after entry publication each restored the file
+and directory inventory. A successful write exposed the complete
+15th entry, preserved Omarchy as the default and passed byte comparison
+through Orchard's extent reader. A duplicate publish failed without
+changing the inventory. The unmounted filesystem passed fsck.fat -n.
+These are handled errors. Abrupt power loss and the physical launch
+remain untested. The writer has no live installation command.
+
 ### Physical J72t launch preflight on 2026-12-27
 
 #### Follow-up image staging and timer controls
