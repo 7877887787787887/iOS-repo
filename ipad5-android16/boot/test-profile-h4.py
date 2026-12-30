@@ -1,6 +1,8 @@
 import runpy
 from pathlib import Path
 import struct
+import shutil
+import subprocess
 import unittest
 from unittest.mock import patch
 
@@ -15,6 +17,36 @@ def frame(tag=30009, seq=1, name=probe["LAUNCHER"][0], duration=5000):
 
 
 class Test(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("awk"), "Requires awk")
+    def test_filtered_taskbar_log(self):
+        rules = probe["timing_command"]().split(b"'")[1].replace(b"$$", b"$")
+        data = b"".join(b"123456.123456 120 120 D " + tag + b": " + prefix + b"private\n"
+                        for tag, prefix, _ in probe["POINTS"])
+        rows = subprocess.run(["awk", rules.decode()], input=data, check=True,
+                              capture_output=True).stdout.splitlines()
+        self.assertEqual(len(rows), len(probe["POINTS"]))
+        mem = b""
+        for i, row in enumerate(rows):
+            self.assertEqual(row, b"123456.123456 120 120 " + str(i).encode())
+            payload = b"\x04J72QStep\0" + row + b"\n\0"
+            mem += probe["HEADER"].pack(2000, 23, 23, i+1, 123458, 0, len(payload)) + payload
+        self.assertEqual(probe["filtered_marks"](mem), [
+            (123456123456000, 120, label) for _, _, label in probe["POINTS"]])
+
+    def test_taskbar_timing(self):
+        def record(tag, msg, seq, ms, tid=321, level=3):
+            data = bytes([level]) + tag + b"\0" + msg + b"\0"
+            return probe["HEADER"].pack(10100, 321, tid, seq, 100, ms*10**6, len(data)) + data
+        unlock = record(b"TouchInteractionService", b"onUserUnlocked: userId=0", 10, 22)
+        build = record(b"TaskbarManager", b"recreateTaskbarForDisplay: creating taskbar", 11, 97)
+        attach = record(b"TaskbarManager", b"setActivity: mActivity=private", 12, 123)
+        junk = record(b"TaskbarManager", b"other", 13, 154)
+        junk += record(b"TaskbarManager", b"onUserUnlocked displayId=0", 14, 120, tid=322)
+        junk += record(b"TaskbarManager", b"onUserUnlocked displayId=0", 15, 127, level=6)
+        self.assertEqual(probe["taskbar_report"](unlock+attach+build+build+junk), [
+            "VM Quickstep 0.0 ms user", "VM Quickstep 75.0 ms build", "VM Quickstep 101.0 ms activity"])
+        self.assertEqual(probe["taskbar_report"](build+attach), [])
+
     def test_real_layout_and_duplicate(self):
         self.assertEqual(events(frame() * 2), [(30000000500, "display", 5000)])
 

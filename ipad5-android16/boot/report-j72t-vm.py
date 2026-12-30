@@ -98,6 +98,12 @@ def evaluate(log):
         missing.append("system log retention verification")
     if "Settings ART failed" in seen:
         faults.append("Settings ART readback failed")
+    expected_art = [name for name in ("extra ART verify", "extra ART speed") if "VM " + name + " required" in lines]
+    actual_art = [name for name in ("extra ART verify", "extra ART speed") if name in seen]
+    if "extra ART failed" in seen or len(expected_art) > 1 or (actual_art and actual_art != expected_art):
+        faults.append("app compiler filter mismatch")
+    if expected_art and not actual_art:
+        missing.append("app compiler filters")
     if "VM Settings ART confirmation required" in lines and "Settings ART verified" not in seen:
         missing.append("Settings ART confirmation")
     if "animator setting failed" in seen:

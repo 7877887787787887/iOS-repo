@@ -313,6 +313,11 @@ if os.environ.get("J72T_VM_NO_ANIM") == "1":
     print("VM animator setting check required")
 package_overlay = os.environ.get("J72T_VM_FALLBACK_APK") if package_home else None
 pacing = os.getenv("J72T_VM_PACING", "off")
+app_art = os.getenv("J72T_VM_APP_ART")
+if app_art is not None:
+    require(paired and not dual_driver and
+            (app_art == "baseline" or Path(app_art).is_absolute()),
+            "Additional ART requires the unmodified H4 graphics and app comparison")
 require(pacing == "off" or (pacing in ("trace", "check") and package_home and retain == "1"
         and os.getenv("J72T_VM_BOUND_LAUNCH") == "1" and os.getenv("J72T_VM_SETTINGS_TEST") == "1"
         and os.getenv("J72T_VM_PACKAGE_DEVICES") == "1"), "Expected bound H4 Settings test")
@@ -327,7 +332,17 @@ if package_home and os.getenv("J72T_VM_PACKAGE_DEVICES") == "1":
                        kms_allocator=True, home=True, tablet=True, motion=True,
                        adbe=os.environ["J72T_VM_ADBE"], panel_props=True, packaged=True, dual_driver=dual_driver,
                        retain_system=retain == "1", fallback=package_overlay,
-                       settings_probe=bool(package_overlay) or pacing != "off", pacing=pacing)
+                       settings_probe=bool(package_overlay) or pacing != "off", pacing=pacing,
+                       app_art=app_art)
+    if app_art and app_art != "baseline":
+        extra_art = runpy.run_path(str(src / "h4-app-art.py"))
+        require(hashes["system.img"] == extra_art["SYSTEM"], "Wrong precompile baseline")
+        updated = extra_art["stage"](root / "system.img", Path(app_art))
+        manifest = manifest.replace(hashes["system.img"].encode(), updated.encode())
+        require(c["manifest"](manifest)["system.img"] == updated, "Missing app ART image pin")
+        with (root / "system.img").open("rb") as stream:
+            c["verify_image"](stream, updated, "VM-only system.img")
+        print("VM only: seven precompiled apps with unchanged VDEX")
     if os.getenv("J72T_VM_PACKAGE_DOTS") == "1":
         helpers = runpy.run_path(str(src / "responsive-images.py"))
         updated = runpy.run_path(str(src / "vm-boot-dots.py"))["install"](
@@ -645,6 +660,13 @@ if [[ -n ${J72T_VM_H4_CHECK:-} ]]; then
     if [[ ${J72T_VM_FILES_TEST:-0} == 1 ]]; then
         [[ ${J72T_VM_SETTINGS_TEST:-0} == 1 && ${J72T_VM_PACING:-off} != off ]]
         echo "VM Files round trip required"
+    fi
+    if [[ -n ${J72T_VM_APP_ART:-} ]]; then
+        if [[ $J72T_VM_APP_ART == baseline ]]; then
+            echo "VM extra ART verify required"
+        else
+            echo "VM extra ART speed required"
+        fi
     fi
     if [[ ${J72T_VM_PACING:-off} != off ]]; then
         echo "VM display pacing check required"

@@ -47,6 +47,22 @@ def log(frame=29.8, driver="packaged", late=None):
 
 
 class TestApps(unittest.TestCase):
+    def test_art_comparison(self):
+        baseline = log().replace("VM exit scan required", "VM extra ART verify required\nVM exit scan required")
+        baseline = baseline.replace("51.0s observed", "50.5s observed extra ART verify\n51.0s observed")
+        self.assertEqual(read(baseline)[1], "verify-control")
+        speed = baseline.replace("extra ART verify", "extra ART speed")
+        for bad in (speed, baseline.replace("observed extra ART verify", "observed extra ART speed"),
+                    baseline.replace("observed extra ART verify", "observed extra ART failed"),
+                    baseline.replace("observed extra ART verify", "observed unavailable")):
+            with self.assertRaises(ValueError):
+                read(bad)
+        stage = ("VM only: seven precompiled apps with unchanged VDEX\n"
+                 "PASS VM-only system.img 1409286144 bytes, clean header and matching bound digest\n")
+        self.assertEqual(read(stage + speed)[1], "precompiled")
+        with self.assertRaises(ValueError):
+            read(stage + baseline)
+
     def test_profiles(self):
         for driver in ("packaged", "swizzle", "two-clusters"):
             _, label, home, row = read(log(driver=driver))

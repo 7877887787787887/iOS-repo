@@ -351,6 +351,84 @@ test passed the binding, filesystem, signature, ELF and module checks.
 The same 16 runtime or optional link targets were absent offline.
 The seven host regression suites ran 67 tests with no failures.
 
+### Native iPad file check, 2026-12-30
+
+The SwiftUI app in `ipad-app/J72Check.xcodeproj` verifies a local
+copy of the H4 launch104 directory. It checks iPad6,12 and J72tAP
+separately from the file results. If the OS does not expose both
+values the board stays unconfirmed. The app reads nine pinned files
+from the selected directory with a 1 MiB buffer and checks SHA-256
+against values compiled into the app. Its target is iPadOS 16 or later.
+It does not need a network connection, modify a partition, execute a
+kernel, change the boot selector or make a bootability claim.
+
+The [native build](https://github.com/7877887787787887/iOS-repo/actions/runs/52830203004)
+used Xcode 26.6 on macOS. The reader tests passed for board identity,
+a multi-buffer hash, incorrect sizes and checksums, missing files,
+path traversal, symlinks and unchanged test content. The build created
+an unsigned ARM64 IPA. The downloaded archive and IPA hashes matched.
+The app binary includes all nine H4 digests and its metadata specifies
+the iPad family and iPadOS 16.0. No signing identity or provisioning
+profile was supplied. There was no physical installation, UI test or
+iPadOS boot transition. Only the source files are in this repository.
+
+On a Mac with Xcode, `bash ipad-app/build.sh /absolute/new/build-dir`
+runs the reader tests and builds an unsigned IPA. For a device build,
+open the Xcode project and use a development signing team. To prepare
+a local test folder, use Python 3.11 or later on the Linux build host.
+Keep the archive private. It contains the local device images and
+firmware. The checker expects the original H4 system, including the
+host-only marker. The disposable optimization trials use different
+hashes and intentionally fail this check.
+
+```bash
+python3 -I -B boot/export-h4-check.py "$archive" --from-package "$package"
+python3 -I -B boot/export-h4-check.py "$archive"
+```
+
+Extract the private archive locally and use Choose folder to select
+the launch104 directory containing trial and pair. A successful test
+checks file integrity only. The app does not implement the private
+iOS loader from the Omarchy demonstration.
+
+### Additional ARM64 compilation and startup measurements, 2026-12-30
+
+The H4 system already supplies speed code for Launcher3, Settings and
+SystemUI. The experiment compiled ContactsProvider, DocumentsUI,
+DownloadProvider, ExternalStorageProvider, LatinIME, NetworkStack
+and SettingsIntelligence with the Android 16 host compiler using
+the existing loader contexts and boot path. All seven original VDEX
+files matched the compiled outputs. A second build from the pinned
+system and its unpacked APEX files yielded the same 14-file digest.
+Recompiling the existing Settings profile reproduced its earlier pair.
+An added file, missing file, symlink and changed VDEX were rejected
+by the inventory test. Staging against the original system path was
+rejected. Only the seven ODEX files changed in the temporary image.
+
+| Guest | Filter confirmed by ART | Boot property | Visible Home | Settings first / repeat | Files first / repeat |
+| --- | --- | --- | --- | --- | --- |
+| 144 | speed | 20.608 s | 26.612 s | 5170.9 / 2099.9 ms | 4057.6 / 1783.5 ms |
+| 145 | verify | 20.216 s | 26.984 s | 3735.9 / 2297.1 ms | 4479.3 / 1846.8 ms |
+
+Both ARM64 KVM guests passed all 14 input windows, 60 Hz scheduler
+period, Settings ART, service recovery timer and retained exit checks.
+The host also sampled log metadata during navigation in run 144.
+One sample per variant does not establish a speed advantage. The
+shipped pair is unchanged. The 30 s deadline remains inconsistent.
+
+Use `boot/h4-app-art.py SYSTEM_IMG AOSP NEW_OUTPUT` to reproduce
+the experimental directory. In a disposable H4 app comparison, set
+`J72T_VM_APP_ART` to its absolute path or to `baseline`. Both use
+`J72T_VM_FILES_TEST=1` and `J72T_VM_PACING=check` with the bound
+direct-init launch and packaged graphics. The reporter distinguishes
+the two variants and checks which mode ART actually selected.
+
+Instrumented guests 142, 143 and 146 reported long Launcher3 main
+thread callbacks of 7915, 7803 and 6463 ms respectively. These runs
+are excluded from performance results. The Quickstep diagnostic did
+not recover a complete taskbar timeline, so those delays remain
+unattributed. A missing timestamp is not a zero-duration callback.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.

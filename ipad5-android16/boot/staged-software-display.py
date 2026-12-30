@@ -1,6 +1,7 @@
 """Swap Vulkan only in the staged VM's disposable ext4 copy. No hardware export."""
 from pathlib import Path
 import hashlib
+import runpy
 import subprocess
 
 VENDOR = "1a98dccd1d599d770ac16c66a74c3b23706b1d072fa5305bf721203e4800a33d"
@@ -53,13 +54,16 @@ def load_dual_driver(path):
 def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, home=False, tablet=False,
             interactive=False, motion=False, adbe=None, panel_props=False, dual_driver=None, reduced_motion=False,
             settings_probe=False, cpu_trace=False, fallback=None, retain_system=False, packaged=False,
-            pacing="off"):
+            pacing="off", app_art=None):
     def check(ok, detail):
         if not ok:
             raise ValueError(detail)
 
     check(pacing == "off" or (pacing in ("check", "trace") and packaged and retain_system
           and settings_probe and panel_props and adbe and home), "Unexpected H4 timing probe")
+    if app_art is not None:
+        check(pacing == "check" and not dual_driver and not fallback and app_art,
+              "Unexpected precompiled apps profile")
     if fallback is not None:
         check(settings_probe and display_donor, "Fallback overlay requires guarded H4 Settings")
     if retain_system:
@@ -230,15 +234,22 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
                        b'on property:debug.j72vm.pacing=failed\n'
                        b'    write /dev/kmsg J72VM-display-error\n')
         if pacing == "trace":
+            quickstep = runpy.run_path(str(Path(__file__).with_name("profile-h4-launch.py")))
             marker += (b'\non property:init.svc.surfaceflinger=running\n'
-                       b'    exec_background u:r:shell:s0 shell shell -- /system/bin/sh -c "'
+                       b'    exec_background u:r:shell:s0 shell shell log -- /system/bin/sh -c "'
+                       b'logcat -b main -G 4194304 && '
+                       b'setprop log.tag.TaskbarManager D && '
+                       b'setprop log.tag.TouchInteractionService D && '
                        b'setprop log.looper.any.main.slow 150 && '
                        b'getprop log.looper.any.main.slow | grep -qx 150 && '
                        b'setprop debug.j72vm.looper confirmed || setprop debug.j72vm.looper failed"\n\n'
                        b'on property:debug.j72vm.looper=confirmed\n'
                        b'    write /dev/kmsg J72VM-looper-150\n\n'
                        b'on property:debug.j72vm.looper=failed\n'
-                       b'    write /dev/kmsg J72VM-looper-error\n')
+                       b'    write /dev/kmsg J72VM-looper-error\n'
+                       b'\non property:sys.boot_completed=1\n'
+                       b'    exec_background u:r:shell:s0 shell shell log -- /system/bin/sh -c "'
+                       b'sleep 37; ' + quickstep["timing_command"]() + b'"\n')
         if settings_probe:
             marker += (b'\non property:sys.boot_completed=1\n'
                        b'    exec_background u:r:shell:s0 shell shell -- /system/bin/sh -c "'
@@ -249,6 +260,25 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
                        b'    write /dev/kmsg J72VM-settings-prebuilt\n\n'
                        b'on property:debug.j72vm.art=failed\n'
                        b'    write /dev/kmsg J72VM-settings-art-error\n')
+        if app_art:
+            # Verify the runtime's chosen compiler filter for every requested app.
+            # Run the same commands and delay in the baseline/control guest.
+            level = b"verify" if app_art == "baseline" else b"speed"
+            packages = (b"com.android.providers.contacts", b"com.android.documentsui",
+                        b"com.android.providers.downloads", b"com.android.externalstorage",
+                        b"com.android.inputmethod.latin", b"com.android.networkstack",
+                        b"com.android.settings.intelligence")
+            commands = b"".join(
+                b"cmd package art dump " + package + b" | grep -F 'arm64: [status=" + level +
+                b"] [reason=prebuilt] [primary-abi]' >/dev/null && " for package in packages)
+            marker += (b'\non property:sys.boot_completed=1\n'
+                       b'    exec_background u:r:shell:s0 shell shell -- /system/bin/sh -c "'
+                       b'sleep 62; ' + commands +
+                       b'setprop debug.j72vm.apps confirmed || setprop debug.j72vm.apps failed"\n\n'
+                       b'on property:debug.j72vm.apps=confirmed\n'
+                       b'    write /dev/kmsg J72VM-apps-' + level + b'\n\n'
+                       b'on property:debug.j72vm.apps=failed\n'
+                       b'    write /dev/kmsg J72VM-apps-error\n')
         if fallback is not None:
             marker += (b'\non property:sys.boot_completed=1\n'
                        b'    exec_background u:r:shell:s0 shell shell -- /system/bin/sh -c "'

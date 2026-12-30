@@ -7,13 +7,92 @@ import struct
 import sys
 import time
 
-HEADER = runpy.run_path(str(Path(__file__).with_name("read-vm-logd.py")))["HEADER"]
+logd = runpy.run_path(str(Path(__file__).with_name("read-vm-logd.py")))
+HEADER = logd["HEADER"]
 TAGS = {30005: "request", 30014: "process", 30010: "bound", 30043: "resumed-focus",
         30007: "resume-request", 30057: "create", 30059: "start",
         30022: "resume", 30064: "top", 30009: "display", 60004: "draw"}
 APP = b"com.android.launcher3"
 LAUNCHER = (APP + b"/.uioverrides.QuickstepLauncher",
             APP + b".uioverrides.QuickstepLauncher")
+
+TASKBAR = {
+    b"onUserUnlocked displayId=": "unlock",
+    b"onUserUnlocked: recreating all taskbars!": "recreate",
+    b"recreateTaskbarForDisplay: getting device profile": "profile",
+    b"recreateTaskbarForDisplay: destroying taskbar": "clear",
+    b"recreateTaskbarForDisplay: creating taskbar": "build",
+    b"recreateTaskbarForDisplay: updating taskbar device profile": "update",
+    b"recreateTaskbarForDisplay: adding rootView": "attach",
+    b"recreateTaskbarForDisplay: adding root layout": "attach-layout",
+    b"onUserUnlocked: addTaskbarRootViewToWindow()": "add-view",
+    b"setActivity: mActivity=": "activity",
+}
+QUICKSTEP = {b"onCreate: user=": "service", b"onUserUnlocked: userId=": "user"}
+POINTS = tuple((tag, key, value) for tag, markers in (
+    (b"TaskbarManager", TASKBAR), (b"TouchInteractionService", QUICKSTEP))
+    for key, value in markers.items())
+
+
+def timing_command():
+    # logd can compress older blocks. Ask logcat for the original timestamps
+    # once and keep only the time, process/thread IDs and fixed event code.
+    # init expands a pair of dollar signs to a single literal dollar sign.
+    rules = []
+    for index, (tag, prefix, _) in enumerate(POINTS):
+        key = tag + b": " + prefix.replace(b"()", b"[(][)]")
+        rules.append(b"/" + key + b"/ {print $$1,$$2,$$3," + str(index).encode() + b"; next}")
+    return (b"logcat -b main -d -v threadtime -v epoch -v usec -s TaskbarManager:D TouchInteractionService:D | "
+            b"awk '" + b" ".join(rules) + b"' | log -t J72QStep")
+
+
+def filtered_marks(mem):
+    rows = {}
+    for uid, _, seq, priority, msg in logd["text_entries"](mem, b"J72QStep"):
+        if uid != 2000 or priority != 4:
+            continue
+        match = re.fullmatch(rb"(\d{1,12})\.(\d{6}) (\d{1,7}) (\d{1,7}) (\d{1,2})", msg.strip())
+        if match:
+            sec, usec, pid, tid, code = map(int, match.groups())
+            if 0 < pid == tid < 4194304 and code < len(POINTS):
+                rows[seq] = (sec * 10**9 + usec * 1000, pid, POINTS[code][2])
+    return [rows[key] for key in sorted(rows)]
+
+
+def taskbar_events(mem):
+    # Restrict the diagnostic to logd's debug messages from the launcher
+    # main thread. Never include runtime object descriptions in the report.
+    hits = {}
+    for tag, allowed in ((b"TaskbarManager", TASKBAR), (b"TouchInteractionService", QUICKSTEP)):
+        key = b"\x03" + tag + b"\0"
+        for m in re.finditer(re.escape(key), mem):
+            pos = m.start() - HEADER.size
+            if pos < 0:
+                continue
+            head = HEADER.unpack_from(mem, pos)
+            uid, pid, tid, seq, sec, ns, size = head
+            if not (10000 <= uid < 20000 and 0 < pid == tid < 4194304 and
+                    0 < seq < 1 << 48 and ns < 10**9 and len(key) + 2 <= size <= 4068):
+                continue
+            data = mem[m.start():m.start()+size]
+            if (len(data) != size or not data.startswith(key) or not data.endswith(b"\0")
+                    or HEADER.unpack_from(mem, pos) != head):
+                continue
+            for prefix, label in allowed.items():
+                if data[len(key):].startswith(prefix):
+                    hits[seq] = (sec * 10**9 + ns, pid, label)
+                    break
+    return sorted(hits.values())
+
+
+def taskbar_report(mem):
+    marks = filtered_marks(mem) or taskbar_events(mem)
+    if not marks or len({pid for _, pid, _ in marks}) != 1:
+        return []
+    unlocks = [t for t, _, label in marks if label == "user"]
+    if len(unlocks) != 1:
+        return []
+    return [f"VM Quickstep {(t - unlocks[0]) / 1e6:.1f} ms {label}" for t, _, label in marks]
 
 
 def decode(payload):

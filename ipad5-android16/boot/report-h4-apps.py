@@ -32,6 +32,16 @@ def profile(lines):
     if "VM only: normal nice level requested for SF software workers" in lines:
         raise ValueError("Different scheduling policy")
     evidence = lines.count(stock), lines.count(packaged), lines.count(converted)
+    art = [s for s in lines if s.startswith("VM extra ART ")]
+    staged = ("VM only: seven precompiled apps with unchanged VDEX",
+              "PASS VM-only system.img 1409286144 bytes, clean header and matching bound digest")
+    if art or any(s in lines for s in staged):
+        if evidence == (1, 1, 0) and not found and not any(s in lines for s in conversion):
+            if art == ["VM extra ART verify required"] and not any(s in lines for s in staged):
+                return "verify-control"
+            if art == ["VM extra ART speed required"] and all(lines.count(s) == 1 for s in staged):
+                return "precompiled"
+        raise ValueError("Inconsistent app compilation evidence")
     if evidence == (1, 1, 0) and not found and not any(s in lines for s in conversion):
         return "packaged"
     if evidence == (0, 0, 1) and len(found) <= 1 and all(lines.count(s) == 1 for s in conversion):
