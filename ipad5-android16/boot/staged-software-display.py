@@ -10,6 +10,7 @@ DONOR = "d91efc793f3c301b54b7153c2cb744092a8783fe48d1076f1c43211ebfcdfae9"
 DRIVER = "6a29cffd058ebfdf16245a0d73d66eba12cafe0652b70f64ed70d88420e4f580"
 
 
+STATIC_PROGRESS = "49ab44e8c0d7a3dbc288123c2e7b3242e249ae3b915bb6d64a201031bbf7c4c5"
 LAUNCH_SAMPLER = "308009d6f8552da0c9eb45ede291ca117c3901723dc260dd6a4112b87ebdfa58"
 BOARD_ALLOCATOR = "c022dc83f2767b9912907c1348692fdb3db319a67473f9f389efd030f26c7473"
 VM_ALLOCATOR = "a81acdf0b86ce80f8526b3d7d49344ddf88064568c5fcfa7245b349dc58cceef"
@@ -69,10 +70,21 @@ def load_dual_driver(path):
     return data
 
 
+def static_progress_apk(path):
+    apk = Path(path)
+    if apk.is_symlink() or not apk.is_file() or apk.stat().st_size > 65536:
+        raise ValueError("Expected a regular startup layout APK")
+    data = apk.read_bytes()
+    if digest(data) != STATIC_PROGRESS:
+        raise ValueError("Unexpected startup layout")
+    return data
+
+
 def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, home=False, tablet=False,
             interactive=False, motion=False, adbe=None, panel_props=False, dual_driver=None, reduced_motion=False,
             settings_probe=False, cpu_trace=False, fallback=None, retain_system=False, packaged=False,
-            pacing="off", app_art=None, sf_trace=None, server_probe=None, tablet_style=False):
+            pacing="off", app_art=None, sf_trace=None, server_probe=None, tablet_style=False,
+            static_progress=None):
     def check(ok, detail):
         if not ok:
             raise ValueError(detail)
@@ -83,6 +95,10 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
         check(packaged and pacing in ("check", "trace") and not fallback and sf_trace is None
               and app_art is None and server_probe is None and not cpu_trace,
               "Unexpected tablet style profile")
+    if static_progress is not None:
+        check(tablet_style and pacing == "check" and not dual_driver and display_donor,
+              "Static progress requires packaged tablet graphics")
+        progress_apk = static_progress_apk(static_progress)
     if server_probe is not None:
         check(pacing == "check" and not dual_driver and not fallback and sf_trace is None and app_art is None
               and server_probe in ("speed-profile", "speed"), "Unexpected system server probe")
@@ -366,7 +382,7 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
                        b'    write /dev/kmsg J72VM-apps-' + level + b'\n\n'
                        b'on property:debug.j72vm.apps=failed\n'
                        b'    write /dev/kmsg J72VM-apps-error\n')
-        if fallback is not None:
+        if fallback is not None or static_progress is not None:
             marker += (b'\non property:sys.boot_completed=1\n'
                        b'    exec_background u:r:shell:s0 shell shell -- /system/bin/sh -c "'
                        b'sleep 26; cmd overlay list --user 0 com.android.settings | '
@@ -407,6 +423,9 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
             check(digest(payload) == "11d2303be7084d20459a6e73f455f92a4daa4dea9b6db63c66fd95d4cd283be8",
                   "Unexpected fallback APK")
             files.append(("/overlay/J72tVmfallback.apk", payload, "vendor_overlay_file"))
+        if static_progress is not None:
+            files.append(("/overlay/J72tVmfallback.apk", progress_apk, "vendor_overlay_file"))
+            print("VM only: verified static startup layout")
         for suffix, expected in pins.items():
             path = f"/overlay/J72tVm{suffix}.apk"
             source = Path(display_donor)

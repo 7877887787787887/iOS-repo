@@ -324,6 +324,14 @@ shadow = os.getenv("J72T_VM_LAUNCHER_SHADOW")
 style = os.getenv("J72T_VM_TABLET_STYLE")
 diagnostic = (pacing == "trace" and package_home and os.getenv("J72T_VM_FILES_TEST") == "1"
               and not package_overlay)
+static_progress = os.getenv("J72T_VM_STATIC_PROGRESS")
+cpu_icons = os.getenv("J72T_VM_CPU_ICONS", "0")
+require(cpu_icons in ("0", "1") and (cpu_icons == "0" or (
+        style and paired and not dual_driver and static_progress is None)),
+        "CPU icon test requires the styled bound H4 control")
+if static_progress is not None:
+    require(style and paired and not dual_driver and Path(static_progress).is_absolute(),
+            "Static progress requires the styled bound H4 control")
 if style is not None:
     require(shadow is None and bound_launch == "1" and (paired or diagnostic),
             "Use tablet style only on a dedicated bound H4 app comparison")
@@ -363,16 +371,18 @@ if package_home and os.getenv("J72T_VM_PACKAGE_DEVICES") == "1":
                        retain_system=retain == "1", fallback=package_overlay,
                        settings_probe=bool(package_overlay) or pacing != "off", pacing=pacing,
                        app_art=app_art, sf_trace=sf_trace,
-                       server_probe=server_filter if server_trace == "1" else None, tablet_style=style is not None)
+                       server_probe=server_filter if server_trace == "1" else None, tablet_style=style is not None,
+                       static_progress=static_progress)
     if shadow is not None:
         experiment = runpy.run_path(str(src / ("h4-tablet-style.py" if style else "h4-launcher-shadow.py")))
         require(hashes["system.img"] == experiment["art"]["SYSTEM"], "Wrong launcher baseline")
-        updated = experiment["stage"](root / "system.img", Path(shadow))
+        updated = experiment["stage_cpu_icons" if cpu_icons == "1" else "stage"](root / "system.img", Path(shadow))
         manifest = manifest.replace(hashes["system.img"].encode(), updated.encode())
         require(c["manifest"](manifest)["system.img"] == updated, "Missing launcher image pin")
         with (root / "system.img").open("rb") as stream:
             c["verify_image"](stream, updated, "VM-only system.img")
-        print("VM only: Launcher3 tablet style with matched ART" if style else
+        print("VM only: Launcher3 tablet software shadows with matched ART" if cpu_icons == "1" else
+              "VM only: Launcher3 tablet style with matched ART" if style else
               "VM only: Launcher3 software white shadow with matched ART")
     if server_filter:
         if server_filter == "speed" or server_trace == "1":
@@ -742,7 +752,7 @@ if [[ -n ${J72T_VM_H4_CHECK:-} ]]; then
     if [[ ${J72T_VM_CPU_TRACE:-0} == 1 ]]; then echo "VM diagnostic CPU trace requested"; fi
     if [[ ${J72T_VM_SETTINGS_TEST:-0} == 1 ]]; then
         echo "VM Settings round trip required"
-        if [[ -n ${J72T_VM_FALLBACK_APK:-} ]]; then echo "VM fallback confirmation required"; fi
+        if [[ -n ${J72T_VM_FALLBACK_APK:-} || -n ${J72T_VM_STATIC_PROGRESS:-} ]]; then echo "VM fallback confirmation required"; fi
         if [[ ${J72T_VM_PACING:-off} != off || -n ${J72T_VM_SETTINGS_ART:-} || ( -n ${J72T_VM_PACKAGE:-} && -n ${J72T_VM_FALLBACK_APK:-} ) ]]; then
             echo "VM Settings ART confirmation required"
         fi

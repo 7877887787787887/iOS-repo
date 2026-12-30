@@ -3,7 +3,7 @@
 set -euo pipefail
 umask 077
 [[ $# -ge 5 && $# -le 8 && $1 =~ ^([2-9]|1[0-9]|20)$ ]] || {
-    echo "Usage: $0 COUNT(2..20) PACKAGE RESPONSIVE_VM H4_FILES NEW_LOG_DIR [SWIZZLE_DRIVER | --sf-workers ONE_DRIVER TWO_DRIVER | --server-art BUNDLE | --launcher-shadow BUNDLE | --geometry DRIVER SWIZZLE_DRIVER | --small DRIVER GEOMETRY_DRIVER | --tablet-geometry STYLE_BUNDLE GEOMETRY_DRIVER]" >&2
+    echo "Usage: $0 COUNT(2..20) PACKAGE RESPONSIVE_VM H4_FILES NEW_LOG_DIR [SWIZZLE_DRIVER | --sf-workers ONE_DRIVER TWO_DRIVER | --server-art BUNDLE | --launcher-shadow BUNDLE | --geometry DRIVER SWIZZLE_DRIVER | --small DRIVER GEOMETRY_DRIVER | --tablet-geometry STYLE_BUNDLE GEOMETRY_DRIVER | --tablet-static STYLE_BUNDLE LAYOUT_APK | --tablet-shadows CPU_BUNDLE STYLE_BUNDLE]" >&2
     exit 2
 }
 here=$(cd -- "$(dirname -- "$0")" && pwd)
@@ -35,6 +35,13 @@ if len(args) == 1:
 elif len(args) == 3 and args[0] == "--sf-workers":
     if [stage["SF_WORKERS"].get(pin(path)) for path in args[1:]] != [1, 2]:
         raise SystemExit("Expected one-worker and two-worker drivers in order")
+elif len(args) == 3 and args[0] == "--tablet-shadows":
+    style = runpy.run_path(str(here / "h4-tablet-style.py"))
+    style["cpu_inventory"](Path(args[1]).absolute())
+    style["inventory"](Path(args[2]).absolute())
+elif len(args) == 3 and args[0] == "--tablet-static":
+    runpy.run_path(str(here / "h4-tablet-style.py"))["inventory"](Path(args[1]).absolute())
+    stage["static_progress_apk"](args[2])
 elif len(args) == 3 and args[0] == "--tablet-geometry":
     runpy.run_path(str(here / "h4-tablet-style.py"))["inventory"](Path(args[1]).absolute())
     if pin(args[2]) != stage["GEOMETRY"]:
@@ -81,10 +88,19 @@ for ((i=1; i<=$1; i++)); do
             --server-art-control) options+=(J72T_VM_SERVER_ART=baseline); expected=system-server-control ;;
             --sf-workers-test) options+=("J72T_VM_DUAL_DRIVER=$candidate"); expected=sf-workers-1 ;;
             --sf-workers-control) options+=("J72T_VM_DUAL_DRIVER=$control"); expected=sf-workers-2 ;;
+            --tablet-shadows-test)
+                options+=("J72T_VM_TABLET_STYLE=$candidate" J72T_VM_CPU_ICONS=1)
+                expected=tablet-cpu-icons ;;
+            --tablet-shadows-control)
+                options+=("J72T_VM_TABLET_STYLE=$control")
+                expected=tablet-style ;;
+            --tablet-static-test)
+                options+=("J72T_VM_TABLET_STYLE=$candidate" "J72T_VM_STATIC_PROGRESS=$control")
+                expected=tablet-static ;;
             --tablet-geometry-test)
                 options+=("J72T_VM_TABLET_STYLE=$candidate" "J72T_VM_DUAL_DRIVER=$control")
                 expected=tablet-geometry ;;
-            --tablet-geometry-control)
+            --tablet-geometry-control|--tablet-static-control)
                 options+=("J72T_VM_TABLET_STYLE=$candidate")
                 expected=tablet-style ;;
             --small-test) options+=("J72T_VM_DUAL_DRIVER=$candidate"); expected=small ;;

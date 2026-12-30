@@ -46,6 +46,7 @@ def profile(lines):
     sf = [s for s in lines if s.startswith("VM SF tracing ")]
     off = "VM only: SurfaceFlinger transaction tracing disabled in system.img"
     variants = {"VM only: Launcher3 software white shadow with matched ART": "launcher-shadow",
+                "VM only: Launcher3 tablet software shadows with matched ART": "tablet-cpu-icons",
                 "VM only: Launcher3 tablet style with matched ART": "tablet-style"}
     shadow = [s for s in lines if s.startswith("VM only: Launcher3 ")]
     pairing = "VM only: verified tablet style geometry pairing"
@@ -131,7 +132,7 @@ def read(text, *, phases=None):
     lines = text.splitlines()
     if any(lines.count(s) != 1 for s in required):
         raise ValueError("Missing or duplicated H4 test evidence")
-    if any(s in lines for s in ("VM fallback confirmation required", "VM KVM worker cores verified 2 and 3",
+    if any(s in lines for s in ("VM KVM worker cores verified 2 and 3",
                                 "VM diagnostic Looper trace required", "VM diagnostic CPU trace requested")):
         raise ValueError("Different timing profile")
     report, status = suite["vm"]["evaluate"](text)
@@ -156,6 +157,13 @@ def read(text, *, phases=None):
     samples = [line for line in lines if re.match(r"VM (?:touch|app|Files) \w+ \{", line)]
     row = {name: action(line, name, spec) for (name, spec), line in zip(expected.items(), samples, strict=True)}
     driver = profile(lines)
+    overlay = (lines.count("VM only: verified static startup layout"),
+               lines.count("VM fallback confirmation required"),
+               len(re.findall(r"^\d+\.\d+s observed fallback overlay enabled$", text, re.M)))
+    if any(overlay):
+        if overlay != (1, 1, 1) or driver != "tablet-style":
+            raise ValueError("Inconsistent static startup layout evidence")
+        driver = "tablet-static"
     if phases is not None:
         phases.setdefault(driver, []).append((boot, home - boot, home - activity, elapsed / 1000))
     return guest, driver, home, row
@@ -179,7 +187,7 @@ def drawer_time(text, home, row):
     return (actions[0]["input_since_boot_ms"] + row["drawer"]) / 1000
 
 
-def summarize(paths):
+def summarize(paths, *, require_drawer=False):
     phases = {}
     groups = {}
     drawers = {}
@@ -188,7 +196,12 @@ def summarize(paths):
     for path in paths:
         text = path.read_text()
         guest, driver, home, row = read(text, phases=phases)
-        drawers.setdefault(driver, []).append(drawer_time(text, home, row))
+        opened = drawer_time(text, home, row)
+        drawers.setdefault(driver, []).append(opened)
+        if require_drawer and (opened is None or opened >= 30):
+            reason = "unconfirmed" if opened is None else f"{opened:.4f}s"
+            print(driver, "first drawer deadline missed", reason)
+            failed = True
         if guest in seen:
             raise ValueError("Duplicate guest")
         seen.add(guest)
@@ -207,6 +220,14 @@ def summarize(paths):
         if matches:
             print(f"  first drawer since boot n={len(matches)}/{len(entries)} "
                   f"<30s {sum(t < 30 for t in matches)} median {median(matches):.3f}s")
+        # Pair timings within a guest before calculating any median. The
+        # first swipe includes setup that isn't Android response time.
+        split = [(opened - home - row["drawer"] / 1000, row["drawer"])
+                 for opened, (home, row) in zip(drawers[driver], entries, strict=True)
+                 if opened is not None]
+        if split:
+            print(f"  Home to test swipe median {median(gap for gap, _ in split):.3f}s"
+                  f" first swipe to drawer median {median(delay for _, delay in split):.1f} ms")
         for keys in (("settings",), ("settings2",), ("files",), ("files2",),
                      ("drawer", "apps", "apps2", "filemenu", "filemenu2"),
                      ("return", "leave", "leave2", "fileexit", "fileexit2")):
@@ -218,6 +239,8 @@ def summarize(paths):
 
 
 if __name__ == "__main__":
-    if not sys.argv[1:]:
-        raise SystemExit("Expected H4 timing logs")
-    sys.exit(summarize([Path(s) for s in sys.argv[1:]]))
+    strict = sys.argv[1:2] == ["--require-drawer"]
+    args = sys.argv[2:] if strict else sys.argv[1:]
+    if not args:
+        raise SystemExit("Expected [--require-drawer] H4 timing logs")
+    sys.exit(summarize([Path(s) for s in args], require_drawer=strict))

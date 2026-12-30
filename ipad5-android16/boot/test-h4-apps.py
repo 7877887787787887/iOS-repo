@@ -85,6 +85,21 @@ class TestApps(unittest.TestCase):
         with self.assertRaises(ValueError):
             clock(timed.replace("input_since_boot_ms", "old", 1), home, row)
 
+    def test_complete_first_swipe_deadline(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "timing.log"
+            with redirect_stdout(io.StringIO()) as output:
+                path.write_text(log(27.5))
+                self.assertEqual(app["summarize"]([path], require_drawer=True), 1)
+                for start, expected in ((29499.9, 0), (29500, 1), (29800, 1)):
+                    parts = log(27.5).split('"hold_ms"')
+                    path.write_text(parts[0] + "".join(
+                        f'"input_since_boot_ms": {start+i*10000}, "hold_ms"' + part
+                        for i, part in enumerate(parts[1:])))
+                    self.assertEqual(app["summarize"]([path], require_drawer=True), expected)
+                    self.assertEqual(app["summarize"]([path]), 0)
+                self.assertIn("first swipe to drawer median 500.0 ms", output.getvalue())
+
     def test_shadow_experiment_is_separate(self):
         marker = "VM only: Launcher3 software white shadow with matched ART\n"
         stage = "PASS VM-only system.img 1409286144 bytes, clean header and matching bound digest\n"
@@ -113,6 +128,51 @@ class TestApps(unittest.TestCase):
                     valid.replace(geometry, "VM only: LLVM fast geometry and small single-sample targets\n")):
             with self.assertRaises(ValueError):
                 read(bad)
+
+    def test_tablet_cpu_icons(self):
+        style = ("PASS VM-only system.img 1409286144 bytes, clean header and matching bound digest\n"
+                 "VM only: Launcher3 tablet software shadows with matched ART\n")
+        self.assertEqual(read(style + log())[1], "tablet-cpu-icons")
+        for evidence in (style + log(driver="swizzle"), style + style + log(),
+                         style + "VM only: verified static startup layout\n" + log(),
+                         style + "VM only: Launcher3 tablet style with matched ART\n" + log(),
+                         style + "VM only: verified tablet style geometry pairing\n" + log(driver="swizzle")):
+            with self.assertRaises(ValueError):
+                read(evidence)
+        theme = runpy.run_path(str(Path(__file__).with_name("h4-tablet-style.py")))
+        with self.assertRaises(ValueError):
+            theme["base"]["software_shadow"](b"wrong", dot=True)
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaises(ValueError):
+                theme["cpu_inventory"](Path(tmp))
+
+    def test_tablet_static_progress(self):
+        style = ("PASS VM-only system.img 1409286144 bytes, clean header and matching bound digest\n"
+                 "VM only: Launcher3 tablet style with matched ART\n")
+        overlay = ("VM only: verified static startup layout\n",
+                   "VM fallback confirmation required\n", "103.0s observed fallback overlay enabled\n")
+        complete = "".join(overlay)
+        def trial(evidence, profile=style, driver="packaged"):
+            return profile + log(driver=driver).replace("51.0s observed system log retention verified\n",
+                                                       "51.0s observed system log retention verified\n" + evidence)
+        self.assertEqual(read(trial(complete))[1], "tablet-static")
+        for piece in overlay:
+            for evidence in (complete.replace(piece, ""), complete + piece):
+                with self.assertRaises(ValueError):
+                    read(trial(evidence))
+        for invalid in (trial(complete, ""), trial(complete, driver="swizzle"),
+                        trial(complete + "106.0s observed fallback overlay failed\n")):
+            with self.assertRaises(ValueError):
+                read(invalid)
+        stage = runpy.run_path(str(Path(__file__).with_name("staged-software-display.py")))
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "layout.apk"
+            path.write_bytes(b"unverified")
+            link = Path(tmp) / "linked.apk"
+            link.symlink_to(path)
+            for invalid in (tmp, path, link, Path(tmp) / "missing.apk"):
+                with self.assertRaises(ValueError):
+                    stage["static_progress_apk"](invalid)
 
     def test_style_is_separate(self):
         marker = "VM only: Launcher3 tablet style with matched ART\n"

@@ -1799,6 +1799,60 @@ Queued time can overlap across threads. Do not add it to elapsed time.
 Missing counters, malformed rows or a missing clock reference can leave
 a diagnostic unavailable.
 
+### Measure the complete first swipe on tablet Home
+
+Run the app report on the saved boot logs with the stricter deadline
+when measuring interaction. It requires all existing checks plus
+a matched first app drawer strictly before 30 seconds on every guest.
+Missing swipe timestamps fail that check. The normal report retains
+the existing visible Home deadline for earlier comparisons.
+
+    python3 -IB "$BOOT/report-h4-apps.py" --require-drawer "$NEW_LOG_DIR"/guest-*.log
+
+Both reports show the gap from visible Home to the start of the first
+test swipe, separately from the time to the matched drawer pixels.
+The first interval includes host preparation. The second includes app
+animation. Neither the first changed pixel nor an Android boot property
+demonstrates a complete interaction.
+
+Two independent experiments use the same packaged graphics driver.
+Build on the AOSP host from the boot directory. Use an existing empty private WORK directory without spaces.
+Extract the packaged
+Settings and framework resources from a read-only copy of H4. Use new
+output paths. Keep the APK and both compiled launcher files together.
+
+```bash
+debugfs -R "dump /system/system_ext/priv-app/Settings/Settings.apk $WORK/Settings.apk" "$PACKAGE/pair/system.img"
+debugfs -R "dump /system/framework/framework-res.apk $WORK/framework-res.apk" "$PACKAGE/pair/system.img"
+bash build-vm-fallback.sh "$AOSP" "$WORK/Settings.apk" "$WORK/progress" --static-progress "$WORK/framework-res.apk"
+python3 -IB h4-tablet-style.py --cpu-icons "$PACKAGE/pair/system.img" "$AOSP" "$WORK/icons"
+```
+
+The startup overlay keeps the system translation and fade in Settings.
+It removes only the indeterminate bar in the temporary startup screen.
+The VM requires an enabled overlay readback. The boot animation, unlock
+path and Home checks stay in place. The other experiment changes only
+the white icon shadow and the notification dot shadow in Launcher3.
+Both use existing AOSP bitmap drawing paths. The optional launcher
+has its own pinned APK, precompiled code and resulting system image.
+
+On the ARM64 KVM host set LAYOUT_APK to the copied J72tVmfallback.apk
+from the progress directory, CPU_BUNDLE to the copied icons directory
+and STYLE_BUNDLE to the original styled launcher directory. Start each
+comparison from a fresh shell with the same QEMU settings. Use separate
+new log directories.
+
+```bash
+bash "$BOOT/repeat-h4-kvm.sh" 4 "$PACKAGE" "$RESPONSIVE_VM" "$H4_FILES" "$LAYOUT_LOGS" --tablet-static "$STYLE_BUNDLE" "$LAYOUT_APK"
+bash "$BOOT/repeat-h4-kvm.sh" 4 "$PACKAGE" "$RESPONSIVE_VM" "$H4_FILES" "$SHADOW_LOGS" --tablet-shadows "$CPU_BUNDLE" "$STYLE_BUNDLE"
+```
+
+For one shadow trial use the single-guest example above with
+`J72T_VM_TABLET_STYLE="$CPU_BUNDLE"` and `J72T_VM_CPU_ICONS=1`.
+For one startup layout trial keep the standard styled launcher and
+set `J72T_VM_STATIC_PROGRESS="$LAYOUT_APK"`. The options are mutually
+exclusive. Remove these settings and use a new scratch guest to revert.
+
 ### Compare taskbar shadow drawing on the packaged launcher
 
 On the x86-64 build host, use the pinned Android 16 tree and a fresh

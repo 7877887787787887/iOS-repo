@@ -109,6 +109,22 @@ FILES = {ext: (base["FILES"][ext][0], pin) for ext, pin in STYLE.items()}
 SYSTEM = "3f25b7569be3c37bb964a2d35329559a24385dbd8f2ccc649dbcc245f3adcf34"
 
 
+CPU_FILES = {ext: (FILES[ext][0], pin) for ext, pin in {
+    ".apk": "5ba6d601b011b953ada78074a9af7e9d807f2834a121d2d3a72a4156ad69c4cb",
+    ".odex": "e8aa1dc9fc661118768e8f10ed8aa71f8b7e96472fdbf590182d0a2abce931ff",
+    ".vdex": "ab7490c8d3afd4c806f6dfa02e795530d0f543a2e3568c2e2af9012d09d71d20",
+}.items()}
+CPU_SYSTEM = "e0e8b4044b179448cab6f5b6d47f55ad05f827d931775995b82596808839a215"
+
+
+def cpu_inventory(folder):
+    return base["inventory"](folder, CPU_FILES)
+
+
+def stage_cpu_icons(image, folder):
+    return base["stage"](image, folder, CPU_FILES, CPU_SYSTEM)
+
+
 def inventory(folder):
     return base["inventory"](folder, FILES)
 
@@ -119,4 +135,9 @@ def stage(image, folder):
 
 if __name__ == "__main__":
     os.umask(0o077)
-    base["build"](*(Path(p).absolute() for p in sys.argv[1:]), style=resources, validate=inventory)
+    cpu = sys.argv[1:2] == ["--cpu-icons"]
+    args = sys.argv[2:] if cpu else sys.argv[1:]
+    if len(args) != 3:
+        raise SystemExit("Expected [--cpu-icons] SYSTEM AOSP NEW_DIR")
+    base["build"](*(Path(p).absolute() for p in args), style=resources, cpu_icons=cpu,
+                  validate=cpu_inventory if cpu else inventory)

@@ -959,6 +959,82 @@ launcher combinations before modifying the staged image. The style
 archive passed its ten file checksums. Home and drawer in the archive
 matched both packaged runs byte for byte.
 
+### Startup layout and launcher bitmap trials on H4, 2026-12-30
+
+Android Settings can show an indeterminate horizontal progress bar
+after two seconds in FallbackHome. An optional resource overlay retains
+the localized title and its fade, with no continuously animated bar.
+The original boot animation stays enabled. The observer requires Android
+to report that the overlay is enabled. A separate host task captured
+two primary plane previews per guest after the boot property. In the
+second previews at 23.37 to 23.99 seconds of guest uptime, the middle
+two guests showed the bar. The other two showed only the title over
+the background. The source layout, compiled resource reference, APK
+signature and overlay digest were checked on the host. The original
+theme overlay also rebuilt to its earlier digest.
+
+All four boots used fresh data, the same styled launcher, packaged
+graphics driver and full H4 portrait profile. The Launcher column is
+the Android activity duration. The remaining times are from VM start.
+
+| Guest | Progress bar | Boot complete | Launcher | Home | First swipe | Drawer open |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 194 | Static title | 20.393 s | 5.694 s | 29.205 s | 30.447 s | 32.794 s |
+| 195 | Animated | 20.516 s | 9.448 s | 32.047 s | 33.285 s | 35.992 s |
+| 196 | Animated | 20.750 s | 8.933 s | 30.402 s | 31.638 s | 33.622 s |
+| 197 | Static title | 20.457 s | 6.593 s | 28.476 s | 29.745 s | 32.118 s |
+
+The static title had a 2.384 s lower median Home time in this series.
+Previous runs 188 and 189 with the animated bar reached Home earlier
+than either static trial. The four runs provide a reason to investigate
+further, with too much variation to establish a repeatable improvement.
+The static title remains optional. No run in this group opened the
+drawer before 30 s.
+
+The new optional `--require-drawer` report requires a valid timestamp
+and the matched first drawer before 30 s. All existing checks must pass.
+A replay of run 171 passed at 29.893 s with the original launcher.
+Styled runs 186, 188 and 189 missed the stricter goal. The report
+also separates test preparation after Home from swipe response time.
+
+All 56 action windows matched. Across the two pairs, the first swipe
+to the fully matched drawer took a median 2359.7 ms with the static
+layout and 2345.6 ms with the original. The static guests showed Home
+before the dock reached its final position. Both pairs had identical
+sampled drawer, returned Home and Files pixels below the status bar.
+The first Settings captures differed inside the taskbar tutorial.
+
+A separate Launcher3 trial targets the two kinds of offscreen bitmap
+work observed in launcher setup. The original Android source constructs
+the notification dot via DeviceProfile, DotRenderer and createPill.
+The experiment uses BitmapRenderer.createSoftwareBitmap for the pill
+and the AOSP software mode for the white icon shadow. Only the two
+instruction operands and the DEX header checksums changed inside the
+original launcher DEX. All other unsigned APK entries matched the
+styled launcher. Two builds matched exactly, including the ARM64 ODEX
+and VDEX. The image verifier accepted a staged system copy and the
+bundle checks rejected a mix of experimental and original inputs.
+
+Guest 198 used both CPU bitmap changes with the standard animated
+startup screen. The boot property appeared at 20.671 s. Android's
+Launcher3 activity duration was 9.153 s. Home appeared at 31.749 s.
+The swipe began at 32.986 s and the first drawer matched at 34.738 s.
+The 1752.6 ms gesture interval is one observation. Neither the boot
+deadline nor a consistent reduction in first swipe time was established.
+
+All 14 actions in guest 198 matched, bringing the five-guest total
+to 70 of 70. Home, drawer, returned Home and both Files previews
+matched guest 195 pixel for pixel below the status bar at 384 x 512.
+The Settings difference was within the taskbar tutorial. All five
+guests passed their exit scans, 60 Hz scheduler and Settings ART
+checks. This does not measure sustained frame rate or physical touch.
+
+The desktop ran 164 checks and the Pi ran 116. The startup layout
+verifier rejected the original signed theme overlay. The runner also
+rejected reversed launcher inputs before creating a trial. Neither
+experiment is enabled by default. No iPad partition or boot selection
+changed. See the [reproduction instructions](boot/README.md#measure-the-complete-first-swipe-on-tablet-home).
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.

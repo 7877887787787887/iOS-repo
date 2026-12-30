@@ -20,7 +20,7 @@ BASE = "d14a2f56b23f2bf43e317444fad004a58f81707b02af6b79573dd287a423549b"
 CERT = "a40da80a59d170caa950cf15c18c454d47a39b26989d8b640ecd745ba71bf5dc"
 
 
-def software_shadow(dex):
+def software_shadow(dex, *, dot=False):
     # The bound AOSP build has no remaining Soong intermediates. Reproduce
     # BaseIconFactory.getWhiteShadowLayer's single mode change in this
     # exact build only. Keep every other call to createScaledBitmap intact.
@@ -30,16 +30,29 @@ def software_shadow(dex):
     offset = 0x2CEACC
     check(data[offset:offset+8] == bytes.fromhex("1241 6e30 af67 0301"), "Wrong shadow mode call")
     data[offset+1] = 0x21  # const/4 v1, MODE_WITH_SHADOW (2), previously MODE_HARDWARE_WITH_SHADOW (4)
+    if dot:
+        # Bound ShadowGenerator.Builder.createPill uses invoke-static with
+        # (width, height, renderer). The adjacent AOSP software overload
+        # accepts the same arguments and draws into an ARGB_8888 Canvas.
+        offset = 0x2D4CF0
+        check(data[offset:offset+6] == bytes.fromhex("7130 db67 1105"), "Wrong dot shadow call")
+        data[offset+2] = 0xDC  # BitmapRenderer.createSoftwareBitmap, method 0x67dc
     data[12:32] = hashlib.sha1(data[32:]).digest()
     struct.pack_into("<I", data, 8, zlib.adler32(data[12:]))
     return bytes(data)
 
 
-def make_apk(aosp, original, temp, dest, *, style=None):
+def make_apk(aosp, original, temp, dest, *, style=None, cpu_icons=False):
     check(digest(original) == BASE, "Wrong H4 Launcher3QuickStep")
     source = aosp / "frameworks/libs/systemui/iconloaderlib/src/com/android/launcher3/icons/BaseIconFactory.java"
     check(digest(source) == "929da1e7b6225829330bafeeb53e243b1854ec2a1e9af8df02b9ddd21aac5e27",
           "Unexpected AOSP icon factory")
+    if cpu_icons:
+        check(style and digest(source.with_name("BitmapRenderer.java")) ==
+              "60458da91185f87d6cc5dfdd7ddfbe51d0ff5762edb9e8a603a0c02307445144"
+              and digest(source.with_name("ShadowGenerator.java")) ==
+              "bb090d975101de3e4f7f5ab3302def83df1dd76ead37b2e06e2ca8817d0ccbd6",
+              "Unexpected AOSP bitmap or shadow renderer")
     tools = aosp / "prebuilts/sdk/tools/linux"
     java = aosp / "prebuilts/jdk/jdk21/linux-x86/bin/java"
     signer = [java, "-jar", tools / "lib/apksigner.jar"]
@@ -58,6 +71,8 @@ def make_apk(aosp, original, temp, dest, *, style=None):
             "res/layout/search_container_workspace.xml", "res/layout/app_icon.xml",
             "res/layout/all_apps_icon.xml", "res/layout/all_apps_icon_twoline.xml",
             "res/layout/taskbar_app_icon.xml"}), "Unexpected style inputs")
+        if cpu_icons:
+            edits["classes.dex"] = software_shadow(old.read("classes.dex"), dot=True)
     unsigned, aligned = temp / "unsigned.apk", temp / "aligned.apk"
     signatures = {"META-INF/" + n for n in ("CERT.SF", "CERT.RSA", "MANIFEST.MF")}
     with zipfile.ZipFile(original) as old:
@@ -82,7 +97,7 @@ def make_apk(aosp, original, temp, dest, *, style=None):
                       "Unexpected APK change")
 
 
-def build(system, aosp, output, *, style=None, validate=None):
+def build(system, aosp, output, *, style=None, validate=None, cpu_icons=False):
     check(digest(system) == art["SYSTEM"] and not output.exists(), "Expected original H4 and new output")
     check(shutil.disk_usage("/dev/shm").free > 2 << 30, "Insufficient workspace")
     compiler = aosp / "prebuilts/module_sdk/art/current/host-exports/x86_64/bin/dex2oat64"
@@ -96,7 +111,7 @@ def build(system, aosp, output, *, style=None, validate=None):
         sysroot = root / "source/system"
         src = sysroot / REL
         apk = Path(tmp) / (NAME + ".apk")
-        make_apk(aosp, src / apk.name, Path(tmp), apk, style=style)
+        make_apk(aosp, src / apk.name, Path(tmp), apk, style=style, cpu_icons=cpu_icons)
         for name in ("apex", "originals"):
             (root / name).mkdir()
         for path in sorted((sysroot / "apex").iterdir()):
