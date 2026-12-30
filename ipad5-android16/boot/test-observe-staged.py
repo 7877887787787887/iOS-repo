@@ -19,6 +19,13 @@ def event(tag, message, seq=1997):
 
 
 class StartupTests(unittest.TestCase):
+    def test_compositor_markers(self):
+        parse = observer["property_events"]
+        for state, result in (("enabled", "enabled"), ("disabled", "disabled"), ("error", "failed")):
+            marker = b"J72VM-sf-trace-" + state.encode() + b"\0"
+            self.assertEqual(list(parse(b"failed write " + marker)), [])
+            self.assertEqual(list(parse(b"\xff\xff?" + marker)), ["SF tracing " + result])
+
     def test_retention_markers(self):
         parse = observer["property_events"]
         self.assertEqual(list(parse(b"failed write J72VM-retention-4m\0")), [])

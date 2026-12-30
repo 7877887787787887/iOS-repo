@@ -47,6 +47,24 @@ def log(frame=29.8, driver="packaged", late=None):
 
 
 class TestApps(unittest.TestCase):
+    def test_transaction_tracing(self):
+        enabled = log().replace("VM exit scan required", "VM SF tracing enabled required\nVM exit scan required")
+        enabled = enabled.replace("51.0s observed", "50.5s observed SF tracing enabled\n51.0s observed")
+        self.assertEqual(read(enabled)[1], "sf-control")
+        disabled = enabled.replace("SF tracing enabled", "SF tracing disabled")
+        stage = ("VM only: SurfaceFlinger transaction tracing disabled in system.img\n"
+                 "PASS VM-only system.img 1409286144 bytes, clean header and matching bound digest\n")
+        self.assertEqual(read(stage + disabled)[1], "sf-tracing-off")
+        for bad in (disabled, stage + enabled, stage + stage + disabled, stage + log(),
+                    enabled.replace("observed SF tracing enabled", "observed SF tracing disabled"),
+                    enabled.replace("observed SF tracing enabled", "observed SF tracing failed"),
+                    enabled.replace("observed SF tracing enabled", "observed unavailable"),
+                    enabled.replace("VM SF tracing enabled required", "VM SF tracing unknown required"),
+                    stage + disabled.replace("VM SF tracing disabled required", ""),
+                    "VM extra ART speed required\n" + stage + disabled):
+            with self.assertRaises(ValueError):
+                read(bad)
+
     def test_art_comparison(self):
         baseline = log().replace("VM exit scan required", "VM extra ART verify required\nVM exit scan required")
         baseline = baseline.replace("51.0s observed", "50.5s observed extra ART verify\n51.0s observed")

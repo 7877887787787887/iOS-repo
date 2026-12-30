@@ -54,13 +54,16 @@ def load_dual_driver(path):
 def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, home=False, tablet=False,
             interactive=False, motion=False, adbe=None, panel_props=False, dual_driver=None, reduced_motion=False,
             settings_probe=False, cpu_trace=False, fallback=None, retain_system=False, packaged=False,
-            pacing="off", app_art=None):
+            pacing="off", app_art=None, sf_trace=None):
     def check(ok, detail):
         if not ok:
             raise ValueError(detail)
 
     check(pacing == "off" or (pacing in ("check", "trace") and packaged and retain_system
           and settings_probe and panel_props and adbe and home), "Unexpected H4 timing probe")
+    if sf_trace is not None:
+        check(pacing == "check" and not dual_driver and not fallback and app_art is None
+              and sf_trace in ("enabled", "disabled"), "Unexpected H4 compositor probe")
     if app_art is not None:
         check(pacing == "check" and not dual_driver and not fallback and app_art,
               "Unexpected precompiled apps profile")
@@ -233,11 +236,26 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
                        b'    write /dev/kmsg J72VM-display-60hz\n\n'
                        b'on property:debug.j72vm.pacing=failed\n'
                        b'    write /dev/kmsg J72VM-display-error\n')
+        if sf_trace:
+            # Verify the state inside SF after Home. Both comparison arms
+            # execute the same dump and keep only a fixed result marker.
+            expected = sf_trace.encode("ascii")
+            marker += (b'\non property:sys.boot_completed=1\n'
+                       b'    exec_background u:r:shell:s0 shell shell -- /system/bin/sh -c "'
+                       b'sleep 19; dumpsys SurfaceFlinger | '
+                       b"grep -Fx 'Transaction tracing: " + expected + b"' >/dev/null && "
+                       b'setprop debug.j72vm.sftrace confirmed || setprop debug.j72vm.sftrace failed"\n\n'
+                       b'on property:debug.j72vm.sftrace=confirmed\n'
+                       b'    write /dev/kmsg J72VM-sf-trace-' + expected + b'\n\n'
+                       b'on property:debug.j72vm.sftrace=failed\n'
+                       b'    write /dev/kmsg J72VM-sf-trace-error\n')
         if pacing == "trace":
-            quickstep = runpy.run_path(str(Path(__file__).with_name("profile-h4-launch.py")))
+            # logd compresses main in chunks one quarter of the ring size.
+            # Keep a longer contiguous interval through the launcher callback.
             marker += (b'\non property:init.svc.surfaceflinger=running\n'
                        b'    exec_background u:r:shell:s0 shell shell log -- /system/bin/sh -c "'
-                       b'logcat -b main -G 4194304 && '
+                       b'logcat -b main -G 16777216 && logcat -b main -g | '
+                       b"grep -F 'main: ring buffer is 16 MiB (' >/dev/null && "
                        b'setprop log.tag.TaskbarManager D && '
                        b'setprop log.tag.TouchInteractionService D && '
                        b'setprop log.looper.any.main.slow 150 && '
@@ -246,10 +264,7 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
                        b'on property:debug.j72vm.looper=confirmed\n'
                        b'    write /dev/kmsg J72VM-looper-150\n\n'
                        b'on property:debug.j72vm.looper=failed\n'
-                       b'    write /dev/kmsg J72VM-looper-error\n'
-                       b'\non property:sys.boot_completed=1\n'
-                       b'    exec_background u:r:shell:s0 shell shell log -- /system/bin/sh -c "'
-                       b'sleep 37; ' + quickstep["timing_command"]() + b'"\n')
+                       b'    write /dev/kmsg J72VM-looper-error\n')
         if settings_probe:
             marker += (b'\non property:sys.boot_completed=1\n'
                        b'    exec_background u:r:shell:s0 shell shell -- /system/bin/sh -c "'

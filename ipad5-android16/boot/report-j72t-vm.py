@@ -104,6 +104,13 @@ def evaluate(log):
         faults.append("app compiler filter mismatch")
     if expected_art and not actual_art:
         missing.append("app compiler filters")
+    sf_modes = ("SF tracing enabled", "SF tracing disabled")
+    requested = [name for name in sf_modes if "VM " + name + " required" in lines]
+    actual = [name for name in sf_modes if name in seen]
+    if "SF tracing failed" in seen or len(requested) > 1 or (actual and actual != requested):
+        faults.append("SurfaceFlinger transaction tracing mismatch")
+    if requested and not actual:
+        missing.append("SurfaceFlinger transaction tracing readback")
     if "VM Settings ART confirmation required" in lines and "Settings ART verified" not in seen:
         missing.append("Settings ART confirmation")
     if "animator setting failed" in seen:

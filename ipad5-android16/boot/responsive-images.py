@@ -110,6 +110,24 @@ def early_gl(props, *, cache_layers=False):
     return result
 
 
+def vm_sf_trace_off(image):
+    # A userdebug build normally records every compositor transaction.
+    # Change only this developer option, and only on the bound RAM copy.
+    root = Path.cwd()
+    check(root.parent == Path("/dev/shm") and root.name.startswith("j72t-staged-")
+          and image.name == "system.img" and image.resolve(strict=True).parent.parent == root / "fs"
+          and image.is_file() and not image.is_symlink() and image.stat().st_nlink == 1
+          and digest(image) == "65f9956e2abb3115c7c4b9b95f9e715f8208dd1bc3b1522aaf0e567104bc2f91",
+          "Expected a private bound H4 system copy")
+    update(image, "/system/build.prop", "system_file",
+           "9a4f4c7ee7dee61f88ce2c00f0f4b6b0df91033bd99c1dbbacba932d048a01fe",
+           lambda p: p + b"debug.sf.enable_transaction_tracing=false\n", mode="0600")
+    updated = digest(image)
+    check(updated == "c7ee7504fc5feea98eea78e6821f461244c1d68dbeab097ba89105451802b380",
+          "Unexpected H4 transaction tracing image")
+    return updated
+
+
 def panel_properties(image, *, direct_vk=False, preload=False, cache_layers=False):
     # Use the same SurfaceFlinger and HWUI defaults as the S8003 service pair.
     check(image.resolve().parent.parent == Path.cwd() / "fs" and Path.cwd().parent == Path("/dev/shm")

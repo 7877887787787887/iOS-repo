@@ -58,6 +58,9 @@ def property_events(log):
                           ("extra ART speed", b"J72VM-apps-speed"),
                           ("extra ART verify", b"J72VM-apps-verify"),
                           ("extra ART failed", b"J72VM-apps-error"),
+                          ("SF tracing enabled", b"J72VM-sf-trace-enabled"),
+                          ("SF tracing disabled", b"J72VM-sf-trace-disabled"),
+                          ("SF tracing failed", b"J72VM-sf-trace-error"),
                           ("display pacing verified", b"J72VM-display-60hz"),
                           ("display pacing failed", b"J72VM-display-error"),
                           ("Looper threshold verified", b"J72VM-looper-150"),
@@ -316,15 +319,18 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                                 print(f"VM diagnostic retained {len(samples)} CPU records", flush=True)
                                 for seq, process, thread, cpu, nice in samples:
                                     print(f"VM CPU seq {seq} {process} {thread} {cpu}% nice {nice}", flush=True)
-                            runner = runpy.run_path(str(Path(__file__).with_name("h4-input-check.py")))
-                            runner["run"](path.parent, Path(os.environ["J72T_VM_H4_CHECK"]))
-                            if os.environ.get("J72T_VM_PACING") == "trace":
+                            # Collect before navigation can displace the original logd entries.
+                            trace = os.environ.get("J72T_VM_PACING") == "trace"
+                            if trace:
                                 timeline = runpy.run_path(str(Path(__file__).with_name("profile-h4-launch.py")))
                                 report = timeline["taskbar_report"](ram)
                                 if not report:
                                     print("VM Quickstep timestamps incomplete", flush=True)
                                 for line in report:
                                     print(line, flush=True)
+                            runner = runpy.run_path(str(Path(__file__).with_name("h4-input-check.py")))
+                            runner["run"](path.parent, Path(os.environ["J72T_VM_H4_CHECK"]))
+                            if trace:
                                 for seq, app, kind, ms, handler, code in decoder["slow_dispatch"](ram):
                                     print(f"VM Looper {seq} {app} {kind} {ms} ms {handler} {code}", flush=True)
                                 print("VM Looper scan finished", flush=True)
@@ -332,7 +338,7 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                                     or os.environ.get("J72T_VM_PACING", "off") != "off"):
                                 final = ram[offset:end if end >= 0 else offset + 524288]
                                 for event in set(property_events(final)) - seen:
-                                    if event.startswith(("Settings ART ", "extra ART ", "fallback overlay ",
+                                    if event.startswith(("Settings ART ", "extra ART ", "SF tracing ", "fallback overlay ",
                                                          "display pacing ", "Looper threshold ")):
                                         print(f"{time.monotonic()-start:.3f}s observed {event}", flush=True)
                     if "boot completed" not in seen:

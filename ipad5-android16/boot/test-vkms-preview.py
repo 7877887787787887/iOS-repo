@@ -17,6 +17,24 @@ def frame(fmt=b"XR24", seq=2, fb=5, width=384):
 
 
 class TestVMDriver(unittest.TestCase):
+    def test_trace_experiment_requires_disposable_input(self):
+        stage = runpy.run_path(str(Path(__file__).with_name("responsive-images.py")))["vm_sf_trace_off"]
+        with tempfile.TemporaryDirectory() as work:
+            path = Path(work) / "system.img"
+            path.write_bytes(b"untouched")
+            with self.assertRaisesRegex(ValueError, "private bound H4"):
+                stage(path)
+            self.assertEqual(path.read_bytes(), b"untouched")
+
+    def test_trace_comparison_excludes_other_experiments(self):
+        prepare = runpy.run_path(str(Path(__file__).with_name("staged-software-display.py")))["prepare"]
+        base = dict(settings_probe=True, retain_system=True, packaged=True, panel_props=True, home=True,
+                    adbe=True, pacing="check", sf_trace="enabled")
+        for extra in (dict(sf_trace="other"), dict(app_art="baseline"), dict(dual_driver="other"),
+                      dict(fallback="other"), dict(pacing="trace")):
+            with self.assertRaisesRegex(ValueError, "Unexpected H4 compositor probe"):
+                prepare(None, None, None, **(base | extra))
+
     def test_refuses_unknown_hal(self):
         load = runpy.run_path(str(Path(__file__).with_name("staged-software-display.py")))["load_dual_driver"]
         with tempfile.TemporaryDirectory() as work:

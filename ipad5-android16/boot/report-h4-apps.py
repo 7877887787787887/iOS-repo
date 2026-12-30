@@ -35,6 +35,17 @@ def profile(lines):
     art = [s for s in lines if s.startswith("VM extra ART ")]
     staged = ("VM only: seven precompiled apps with unchanged VDEX",
               "PASS VM-only system.img 1409286144 bytes, clean header and matching bound digest")
+    sf = [s for s in lines if s.startswith("VM SF tracing ")]
+    off = "VM only: SurfaceFlinger transaction tracing disabled in system.img"
+    if sf or off in lines:
+        if (evidence == (1, 1, 0) and not found and not art and staged[0] not in lines
+                and not any(s in lines for s in conversion)):
+            if sf == ["VM SF tracing enabled required"] and off not in lines and staged[1] not in lines:
+                return "sf-control"
+            if (sf == ["VM SF tracing disabled required"] and lines.count(off) == 1
+                    and lines.count(staged[1]) == 1):
+                return "sf-tracing-off"
+        raise ValueError("Inconsistent compositor experiment evidence")
     if art or any(s in lines for s in staged):
         if evidence == (1, 1, 0) and not found and not any(s in lines for s in conversion):
             if art == ["VM extra ART verify required"] and not any(s in lines for s in staged):

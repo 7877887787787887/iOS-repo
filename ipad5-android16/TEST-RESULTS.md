@@ -429,6 +429,77 @@ are excluded from performance results. The Quickstep diagnostic did
 not recover a complete taskbar timeline, so those delays remain
 unattributed. A missing timestamp is not a zero-duration callback.
 
+### Launcher3 unlock and taskbar timings, 2026-12-30
+
+The diagnostic guest now verifies a 16 MiB main log buffer and reads
+the original taskbar messages immediately after the Home frame check,
+before app navigation. The Android log daemon compresses completed
+chunks. Reading the original entries earlier leaves a larger window
+for timing analysis. The guest no longer runs a second logcat and
+awk pipeline after unlock. The host reports only fixed event names
+and elapsed times. The performance trials use the normal main buffer.
+
+| Diagnostic guest | Visible Home | Main dispatch | Profile interval | Taskbar creation interval | Unlock to add-view marker |
+| --- | --- | --- | --- | --- | --- |
+| 147 | 28.135 s | 2555 ms | 768.0 ms | 1541.4 ms | 2553.8 ms |
+| 148 | 32.135 s | 7933 ms | Missing | Missing | Missing |
+| 149 | 25.901 s | 2834 ms | 1183.1 ms | 1467.9 ms | 2833.6 ms |
+| 152 | 30.584 s | 6838 ms | 3184.9 ms | 3411.9 ms | 6837.3 ms |
+
+The first two used the previous 4 MiB setting. Guest 147 had extra
+host sampling. Guests 149 and 152 used the new buffer and early
+collection. In 152 the main thread logged completion of the launcher
+grid setup 2841.6 ms after starting the profile interval. The profile
+interval also includes updating the All Apps action. The creation
+interval includes initialization through the first attach marker.
+The final add-view message precedes a call to add the root view.
+It closely tracks the end of the long dispatch in the complete traces.
+
+Together the two intervals grew by 3945.8 ms from 149 to 152. These
+are wall times. They include waiting, scheduling and execution, so
+the trace alone cannot identify a CPU, disk or renderer bottleneck.
+All four guests passed the exit scan. Diagnostic runs are excluded
+from the performance report. Missing markers, restarts, conflicting
+sequence numbers and out-of-order samples prevent a full breakdown.
+The tablet and its images were unchanged.
+
+Run the separate diagnostic with `J72T_VM_PACING=trace` on a bound
+direct-init H4 Settings VM. It returns status 2 by design. Confirm
+the exit scan and the final diagnostic message before using timings.
+The host regression suites passed 133 tests on the desktop, including
+simulated USB and recovery checks. The seven relevant suites run
+again on the ARM64 Pi passed 90 tests.
+
+### SurfaceFlinger transaction recording comparison, 2026-12-30
+
+Two fresh, bound Android 16 VMs used the packaged renderer at 1536 x
+2048 with two vCPUs, 2 GiB of RAM and the same touch script. Android's
+userdebug compositor can record each transaction. Both runs checked the
+actual state reported by SurfaceFlinger after Home appeared.
+
+| Guest | Transaction recording | Boot property | Visible Home | Settings first / repeat | Files first / repeat |
+| --- | --- | --- | --- | --- | --- |
+| 150 | Disabled in RAM | 20.804 s | 29.875 s | 5137.4 / 1462.6 ms | 3831.7 / 1862.9 ms |
+| 151 | Enabled by default | 20.596 s | 29.745 s | 3684.1 / 3095.7 ms | 3647.3 / 1816.1 ms |
+
+All 28 action windows matched. Each guest also passed the second
+Settings screen check, 60 Hz scheduler check, ART status, service
+timer and retained exit checks. The first Settings launch showed the
+taskbar tutorial. The first and second launch results favored different
+settings, and the Home difference was 130 ms with one guest per mode.
+The original configuration stays in place. Both Home times were within
+0.3 s of the deadline.
+
+To repeat, set `J72T_VM_SF_TRACE=disabled` or `enabled` on the
+bound direct-init H4 app test with `J72T_VM_FILES_TEST=1`,
+`J72T_VM_PACING=check` and the packaged driver. Leave `J72T_VM_APP_ART`
+unset. Compare both logs with `report-h4-apps.py`. The harness checks
+the original and edited system image digests and the compositor's
+response. Only the disabled case changes the private RAM copy of
+system.img. A separate reproduction rejected a symlink, an extra
+hard link, the wrong input and a second edit. The original image
+digest still matched after testing.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.

@@ -314,6 +314,10 @@ if os.environ.get("J72T_VM_NO_ANIM") == "1":
 package_overlay = os.environ.get("J72T_VM_FALLBACK_APK") if package_home else None
 pacing = os.getenv("J72T_VM_PACING", "off")
 app_art = os.getenv("J72T_VM_APP_ART")
+sf_trace = os.getenv("J72T_VM_SF_TRACE")
+if sf_trace is not None:
+    require(paired and not dual_driver and app_art is None and sf_trace in ("enabled", "disabled"),
+            "Compositor comparison requires the packaged H4 app and graphics profile")
 if app_art is not None:
     require(paired and not dual_driver and
             (app_art == "baseline" or Path(app_art).is_absolute()),
@@ -333,7 +337,17 @@ if package_home and os.getenv("J72T_VM_PACKAGE_DEVICES") == "1":
                        adbe=os.environ["J72T_VM_ADBE"], panel_props=True, packaged=True, dual_driver=dual_driver,
                        retain_system=retain == "1", fallback=package_overlay,
                        settings_probe=bool(package_overlay) or pacing != "off", pacing=pacing,
-                       app_art=app_art)
+                       app_art=app_art, sf_trace=sf_trace)
+    if sf_trace == "disabled":
+        helpers = runpy.run_path(str(src / "responsive-images.py"))
+        updated = helpers["vm_sf_trace_off"](root / "system.img")
+        manifest = manifest.replace(hashes["system.img"].encode(), updated.encode())
+        require(c["manifest"](manifest)["system.img"] == updated, "Missing SF experiment pin")
+        with (root / "system.img").open("rb") as stream:
+            c["verify_image"](stream, updated, "VM-only system.img")
+        print("VM only: SurfaceFlinger transaction tracing disabled in system.img")
+    if sf_trace:
+        print("VM SF tracing " + sf_trace + " required")
     if app_art and app_art != "baseline":
         extra_art = runpy.run_path(str(src / "h4-app-art.py"))
         require(hashes["system.img"] == extra_art["SYSTEM"], "Wrong precompile baseline")

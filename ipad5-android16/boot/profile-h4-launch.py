@@ -29,41 +29,17 @@ TASKBAR = {
     b"setActivity: mActivity=": "activity",
 }
 QUICKSTEP = {b"onCreate: user=": "service", b"onUserUnlocked: userId=": "user"}
-POINTS = tuple((tag, key, value) for tag, markers in (
-    (b"TaskbarManager", TASKBAR), (b"TouchInteractionService", QUICKSTEP))
-    for key, value in markers.items())
-
-
-def timing_command():
-    # logd can compress older blocks. Ask logcat for the original timestamps
-    # once and keep only the time, process/thread IDs and fixed event code.
-    # init expands a pair of dollar signs to a single literal dollar sign.
-    rules = []
-    for index, (tag, prefix, _) in enumerate(POINTS):
-        key = tag + b": " + prefix.replace(b"()", b"[(][)]")
-        rules.append(b"/" + key + b"/ {print $$1,$$2,$$3," + str(index).encode() + b"; next}")
-    return (b"logcat -b main -d -v threadtime -v epoch -v usec -s TaskbarManager:D TouchInteractionService:D | "
-            b"awk '" + b" ".join(rules) + b"' | log -t J72QStep")
-
-
-def filtered_marks(mem):
-    rows = {}
-    for uid, _, seq, priority, msg in logd["text_entries"](mem, b"J72QStep"):
-        if uid != 2000 or priority != 4:
-            continue
-        match = re.fullmatch(rb"(\d{1,12})\.(\d{6}) (\d{1,7}) (\d{1,7}) (\d{1,2})", msg.strip())
-        if match:
-            sec, usec, pid, tid, code = map(int, match.groups())
-            if 0 < pid == tid < 4194304 and code < len(POINTS):
-                rows[seq] = (sec * 10**9 + usec * 1000, pid, POINTS[code][2])
-    return [rows[key] for key in sorted(rows)]
+TASKBAR_TAGS = {b"TaskbarManager": TASKBAR, b"TouchInteractionService": QUICKSTEP,
+                b"IDP": {b"After initGrid:": "grid-ready"}}
+STEPS = ("user", "unlock", "recreate", "profile", "clear", "build", "attach", "attach-layout",
+         "add-view", "activity")
 
 
 def taskbar_events(mem):
     # Restrict the diagnostic to logd's debug messages from the launcher
     # main thread. Never include runtime object descriptions in the report.
     hits = {}
-    for tag, allowed in ((b"TaskbarManager", TASKBAR), (b"TouchInteractionService", QUICKSTEP)):
+    for tag, allowed in TASKBAR_TAGS.items():
         key = b"\x03" + tag + b"\0"
         for m in re.finditer(re.escape(key), mem):
             pos = m.start() - HEADER.size
@@ -80,19 +56,54 @@ def taskbar_events(mem):
                 continue
             for prefix, label in allowed.items():
                 if data[len(key):].startswith(prefix):
-                    hits[seq] = (sec * 10**9 + ns, pid, label)
+                    mark = (sec * 10**9 + ns, pid, label)
+                    if hits.setdefault(seq, mark) != mark:
+                        return []
                     break
-    return sorted(hits.values())
+    # Reject a wall clock adjustment that would reorder events.
+    ordered = [hits[i] for i in sorted(hits)]
+    if any(a[0] > b[0] for a, b in zip(ordered, ordered[1:])):
+        return []
+    return ordered
+
+
+def taskbar_phases(marks):
+    # A locked device may have probed the profile several times. Only
+    # interpret one uninterrupted default-display creation after unlock.
+    if len({pid for _, pid, _ in marks}) != 1:
+        return
+    starts = [i for i, (_, _, label) in enumerate(marks) if label == "user"]
+    if len(starts) != 1:
+        return
+    # Some builds omit the optional grid timing. Keep the enclosing
+    # device profile interval comparable when that is the case.
+    span = [mark for mark in marks[starts[0]:] if mark[2] != "grid-ready"]
+    if tuple(label for _, _, label in span) != STEPS:
+        return
+    times = {label: t for t, _, label in span}
+    if (times["activity"] - times["user"] > 120 * 10**9
+            or any(a[0] > b[0] for a, b in zip(span, span[1:]))):
+        return
+    return [(name, (times[end] - times[start]) / 1e6) for name, start, end in (
+        ("to-profile", "user", "profile"), ("profile", "profile", "clear"),
+        ("clear", "clear", "build"), ("construct", "build", "attach"),
+        ("attach", "attach", "add-view"), ("to-activity", "add-view", "activity"))]
 
 
 def taskbar_report(mem):
-    marks = filtered_marks(mem) or taskbar_events(mem)
+    marks = taskbar_events(mem)
     if not marks or len({pid for _, pid, _ in marks}) != 1:
         return []
     unlocks = [t for t, _, label in marks if label == "user"]
     if len(unlocks) != 1:
         return []
-    return [f"VM Quickstep {(t - unlocks[0]) / 1e6:.1f} ms {label}" for t, _, label in marks]
+    report = [f"VM Quickstep {(t - unlocks[0]) / 1e6:.1f} ms {label}" for t, _, label in marks]
+    phases = taskbar_phases(marks)
+    if phases:
+        report.extend(f"VM taskbar interval {name} {ms:.1f} ms" for name, ms in phases)
+    else:
+        report.append("VM taskbar intervals incomplete")
+    return report
 
 
 def decode(payload):
