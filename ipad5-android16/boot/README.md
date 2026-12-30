@@ -1,5 +1,39 @@
 # J72t first-stage trial
 
+### Offline verification of the two-core H4 launch package
+
+Run from this directory in the Linux build environment. Use the trusted
+Android 16 checkout and the saved output of build-j72t-touch.sh. The
+package contains trial/ and pair/ as described below. Keep the package
+and raw test results private. No connected iPad is required.
+
+    python3 -I -B test-audit-h4.py
+    python3 -I -B audit-h4-package.py "$PACKAGE" "$AOSP/prebuilts"
+    python3 -B ../test-j72t-touch.py --launch "$PACKAGE" --touch-build "$TOUCH_BUILD"
+
+Include /usr/sbin on PATH. The audit uses Linux e2fsprogs, fdtget,
+modinfo, readelf, OpenSSL, the AOSP JDK 21, apksigner and external/avb.
+Allow several GiB of free /dev/shm. It reads the pinned ext4 images
+without mounting or repairing them. Temporary extraction as a normal
+user does not reproduce filesystem ownership or SELinux labels. The
+AVB checks bind each payload to its packaged public key. Platform key
+trust, link namespaces and device behavior require independent checks.
+The host parser fixture needs a C compiler with ASan and UBSan.
+
+For repeated full-resolution Android tests on the ARM64 KVM host,
+configure QEMU on PATH as for test-h4-kvm.sh. Choose a new directory.
+
+    bash repeat-h4-kvm.sh 3 "$PACKAGE" "$RESPONSIVE_VM" "$H4_FILES" "$NEW_LOG_DIR"
+    python3 -I -B report-h4-series.py "$NEW_LOG_DIR"/guest-*.log
+
+The loop uses the bound direct-init guest with virtual devices, split
+host affinity and two Settings launches. It stops on invalid evidence.
+A complete late run counts against the final result even if later runs
+are fast. Exit zero requires all Home frames strictly before 30 seconds.
+Use J72T_VM_PIN_WORKERS=1 only for a separate experiment assigning KVM
+workers to host CPUs 2 and 3. This changes host scheduling only. The
+series report rejects mixed worker or fallback style configurations.
+
 ### J72t ADBE and USB service trials
 
 The latest **experimental** one-time entry is `dev-j72t-android-91d64777`.

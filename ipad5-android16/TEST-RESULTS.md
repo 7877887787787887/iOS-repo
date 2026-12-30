@@ -133,6 +133,62 @@ matched at 3821.4 ms and 1578.6 ms. Navigation and exit checks passed.
 The guest did not report an ART verification marker on this profile.
 This is virtual hardware timing. No physical startup was attempted.
 
+### H4 launch inventory and repeated VM checks, 2026-12-30
+
+The offline two-core launch package passed the kernel and ramdisk
+binding, first-stage mount, SHA-256 and read-only e2fsck checks.
+The 1,409,286,144-byte system and 134,217,728-byte vendor images were
+read intact. The audit counted 3,884 regular files including extracted
+APEX contents, 101 JARs, two ZIPs, 118 APKs and 38 APEX packages.
+The API 36 signature check passed on all 156 outer packages and 23
+inner APEX archives with zero top-level warnings. Each payload passed
+AOSP AVB verification with its packaged key and hash tree. This test
+build still uses nonsecure KeyMint and Gatekeeper implementations.
+
+Of 501 links, 485 resolved in the offline guest namespace. Sixteen
+absent targets were reviewed separately. Ten are optional ODM paths,
+four depend on runtime filesystems, one references product ADB keys
+and one is the base-system hwservicemanager compatibility link. The
+vendor fragments advertise no HIDL HAL. No host files were substituted.
+All 41 modules were reachable from 15 load roots. The audit checked
+13 vendor service targets, 19 interface fragments, 24 interface entries
+and five service paths inside vendor APEX packages. All 5,848 LOAD
+segments in 1,637 ARM64 files met 16 KiB alignment. All 11,854 needed
+library names had candidates. Symbol and namespace resolution remain
+runtime checks.
+
+The packaged apple_z2 module matched the saved timing build byte for
+byte. The trial selects apple,j71t-touchscreen on apple,j72t. The
+J71T classic report parser passed host address and undefined-behavior
+sanitizers with synthetic contacts, releases and invalid frames using
+the packaged IDC and trial geometry. The 8/16 ms polling change lives
+in the distinct J72 worker. It cannot establish a J72t latency benefit.
+The ARM64 CPU and timeout fixture passed 17 cases and rejected modified
+preinit and incorrect image bindings. Audio schema checks passed.
+
+| VM configuration | Runs | Visible Home range | Median | Under 30 s |
+| --- | --- | --- | --- | --- |
+| Bound launch, default split scheduling | 106?113 | 26.225?31.256 s | 27.788 s | 6/8 |
+| Temporary FallbackHome style | 114?116 | 25.838?32.176 s | 31.557 s | 1/3 |
+| Default style, separate host cores for KVM workers | 118?120 | 27.392?31.138 s | 28.301 s | 2/3 |
+
+Run 117 stopped at the host affinity check because QEMU did not name
+its workers. Enabling debug thread names fixed identification. This
+aborted setup had no Home measurement. Every completed guest passed
+the navigation and exit checks. Runs 110?113 tested extra navigation
+instead of Settings. On 106?109 Settings matched at median 3847 ms
+then 1832 ms. Boot completion in 106?113 ranged from 20.274 to 20.851 s.
+Launcher3 took 5359?8525 ms of activity time. The frame followed its
+display event by 6?111 ms. Neither optional configuration showed a
+consistent improvement. The series checker returned failure for all
+three groups because each missed the deadline at least once.
+
+All timings are from fresh ARM64 KVM guests with two vCPUs, 2 GiB,
+virtual touch, 1536 ? 2048 VKMS and software rendering. Physical panel,
+PowerVR acceleration, charging, Wi-Fi, sound, suspend and automatic
+return remain unverified on the new combination. No hardware boot
+files or default selection changed.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.

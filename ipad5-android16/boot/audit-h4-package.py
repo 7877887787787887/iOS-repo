@@ -1,0 +1,399 @@
+"""Verify a private H4 launch package. All extraction is into an empty RAM directory."""
+import collections
+import io
+import os
+from pathlib import Path
+import re
+import runpy
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+import xml.etree.ElementTree as ET
+import zipfile
+
+HERE = Path(__file__).resolve().parent
+d = runpy.run_path(str(HERE / "bind-h4-dual.py"))
+require, c = d["require"], d["c"]
+
+
+def cmd(*args):
+    return subprocess.run(args, capture_output=True, check=True).stdout.decode()
+
+
+def extract(image, dest):
+    dest.mkdir()
+    p = subprocess.run(["debugfs", "-R", f"rdump / {dest}", image], capture_output=True,
+                       check=True, text=True, env={**os.environ, "LC_ALL": "C"})
+    for line in (p.stdout + p.stderr).splitlines():
+        require(line.startswith("debugfs ") or re.match(
+                r"^(rdump|dump_file): Operation not permitted while changing ownership of ", line),
+                "Incomplete readback: " + line[:140])
+
+
+def verify_archive(path):
+    with zipfile.ZipFile(path) as z:
+        require(len(z.namelist()) == len(set(z.namelist())), "Duplicate archive entry " + path.name)
+        require(z.testzip() is None, "Bad archive " + path.name)
+        if path.suffix == ".capex":
+            with zipfile.ZipFile(io.BytesIO(z.read("original_apex"))) as inner:
+                require(inner.testzip() is None and "apex_payload.img" in inner.namelist()
+                        and "apex_manifest.pb" in inner.namelist(), "Bad inner APEX " + path.name)
+        if path.suffix == ".apex":
+            require({"apex_manifest.pb", "apex_payload.img"} <= set(z.namelist()), "Bad APEX " + path.name)
+        if path.suffix == ".apk":
+            require("AndroidManifest.xml" in z.namelist(), "No APK manifest " + path.name)
+
+
+def apk_libraries(path, target):
+    libs = []
+    with zipfile.ZipFile(path) as z:
+        for item in z.infolist():
+            if not item.filename.startswith("lib/") or not item.filename.endswith(".so"):
+                continue
+            if item.filename.startswith("lib/armeabi-v7a/"):
+                counterpart = item.filename.replace("lib/armeabi-v7a/", "lib/arm64-v8a/", 1)
+                with z.open(item) as stream:
+                    header = stream.read(20)
+                require(counterpart in z.namelist() and header[:6] == b"\x7fELF\x01\x01"
+                        and header[18:20] == b"\x28\x00", "Missing ARM64 counterpart in " + path.name)
+                print("Additional ARM32 ABI with matching ARM64 entry", path.name, Path(item.filename).name)
+                continue
+            require(re.fullmatch(r"lib/arm64-v8a/[\w.+-]+\.so", item.filename),
+                    "Unexpected embedded ABI or path in " + path.name)
+            target.mkdir(exist_ok=True)
+            output = target / Path(item.filename).name
+            with output.open("xb") as f:
+                f.write(z.read(item))
+            require(elf(output), "Bad native library inside " + path.name)
+            libs.append(output)
+    return libs
+
+
+def mount_name(manifest):
+    # These pinned APEX manifests start with protobuf field 1, a short name.
+    require(len(manifest) > 2 and manifest[0] == 10 and 0 < manifest[1] < 128 and
+            2 + manifest[1] <= len(manifest), "Invalid APEX name field")
+    name = manifest[2:2 + manifest[1]].decode("ascii")
+    require(re.fullmatch(r"[A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)+", name), "Invalid APEX name")
+    return name
+
+
+def verify_payload(image, key, avb):
+    handler = avb["ImageHandler"](str(image), read_only=True)
+    footer, header, descriptors, _ = avb["Avb"]()._parse_image(handler)
+    require(footer and header.algorithm_type and key and len(key) == header.public_key_size,
+            "Missing signed APEX key")
+    handler.seek(footer.vbmeta_offset + header.SIZE + header.authentication_data_block_size
+                 + header.public_key_offset)
+    require(handler.read(len(key)) == key, "Embedded APEX key mismatch")
+    trees = [d for d in descriptors if isinstance(d, avb["AvbHashtreeDescriptor"])]
+    require(len(trees) == 1 and trees[0].root_digest and not trees[0].partition_name,
+            "Missing APEX root digest")
+    cmd(sys.executable, "-I", "-B", avb["__file__"], "verify_image", "--image", image)
+
+
+def unpack_apex(path, directory, avb, originals):
+    with zipfile.ZipFile(path) as z:
+        name = mount_name(z.read("apex_manifest.pb"))
+        if path.suffix == ".capex":
+            original = originals / (name + ".apex")
+            original.write_bytes(z.read("original_apex"))
+            with zipfile.ZipFile(original) as inner:
+                require(mount_name(inner.read("apex_manifest.pb")) == name, "CAPEX name mismatch")
+                require(len(inner.namelist()) == len(set(inner.namelist())), "Duplicate inner APEX entry")
+                key = inner.read("apex_pubkey")
+                require(key == z.read("apex_pubkey"), "CAPEX key mismatch")
+                payload = inner.read("apex_payload.img")
+        else:
+            key = z.read("apex_pubkey")
+            payload = z.read("apex_payload.img")
+    dest = directory / name
+    with tempfile.NamedTemporaryFile(dir=directory) as image:
+        image.write(payload)
+        image.flush()
+        verify_payload(Path(image.name), key, avb)
+        extract(Path(image.name), dest)
+    require(any(dest.iterdir()), "No APEX contents " + path.name)
+    require(mount_name((dest / "apex_manifest.pb").read_bytes()) == name, "Payload manifest mismatch")
+    return dest
+
+
+def links(root):
+    # Build a guest-only namespace. Never dereference guest links on the host.
+    entries = {}
+    for tree, prefix in (("system", "/"), ("vendor", "/vendor"), ("apex", "/apex")):
+        folder = root / tree
+        entries[prefix] = None
+        for path in folder.rglob("*"):
+            guest = prefix.rstrip("/") + "/" + str(path.relative_to(folder))
+            entries[guest] = os.readlink(path) if path.is_symlink() else None
+    expected = {
+        "/adb_keys": "/product/etc/security/adb_keys",
+        "/bugreports": "/data/user_de/0/com.android.shell/files/bugreports",
+        "/cache": "/data/cache",
+        "/d": "/sys/kernel/debug",
+        "/sdcard": "/storage/self/primary",
+        "/system/bin/hwservicemanager": "/system/system_ext/bin/hwservicemanager",
+        "/odm_dlkm/etc": "/odm/odm_dlkm/etc",
+    }
+    for child in "app bin firmware framework lib lib64 overlay priv-app usr".split():
+        expected["/odm/" + child] = "/vendor/odm/" + child
+    count = skipped = 0
+    for source, target in sorted(entries.items()):
+        if target is None:
+            continue
+        count += 1
+        pending = source.split("/")
+        parts = []
+        hops = 0
+        while pending:
+            piece = pending.pop(0)
+            if piece in ("", "."):
+                continue
+            if piece == "..":
+                if parts:
+                    parts.pop()
+                continue
+            current = "/" + "/".join(parts + [piece])
+            if current not in entries:
+                require(expected.get(source) == target, "Unresolved link " + source + " to " + target)
+                skipped += 1
+                break
+            destination = entries[current]
+            if destination is None:
+                parts.append(piece)
+                continue
+            hops += 1
+            require(hops <= 40, "Link loop " + source)
+            if destination.startswith("/"):
+                parts.clear()
+            pending = destination.split("/") + pending
+    print("Guest links", count, "resolved", count - skipped, "runtime or optional targets absent", skipped)
+
+
+def hardware_services(vendor, packages):
+    services = set()
+    fragments = list((vendor / "etc/vintf/manifest").glob("*.xml"))
+    for package in packages:
+        fragments.extend((package / "etc/vintf").rglob("*.xml"))
+        for rc in (package / "etc").glob("*.rc"):
+            for name, executable in re.findall(r"^service\s+(\S+)\s+(\S+)", rc.read_text(), re.M):
+                prefix = "/apex/" + package.name + "/bin/"
+                require(executable.startswith(prefix) and name not in services, "Invalid APEX service " + name)
+                path = (package / "bin" / executable[len(prefix):]).resolve(strict=True)
+                require(path.is_relative_to(package) and path.stat().st_mode & 0o111 and elf(path),
+                        "Invalid APEX executable " + name)
+                services.add(name)
+    interfaces = set()
+    for fragment in fragments:
+        for hal in ET.parse(fragment).findall("hal"):
+            require(hal.get("format") != "hidl", "Review HIDL compatibility before accepting missing manager")
+            for fq in hal.findall("fqname"):
+                interfaces.add((hal.findtext("name"), fq.text))
+    for name, api in (("graphics.composer3", "IComposer"), ("graphics.allocator", "IAllocator"),
+                      ("sensors", "ISensors"), ("health", "IHealth"), ("power", "IPower"),
+                      ("light", "ILights"), ("bluetooth", "IBluetoothHci"), ("wifi", "IWifi"),
+                      ("security.keymint", "IKeyMintDevice"), ("gatekeeper", "IGatekeeper"),
+                      ("audio.core", "IModule"), ("audio.effect", "IFactory")):
+        require(("android.hardware." + name, api + "/default") in interfaces, "Missing HAL " + name)
+    print("PASS vendor VINTF fragments", len(fragments), "interfaces", len(interfaces),
+          "vendor APEX service paths", len(services))
+
+
+def dependencies(root, paths, embedded):
+    providers = {p.name for p in paths if p.name.endswith(".so")}
+    missing = collections.defaultdict(list)
+    total = loads = 0
+    incompatible = []
+    for p in [*paths, *embedded]:
+        dynamic = cmd("readelf", "-ldW", p)
+        for line in dynamic.splitlines():
+            values = line.split()
+            if not values or values[0] != "LOAD":
+                continue
+            loads += 1
+            off, va, align = (int(values[i], 16) for i in (1, 2, -1))
+            if align < 16384 or (va - off) % 16384:
+                incompatible.append(str(p.relative_to(root)))
+        for name in re.findall(r"\(NEEDED\).*?\[(.*?)\]", dynamic):
+            total += 1
+            if name not in providers and not (p in embedded and name in embedded[p]):
+                missing[name].append(str(p.relative_to(root)))
+    for name, users in sorted(missing.items()):
+        print("Missing provider", name, len(users), "first consumer", users[0])
+    require(total > 0 and not missing, "Unresolved ELF library filenames")
+    print("PASS ELF dependency names", total, "references across", len(paths) + len(embedded), "ARM64 files")
+    if incompatible:
+        print("Review 16 KiB mappings", len(set(incompatible)), sorted(set(incompatible))[:15])
+    require(loads and not incompatible, "Incompatible page alignment")
+    print("PASS 16 KiB segment alignment", loads)
+
+
+def elf(path, *, bpf=False):
+    with path.open("rb") as f:
+        header = f.read(64)
+    if not bpf and not header.startswith(b"\x7fELF"):
+        return False
+    require(len(header) == 64 and header[:6] == b"\x7fELF\x02\x01" and
+            struct.unpack_from("<H", header, 18)[0] == (247 if bpf else 183),
+            "Unexpected ELF architecture " + path.name)
+    return True
+
+
+def modules(folder):
+    files = {p.name for p in folder.glob("*.ko")}
+    index = {}
+    for row in (folder / "modules.dep").read_text().splitlines():
+        src, deps = row.split(":")
+        paths = [src, *deps.split()]
+        require(all(p == "/vendor/lib/modules/" + Path(p).name and Path(p).name in files for p in paths),
+                "Missing vendor dependency " + row)
+        require(Path(src).name not in index, "Duplicate module row")
+        index[Path(src).name] = {Path(p).name for p in deps.split()}
+    require(set(index) == files, "Unindexed module")
+    roots = (folder / "modules.load").read_text().split()
+    require(len(roots) == len(set(roots)) and set(roots) <= files, "Bad modules.load")
+    visited = set()
+
+    def visit(name, stack):
+        require(name not in stack, "Driver cycle " + name)
+        if name not in visited:
+            for dep in index[name]:
+                visit(dep, stack | {name})
+            visited.add(name)
+
+    for name in roots:
+        visit(name, set())
+    for name in sorted(files):
+        path = folder / name
+        require(cmd("modinfo", "-F", "vermagic", path).split()[0] == "7.3.0-rc1-j72t-android-dev16k",
+                "Wrong module release " + name)
+        direct = set(cmd("modinfo", "-F", "depends", path).strip().split(",")) - {""}
+        known = {Path(p).stem.replace("-", "_") for p in index[name]}
+        require({x.replace("-", "_") for x in direct} <= known, "Missing modinfo dependency " + name)
+    require({"apple_z2.ko", "powervr.ko", "brcmfmac.ko", "snd-soc-cs42l81.ko", "hci_uart.ko"} <= visited,
+            "Missing J72t load targets")
+    print("PASS modules indexed", len(files), "load targets", len(roots), "reachable", len(visited))
+    require(files == visited, "Modules outside load closure")
+
+
+def inspect(root, initrd, prebuilts):
+    system, vendor = root / "system/system", root / "vendor"
+    props = (vendor / "build.prop").read_text().splitlines()
+    for prop in ("ro.product.vendor.device=j72t-port", "ro.board.platform=s8003",
+                 "ro.zygote=zygote64", "ro.vendor.product.cpu.abilist=arm64-v8a",
+                 "ro.vendor.build.version.sdk=36", "ro.hardware.vulkan=pastel", "ro.hardware.egl=angle"):
+        require([s for s in props if s.startswith(prop.split("=")[0] + "=")] == [prop], "Wrong " + prop)
+    require((vendor / "etc/fstab.j72t").read_bytes().splitlines() == initrd["fstab.j72t"].splitlines(),
+            "First-stage fstab mismatch")
+    for rel in ("bin/init", "bin/servicemanager", "bin/app_process64", "bin/surfaceflinger",
+                "bin/bootanimation", "bin/vold"):
+        require(elf(system / rel), "Invalid " + rel)
+    for rel in ("framework/framework.jar", "framework/services.jar", "framework/framework-res.apk",
+                "system_ext/priv-app/Launcher3QuickStep/Launcher3QuickStep.apk",
+                "system_ext/priv-app/SystemUI/SystemUI.apk", "system_ext/priv-app/Settings/Settings.apk",
+                "product/media/bootanimation.zip", "etc/init/hw/init.zygote64.rc"):
+        require((system / rel).stat().st_size > 0, "Empty " + rel)
+    for rel in ("lib64/hw/vulkan.pastel.so", "lib64/hw/vulkan.j72s.so", "lib64/libminigbm_gralloc.so",
+                "etc/selinux/precompiled_sepolicy", "firmware/apple/j72t-fwstart.z2fw",
+                "firmware/apple/gfx-s8003.bin", "firmware/apple/aop-ipad6f.bin",
+                "firmware/brcm/brcmfmac4355-pcie.apple,fearb.bin"):
+        require((vendor / rel).stat().st_size > 0, "Missing vendor " + rel)
+    active = (vendor / "etc/boringssl_self_test.zygote64.rc").read_text()
+    require("exec_start boringssl_self_test64_vendor" in active and "self_test32" not in active,
+            "Unexpected vendor self-test selection")
+    count = 0
+    for rc in (vendor / "etc/init").glob("*.rc"):
+        for name, exe in re.findall(r"^service\s+(\S+)\s+(\S+)", rc.read_text(), re.M):
+            if name == "boringssl_self_test32_vendor":
+                continue
+            target = (root / exe.lstrip("/")).resolve(strict=True)
+            require(exe.startswith("/vendor/bin/") and target.is_relative_to(vendor)
+                    and target.stat().st_mode & 0o111 and elf(target), "Invalid service " + name)
+            count += 1
+    print("PASS board, first-stage mounts, framework, firmware paths and vendor service targets", count)
+    modules(vendor / "lib/modules")
+    counts = collections.Counter()
+    paths = []
+    apps = []
+    embedded = {}
+    apex = root / "apex"
+    apex.mkdir()
+    hardware = []
+    originals = root / "originals"
+    originals.mkdir()
+    avb = runpy.run_path(str(prebuilts.parent / "external/avb/avbtool.py"))
+    for partition in (system, vendor):
+        for p in sorted((partition / "apex").glob("*")):
+            if p.suffix in (".apex", ".capex"):
+                dest = unpack_apex(p, apex, avb, originals)
+                if partition == vendor:
+                    hardware.append(dest)
+    print("PASS APEX payload signatures, keys and hash trees", len(list(apex.iterdir())))
+    hardware_services(vendor, hardware)
+    links(root)
+    require(elf(apex / "com.android.runtime/bin/linker64"), "No ARM64 linker")
+    bpf_roots = tuple(base / "etc/bpf" for base in (system, vendor, *apex.iterdir()))
+    for p in sorted(root.rglob("*")):
+        if p.is_symlink() or not p.is_file() or p.parent == originals:
+            continue
+        counts["files"] += 1
+        if p.suffix in (".apk", ".jar", ".apex", ".capex", ".zip"):
+            verify_archive(p)
+            counts[p.suffix] += 1
+            if p.suffix in (".apk", ".apex", ".capex"):
+                apps.append(p)
+            if p.suffix == ".apk":
+                libs = apk_libraries(p, root / ("apk-" + str(counts[".apk"])))
+                for lib in libs:
+                    embedded[lib] = {v.name for v in libs}
+        bpf = p.suffix in (".bpf", ".o") and any(
+            p.is_relative_to(folder) for folder in bpf_roots)
+        if elf(p, bpf=bpf):
+            counts["eBPF" if bpf else "ARM64"] += 1
+            if not bpf:
+                paths.append(p)
+    print("PASS archive CRC and ELF headers", dict(counts))
+    expected = {".apk": 118, ".capex": 23, ".apex": 15, ".jar": 101, ".zip": 2}
+    require(all(counts[k] == v for k, v in expected.items()), "Unexpected H4 package inventory")
+    print("Embedded ARM64 libraries", len(embedded))
+    dependencies(root, paths, embedded)
+    verify = [prebuilts / "jdk/jdk21/linux-x86/bin/java", "-Xmx512m", "-cp",
+              prebuilts / "sdk/tools/linux/lib/apksigner.jar", HERE / "VerifyH4Apps.java"]
+    subprocess.run([*verify, *apps], check=True)
+    subprocess.run([*verify, "--inner", *sorted(originals.glob("*.apex"))], check=True)
+
+
+def audit(package, prebuilts):
+    trial = package / "trial"
+    listing = (trial / "SHA256SUMS").read_bytes()
+    require(d["sha"](listing) == d["LAUNCH_LIST"], "Wrong launch manifest")
+    for line in listing.decode().splitlines():
+        pin, name = line.split()
+        require(not (trial / name).is_symlink() and d["sha"]((trial / name).read_bytes()) == pin,
+                "Wrong trial file " + name)
+    kernel = (trial / "linux").read_bytes()
+    hashes, initrd, _ = c["verify_inputs"](kernel, (trial / "initrd").read_bytes(),
+                                          d["KERNEL"], d["LAUNCH_INITRD"])
+    require(hashes == d["LAUNCH"] and initrd["images.sha256"] == (trial / "images.sha256").read_bytes(),
+            "Wrong image binding")
+    runpy.run_path(str(HERE / "test-orchard-android.py"))["check_kernel_config"](kernel, require)
+    require(shutil.disk_usage("/dev/shm").free > 2 << 30, "Not enough temporary memory")
+    with tempfile.TemporaryDirectory(dir="/dev/shm", prefix="j72t-audit-") as work:
+        for name, pin in hashes.items():
+            image = package / "pair" / name
+            require(image.is_file() and not image.is_symlink(), "Invalid image")
+            with image.open("rb") as f:
+                c["verify_image"](f, pin, name)
+            cmd("e2fsck", "-fn", image)
+            extract(image, Path(work) / Path(name).stem)
+        inspect(Path(work), initrd, prebuilts)
+
+
+if __name__ == "__main__":
+    os.umask(0o077)
+    if len(sys.argv) != 3:
+        raise SystemExit("Expected H4_LAUNCH_PACKAGE AOSP_PREBUILTS")
+    audit(Path(sys.argv[1]), Path(sys.argv[2]))

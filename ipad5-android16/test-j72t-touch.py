@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Exercise J72t touch decoding with synthetic frames and a host input sink."""
 import argparse
+import hashlib
 import os
 from pathlib import Path
 import re
@@ -10,10 +11,26 @@ import tempfile
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--work", type=Path, default=Path(os.environ.get("J72T_WORK", ".")))
 parser.add_argument("--zig", type=Path, help="Windows host cross-check with Zig cc and Python fdt")
+parser.add_argument("--launch", type=Path, help="H4 trial and pair directory (requires --touch-build)")
+parser.add_argument("--touch-build", type=Path, help="Output of build-j72t-touch.sh")
 args = parser.parse_args()
+if not __debug__ or bool(args.launch) != bool(args.touch_build):
+    parser.error("Enable assertions and supply --launch and --touch-build together")
 work = args.work
 src = work / "kernel-android-source/drivers/input"
 dtb = work / "kernel-android-v2/arch/arm64/boot/dts/apple/s8003-j72t.dtb"
+driver_path = src / "touchscreen/apple_z2.c"
+if args.launch:
+    dtb = args.launch / "trial/s8003-j72t.dtb"
+    src = args.touch_build / "build/source/drivers/input"
+    driver_path = args.touch_build / "module/apple_z2.c"
+    def vendor(path):
+        return sp.check_output(["debugfs", "-R", "cat " + path, args.launch / "pair/vendor.img"])
+    module = vendor("/lib/modules/apple_z2.ko")
+    assert module == driver_path.with_suffix(".ko").read_bytes(), "different module in vendor"
+    assert hashlib.sha256(module).hexdigest() == "4334d52f166ea1cda67f742d1cf88b0902a859bb1b93e191224fef3565c73f60"
+    assert hashlib.sha256(driver_path.read_bytes()).hexdigest() == "c77611b3a10b27b8890482e99778bb88e83735bec2f880f7ad5d6d6e81c3cf34"
+    assert hashlib.sha256((src / "touchscreen.c").read_bytes()).hexdigest() == "f8dcfa9d5afd06e6218c6a5edd4634825c64c68695539b07e9151c89187d2563"
 panel = "/soc/spi@20a08c000/touchscreen@0"
 if args.zig:
     import fdt
@@ -32,12 +49,20 @@ assert "touchscreen-inverted-y" in attrs
 assert not {"touchscreen-inverted-x", "touchscreen-swapped-x-y"}.intersection(attrs)
 width, height = [int(dt(panel, "touchscreen-size-" + axis, "u")) for axis in "xy"]
 assert (width, height) == (1536, 2048)
-driver = (src / "touchscreen/apple_z2.c").read_text()
+driver = driver_path.read_text()
 helpers = (src / "touchscreen.c").read_text()
 name = re.search(r'apple_z2_j71t_info\s*=\s*\{\s*\.name = "([^"]+)"', driver)[1]
 assert name == "iPad6,11 Touchscreen"
 idc = work / "aosp/device/apple/j72t-port/android-hal/input" / (re.sub(r"[^A-Za-z0-9_-]", "_", name) + ".idc")
-settings = dict(tuple(s.strip() for s in line.split("=", 1)) for line in idc.read_text().splitlines() if "=" in line)
+if args.launch:
+    assert name.encode() + b"\0" in module
+    assert re.search(r'apple_z2_j71t_info\s*=\s*\{[^}]*\.variant = APPLE_Z2_VARIANT_J71T,', driver)
+    assert re.search(r'if \(apple_z2_is_j71t\(z2\)\) \{\s*apple_z2_parse_classic_touches\(', driver)
+    print("Matched H4 module and J71T classic report path on J72t")
+    config = vendor("/usr/idc/" + idc.name).decode()
+else:
+    config = idc.read_text()
+settings = dict(tuple(s.strip() for s in line.split("=", 1)) for line in config.splitlines() if "=" in line)
 assert settings["touch.deviceType"] == "touchScreen" and settings["touch.orientationAware"] == "1"
 assert settings["device.internal"] == "1" and settings.get("touch.orientation", "0") == "0"
 

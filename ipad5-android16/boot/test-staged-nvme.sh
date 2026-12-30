@@ -671,6 +671,10 @@ CHECK_CPUS
         ;;
     *) exit 2 ;;
 esac
+if [[ ${J72T_VM_PIN_WORKERS:-0} == 1 ]]; then
+    [[ ${J72T_VM_SPLIT_CPUS:-0} == 1 && -f "$src/pin-h4-kvm.py" ]] || exit 2
+    guest_affinity+=(python3 -B "$src/pin-h4-kvm.py")
+fi
 # Parse the entire wait and cleanup path before starting the long guest.
 # The Windows checkout may be replaced while WSL is waiting for QEMU.
 {
