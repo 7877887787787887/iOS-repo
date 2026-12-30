@@ -17,6 +17,31 @@ def frame(tag=30009, seq=1, name=probe["LAUNCHER"][0], duration=5000):
 
 
 class Test(unittest.TestCase):
+    def test_slow_driver_calls(self):
+        def record(seq, msg, pid=321, uid=10100):
+            data = b"\x04J72GpuTime\0" + msg + b"\0"
+            return probe["HEADER"].pack(uid, pid, 312, seq, 101, 0, len(data)) + data
+        cpu = self.sample(1, 10, 0, "S 4 2 0 1 - -") + self.sample(2, 230, 1, "S 4 3 0 1 - -")
+        samples = probe["scheduler_samples"](cpu, 321)
+        marks = [(100100000000, 321, "user")]
+        report = probe["driver_report"]
+        a = record(10, b"release 22010000 22201000 34")
+        b = record(11, b"opt 22000000 22060000 12000")
+        c = record(12, b"jit 22050000 22100000 25000")
+        d = record(13, b"jit 22180000 22240000 16000")
+        rows = report(a+b+c+d+b+record(14, b"wrong", pid=12), marks, samples)
+        self.assertEqual(len(rows), 5)
+        self.assertEqual(rows[1], "VM GPU release -90.000 to 101.000 ms wall 191.000 ms thread CPU 0.034 ms")
+        self.assertEqual(rows[-1], "VM GPU longest retained release 191.000 ms "
+                         "overlap with retained compiler calls 111.000 ms")
+        for bad in (a+record(10, b"jit 22050000 22100000 25000"),
+                    a+record(11, b"sync 22180000 22240000 16000", uid=10101),
+                    a+record(11, b"unknown 22000000 22060000 1"), b.replace(b"12000", b"99999"),
+                    a.replace(b"22201000", b"21111000"), a.replace(b"22010000", b"12010000")):
+            self.assertEqual(report(bad, marks, samples), [])
+        self.assertEqual(report(a, marks*2, samples), [])
+        self.assertEqual(report(a, marks, []), [])
+
     @unittest.skipUnless(shutil.which("awk"), "requires awk")
     def test_anonymous_guest_filter(self):
         shell = Path(__file__).with_name("sample-h4-launch.sh").read_text()

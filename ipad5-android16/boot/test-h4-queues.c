@@ -11,8 +11,12 @@
 #define GET_PROC vkGetInstanceProcAddr
 #endif
 #include <stdint.h>
-#ifdef J72T_BLIT
+#if defined(J72T_BLIT) || defined(J72T_DRAW)
 #include <time.h>
+#endif
+#ifdef J72T_DRAW
+#include "h4-vert.h"
+#include "h4-frag.h"
 #endif
 #include <stdio.h>
 #include <string.h>
@@ -224,6 +228,8 @@ int main(int argc, char **argv) {
     }
 #ifdef J72T_BLIT
 #include "test-h4-blit.inc"
+#elif defined(J72T_DRAW)
+#include "test-h4-draw.inc"
 #else
     puts("PASS two distinct queues, independent fills and bidirectional semaphore relay, 262144 verified bytes");
 #endif

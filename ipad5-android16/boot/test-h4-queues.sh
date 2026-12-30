@@ -19,6 +19,33 @@ case ${J72T_BLIT:-0} in
     0) ;;
     1) flags+=(-DJ72T_BLIT) ;;
     reverse) flags+=(-DJ72T_BLIT -DJ72T_BLIT_ODD) ;;
+    draw)
+        # Use the bundled Linux compiler in the private build directory.
+        install -m 700 prebuilts/android-emulator/linux-x86_64/lib64/vulkan/glslangValidator "$work/glslangValidator"
+        cat > "$work/rect.vert" <<'GLSL'
+#version 450
+const vec2 vertices[6] = vec2[](
+    vec2(-.75,-.5), vec2(.5,-.5), vec2(.5,.75),
+    vec2(.5,.75), vec2(-.75,.75), vec2(-.75,-.5));
+layout(location=0) out vec2 pos;
+void main() {
+    pos = vertices[gl_VertexIndex];
+    gl_Position = vec4(pos, 0, 1);
+}
+GLSL
+        cat > "$work/rect.frag" <<'GLSL'
+#version 450
+layout(location=0) in vec2 pos;
+layout(location=0) out vec4 rgba;
+void main() {
+    rgba = vec4(float(pos.x > 0), float(pos.y > 0), 1, 1);
+}
+GLSL
+        for shader in vert frag; do
+            "$work/glslangValidator" -V --vn "h4_$shader" "$work/rect.$shader" -o "$work/h4-$shader.h"
+        done
+        flags+=(-DJ72T_DRAW -I"$work")
+        ;;
     *) exit 2 ;;
 esac
 "$cc" "${flags[@]}" -Wall -Wextra -Werror -Ihardware/libhardware/include -Isystem/core/libsystem/include \

@@ -8,7 +8,9 @@ import tempfile
 
 module = runpy.run_path(str(Path(__file__).with_name("staged-software-display.py")))
 digest = module["digest"]
-package, donor, other = (Path(arg).absolute() for arg in sys.argv[1:])
+package, donor, other, *extra = (Path(arg).absolute() for arg in sys.argv[1:])
+if len(extra) not in (0, 2):
+    raise SystemExit("Expected optional GEOMETRY and TIMING input pair")
 source = package / "pair/vendor.img"
 manifest = (package / "trial/images.sha256").read_bytes()
 before = digest(source.read_bytes())
@@ -21,15 +23,21 @@ with tempfile.TemporaryDirectory(prefix="j72t-staged-", dir="/dev/shm") as temp:
         shutil.copyfile(source, image)
         image.chmod(0o400)
         Path("alias.so").symlink_to(other)
-        for candidate, expected in (
-            (other, "Require the reviewed H4 conversion driver"),
-            ("alias.so", "Expected the ARM64 VM queue driver"),
-            (image, "Expected the ARM64 VM queue driver"),
-        ):
+        rejected = "Require the reviewed H4 conversion driver"
+        inputs = [(other, "off", rejected),
+                  ("alias.so", "off", "Expected the ARM64 VM queue driver"),
+                  (image, "off", "Expected the ARM64 VM queue driver")]
+        if extra:
+            geometry, timing = extra
+            if [digest(p.read_bytes()) for p in extra] != [module["GEOMETRY"], module["TIMING"]]:
+                raise ValueError("Wrong geometry or timing input")
+            inputs.extend([(geometry, "trace", rejected), (timing, "check", rejected)])
+        for candidate, pacing, expected in inputs:
             try:
                 module["prepare"](image, donor, manifest, packaged=True, adbe=True,
                                   home=True, tablet=True, kms_allocator=True, motion=True,
-                                  panel_props=True, dual_driver=candidate)
+                                  panel_props=True, dual_driver=candidate, pacing=pacing,
+                                  retain_system=True, settings_probe=True)
             except ValueError as error:
                 if str(error) != expected:
                     raise
@@ -42,3 +50,5 @@ with tempfile.TemporaryDirectory(prefix="j72t-staged-", dir="/dev/shm") as temp:
 if digest(source.read_bytes()) != before:
     raise RuntimeError("Native input changed")
 print("PASS unrelated reviewed driver, symlink and wrong size rejected before mutation")
+if extra:
+    print("PASS geometry and timing driver mix-ups rejected before mutation")

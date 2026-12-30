@@ -121,8 +121,59 @@ def sf_config(cfg, workers):
     return includes + cfg.replace(count, select).replace(init, identify)
 
 
+def time_sources(out):
+    prefix = verified(Path(__file__).with_name("h4-driver-time.inc"),
+                      "da66467f70637e9aea0c4fe0331448bf179de504c919817429c8be2f6a5aa4b0")
+    probes = {
+        "Reactor/LLVMJIT.cpp": ("e0b7f58cc4a9b387bcc34bef7d9f1dd457b4505d7b8a0e37cd097934fabe1691",
+                               {"JITBuilder::runPasses": "opt", "JITBuilder::acquireRoutine": "jit"}),
+        "Vulkan/VkQueue.cpp": ("b4996746429712447bf68c203b9cfc9b4699dd960ef24bb137ce14cb221e5e40",
+                              {"Queue::submitQueue": "execute", "Queue::waitIdle": "idle"}),
+        "Vulkan/libVulkan.cpp": ("abf64d68157093763f9daa2b5a4d0ba2a2baea122bbdffd2dfa08ad8fe131520",
+                                {"VKAPI_CALL vkQueueSignalReleaseImageANDROID": "release",
+                                 "VKAPI_CALL vkCreateGraphicsPipelines": "pipeline",
+                                 "VKAPI_CALL vkWaitForFences": "fence"}),
+        "Device/Renderer.cpp": ("4a9cef99d283ad4763b4bf1bbf530b57d8d2b39609098d2ddcf32b2276ab8183",
+                               {"Renderer::synchronize": "sync", "Renderer::draw": "draw"}),
+    }
+    files = set()
+    for rel, (pin, methods) in probes.items():
+        path = Path("external/swiftshader/src") / rel
+        code = verified(path, pin)
+        for method, label in methods.items():
+            check(code.count(method + "(") == 1, "Ambiguous SwiftShader method " + method)
+            pos = code.index("\n{\n", code.index(method + "(")) + 3
+            code = code[:pos] + f'\tH4Span h4Span("{label}");\n' + code[pos:]
+        write(out / path.name, prefix + "\n" + code)
+        files.add(path)
+    return files
+
+
+def geometry_source():
+    llvm = verified(Path("external/swiftshader/src/Reactor/LLVMJIT.cpp"),
+                    "e0b7f58cc4a9b387bcc34bef7d9f1dd457b4505d7b8a0e37cd097934fabe1691")
+    call = "llvm::orc::IRCompileLayer compileLayer(session, objectLayer, "
+    builder = "JITGlobals::get()->getTargetMachineBuilder()"
+    old = call + "std::make_unique<llvm::orc::ConcurrentIRCompiler>(" + builder + "));"
+    check(llvm.count(old) == 1, "Wrong LLVM compile layer")
+    # Select by Reactor entry point on a local copy. Never change shared
+    # compiler state or the optimization level of per-pixel routines.
+    new = """auto target = JITGlobals::get()->getTargetMachineBuilder();
+        if(name && (std::strncmp(name, "VertexRoutine_", 14) == 0 ||
+                    std::strcmp(name, "SetupRoutine") == 0))
+        {
+            target.setCodeGenOptLevel(llvm::CodeGenOpt::None);
+        }
+        """ + call + "std::make_unique<llvm::orc::ConcurrentIRCompiler>(std::move(target)));"
+    return "#include <cstring>\n" + llvm.replace(old, new)
+
+
 def generate(commands, out, jit=2, short_spin=False, all_queues=False, swizzle=False, fair_workers=False,
-             fast_codegen=False, two_clusters=False, sf_workers=None):
+             fast_codegen=False, two_clusters=False, sf_workers=None, timing=False, geometry=False):
+    if timing or geometry:
+        check(jit == 1 and swizzle and sf_workers is None and not
+              (short_spin or all_queues or fair_workers or fast_codegen or two_clusters or (timing and geometry)),
+              "Select one experiment with the unchanged conversion profile")
     if sf_workers is not None:
         check(sf_workers in (1, 2) and jit == 1 and swizzle and
               not (short_spin or all_queues or fair_workers or fast_codegen or two_clusters),
@@ -134,6 +185,9 @@ def generate(commands, out, jit=2, short_spin=False, all_queues=False, swizzle=F
     out.mkdir(mode=0o700, exist_ok=True)
     check(out.stat().st_uid == os.getuid() and not out.stat().st_mode & 0o077, "Private build required")
     driver_sources(out, all_queues)
+    measured = time_sources(out) if timing else set()
+    if geometry:
+        write(out / "LLVMJIT.cpp", geometry_source())
     if two_clusters:
         check(jit == 1 and swizzle and not (short_spin or all_queues or fair_workers or fast_codegen),
               "Two-cluster trial requires the per-instance swizzle profile")
@@ -219,9 +273,9 @@ def generate(commands, out, jit=2, short_spin=False, all_queues=False, swizzle=F
         libraries.setdefault(lib, []).append(obj)
         argv = [a.replace("out-j72t/", str(out) + "/") for a in argv]
         # Produce native objects and bound link memory on a 16 GiB host.
-        if source.name in ("VkDeviceMemoryExternalAndroid.cpp", "VkPhysicalDevice.cpp", "VkSemaphore.cpp") or (
+        if source in measured or source.name in ("VkDeviceMemoryExternalAndroid.cpp", "VkPhysicalDevice.cpp", "VkSemaphore.cpp") or (
                 source.name == "SwiftConfig.cpp" and (fair_workers or sf_workers is not None)) or (
-                source.name == "LLVMJIT.cpp" and fast_codegen) or (
+                source.name == "LLVMJIT.cpp" and (fast_codegen or geometry)) or (
                 source == Path("external/swiftshader/src/Device/Renderer.cpp") and two_clusters) or (
                 source.name == "Blitter.cpp" and swizzle) or (
                 source.name == "Pragma.cpp" and jit != 2) or (
@@ -258,6 +312,8 @@ if __name__ == "__main__":
     parser.add_argument("--fast-codegen", action="store_true")
     parser.add_argument("--two-clusters", action="store_true")
     parser.add_argument("--sf-workers", type=int, choices=(1, 2))
+    parser.add_argument("--timing", action="store_true")
+    parser.add_argument("--geometry", action="store_true")
     args = parser.parse_args()
     generate(args.commands, args.build, args.jit, args.short_spin, args.all_queues, args.swizzle,
-             args.fair_workers, args.fast_codegen, args.two_clusters, args.sf_workers)
+             args.fair_workers, args.fast_codegen, args.two_clusters, args.sf_workers, args.timing, args.geometry)

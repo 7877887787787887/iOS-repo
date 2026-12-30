@@ -188,9 +188,13 @@ direct_init = os.getenv("J72T_VM_DIRECT_INIT", "0")
 bound_launch = os.getenv("J72T_VM_BOUND_LAUNCH", "0")
 paired = (package_home and bound_launch == "1" and os.getenv("J72T_VM_PACING") == "check"
           and os.getenv("J72T_VM_FILES_TEST") == "1" and not os.getenv("J72T_VM_FALLBACK_APK"))
+driver_probe = (package_home and bound_launch == "1" and os.getenv("J72T_VM_PACING") == "trace"
+                and os.getenv("J72T_VM_FILES_TEST") == "1" and not os.getenv("J72T_VM_FALLBACK_APK")
+                and bool(os.getenv("J72T_VM_DUAL_DRIVER")))
 require(bound_launch in ("0", "1") and (bound_launch == "0" or
         (direct_init == "1" and os.getenv("J72T_VM_PACKAGE_DOTS", "0") == "0"
-         and os.getenv("J72T_VM_PRELOAD_GL", "0") == "0" and (paired or not os.getenv("J72T_VM_DUAL_DRIVER")))),
+         and os.getenv("J72T_VM_PRELOAD_GL", "0") == "0" and
+         (paired or driver_probe or not os.getenv("J72T_VM_DUAL_DRIVER")))),
         "Bound launch requires direct init without duplicate edits")
 require(direct_init in ("0", "1") and (direct_init == "0" or package_home or
         mode == "--vm-dual-service-failure"), "Unexpected direct init profile")
@@ -304,7 +308,7 @@ if compiled is not None:
 if dual_driver:
     print("VM only: testing the CPU driver with two-queue support")
     if package_home:
-        require(((preload and os.getenv("J72T_VM_FALLBACK_APK")) or paired)
+        require(((preload and os.getenv("J72T_VM_FALLBACK_APK")) or paired or driver_probe)
                 and retain == "1" and direct_init == "1", "Expected packaged H4 comparison profile")
     require((sys.argv[7] or package_home) and os.environ.get("J72T_VM_PANEL_PROPS") == "1"
             and os.environ.get("J72T_VM_ADBE"), "Expected a VM H4 panel")

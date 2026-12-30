@@ -470,6 +470,55 @@ the Android BGRA conversion, and the command inventory. The link step
 checks the expected shared libraries, four public symbols, architecture
 and 16 KiB alignment.
 
+#### Geometry compilation and queue timing
+
+Use separate private build directories for the following variants. Use
+`--jit 1 --swizzle` as the control. Append `--geometry` for a trial
+that changes only LLVM machine-code optimization for vertex and triangle
+setup routines. The pixel program, compiler IR passes, queue ordering
+and frame release wait remain unchanged. Append `--timing` to the control
+instead for an instrumented driver. Do not reuse a previously generated
+HAL for another profile.
+
+Exercise actual graphics pipelines with this additional test from the
+AOSP root. The test uses the bundled Linux glslangValidator. Its shaders
+render a rectangle from two triangles, including four interpolated color
+regions. The test checks each of 16,384 pixels on three submissions,
+including the cleared area. Timings start after pipeline creation and
+include the draw, transfer and wait for completion. The Android driver
+can compile routines on the first draw.
+
+    J72T_BLIT=draw bash "$BOOT/test-h4-queues.sh" "$BUILD" "$RUNTIME" "$ORIGINAL" "$BUILD/vulkan.pastel.so"
+
+After building the geometry variant, prepare the pinned libraries and probe
+on the Linux build host. Keep the resulting directory and drivers private.
+Use absolute paths for the test. On an unprivileged ARM64 Linux test host
+with 16 KiB pages, run the second command outside the VM in an idle session.
+
+    python3 -IB "$BOOT/h4-draw-test.py" prepare "$RUNTIME" "$BUILD/queue-probe" "$GEOMETRY_HAL" "$NEW_DRAW_DIR"
+    python3 -IB "$BOOT/h4-draw-test.py" compare "$DRAW_DIR" "$GEOMETRY_HAL" "$SWIZZLE_HAL"
+
+The comparison starts eight fresh processes with the same probe binary.
+Android's standalone loader uses the private library path. Each process
+must verify all three draws. These host measurements exclude Android
+services, the display and physical iPad graphics.
+
+For the full Android comparison on the Pi use the balanced four-guest
+test with the same control driver.
+
+    bash repeat-h4-kvm.sh 4 "$PACKAGE" "$RESPONSIVE_VM" "$H4_FILES" "$NEW_LOG_DIR" --geometry "$GEOMETRY_HAL" "$SWIZZLE_HAL"
+
+For a diagnostic run, use the bound H4 app profile with
+`J72T_VM_PACING=trace`, `J72T_VM_FILES_TEST=1` and
+`J72T_VM_DUAL_DRIVER` set to the absolute timing HAL path. The driver
+reports calls lasting at least 8 ms using boot and thread CPU clocks.
+The observer retains matching launcher records and measures the union
+of overlapping optimization and compilation spans during the longest
+observed image release. Calls on different threads can overlap. The
+reported wall times include scheduling delays. Missing records, short
+calls and log rotation limit coverage. Diagnostic runs are excluded
+from timing comparisons.
+
 On the KVM host, set `J72T_VM_DUAL_DRIVER` to the absolute path of that
 private library to exercise it on a disposable copy. The stager checks
 the original driver and the replacement digest. The staged VM allows

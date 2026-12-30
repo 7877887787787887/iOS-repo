@@ -3,7 +3,7 @@
 set -euo pipefail
 umask 077
 [[ $# -ge 5 && $# -le 8 && $1 =~ ^([2-9]|1[0-9]|20)$ ]] || {
-    echo "Usage: $0 COUNT(2..20) PACKAGE RESPONSIVE_VM H4_FILES NEW_LOG_DIR [SWIZZLE_DRIVER | --sf-workers ONE_DRIVER TWO_DRIVER | --server-art BUNDLE | --launcher-shadow BUNDLE]" >&2
+    echo "Usage: $0 COUNT(2..20) PACKAGE RESPONSIVE_VM H4_FILES NEW_LOG_DIR [SWIZZLE_DRIVER | --sf-workers ONE_DRIVER TWO_DRIVER | --server-art BUNDLE | --launcher-shadow BUNDLE | --geometry DRIVER SWIZZLE_DRIVER]" >&2
     exit 2
 }
 here=$(cd -- "$(dirname -- "$0")" && pwd)
@@ -35,6 +35,9 @@ if len(args) == 1:
 elif len(args) == 3 and args[0] == "--sf-workers":
     if [stage["SF_WORKERS"].get(pin(path)) for path in args[1:]] != [1, 2]:
         raise SystemExit("Expected one-worker and two-worker drivers in order")
+elif len(args) == 3 and args[0] == "--geometry":
+    if [pin(path) for path in args[1:]] != [stage["GEOMETRY"], stage["SWIZZLE"]]:
+        raise SystemExit("Expected geometry and conversion drivers in order")
 elif len(args) == 2 and args[0] == "--server-art":
     runpy.run_path(str(here / "h4-app-art.py"))["server_inventory"](Path(args[1]))
 elif len(args) == 2 and args[0] == "--launcher-shadow":
@@ -62,15 +65,17 @@ for ((i=1; i<=$1; i++)); do
         options+=(J72T_VM_FILES_TEST=1 J72T_VM_PACING=check)
         if ((i % 4 == 1 || i % 4 == 0)); then arm=test; else arm=control; fi
         mode=$#
-        if [[ $# == 7 ]]; then mode=$6; fi
+        if [[ $# -ge 7 ]]; then mode=$6; fi
         case "$mode-$arm" in
             6-test) options+=("J72T_VM_DUAL_DRIVER=$candidate"); expected=swizzle ;;
             6-control|--launcher-shadow-control) expected=packaged ;;
             --launcher-shadow-test) options+=("J72T_VM_LAUNCHER_SHADOW=$candidate"); expected=launcher-shadow ;;
             --server-art-test) options+=("J72T_VM_SERVER_ART=$candidate"); expected=system-server-speed ;;
             --server-art-control) options+=(J72T_VM_SERVER_ART=baseline); expected=system-server-control ;;
-            8-test) options+=("J72T_VM_DUAL_DRIVER=$candidate"); expected=sf-workers-1 ;;
-            8-control) options+=("J72T_VM_DUAL_DRIVER=$control"); expected=sf-workers-2 ;;
+            --sf-workers-test) options+=("J72T_VM_DUAL_DRIVER=$candidate"); expected=sf-workers-1 ;;
+            --sf-workers-control) options+=("J72T_VM_DUAL_DRIVER=$control"); expected=sf-workers-2 ;;
+            --geometry-test) options+=("J72T_VM_DUAL_DRIVER=$candidate"); expected=geometry ;;
+            --geometry-control) options+=("J72T_VM_DUAL_DRIVER=$control"); expected=swizzle ;;
         esac
     fi
     env -i HOME="$HOME" PATH="$PATH" LANG=C.UTF-8 \

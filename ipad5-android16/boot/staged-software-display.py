@@ -20,6 +20,8 @@ def digest(data):
 
 ALL_QUEUES = "9311d42cd74281044178eef0b6493d75712691c1a1a8439c9f4e24a8b982a1eb"
 SWIZZLE = "c4f54e61f9872e75077c55c58b8604dff581ddf1b55aec8e2032f15888f850fe"
+TIMING = "2124f3875043654de46dbf7c9092aa4837ec724a720d510f927409346acea79d"
+GEOMETRY = "834ee63a0fcd73ccaeda51530e6c6723fbaf814d546d439dfa4a68496a6f48d3"
 FAIR = "b1ec17daf23190ec720389bb1d3bc5c8cbce244e6966124d47460195b26963c8"
 TWO_CLUSTERS = "ddd712a709777cc4d22088aba5cbdeae86f2d1af4d93fa34e72dd1ff100781f0"
 SF_WORKERS = {
@@ -27,6 +29,8 @@ SF_WORKERS = {
     "05c17f1c15f4db8f1916af6e4ebfda7440b8b0bcb4eeb0d7dac916b61f5582f6": 2,
 }
 VM_DRIVER_LEVELS = {
+    TIMING: 1,
+    GEOMETRY: 1,
     **dict.fromkeys(SF_WORKERS, 1),
     TWO_CLUSTERS: 1,
     FAIR: 1,
@@ -51,7 +55,11 @@ def load_dual_driver(path):
         print("VM only: normal nice level requested for SF software workers")
     if key == TWO_CLUSTERS:
         print("VM only: two raster clusters")
-    if key in (SWIZZLE, FAIR, TWO_CLUSTERS) or key in SF_WORKERS:
+    if key == TIMING:
+        print("VM diagnostic SwiftShader timings enabled")
+    if key == GEOMETRY:
+        print("VM only: LLVM fast vertex and setup code generation")
+    if key in (SWIZZLE, FAIR, TWO_CLUSTERS, TIMING, GEOMETRY) or key in SF_WORKERS:
         print("VM only: full image RGBA/BGRA conversion enabled")
     return data
 
@@ -128,7 +136,8 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
             candidate = load_dual_driver(Path(dual_driver))
             key = digest(candidate)
             worker_count = SF_WORKERS.get(key)
-            check(key == SWIZZLE or ((key == TWO_CLUSTERS or worker_count) and pacing == "check"),
+            check((key == TIMING and pacing == "trace") or (key == SWIZZLE and pacing != "trace") or
+                  ((key in (TWO_CLUSTERS, GEOMETRY) or worker_count) and pacing == "check"),
                   "Require the reviewed H4 conversion driver")
             original[target] = key
             cmds.append("rm " + target)
@@ -144,6 +153,7 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
         if dual_driver:
             check(panel_props and adbe, "Two queues require the VM H4 panel")
             driver = load_dual_driver(Path(dual_driver))
+            check(digest(driver) not in (TIMING, GEOMETRY), "Driver experiment requires the bound H4 VM")
             check(digest(driver) != TWO_CLUSTERS, "Two raster clusters require the bound H4 test")
             check(digest(driver) not in SF_WORKERS, "Worker comparison requires the bound H4 test")
         props = read("/build.prop")

@@ -47,6 +47,25 @@ def log(frame=29.8, driver="packaged", late=None):
 
 
 class TestApps(unittest.TestCase):
+    def test_drawing_measurements(self):
+        draw = runpy.run_path(str(Path(__file__).with_name("h4-draw-test.py")))
+        report = "".join(f"Draw {i} submit to idle {10-i}.123 ms, mismatched pixels 0\n" for i in range(3))
+        end = "PASS cold and repeated triangle coverage, interpolation and clear pixels"
+        self.assertEqual(draw["times"](report + end), [10.123, 9.123, 8.123])
+        for bad in (report, end, report + report + end, report.replace("pixels 0", "pixels 1") + end,
+                    report.replace("Draw 1", "Draw 2") + end, report.replace("10.123", "nan") + end):
+            with self.assertRaises(ValueError):
+                draw["times"](bad)
+
+    def test_geometry_and_driver_timing(self):
+        marker = "VM only: LLVM fast vertex and setup code generation\n"
+        swizzle = log(driver="swizzle")
+        self.assertEqual(read(marker + swizzle)[1], "geometry")
+        for bad in (marker + log(), marker + marker + swizzle, marker + log(driver="two-clusters"),
+                    "VM diagnostic SwiftShader timings enabled\n" + swizzle):
+            with self.assertRaises(ValueError):
+                read(bad)
+
     def test_drawer_uses_boot_clock(self):
         plain = log()
         _, _, home, row = read(plain)

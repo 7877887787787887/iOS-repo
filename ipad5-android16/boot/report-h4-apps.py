@@ -28,10 +28,13 @@ required += ["VM display pacing check required", "VM Settings ART confirmation r
 
 def profile(lines):
     labels = {"VM only: LLVM fast machine code generation": "fast-codegen",
+              "VM only: LLVM fast vertex and setup code generation": "geometry",
               "VM only: two raster clusters": "two-clusters",
               "VM SF workers 1 required": "sf-workers-1",
               "VM SF workers 2 required": "sf-workers-2"}
     found = [labels[line] for line in lines if line in labels]
+    if "VM diagnostic SwiftShader timings enabled" in lines:
+        raise ValueError("Driver instrumentation cannot be used for timing comparisons")
     if "VM only: normal nice level requested for SF software workers" in lines:
         raise ValueError("Different scheduling policy")
     evidence = lines.count(stock), lines.count(packaged), lines.count(converted)

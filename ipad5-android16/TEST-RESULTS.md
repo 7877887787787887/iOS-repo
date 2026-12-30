@@ -711,6 +711,86 @@ describe the same interval. The observation cannot separate shader
 compilation, rendering, buffer availability and host scheduling. Check
 those costs before making another change to icon drawing.
 
+### ARM64 graphics queue timing and geometry compilation, 2026-12-30
+
+Run 174 used an instrumented version of the channel conversion driver.
+The two-core guest reached visible Home in 28.024 seconds with Looper
+logging. This diagnostic is excluded from the timing comparison. The
+scheduler trace was incomplete. A separate read of the live guest found
+274 distinct slow Vulkan and compiler records for the same Launcher3
+process. Only calls lasting at least 8 ms were recorded. The queue
+continues to wait for pending work before giving Android a frame.
+
+During taskbar creation the longest observed image release lasted
+1597.55 ms. The driver reported 1597.33 ms inside queue idle with just
+0.03 ms of thread CPU. On other threads the union of observed shader
+optimization and machine-code generation intervals overlapped that
+release for approximately 1493 ms. These intervals include scheduler
+delays. They do not represent 1493 ms of CPU time. The diagnostic
+observer now captures the driver records before navigation.
+
+Run 179 exercised that observer on a fresh diagnostic boot. It retained
+260 slow driver calls. Of the 1320.390 ms covered by the longest frame
+release, 1228.813 ms overlapped optimization or machine-code generation.
+The GPU report was captured during the VM run. It requires no raw
+shader, frame or memory dump. Its additional processing delays the
+first synthetic input, so the diagnostic is excluded from the comparison.
+
+The geometry experiment lowers the LLVM machine-code optimization
+level only for vertex and triangle setup routines in the per-instance
+queue driver. Pixel shader code generation, frame synchronization,
+the two queues and channel conversion use the same settings as the
+control. Queue relay, full portrait and odd reverse conversion checks
+passed on the geometry and diagnostic builds. No changed padding or
+mismatched pixels were observed.
+
+The new draw test rendered two triangles into a 128 by 128 image and
+verified every pixel after the first and two repeated submissions. Across
+eight alternating fresh ARM64 user-mode processes in WSL the median
+first submit to idle took 1295.795 ms on the control and 1071.354 ms
+on the geometry variant. Repeated submissions took 1.301 and 1.521 ms
+respectively. The isolated Android loader warned about the absent
+system linker configuration and used the supplied private library path.
+The emulator timings include translation overhead.
+
+The native ARM64 test used the same 16 KiB aligned probe and private
+Android runtime on the Pi. It repeated the eight-process comparison
+first with default scheduling and then with process affinity restricted
+to two host CPUs. All 48 native draws passed their pixel checks. The
+Android loader issued the same configuration warning. Each fresh
+process used its first draw for the cold sample and two later draws for
+the repeated sample.
+
+| Host CPU selection | Control cold median | Geometry cold median | Control repeated median | Geometry repeated median |
+| --- | --- | --- | --- | --- |
+| Default | 67.251 ms | 40.805 ms | 0.078 ms | 0.081 ms |
+| Two host CPUs | 65.456 ms | 40.177 ms | 0.086 ms | 0.089 ms |
+
+The separate full Android comparison ran four fresh H4 VMs with the
+conversion driver as control. Both variants used two guest CPUs, 2 GiB
+of RAM, ARM64 16 KiB guest pages, a 1536 by 2048 virtual display and the
+bound system image. All 56 action windows matched. The observer verified
+the return to Home, Settings and Files screens and the final exit checks.
+
+| Guest | Compiler | Boot property | Visible Home | First drawer since boot |
+| --- | --- | --- | --- | --- |
+| 175 | Geometry | 20.882 s | 31.120 s | 33.737 s |
+| 176 | Control | 20.713 s | 31.842 s | 35.426 s |
+| 177 | Control | 20.602 s | 32.205 s | 35.673 s |
+| 178 | Geometry | 20.483 s | 25.767 s | 29.053 s |
+
+The threshold test returned 1 because three guests missed 30 seconds.
+With only two samples per variant, the observed 28.444 s median to
+visible Home on the geometry build and 32.023 s on the control do not
+establish a reliable speedup across boots. Median first Settings and
+Files matches were 4054.5 and 3567.7 ms for geometry, compared with
+4593.6 and 4025.2 ms for the control. Reopening Files took longer with
+geometry, 2047.2 versus 1928.0 ms. Below the first ten rows, the
+384 by 512 drawer, return to Home and both Files previews matched
+between 177 and 178. Initial Home and Settings differed near the dock
+and tutorial. Retain the geometry driver as a VM experiment. This does
+not demonstrate hardware PowerVR performance or a physical tablet boot.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.

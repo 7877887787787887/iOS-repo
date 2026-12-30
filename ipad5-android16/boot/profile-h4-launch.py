@@ -134,21 +134,82 @@ def wake_events(records, pid):
     return sorted(events)
 
 
-def wake_report(mem, marks, samples):
+def trace_clock(marks, samples):
     users = [(t, pid) for t, pid, label in marks if label == "user"]
     if len(users) != 1 or len({pid for _, pid, _ in marks}) != 1 or len(samples) < 2:
-        return []
+        return None
     origin, pid = users[0]
     offsets = [s.time_ns - s.uptime_cs * 10**7 for s in samples]
     if max(offsets) - min(offsets) > 100_000_000:
+        return None
+    return pid, origin - sorted(offsets)[len(offsets)//2]
+
+
+def wake_report(mem, marks, samples):
+    clock = trace_clock(marks, samples)
+    if clock is None:
         return []
-    base = origin - sorted(offsets)[len(offsets)//2]
+    pid, base = clock
     events = wake_events(logd["text_entries"](mem, b"J72WakeCPU"), pid)
     if any(a < samples[0].start * 10**7 - 10**7 or b > samples[-1].uptime_cs * 10**7 + 10**8
            for a, b, _ in events):
         return []
     return [f"VM Launcher trace {(a-base)/1e6:.1f} to {(b-base)/1e6:.1f} ms "
             f"duration {(b-a)/1e6:.1f} ms {label}" for a, b, label in events]
+
+
+def driver_events(records, pid):
+    """Retained slow calls from just this launcher's diagnostic driver."""
+    rows = {}
+    owner = None
+    for uid, proc, seq, level, line in records:
+        if proc != pid or level != 4 or not 10000 <= uid < 20000:
+            continue
+        if owner is None:
+            owner = uid
+        m = re.fullmatch(rb"(opt|jit|execute|sync|pipeline|draw|idle|release|fence)"
+                         rb" (\d{1,12}) (\d{1,12}) (\d{1,12})\n?", line)
+        if owner != uid or not m:
+            return []
+        a, b, cpu = map(int, m.groups()[1:])
+        event = (a, b, cpu, m[1].decode("ascii"))
+        # Two independent clock reads can straddle a scheduling boundary.
+        if (not 8000 <= b-a <= 120_000_000 or cpu > b-a+1000 or
+                rows.setdefault(seq, event) != event or len(rows) > 8192):
+            return []
+    return sorted(rows.values())
+
+
+def overlap_us(spans, start, end):
+    """Wall time covered by at least one call. Nested intervals count once."""
+    cursor = start
+    total = 0
+    for a, b in sorted(spans):
+        total += max(0, min(b, end) - max(cursor, a))
+        cursor = max(cursor, b)
+    return total
+
+
+def driver_report(mem, marks, samples):
+    clock = trace_clock(marks, samples)
+    if clock is None:
+        return []
+    pid, base_ns = clock
+    base = base_ns // 1000
+    events = driver_events(logd["text_entries"](mem, b"J72GpuTime"), pid)
+    if not events or events[0][0] < (samples[0].start - 1) * 10000:
+        return []
+    result = []
+    for a, b, cpu, label in events:
+        result.append(f"VM GPU {label} {(a-base)/1000:.3f} to {(b-base)/1000:.3f} ms "
+                      f"wall {(b-a)/1000:.3f} ms thread CPU {cpu/1000:.3f} ms")
+    release = [(a, b) for a, b, _, name in events if name == "release"]
+    if release:
+        a, b = max(release, key=lambda span: span[1]-span[0])
+        spans = [(x, y) for x, y, _, name in events if name in ("opt", "jit")]
+        result.append(f"VM GPU longest retained release {(b-a)/1000:.3f} ms "
+                      f"overlap with retained compiler calls {overlap_us(spans, a, b)/1000:.3f} ms")
+    return result
 
 
 def scheduler_report(mem, marks, *, samples=None):
