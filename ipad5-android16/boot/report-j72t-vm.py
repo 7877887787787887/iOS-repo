@@ -104,6 +104,17 @@ def evaluate(log):
         faults.append("app compiler filter mismatch")
     if expected_art and not actual_art:
         missing.append("app compiler filters")
+    servers = [line.removeprefix("VM system server image ") for line in lines
+               if line.startswith("VM system server image ")]
+    probes = [line for line in lines if line.startswith("VM diagnostic system server ")]
+    levels = [name for name in seen if name.startswith("system server ART ")]
+    if servers or probes or levels:
+        if servers not in (["speed"], ["speed-profile"]):
+            faults.append("unknown or missing system server image")
+        elif probes or levels:
+            if (probes != ["VM diagnostic system server " + servers[0] + " required"]
+                    or levels != ["system server ART " + servers[0]]):
+                faults.append("system server ART mismatch or unavailable")
     sf_modes = ("SF tracing enabled", "SF tracing disabled")
     requested = [name for name in sf_modes if "VM " + name + " required" in lines]
     actual = [name for name in sf_modes if name in seen]
@@ -111,6 +122,13 @@ def evaluate(log):
         faults.append("SurfaceFlinger transaction tracing mismatch")
     if requested and not actual:
         missing.append("SurfaceFlinger transaction tracing readback")
+    worker_modes = ("SF workers 1", "SF workers 2")
+    asked = [line[3:] for line in lines if line.startswith("VM SF workers ")]
+    observed = [name for name in seen if name.startswith("SF workers ")]
+    if asked or observed:
+        if (len(asked) != 1 or asked[0] not in (m + " required" for m in worker_modes)
+                or observed != [asked[0].removesuffix(" required")]):
+            faults.append("SurfaceFlinger worker count mismatch or unavailable")
     if "VM Settings ART confirmation required" in lines and "Settings ART verified" not in seen:
         missing.append("Settings ART confirmation")
     if "animator setting failed" in seen:
@@ -148,6 +166,8 @@ def evaluate(log):
     if missing:
         return "Awaiting evidence for " + ", ".join(missing), 2
     duration = max(seen[key] for key in required)
+    if probes:
+        return f"Diagnostic VM milestones observed by {duration:.3f}s with system server ART tracing.", 2
     if "VM diagnostic Looper trace required" in lines:
         return f"Diagnostic VM milestones observed by {duration:.3f}s with Looper logging enabled.", 2
     if "VM diagnostic CPU trace requested" in lines:

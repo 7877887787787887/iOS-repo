@@ -47,6 +47,46 @@ def log(frame=29.8, driver="packaged", late=None):
 
 
 class TestApps(unittest.TestCase):
+    def test_system_server_images_and_probe(self):
+        plain = log()
+        control = "VM system server image speed-profile\n" + plain
+        image = ("VM system server image speed\n"
+                 "PASS VM-only system.img 1409286144 bytes, clean header and matching bound digest\n")
+        self.assertEqual(read(control)[1], "system-server-control")
+        self.assertEqual(read(image + plain)[1], "system-server-speed")
+        for bad in ("VM system server image speed\n" + plain, image + control, image + image + plain,
+                    image + log(driver="swizzle"), image + "VM SF tracing enabled required\n" + plain):
+            with self.assertRaises(ValueError):
+                read(bad)
+        evaluate = app["suite"]["vm"]["evaluate"]
+        for level, base in (("speed-profile", control), ("speed", image + plain)):
+            request = f"VM diagnostic system server {level} required\n"
+            event = f"50.8s observed system server ART {level}\n"
+            trace = request + base.replace("51.0s observed", event + "51.0s observed")
+            report, status = evaluate(trace)
+            self.assertEqual(status, 2)
+            self.assertIn("system server ART tracing", report)
+            with self.assertRaises(ValueError):
+                read(trace)
+            for bad in (trace.replace(event, ""), trace.replace(request, ""), request + trace,
+                        trace.replace(event, "50.8s observed system server ART failed\n")):
+                self.assertEqual(evaluate(bad)[1], 1)
+
+    def test_compositor_pool(self):
+        for n in (1, 2):
+            request = f"VM SF workers {n} required\n"
+            marker = f"50.5s observed SF workers {n}\n"
+            trial = request + log(driver="swizzle").replace("51.0s observed", marker + "51.0s observed")
+            self.assertEqual(read(trial)[1], f"sf-workers-{n}")
+            for bad in (trial.replace(marker, ""), trial.replace(request, ""), request + trial,
+                        trial.replace(marker, marker.replace(str(n) + "\n", str(3-n) + "\n")),
+                        trial.replace(marker, marker + "50.6s observed SF workers failed\n"),
+                        trial.replace(f"workers {n}", "workers 3"),
+                        "VM only: two raster clusters\n" + trial,
+                        request + log().replace("51.0s observed", marker + "51.0s observed")):
+                with self.assertRaises(ValueError):
+                    read(bad)
+
     def test_transaction_tracing(self):
         enabled = log().replace("VM exit scan required", "VM SF tracing enabled required\nVM exit scan required")
         enabled = enabled.replace("51.0s observed", "50.5s observed SF tracing enabled\n51.0s observed")

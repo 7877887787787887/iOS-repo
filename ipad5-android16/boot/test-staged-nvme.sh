@@ -315,6 +315,15 @@ package_overlay = os.environ.get("J72T_VM_FALLBACK_APK") if package_home else No
 pacing = os.getenv("J72T_VM_PACING", "off")
 app_art = os.getenv("J72T_VM_APP_ART")
 sf_trace = os.getenv("J72T_VM_SF_TRACE")
+server_art = os.getenv("J72T_VM_SERVER_ART")
+server_trace = os.getenv("J72T_VM_SERVER_TRACE", "0")
+require(server_trace in ("0", "1") and (server_trace == "0" or server_art),
+        "System server tracing requires the ART comparison")
+if server_art is not None:
+    require(paired and not dual_driver and sf_trace is None and app_art is None and
+            (server_art == "baseline" or Path(server_art).is_absolute()),
+            "System server test requires the unmodified bound H4 app profile")
+server_filter = ("speed-profile" if server_art == "baseline" else "speed") if server_art else None
 if sf_trace is not None:
     require(paired and not dual_driver and app_art is None and sf_trace in ("enabled", "disabled"),
             "Compositor comparison requires the packaged H4 app and graphics profile")
@@ -337,7 +346,24 @@ if package_home and os.getenv("J72T_VM_PACKAGE_DEVICES") == "1":
                        adbe=os.environ["J72T_VM_ADBE"], panel_props=True, packaged=True, dual_driver=dual_driver,
                        retain_system=retain == "1", fallback=package_overlay,
                        settings_probe=bool(package_overlay) or pacing != "off", pacing=pacing,
-                       app_art=app_art, sf_trace=sf_trace)
+                       app_art=app_art, sf_trace=sf_trace,
+                       server_probe=server_filter if server_trace == "1" else None)
+    if server_filter:
+        if server_filter == "speed" or server_trace == "1":
+            art_api = runpy.run_path(str(src / "h4-app-art.py"))
+            require(hashes["system.img"] == art_api["SYSTEM"], "Wrong system server baseline")
+            updated = art_api["SYSTEM"]
+            if server_filter == "speed":
+                updated = art_api["stage"](root / "system.img", Path(server_art), server=True)
+            if server_trace == "1":
+                updated = art_api["verbose_server"](root / "system.img", updated)
+            manifest = manifest.replace(hashes["system.img"].encode(), updated.encode())
+            require(c["manifest"](manifest)["system.img"] == updated, "Missing server ART image pin")
+            with (root / "system.img").open("rb") as stream:
+                c["verify_image"](stream, updated, "VM-only system.img")
+        print("VM system server image " + server_filter)
+        if server_trace == "1":
+            print("VM diagnostic system server " + server_filter + " required")
     if sf_trace == "disabled":
         helpers = runpy.run_path(str(src / "responsive-images.py"))
         updated = helpers["vm_sf_trace_off"](root / "system.img")

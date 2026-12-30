@@ -23,7 +23,8 @@ def build(compiler, system, payloads, reference, apk, output):
 def compile_app(compiler, system, payloads, reference, apk, output, relative):
     check(digest(compiler) == "65bcf721ca8a4b7eea753f1110829d05cd79d00232d9df9a2abd308ae779ac96",
           "Expected the Android 16 host dex2oat64")
-    check(re.fullmatch(r"(?:(?:product|system_ext)/)?(?:priv-)?app/[A-Za-z0-9]+", relative),
+    service = relative == "framework/services"
+    check(service or re.fullmatch(r"(?:(?:product|system_ext)/)?(?:priv-)?app/[A-Za-z0-9]+", relative),
           "Unexpected precompiled app path")
     name = Path(relative).name
     header = reference.read_bytes()[:32768]
@@ -31,7 +32,13 @@ def compile_app(compiler, system, payloads, reference, apk, output, relative):
     context = "PCL" + header.split(b"classpath\0PCL")[1].split(b"\0")[0].decode()
     context = re.sub(r"\*\d+", "", context)
     local = [p.lstrip("/") for p in bcp.split(":")]
-    package = "/system/" + relative + "/"
+    if service:
+        check(digest(reference) == "8f6ea644042194a502c90cd3d9e76661ce04e04f33b806ad6dd342edfe0e22d1"
+              and digest(apk) == "06b8a41c4f434e3ca99c2c4d7898dcd4f7929a4397eaeb06a2599a87d588513f"
+              and digest(apk.with_suffix(".jar.prof")) == "9e5417f5f5031c7da905c48a7e8981c2f32e531ae10c4d0ab672eef1b7c48788",
+              "Unexpected system server input")
+    package = "/system/framework/" if service else "/system/" + relative + "/"
+    location = package + name + (".jar" if service else ".apk")
     with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
         work = Path(tmp)
         (work / "system").symlink_to(system)
@@ -49,11 +56,15 @@ def compile_app(compiler, system, payloads, reference, apk, output, relative):
                 "--runtime-arg", "-Xbootclasspath-locations:" + bcp,
                 "--boot-image=system/framework/boot.art:system/framework/boot-framework-adservices.art",
                 "--instruction-set=arm64", "--instruction-set-variant=generic", "--instruction-set-features=default",
-                "--dex-file=" + str(apk), "--dex-location=" + package + name + ".apk", "--oat-file=" + name + ".odex",
+                "--dex-file=" + str(apk), "--dex-location=" + location, "--oat-file=" + name + ".odex",
                 "--oat-location=" + package + "oat/arm64/" + name + ".odex", "--compiler-filter=speed",
                 "--compilation-reason=prebuilt", "--class-loader-context=" + context.replace("/system/", "system/"),
                 "--stored-class-loader-context=" + context, "--no-generate-debug-info", "--force-determinism",
                 "--avoid-storing-invocation", "--copy-dex-files=false"]
+        if service:
+            args.extend(["--app-image-file=services.art", "--image-format=lz4",
+                         "--resolve-startup-const-strings=true", "--no-generate-mini-debug-info",
+                         "--profile-file=" + str(apk.with_suffix(".jar.prof"))])
         proc = subprocess.run(args, cwd=work, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         check(not proc.returncode and b"imageless" not in proc.stdout and b" E dex2oat" not in proc.stdout,
               proc.stdout[-1500:].decode(errors="replace"))
@@ -69,7 +80,7 @@ def compile_app(compiler, system, payloads, reference, apk, output, relative):
             check(b"\0compiler-filter\0speed\0" in new_header and
                   b"\0compilation-reason\0prebuilt\0" in new_header, "Expected prebuilt ARM64 speed code")
         output.mkdir(mode=0o700)
-        for ext in ("odex", "vdex"):
+        for ext in (("odex", "vdex", "art") if service else ("odex", "vdex")):
             leaf = name + "." + ext
             (work / leaf).rename(output / leaf)
 

@@ -19,6 +19,21 @@ def event(tag, message, seq=1997):
 
 
 class StartupTests(unittest.TestCase):
+    def test_server_status(self):
+        parse = observer["property_events"]
+        for token, result in (("speed", "speed"), ("speed-profile", "speed-profile"), ("error", "failed")):
+            data = b"J72VM-server-" + token.encode()
+            self.assertEqual(list(parse(data + b"\0")), [])
+            self.assertEqual(list(parse(b"\xff\xff?" + data + b"\0")), ["system server ART " + result])
+
+    def test_compositor_worker_markers(self):
+        parse = observer["property_events"]
+        for token, result in (("1", "1"), ("2", "2"), ("error", "failed")):
+            data = b"J72VM-sf-workers-" + token.encode()
+            self.assertEqual(list(parse(b"failed write " + data + b"\0")), [])
+            self.assertEqual(list(parse(b"\xff\xff?" + data + b"0\0")), [])
+            self.assertEqual(list(parse(b"\xff\xff?" + data + b"\0")), ["SF workers " + result])
+
     def test_compositor_markers(self):
         parse = observer["property_events"]
         for state, result in (("enabled", "enabled"), ("disabled", "disabled"), ("error", "failed")):

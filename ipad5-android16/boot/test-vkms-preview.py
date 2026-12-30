@@ -17,6 +17,23 @@ def frame(fmt=b"XR24", seq=2, fb=5, width=384):
 
 
 class TestVMDriver(unittest.TestCase):
+    def test_sf_worker_source_guard(self):
+        driver = runpy.run_path(str(Path(__file__).with_name("build-h4-swiftshader.py")))
+        generate, patch = driver["generate"], driver["sf_config"]
+        fixture = "cfg.setWorkerThreadCount(threadCount);\ncfg.setWorkerThreadInitializer([](int) {\n});"
+        for n in (1, 2):
+            result = patch(fixture, n)
+            self.assertIn(f"cfg.setWorkerThreadCount(compositor ? {n} : threadCount);", result)
+            self.assertIn("config.threadCount == 0 && threadCount == 2", result)
+            self.assertIn('std::strcmp(name, "surfaceflinger") == 0', result)
+            self.assertEqual(result.count("J72tSFRender"), 1)
+        for layout, count in ((fixture, 0), (fixture, 3), ("", 1), (fixture * 2, 1)):
+            with self.assertRaises(ValueError):
+                patch(layout, count)
+        for option in ("short_spin", "fair_workers", "fast_codegen", "all_queues", "two_clusters"):
+            with self.assertRaisesRegex(ValueError, "unmodified conversion profile"):
+                generate(None, None, jit=1, sf_workers=1, swizzle=True, **{option: True})
+
     def test_trace_experiment_requires_disposable_input(self):
         stage = runpy.run_path(str(Path(__file__).with_name("responsive-images.py")))["vm_sf_trace_off"]
         with tempfile.TemporaryDirectory() as work:

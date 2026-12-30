@@ -27,7 +27,9 @@ required += ["VM display pacing check required", "VM Settings ART confirmation r
 
 def profile(lines):
     labels = {"VM only: LLVM fast machine code generation": "fast-codegen",
-              "VM only: two raster clusters": "two-clusters"}
+              "VM only: two raster clusters": "two-clusters",
+              "VM SF workers 1 required": "sf-workers-1",
+              "VM SF workers 2 required": "sf-workers-2"}
     found = [labels[line] for line in lines if line in labels]
     if "VM only: normal nice level requested for SF software workers" in lines:
         raise ValueError("Different scheduling policy")
@@ -35,8 +37,17 @@ def profile(lines):
     art = [s for s in lines if s.startswith("VM extra ART ")]
     staged = ("VM only: seven precompiled apps with unchanged VDEX",
               "PASS VM-only system.img 1409286144 bytes, clean header and matching bound digest")
+    server = [s for s in lines if s.startswith("VM system server image ")]
     sf = [s for s in lines if s.startswith("VM SF tracing ")]
     off = "VM only: SurfaceFlinger transaction tracing disabled in system.img"
+    if server:
+        if (evidence == (1, 1, 0) and not found and not art and not sf and off not in lines
+                and staged[0] not in lines and not any(s in lines for s in conversion)):
+            if server == ["VM system server image speed"] and lines.count(staged[1]) == 1:
+                return "system-server-speed"
+            if server == ["VM system server image speed-profile"] and staged[1] not in lines:
+                return "system-server-control"
+        raise ValueError("Inconsistent system server comparison evidence")
     if sf or off in lines:
         if (evidence == (1, 1, 0) and not found and not art and staged[0] not in lines
                 and not any(s in lines for s in conversion)):

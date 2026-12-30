@@ -1,5 +1,6 @@
 """Isolated negative controls for the private launch audit. No real images needed."""
 import io
+import hashlib
 from contextlib import redirect_stdout
 from pathlib import Path
 import runpy
@@ -31,6 +32,28 @@ class Package(unittest.TestCase):
         for invalid in (b"", b"\x0a\x07foo", b"\x0a\x03../", b"\x0a\x04a..b", b"\x12\x03a.b"):
             with self.assertRaises(ValueError):
                 parse(invalid)
+
+    def test_system_server_inputs(self):
+        module = runpy.run_path(str(Path(__file__).with_name("h4-app-art.py")))
+        inventory = module["server_inventory"]
+        sample = {name: name.encode() for name in module["SERVER"]}
+        pins = {name: (len(data), hashlib.sha256(data).hexdigest()) for name, data in sample.items()}
+        with patch.dict(inventory.__globals__, SERVER=pins):
+            for name, data in sample.items():
+                (self.root / name).write_bytes(data)
+            self.assertEqual(len(inventory(self.root)), 3)
+            path = self.root / "services.odex"
+            path.write_bytes(b"x" * len(sample[path.name]))
+            with self.assertRaisesRegex(ValueError, "digest mismatch"):
+                inventory(self.root)
+            path.unlink()
+            with self.assertRaisesRegex(ValueError, "bundle"):
+                inventory(self.root)
+            path.symlink_to(self.root / "services.vdex")
+            with self.assertRaisesRegex(ValueError, "artifact"):
+                inventory(self.root)
+        with self.assertRaisesRegex(ValueError, "private H4 system copy"):
+            module["stage"](self.root / "system.img", self.root, server=True)
 
     def test_guest_paths(self):
         for name in ("system", "vendor", "apex"):

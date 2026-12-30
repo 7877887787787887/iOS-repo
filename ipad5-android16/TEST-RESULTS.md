@@ -500,6 +500,107 @@ system.img. A separate reproduction rejected a symlink, an extra
 hard link, the wrong input and a second edit. The original image
 digest still matched after testing.
 
+### SurfaceFlinger worker counts on the ARM64 VM, 2026-12-30
+
+The private SwiftShader build now supports `--jit 1 --swizzle --sf-workers 1`
+and the corresponding two-worker control. Only the compositor selects
+the experiment when the default pool would have two workers. The app
+processes use the existing worker count. CPU affinity, scheduling
+priority, queue policy, JIT level and screen geometry stay the same
+between the two variants. The VM checks the number of named rendering
+threads in SurfaceFlinger after Home. An unavailable or contradictory
+count fails the run.
+
+Each driver was built twice. The incremental builds recompiled six
+C++ translation units against two existing caches, relinked the
+1,471-object manifests and reproduced both library digests. The ELF
+export, library and 16 KiB alignment checks passed. Both queue relay
+directions passed in the offscreen probe. RGBA to BGRA at 1536 x 2048
+and the reverse operation at 1535 x 2047 had zero mismatched pixels
+and zero altered padding bytes. The standalone probe tests queues and
+color conversion. The full VMs exercised the compositor worker change.
+
+| Guest | Observed SF workers | Visible Home | Settings first / repeat | Files first / repeat | Matched input windows |
+| --- | --- | --- | --- | --- | --- |
+| 154 | 1 | 26.908 s | 3782.8 / 1581.5 ms | 2997.8 / 1683.4 ms | 13/14 |
+| 155 | 2 | 28.525 s | 3967.9 / 2283.0 ms | 4206.8 / 1689.5 ms | 14/14 |
+
+Run 153 reached Home but lacked the worker count marker. The diagnostic
+command was replaced with a direct process listing and count check.
+The first drawer swipe in 154 missed its three-second measurement
+window. The final drawer check and the rest of the navigation passed.
+The median return to Home was 2445.8 ms with one worker and 2178.6 ms
+with two. The strict application comparison failed. The results do
+not support changing the packaged driver.
+
+Reproduce with `repeat-h4-kvm.sh 4 PACKAGE RESPONSIVE_VM H4_FILES NEW_LOG_DIR --sf-workers ONE_DRIVER TWO_DRIVER`.
+The runner accepts the two reviewed library digests in order and
+tests one, two, two and one workers in fresh guests. That ordering
+and rejection of reversed drivers were checked with synthetic logs.
+Only the two measured guests above entered this comparison.
+
+### Precompiled Android system server on H4, 2026-12-30
+
+The VM experiment compiles the Android 16 services JAR with the ART
+`speed` filter. The control keeps the packaged `speed-profile` code.
+Two builds with the original class loader context, boot class path,
+startup profile and host dex2oat64 produced identical files. Rebuilding
+the earlier seven-app experiment also reproduced all 14 files.
+
+The original launch package passed its manifest and image checks.
+The experimental system copy was checked separately against its own
+digest in RAM. Of 3,216 extracted system entries, only services.art
+and services.odex differed. File names, types, modes, link targets
+and services.vdex were unchanged. The ODEX grew from 5,951,528 to
+55,326,360 bytes. The experimental system image had just 892 KiB
+of free space left inside its fixed-size file system.
+
+Both image pairs passed read-only file system checks, package signature
+checks for 118 APKs and 38 APEX packages, the kernel module audit and
+11,854 dependency checks across 1,637 ARM64 files. Both had the same
+16 runtime or optional link targets absent during offline inspection.
+
+Guest 156 did not provide a usable compiler filter reading. In a
+separate diagnostic guest (157), ART reported that services.odex was
+up to date with the speed filter and selected it for execution. The
+marker appeared at 16.839 s. Both diagnostic runs were excluded from
+the timings. The four measured ARM64 guests used two vCPUs, 2 GiB of
+RAM and the packaged software renderer at 1536 x 2048. Boot property
+times mark Android's completion signal. Visible Home requires the
+Launcher3 activity and its matching display frame.
+
+| Guest | Filter | Boot property | Visible Home | Settings first / repeat | Files first / repeat | Matched input windows |
+| --- | --- | --- | --- | --- | --- | --- |
+| 158 | speed | 20.264 s | 26.423 s | 3923.9 / 2108.7 ms | 3890.8 / 1837.5 ms | 14/14 |
+| 159 | speed-profile | 20.388 s | 26.702 s | 4921.0 / 2221.7 ms | 3686.1 / 2276.6 ms | 14/14 |
+| 160 | speed-profile | 20.175 s | 26.444 s | 4398.2 / 2476.4 ms | 3346.6 / 1548.7 ms | 14/14 |
+| 161 | speed | 20.228 s | 27.212 s | 3643.0 / 1556.8 ms | 4005.9 / 1830.2 ms | 14/14 |
+
+All four guests passed the launch, Settings ART, display pacing and
+exit checks. The first Settings screen included the taskbar tutorial.
+These times measure simulated input to a matching screen. They do
+not measure the iPad digitizer or sustained frame rate.
+
+Home arrived 279 ms earlier in the first comparison and 768 ms later
+in the second with the speed filter. Median first Settings improved
+from 4.66 to 3.78 s, while median first Files regressed from 3.52 to
+3.95 s. Two samples per filter and mixed outcomes provide insufficient
+evidence to change the packaged image. The experiment stays opt-in.
+
+Build with `python3 -IB h4-app-art.py --server H4_SYSTEM_IMG AOSP NEW_BUNDLE_DIRECTORY`.
+Use `repeat-h4-kvm.sh 4 PACKAGE RESPONSIVE_VM H4_FILES NEW_LOG_DIR --server-art BUNDLE`
+for the same order. For a separate ART diagnostic, set
+`J72T_VM_SERVER_TRACE=1` with `J72T_VM_SERVER_ART` set to the absolute
+bundle directory or `baseline` on a bound H4 guest with Settings, Files
+and `J72T_VM_PACING=check`. The diagnostic returns status 2 even when
+confirmed. The timing report excludes instrumented runs.
+
+The desktop passed 139 tests across ten suites, including simulated
+USB and recovery tests. Seven suites on the ARM64 Pi passed 96 tests.
+Synthetic comparison cycles verified the guest order and rejected
+reversed worker builds, a wrong bundle and an incomplete argument list.
+No physical iPad test or installation was performed.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.

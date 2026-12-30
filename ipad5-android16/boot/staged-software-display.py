@@ -22,7 +22,12 @@ ALL_QUEUES = "9311d42cd74281044178eef0b6493d75712691c1a1a8439c9f4e24a8b982a1eb"
 SWIZZLE = "c4f54e61f9872e75077c55c58b8604dff581ddf1b55aec8e2032f15888f850fe"
 FAIR = "b1ec17daf23190ec720389bb1d3bc5c8cbce244e6966124d47460195b26963c8"
 TWO_CLUSTERS = "ddd712a709777cc4d22088aba5cbdeae86f2d1af4d93fa34e72dd1ff100781f0"
+SF_WORKERS = {
+    "4ddb008999082cf62624580538a2c760c1f613508744ee722323bacc131c67b5": 1,
+    "05c17f1c15f4db8f1916af6e4ebfda7440b8b0bcb4eeb0d7dac916b61f5582f6": 2,
+}
 VM_DRIVER_LEVELS = {
+    **dict.fromkeys(SF_WORKERS, 1),
     TWO_CLUSTERS: 1,
     FAIR: 1,
     SWIZZLE: 1,
@@ -46,7 +51,7 @@ def load_dual_driver(path):
         print("VM only: normal nice level requested for SF software workers")
     if key == TWO_CLUSTERS:
         print("VM only: two raster clusters")
-    if key in (SWIZZLE, FAIR, TWO_CLUSTERS):
+    if key in (SWIZZLE, FAIR, TWO_CLUSTERS) or key in SF_WORKERS:
         print("VM only: full image RGBA/BGRA conversion enabled")
     return data
 
@@ -54,13 +59,16 @@ def load_dual_driver(path):
 def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, home=False, tablet=False,
             interactive=False, motion=False, adbe=None, panel_props=False, dual_driver=None, reduced_motion=False,
             settings_probe=False, cpu_trace=False, fallback=None, retain_system=False, packaged=False,
-            pacing="off", app_art=None, sf_trace=None):
+            pacing="off", app_art=None, sf_trace=None, server_probe=None):
     def check(ok, detail):
         if not ok:
             raise ValueError(detail)
 
     check(pacing == "off" or (pacing in ("check", "trace") and packaged and retain_system
           and settings_probe and panel_props and adbe and home), "Unexpected H4 timing probe")
+    if server_probe is not None:
+        check(pacing == "check" and not dual_driver and not fallback and sf_trace is None and app_art is None
+              and server_probe in ("speed-profile", "speed"), "Unexpected system server probe")
     if sf_trace is not None:
         check(pacing == "check" and not dual_driver and not fallback and app_art is None
               and sf_trace in ("enabled", "disabled"), "Unexpected H4 compositor probe")
@@ -102,6 +110,7 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
     def read(path, source=image):
         return run("debugfs", "-R", "cat " + path, source)
 
+    worker_count = None
     if packaged:
         check(adbe and panel_props, "Require packaged H4 panel")
         protected = ("/lib64/hw/vulkan.j72s.so", "/lib64/hw/vulkan.pastel.so",
@@ -118,7 +127,8 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
                   "Unexpected packaged SwiftShader input")
             candidate = load_dual_driver(Path(dual_driver))
             key = digest(candidate)
-            check(key == SWIZZLE or (key == TWO_CLUSTERS and pacing == "check"),
+            worker_count = SF_WORKERS.get(key)
+            check(key == SWIZZLE or ((key == TWO_CLUSTERS or worker_count) and pacing == "check"),
                   "Require the reviewed H4 conversion driver")
             original[target] = key
             cmds.append("rm " + target)
@@ -135,6 +145,7 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
             check(panel_props and adbe, "Two queues require the VM H4 panel")
             driver = load_dual_driver(Path(dual_driver))
             check(digest(driver) != TWO_CLUSTERS, "Two raster clusters require the bound H4 test")
+            check(digest(driver) not in SF_WORKERS, "Worker comparison requires the bound H4 test")
         props = read("/build.prop")
         check(props.count(b"\nro.hardware.vulkan=j72s\n") == 1, "Unexpected graphics properties")
         props = props.replace(b"\nro.hardware.vulkan=j72s\n", b"\nro.hardware.vulkan=pastel\n")
@@ -236,6 +247,37 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
                        b'    write /dev/kmsg J72VM-display-60hz\n\n'
                        b'on property:debug.j72vm.pacing=failed\n'
                        b'    write /dev/kmsg J72VM-display-error\n')
+        if server_probe:
+            # Require both ART's eligibility check and executable ODEX choice.
+            # Reduce the log to fixed status markers inside the VM.
+            level = server_probe.encode("ascii")
+            marker += (b'\non property:init.svc.surfaceflinger=running\n'
+                       b'    exec_background u:r:shell:s0 shell shell log -- /system/bin/sh -c "'
+                       b'logcat -b main -G 4194304 && sleep 10 && '
+                       b"logcat -b main -d -v raw | grep -F '/system/framework/oat/arm64/services.odex' | "
+                       b"grep -E 'is kOatUpToDate with filter ." + level + b". executable .true.' >/dev/null && "
+                       b"logcat -b main -d -v raw | grep -F 'OatFileAssistant(/system/framework/services.jar)"
+                       b".GetBestOatFile()=/system/framework/oat/arm64/services.odex' | "
+                       b"grep -E 'executable=(1|true)' >/dev/null && "
+                       b'setprop debug.j72vm.server confirmed || setprop debug.j72vm.server failed"\n\n'
+                       b'on property:debug.j72vm.server=confirmed\n'
+                       b'    write /dev/kmsg J72VM-server-' + level + b'\n\n'
+                       b'on property:debug.j72vm.server=failed\n'
+                       b'    write /dev/kmsg J72VM-server-error\n')
+        if worker_count:
+            # Sample the actual named workers after Home. Return a number
+            # only for the compositor, and never retain a process listing.
+            print(f"VM SF workers {worker_count} required")
+            marker += (b'\non property:sys.boot_completed=1\n'
+                       b'    exec_background u:r:shell:s0 shell shell readproc -- /system/bin/sh -c "'
+                       b'sleep 19; ps -A -T -o CMD:15,NAME | '
+                       b"grep -Exc '[[:space:]]*J72tSFRender[[:space:]]+surfaceflinger[[:space:]]*' | "
+                       b'grep -qx ' + str(worker_count).encode() + b' && '
+                       b'setprop debug.j72vm.workers confirmed || setprop debug.j72vm.workers failed"\n\n'
+                       b'on property:debug.j72vm.workers=confirmed\n'
+                       b'    write /dev/kmsg J72VM-sf-workers-' + str(worker_count).encode() + b'\n\n'
+                       b'on property:debug.j72vm.workers=failed\n'
+                       b'    write /dev/kmsg J72VM-sf-workers-error\n')
         if sf_trace:
             # Verify the state inside SF after Home. Both comparison arms
             # execute the same dump and keep only a fixed result marker.

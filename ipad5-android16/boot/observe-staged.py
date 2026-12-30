@@ -58,9 +58,15 @@ def property_events(log):
                           ("extra ART speed", b"J72VM-apps-speed"),
                           ("extra ART verify", b"J72VM-apps-verify"),
                           ("extra ART failed", b"J72VM-apps-error"),
+                          ("system server ART speed", b"J72VM-server-speed"),
+                          ("system server ART speed-profile", b"J72VM-server-speed-profile"),
+                          ("system server ART failed", b"J72VM-server-error"),
                           ("SF tracing enabled", b"J72VM-sf-trace-enabled"),
                           ("SF tracing disabled", b"J72VM-sf-trace-disabled"),
                           ("SF tracing failed", b"J72VM-sf-trace-error"),
+                          ("SF workers 1", b"J72VM-sf-workers-1"),
+                          ("SF workers 2", b"J72VM-sf-workers-2"),
+                          ("SF workers failed", b"J72VM-sf-workers-error"),
                           ("display pacing verified", b"J72VM-display-60hz"),
                           ("display pacing failed", b"J72VM-display-error"),
                           ("Looper threshold verified", b"J72VM-looper-150"),
@@ -338,7 +344,8 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                                     or os.environ.get("J72T_VM_PACING", "off") != "off"):
                                 final = ram[offset:end if end >= 0 else offset + 524288]
                                 for event in set(property_events(final)) - seen:
-                                    if event.startswith(("Settings ART ", "extra ART ", "SF tracing ", "fallback overlay ",
+                                    if event.startswith(("Settings ART ", "extra ART ", "SF tracing ", "SF workers ",
+                                                         "fallback overlay ", "system server ART ",
                                                          "display pacing ", "Looper threshold ")):
                                         print(f"{time.monotonic()-start:.3f}s observed {event}", flush=True)
                     if "boot completed" not in seen:

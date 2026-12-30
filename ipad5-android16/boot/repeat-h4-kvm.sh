@@ -2,8 +2,8 @@
 # Fresh two-core H4 VMs, with a combined timing verdict after the last guest.
 set -euo pipefail
 umask 077
-[[ ( $# == 5 || $# == 6 ) && $1 =~ ^([2-9]|1[0-9]|20)$ ]] || {
-    echo "Usage: $0 COUNT(2..20) PACKAGE RESPONSIVE_VM H4_FILES NEW_LOG_DIR [SWIZZLE_DRIVER]" >&2
+[[ $# -ge 5 && $# -le 8 && $1 =~ ^([2-9]|1[0-9]|20)$ ]] || {
+    echo "Usage: $0 COUNT(2..20) PACKAGE RESPONSIVE_VM H4_FILES NEW_LOG_DIR [SWIZZLE_DRIVER | --sf-workers ONE_DRIVER TWO_DRIVER | --server-art BUNDLE]" >&2
     exit 2
 }
 here=$(cd -- "$(dirname -- "$0")" && pwd)
@@ -11,21 +11,40 @@ package=$(realpath -e "$2")
 responsive=$(realpath -e "$3")
 panel=$(realpath -e "$4")
 report=report-h4-series.py
-if [[ $# == 6 ]]; then
-    # Balanced four-run cycles. Use only the reviewed conversion driver.
-    [[ $(( $1 % 4 )) == 0 && ${J72T_VM_PIN_WORKERS:-0} == 0 && -f $6 && ! -L $6 ]] || {
-        echo "Comparison needs a multiple of four, default worker placement and a regular driver" >&2
+if [[ $# -gt 5 ]]; then
+    # Verify both arms before starting a balanced four-guest cycle.
+    [[ $(( $1 % 4 )) == 0 && ${J72T_VM_PIN_WORKERS:-0} == 0 ]] || {
+        echo "Comparison needs a multiple of four and default worker placement" >&2
         exit 2
     }
-    candidate=$(realpath -e "$6")
-    python3 -I -B - "$here" "$candidate" <<'CHECK'
+    python3 -I -B - "$here" "${@:6}" <<'CHECK'
 from pathlib import Path
 import runpy
 import sys
-stage = runpy.run_path(str(Path(sys.argv[1]) / "staged-software-display.py"))
-if stage["digest"](Path(sys.argv[2]).read_bytes()) != stage["SWIZZLE"]:
-    raise SystemExit("Expected the reviewed H4 swizzle driver")
+here = Path(sys.argv[1])
+stage = runpy.run_path(str(here / "staged-software-display.py"))
+args = sys.argv[2:]
+def pin(raw):
+    driver = Path(raw)
+    if driver.is_symlink() or not driver.is_file() or driver.stat().st_size != 27109216:
+        raise SystemExit("Expected a regular H4 driver")
+    return stage["digest"](driver.read_bytes())
+if len(args) == 1:
+    if pin(args[0]) != stage["SWIZZLE"]:
+        raise SystemExit("Expected the reviewed H4 swizzle driver")
+elif len(args) == 3 and args[0] == "--sf-workers":
+    if [stage["SF_WORKERS"].get(pin(path)) for path in args[1:]] != [1, 2]:
+        raise SystemExit("Expected one-worker and two-worker drivers in order")
+elif len(args) == 2 and args[0] == "--server-art":
+    runpy.run_path(str(here / "h4-app-art.py"))["server_inventory"](Path(args[1]))
+else:
+    raise SystemExit("Unexpected comparison inputs")
 CHECK
+    case $# in
+        6) candidate=$(realpath -e "$6") ;;
+        7) candidate=$(realpath -e "$7") ;;
+        8) candidate=$(realpath -e "$7"); control=$(realpath -e "$8") ;;
+    esac
     report=report-h4-apps.py
 fi
 mkdir -- "$5"
@@ -39,11 +58,15 @@ for ((i=1; i<=$1; i++)); do
     expected=series
     if [[ $report == report-h4-apps.py ]]; then
         options+=(J72T_VM_FILES_TEST=1 J72T_VM_PACING=check)
-        expected=packaged
-        if ((i % 4 == 1 || i % 4 == 0)); then
-            options+=("J72T_VM_DUAL_DRIVER=$candidate")
-            expected=swizzle
-        fi
+        if ((i % 4 == 1 || i % 4 == 0)); then arm=test; else arm=control; fi
+        case "$#-$arm" in
+            6-test) options+=("J72T_VM_DUAL_DRIVER=$candidate"); expected=swizzle ;;
+            6-control) expected=packaged ;;
+            7-test) options+=("J72T_VM_SERVER_ART=$candidate"); expected=system-server-speed ;;
+            7-control) options+=(J72T_VM_SERVER_ART=baseline); expected=system-server-control ;;
+            8-test) options+=("J72T_VM_DUAL_DRIVER=$candidate"); expected=sf-workers-1 ;;
+            8-control) options+=("J72T_VM_DUAL_DRIVER=$control"); expected=sf-workers-2 ;;
+        esac
     fi
     env -i HOME="$HOME" PATH="$PATH" LANG=C.UTF-8 \
         QEMU_MODULE_DIR="${QEMU_MODULE_DIR:-}" LD_LIBRARY_PATH="${LD_LIBRARY_PATH:-}" \
