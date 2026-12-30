@@ -28,6 +28,7 @@ required += ["VM display pacing check required", "VM Settings ART confirmation r
 
 def profile(lines):
     labels = {"VM only: LLVM fast machine code generation": "fast-codegen",
+              "VM only: LLVM fast geometry and small single-sample targets": "small",
               "VM only: LLVM fast vertex and setup code generation": "geometry",
               "VM only: two raster clusters": "two-clusters",
               "VM SF workers 1 required": "sf-workers-1",
@@ -104,7 +105,19 @@ def action(line, name, expected):
     return match
 
 
-def read(text):
+def startup(text):
+    """Return host observation times and Android's independent activity duration."""
+    def milestone(name):
+        stamp, = re.findall(r"^(\d+\.\d+)s observed " + re.escape(name) + r"(?: via logd)?$", text, re.M)
+        return float(stamp)
+    boot, activity, home = map(milestone, ("boot completed", "Launcher3 activity displayed", "AR24 launcher frame"))
+    elapsed, = re.findall(r"^Android activity time Launcher3 (\d+) ms$", text, re.M)
+    if not (0 < boot <= activity <= home and math.isfinite(home) and 0 < int(elapsed) <= activity * 1000):
+        raise ValueError("Inconsistent timing result")
+    return boot, activity, home, int(elapsed)
+
+
+def read(text, *, phases=None):
     lines = text.splitlines()
     if any(lines.count(s) != 1 for s in required):
         raise ValueError("Missing or duplicated H4 test evidence")
@@ -115,13 +128,8 @@ def read(text):
     if status not in (0, 1) or report != lines[-1] or "All milestones observed by " not in report:
         raise ValueError("Incomplete launch or exit checks")
     guest, = [s for s in lines if s.startswith("Private guest: ")]
-    def milestone(name):
-        stamp, = re.findall(r"^(\d+\.\d+)s observed " + re.escape(name) + r"(?: via logd)?$", text, re.M)
-        return float(stamp)
-    boot, activity, home = map(milestone, ("boot completed", "Launcher3 activity displayed", "AR24 launcher frame"))
-    elapsed, = re.findall(r"^Android activity time Launcher3 (\d+) ms$", text, re.M)
-    if (not 0 < boot <= activity <= home or not 0 < int(elapsed) <= activity * 1000
-            or int(home >= 30) != status):
+    boot, activity, home, elapsed = startup(text)
+    if int(home >= 30) != status:
         raise ValueError("Inconsistent timing result")
     expected = {}
     swipe = (184, 392, 115)
@@ -137,7 +145,10 @@ def read(text):
             expected[back + suffix] = (channel, key, 4)
     samples = [line for line in lines if re.match(r"VM (?:touch|app|Files) \w+ \{", line)]
     row = {name: action(line, name, spec) for (name, spec), line in zip(expected.items(), samples, strict=True)}
-    return guest, profile(lines), home, row
+    driver = profile(lines)
+    if phases is not None:
+        phases.setdefault(driver, []).append((boot, home - boot, home - activity, elapsed / 1000))
+    return guest, driver, home, row
 
 
 def drawer_time(text, home, row):
@@ -159,13 +170,14 @@ def drawer_time(text, home, row):
 
 
 def summarize(paths):
+    phases = {}
     groups = {}
     drawers = {}
     seen = set()
     failed = False
     for path in paths:
         text = path.read_text()
-        guest, driver, home, row = read(text)
+        guest, driver, home, row = read(text, phases=phases)
         drawers.setdefault(driver, []).append(drawer_time(text, home, row))
         if guest in seen:
             raise ValueError("Duplicate guest")
@@ -178,6 +190,9 @@ def summarize(paths):
     for driver, entries in groups.items():
         print(f"{driver} n={len(entries)} Home <30s {sum(h < 30 for h, _ in entries)} "
               f"median {median(h for h, _ in entries):.3f}s")
+        for label, values in zip(("boot completed", "boot completed to Home", "display log to frame",
+                                  "Android Launcher3 duration"), zip(*phases[driver]), strict=True):
+            print(f"  {label} median {median(values):.3f}s range {min(values):.3f}..{max(values):.3f}s")
         matches = [t for t in drawers[driver] if t is not None]
         if matches:
             print(f"  first drawer since boot n={len(matches)}/{len(entries)} "

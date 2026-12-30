@@ -149,7 +149,35 @@ def time_sources(out):
     return files
 
 
-def geometry_source():
+def small_pixel_source():
+    code = verified(Path("external/swiftshader/src/Device/PixelProcessor.cpp"),
+                    "31d2c1e9ecce0062edf1922ca21be5b5c42fb375d4cefbf9463de0e6f1119330")
+    # Check the normal cache first. A full-size draw can promote a program.
+    # State equality compares the hash and then the entire States block.
+    lookup = "auto routine = routineCache->lookup(state);"
+    label = '"PixelRoutine_%0.8X"'
+    insert = "routineCache->add(state, routine);"
+    check(code.count(lookup) == code.count(label) == code.count(insert) == 1 and
+          code.count("if(hash != state.hash)") == 1, "Unexpected pixel routine cache")
+    code = code.replace(lookup, lookup + """
+    if(routine) { return routine; }
+    auto key = state;
+    bool small = false;
+    if(attachments.colorBuffer[0] && state.multiSampleCount == 1)
+    {
+        const auto extent = attachments.colorBuffer[0]->getMipLevelExtent(0);
+        small = extent.width <= 192 && extent.height <= 192;
+        if(small)
+        {
+            key.hash ^= 0x9e3779b9u;
+            routine = routineCache->lookup(key);
+        }
+    }""")
+    return code.replace(label, 'small ? "SmallPixel_%0.8X" : ' + label).replace(
+        insert, "routineCache->add(key, routine);")
+
+
+def geometry_source(small=False):
     llvm = verified(Path("external/swiftshader/src/Reactor/LLVMJIT.cpp"),
                     "e0b7f58cc4a9b387bcc34bef7d9f1dd457b4505d7b8a0e37cd097934fabe1691")
     call = "llvm::orc::IRCompileLayer compileLayer(session, objectLayer, "
@@ -157,7 +185,7 @@ def geometry_source():
     old = call + "std::make_unique<llvm::orc::ConcurrentIRCompiler>(" + builder + "));"
     check(llvm.count(old) == 1, "Wrong LLVM compile layer")
     # Select by Reactor entry point on a local copy. Never change shared
-    # compiler state or the optimization level of per-pixel routines.
+    # compiler state. Only the optional small-target test adds pixel routines.
     new = """auto target = JITGlobals::get()->getTargetMachineBuilder();
         if(name && (std::strncmp(name, "VertexRoutine_", 14) == 0 ||
                     std::strcmp(name, "SetupRoutine") == 0))
@@ -165,11 +193,16 @@ def geometry_source():
             target.setCodeGenOptLevel(llvm::CodeGenOpt::None);
         }
         """ + call + "std::make_unique<llvm::orc::ConcurrentIRCompiler>(std::move(target)));"
+    if small:
+        new = new.replace('std::strcmp(name, "SetupRoutine") == 0',
+                          'std::strcmp(name, "SetupRoutine") == 0 || std::strncmp(name, "SmallPixel_", 11) == 0')
     return "#include <cstring>\n" + llvm.replace(old, new)
 
 
 def generate(commands, out, jit=2, short_spin=False, all_queues=False, swizzle=False, fair_workers=False,
-             fast_codegen=False, two_clusters=False, sf_workers=None, timing=False, geometry=False):
+             fast_codegen=False, two_clusters=False, sf_workers=None, timing=False, geometry=False, small=False):
+    check(not (geometry and small), "Select only one geometry profile")
+    geometry = geometry or small
     if timing or geometry:
         check(jit == 1 and swizzle and sf_workers is None and not
               (short_spin or all_queues or fair_workers or fast_codegen or two_clusters or (timing and geometry)),
@@ -187,7 +220,10 @@ def generate(commands, out, jit=2, short_spin=False, all_queues=False, swizzle=F
     driver_sources(out, all_queues)
     measured = time_sources(out) if timing else set()
     if geometry:
-        write(out / "LLVMJIT.cpp", geometry_source())
+        write(out / "LLVMJIT.cpp", geometry_source(small))
+    if small:
+        write(out / "PixelProcessor.cpp", small_pixel_source())
+        measured.add(Path("external/swiftshader/src/Device/PixelProcessor.cpp"))
     if two_clusters:
         check(jit == 1 and swizzle and not (short_spin or all_queues or fair_workers or fast_codegen),
               "Two-cluster trial requires the per-instance swizzle profile")
@@ -314,6 +350,7 @@ if __name__ == "__main__":
     parser.add_argument("--sf-workers", type=int, choices=(1, 2))
     parser.add_argument("--timing", action="store_true")
     parser.add_argument("--geometry", action="store_true")
+    parser.add_argument("--small", action="store_true")
     args = parser.parse_args()
     generate(args.commands, args.build, args.jit, args.short_spin, args.all_queues, args.swizzle,
-             args.fair_workers, args.fast_codegen, args.two_clusters, args.sf_workers, args.timing, args.geometry)
+             args.fair_workers, args.fast_codegen, args.two_clusters, args.sf_workers, args.timing, args.geometry, args.small)

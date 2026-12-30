@@ -19,7 +19,7 @@ MANAGER = "Landroid/hardware/devicestate/DeviceStateManager;"
 CONSTRUCTOR = "<init>()V"
 
 
-def class_flags(data, count, index, members):
+def class_flags(data, count, index, members, *, allow_absent=False):
     """Read the API 36 ART HiddenapiClassData stream in class_data_item order."""
     def word(offset):
         check(0 <= offset <= len(data) - 4, "Truncated DEX")
@@ -38,6 +38,8 @@ def class_flags(data, count, index, members):
     check(header <= size <= len(data) - start, "Invalid API policy size")
     offsets = struct.unpack_from(f"<{count}I", data, start + 4)
     offset = offsets[index]
+    if allow_absent and offset == 0:
+        return None
     check(header <= offset < size and offsets.count(offset) == 1, "No distinct flags for class")
     limit = min((x for x in offsets if x > offset), default=size)
     check(limit <= size, "Bad flags boundary")
@@ -52,20 +54,38 @@ def class_flags(data, count, index, members):
     return result
 
 
-def inspect_startup(jars, apk, cache):
+def blocked_members(data, definitions, refs):
+    """Exact declaring-class matches only. Do not infer inherited policy or reachability."""
+    result = set()
+    for index, (owner, (_, members)) in enumerate(definitions.items()):
+        matches = [(i, owner + "->" + member) for i, member in enumerate(members)
+                   if owner + "->" + member in refs]
+        if not matches:
+            continue
+        flags = class_flags(data, len(definitions), index, len(members), allow_absent=True)
+        if flags is not None:
+            result.update(ref for i, ref in matches if flags[i] == 2)
+    return result
+
+
+def inspect_startup(jars, apk, cache, expanded=False):
     # A declaration can exist and still be unavailable to an ordinary app.
     _, (_, refs, _), _ = scanner["load"](apk, cache, True)
     check(MANAGER + "->" + CONSTRUCTOR in refs, "Unexpected launcher API references")
     framework, = [p for p in jars if p.name == "framework.jar"]
     policies = []
+    blocked = set()
+    refs = set(refs)
     with zipfile.ZipFile(framework) as jar:
         for name in jar.namelist():
             if not name.endswith(".dex"):
                 continue
             data = jar.read(name)
-            if MANAGER.encode() + b"\0" not in data:
+            if not expanded and MANAGER.encode() + b"\0" not in data:
                 continue
             definitions, _ = scanner["dex"](data, False)
+            if expanded:
+                blocked.update(blocked_members(data, definitions, refs))
             if MANAGER not in definitions:
                 continue
             _, members = definitions[MANAGER]
@@ -74,6 +94,7 @@ def inspect_startup(jars, apk, cache):
             policies.append(flags[members.index(CONSTRUCTOR)])
     check(policies == [2], "DeviceStateManager policy changed, recheck the launch failure")
     print("INCOMPATIBLE signed Home references DeviceStateManager() marked blocked in this framework")
+    return blocked
 
 
 def classpath(root):
@@ -113,10 +134,17 @@ def verify_adapter(system, aosp):
     print("PASS disposable adapter image filesystem and original image digest")
 
 
-def direct_calls(lines):
+def direct_calls(lines, blocked=None):
     # A symbol in a type table alone does not show that any method invokes it.
     parse = runpy.run_path(str(HERE / "trace-references.py"))["instructions"]
-    calls = parse(lines, {MANAGER}).get(MANAGER + "->" + CONSTRUCTOR, {})
+    owners = {s.partition("->")[0] for s in blocked or ()}
+    sites = parse(lines, owners | {MANAGER})
+    if blocked is not None:
+        used = [s for s in blocked if sites.get(s)]
+        print("Blocked exact framework.jar references", len(blocked),
+              "with matching instructions", len(used))
+        print("These are static dependencies. The launch may use only a subset.")
+    calls = sites.get(MANAGER + "->" + CONSTRUCTOR, {})
     result = {}
     for key, count in calls.items():
         caller, opcode = key.rsplit(" ", 1)
@@ -125,10 +153,11 @@ def direct_calls(lines):
     return result
 
 
-def check_callers(tools, apk):
+def check_callers(tools, apk, blocked):
+    check(MANAGER + "->" + CONSTRUCTOR in blocked, "Missing known startup dependency")
     tool = tools / "sdk/tools/linux/bin/dexdump"
     with subprocess.Popen([tool, "-d", apk], stdout=subprocess.PIPE) as proc:
-        calls = direct_calls(proc.stdout)
+        calls = direct_calls(proc.stdout, blocked)
         check(proc.wait() == 0, "Could not verify the launcher instructions")
     failed = "com.honeyspace.common.wrapper.DeviceStateManagerWrapper.<init>:()V"
     check(calls.get(failed) == 1, "Recheck device-state crash against the current APK")
@@ -176,10 +205,11 @@ def compare(system, apk, aosp, verify_copy=False, check_swap=False):
             return {s for group in row["missing"].values() for s in group if s.startswith(tip)}
         check(len(unresolved(reports[1])) == 9 and not unresolved(reports[2]), "Incomplete popup API")
         print("PASS popup class and eight referenced members resolved in offline DEX scan")
-        inspect_startup(jars, apk, root / "cache")
+        blocked = inspect_startup(jars, apk, root / "cache", expanded=check_swap)
         if check_swap:
-            check_callers(tools, apk)
-        print("Audit completed. Only the previous failing constructor was checked for API policy.")
+            check_callers(tools, apk, blocked)
+        else:
+            print("Audit completed. Only the previous failing constructor was checked for API policy.")
     if verify_copy:
         verify_adapter(system.absolute(), aosp)
     # This check is specific to the pinned pair. It cannot approve a new

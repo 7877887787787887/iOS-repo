@@ -19,7 +19,7 @@ case ${J72T_BLIT:-0} in
     0) ;;
     1) flags+=(-DJ72T_BLIT) ;;
     reverse) flags+=(-DJ72T_BLIT -DJ72T_BLIT_ODD) ;;
-    draw)
+    draw|extents)
         # Use the bundled Linux compiler in the private build directory.
         install -m 700 prebuilts/android-emulator/linux-x86_64/lib64/vulkan/glslangValidator "$work/glslangValidator"
         cat > "$work/rect.vert" <<'GLSL'
@@ -45,6 +45,7 @@ GLSL
             "$work/glslangValidator" -V --vn "h4_$shader" "$work/rect.$shader" -o "$work/h4-$shader.h"
         done
         flags+=(-DJ72T_DRAW -I"$work")
+        if [[ $J72T_BLIT == extents ]]; then flags+=(-DJ72T_EXTENTS); fi
         ;;
     *) exit 2 ;;
 esac

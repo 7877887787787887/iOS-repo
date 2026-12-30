@@ -61,7 +61,10 @@ class TestApps(unittest.TestCase):
         marker = "VM only: LLVM fast vertex and setup code generation\n"
         swizzle = log(driver="swizzle")
         self.assertEqual(read(marker + swizzle)[1], "geometry")
-        for bad in (marker + log(), marker + marker + swizzle, marker + log(driver="two-clusters"),
+        small = "VM only: LLVM fast geometry and small single-sample targets\n"
+        self.assertEqual(read(small + swizzle)[1], "small")
+        for bad in (small + marker + swizzle, small + log(), small + small + swizzle,
+                    marker + log(), marker + marker + swizzle, marker + log(driver="two-clusters"),
                     "VM diagnostic SwiftShader timings enabled\n" + swizzle):
             with self.assertRaises(ValueError):
                 read(bad)
@@ -208,6 +211,19 @@ class TestApps(unittest.TestCase):
                       "VM only: normal nice level requested for SF software workers"):
             with self.subTest(extra=extra), self.assertRaises(ValueError):
                 read(extra + "\n" + log())
+
+    def test_startup_intervals(self):
+        with tempfile.TemporaryDirectory() as d:
+            a, b = Path(d) / "a.log", Path(d) / "b.log"
+            a.write_text(log())
+            b.write_text(log(31.8).replace("guest1", "guest2").replace("5100 ms", "7300 ms"))
+            output = io.StringIO()
+            with redirect_stdout(output):
+                self.assertEqual(app["summarize"]([a, b]), 1)
+            boot, activity, _, _ = app["startup"](log())
+            self.assertIn(f"boot completed to Home median {30.8-boot:.3f}s", output.getvalue())
+            self.assertIn(f"display log to frame median {30.8-activity:.3f}s", output.getvalue())
+            self.assertIn("Android Launcher3 duration median 6.200s range 5.100..7.300s", output.getvalue())
 
     def test_count_late_and_duplicate(self):
         with tempfile.TemporaryDirectory() as d:

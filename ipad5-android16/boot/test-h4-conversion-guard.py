@@ -9,8 +9,8 @@ import tempfile
 module = runpy.run_path(str(Path(__file__).with_name("staged-software-display.py")))
 digest = module["digest"]
 package, donor, other, *extra = (Path(arg).absolute() for arg in sys.argv[1:])
-if len(extra) not in (0, 2):
-    raise SystemExit("Expected optional GEOMETRY and TIMING input pair")
+if len(extra) not in (0, 2, 3):
+    raise SystemExit("Expected optional GEOMETRY TIMING [SMALL] inputs")
 source = package / "pair/vendor.img"
 manifest = (package / "trial/images.sha256").read_bytes()
 before = digest(source.read_bytes())
@@ -28,10 +28,15 @@ with tempfile.TemporaryDirectory(prefix="j72t-staged-", dir="/dev/shm") as temp:
                   ("alias.so", "off", "Expected the ARM64 VM queue driver"),
                   (image, "off", "Expected the ARM64 VM queue driver")]
         if extra:
-            geometry, timing = extra
-            if [digest(p.read_bytes()) for p in extra] != [module["GEOMETRY"], module["TIMING"]]:
+            geometry, timing = extra[:2]
+            if [digest(p.read_bytes()) for p in extra[:2]] != [module["GEOMETRY"], module["TIMING"]]:
                 raise ValueError("Wrong geometry or timing input")
             inputs.extend([(geometry, "trace", rejected), (timing, "check", rejected)])
+        if len(extra) == 3:
+            small = extra[2]
+            if digest(small.read_bytes()) != module["SMALL"]:
+                raise ValueError("Wrong small-target driver")
+            inputs.extend([(small, "trace", rejected), (small, "off", rejected)])
         for candidate, pacing, expected in inputs:
             try:
                 module["prepare"](image, donor, manifest, packaged=True, adbe=True,
@@ -52,3 +57,5 @@ if digest(source.read_bytes()) != before:
 print("PASS unrelated reviewed driver, symlink and wrong size rejected before mutation")
 if extra:
     print("PASS geometry and timing driver mix-ups rejected before mutation")
+if len(extra) == 3:
+    print("PASS small-target driver rejected outside timing check")

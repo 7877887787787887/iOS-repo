@@ -20,6 +20,20 @@ def sample():
 
 
 class HiddenApi(unittest.TestCase):
+    def test_framework_policy_scope(self):
+        definitions = {"LX;": ([], ["missing()V"]),
+                       "LY;": ([], ["normal:I", "blocked()V", "other()V"]),
+                       "LZ;": (["LY;"], ["present:I"])}
+        refs = {"LX;->missing()V", "LY;->normal:I", "LY;->blocked()V",
+                "LY;->other()V", "LZ;->blocked()V", "LZ;->present:I"}
+        scan = audit["blocked_members"]
+        self.assertEqual(scan(sample(), definitions, refs), {"LY;->blocked()V"})
+        self.assertFalse(scan(sample(), definitions, refs - {"LY;->blocked()V"}))
+        corrupt = sample()
+        corrupt[145] = 128
+        with self.assertRaises(ValueError):
+            scan(corrupt, definitions, refs)
+
     def test_direct_constructor_only(self):
         owner = audit["MANAGER"].encode()
         site = b"|0021: invoke-direct {v0}, " + owner + b".<init>:()V // method@1234"

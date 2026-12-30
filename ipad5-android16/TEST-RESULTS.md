@@ -247,6 +247,16 @@ still matched, and the command returned 2 for incompatibility. This
 was a read-only compatibility decision. No Samsung launcher was
 installed or selected.
 
+The expanded swap check matched the launcher's exact member references
+against the packaged framework.jar DEX class tables. It identified 309
+distinct members marked blocked for ordinary apps. Each had at least
+one matching instruction in the signed launcher. These members have
+definitions, so the count is separate from the missing-symbol table.
+The check covers exact declaring classes and omits inherited lookups,
+reflection and other JARs. The count cannot predict how many failures
+would occur at runtime. The observed startup failure remains the
+DeviceStateManager constructor. Keep Launcher3 available.
+
 Run from the boot source directory on the Linux build host with the
 private inputs. The checker needs Python 3.11+, e2fsprogs, the pinned
 AOSP prebuilts and over 2 GiB free on /dev/shm. Exit success means the
@@ -254,6 +264,8 @@ audit reproduced the recorded results, including the incompatibility.
 
 ```bash
 python3 -I -B home-compat/check-h4-home.py "$package/pair/system.img" "$home_apk" "$aosp" --verify-adapter
+# The separate swap check returns 2 for the pinned incompatible pair.
+python3 -I -B home-compat/check-h4-home.py "$package/pair/system.img" "$home_apk" "$aosp" --check-swap --verify-adapter
 python3 -I -B home-compat/test-h4-home.py
 python3 -I -B test-home-launch.py
 ( cd "$aosp" && bash "$boot/home-compat/test-tips.sh" )
@@ -790,6 +802,63 @@ geometry, 2047.2 versus 1928.0 ms. Below the first ten rows, the
 between 177 and 178. Initial Home and Settings differed near the dock
 and tutorial. Retain the geometry driver as a VM experiment. This does
 not demonstrate hardware PowerVR performance or a physical tablet boot.
+
+### Small rendering targets and visible startup, 2026-12-30
+
+The VM-only small-target driver builds on the fast geometry variant.
+It lowers LLVM machine-code optimization for a new pixel program on a
+single-sample first color attachment up to 192 by 192. A large image
+can still compile and cache the regular optimized version. The original
+packaged vendor image is unchanged.
+
+The two-queue relay and full portrait and odd reverse channel conversions
+passed. The viewport checks used one pipeline on 128 by 128, 192 by 192,
+193 by 192, 192 by 193, 1536 by 2048 and 128 by 128 backing images.
+All 16,384 viewport pixels matched on every readback. The larger images
+only supplied backing storage in this test. The original drawing probe
+rebuilt to the same digest. The staging guard rejected the candidate in
+both diagnostic and unpaced profiles before writing the VM copy.
+
+Across eight alternating native ARM64 processes restricted to two host
+CPUs, the small-target median first submission took 34.895 ms versus
+40.591 ms for geometry. The repeated median increased from 0.097 to
+0.137 ms. The standalone Android loader reported its missing system
+linker configuration and used the private library directory. This
+experiment measured software rendering on the Pi. A second series
+of eight processes returned 35.830 versus 40.389 ms cold and 0.140
+versus 0.089 ms on repeat draws.
+
+The Android test used fresh full-resolution H4 guests with two virtual
+CPUs, 2 GiB RAM, 16 KiB pages, SELinux enforcing and no driver timing
+instrumentation. The last column includes the signal scan, frame capture,
+test delay and actual swipe. Android's activity duration uses a separate
+clock and overlaps the other intervals.
+
+| Guest | Driver | Boot property | Launcher3 activity duration | Visible Home | First matched drawer |
+| --- | --- | --- | --- | --- | --- |
+| 180 | small | 20.415 s | 8.357 s | 30.907 s | 34.175 s |
+| 181 | geometry | 20.656 s | 8.582 s | 30.148 s | 33.420 s |
+| 182 | geometry | 20.395 s | 8.194 s | 30.965 s | 33.561 s |
+| 183 | small | 20.218 s | 4.389 s | 25.428 s | 28.837 s |
+
+Only guest 183 reached both Home and the first matched drawer in
+under 30 seconds. The two small-target boots differed by 0.197 s at
+the boot property and by 5.479 s at Home. They spent 10.492 s and
+5.210 s respectively between those milestones. The interval from the
+Launcher3 display log to the first detected Home frame was at most
+119 ms in these four boots. The long delay precedes that log.
+
+Within each pair, the drawer, return to Home and both Files previews
+matched below the top ten rows. The initial Home and Settings previews
+differed in the dock and animated taskbar tutorial.
+
+All 56 gesture windows matched. Median Settings first launch took
+4847.3 ms for small targets versus 4407.1 ms for geometry, with
+1536.1 versus 2362.1 ms on reopening. Files took 3731.2 versus
+3895.5 ms on first launch and 1711.5 versus 1907.0 ms on reopening.
+The four-guest report exited 1 for three missed Home deadlines. Keep
+the candidate experimental. Two guests per driver with this spread
+cannot establish a reliable improvement. No physical iPad was used.
 
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 

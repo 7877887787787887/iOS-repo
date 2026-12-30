@@ -508,6 +508,39 @@ test with the same control driver.
 
     bash repeat-h4-kvm.sh 4 "$PACKAGE" "$RESPONSIVE_VM" "$H4_FILES" "$NEW_LOG_DIR" --geometry "$GEOMETRY_HAL" "$SWIZZLE_HAL"
 
+#### Small render targets
+
+Use `--jit 1 --swizzle --small` for a separate test build. It includes
+the geometry optimization. On a pixel program cache miss with a
+single-sampled first color attachment at most 192 by 192 pixels, LLVM
+uses its faster compilation mode. The decision uses the mip extent
+of the view. The viewport and scissor can be much smaller. The driver
+looks up the regular program first. It keeps the small version under a
+separate cache key so a later large image can still compile the normal
+version. The threshold is experimental.
+
+Run the extent test on the build host after preparing the original
+draw probe directory. It rebuilds the probe in the specified build
+directory. Keep using the original pinned draw probe on the ARM64 host.
+The extent test checks the same 128 by 128 viewport inside each backing
+image using one pipeline. It exercises widths and heights on both sides
+of 192 pixels and the transition back to a small image.
+
+    J72T_BLIT=extents bash "$BOOT/test-h4-queues.sh" "$BUILD" "$RUNTIME" "$ORIGINAL" "$SMALL_HAL"
+
+On the ARM64 host, use the geometry HAL as the control for both comparisons.
+
+    taskset -c 2,3 python3 -IB "$BOOT/h4-draw-test.py" compare-small "$DRAW_DIR" "$SMALL_HAL" "$GEOMETRY_HAL"
+    bash repeat-h4-kvm.sh 4 "$PACKAGE" "$RESPONSIVE_VM" "$H4_FILES" "$NEW_LOG_DIR" --small "$SMALL_HAL" "$GEOMETRY_HAL"
+
+The app report gives the per-guest intervals from the boot property
+to the first Home frame and from Launcher3's display log to that
+frame. It summarizes those intervals separately from the activity
+duration reported by Android. The latter can overlap the host
+observations. The target still requires a visible Home frame.
+
+#### Driver diagnostics
+
 For a diagnostic run, use the bound H4 app profile with
 `J72T_VM_PACING=trace`, `J72T_VM_FILES_TEST=1` and
 `J72T_VM_DUAL_DRIVER` set to the absolute timing HAL path. The driver
@@ -1689,7 +1722,11 @@ test. It does not install the package or change the default Home app.
 
 The tested pair exits 2 because the constructor invoked at startup is
 blocked. Errors in signature, input or framework checks also preclude a
-switch. Omitting `--check-swap` asks whether the audit reproduced the
+switch. The check also counts blocked members declared directly on
+the referenced classes in the packaged `framework.jar` and looks for
+corresponding instructions. This count excludes inherited members,
+reflection and other JARs. Only a runtime trace can confirm which
+instructions execute. Omitting `--check-swap` asks whether the audit reproduced the
 expected findings, which include the incompatibility. A Home APK alone
 cannot supply Samsung SystemUI, Settings or the Samsung framework.
 

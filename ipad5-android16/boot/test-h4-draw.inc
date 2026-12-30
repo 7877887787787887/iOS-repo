@@ -127,6 +127,9 @@
                (after.tv_sec-before.tv_sec)*1000.0 + (after.tv_nsec-before.tv_nsec)/1e6, mismatches);
         REQUIRE(!mismatches);
     }
+#ifdef J72T_EXTENTS
+#include "test-h4-extents.inc"
+#endif
     DestroyPipeline(device, pipeline, NULL);
     for (int i=0; i<2; ++i) DestroyShaderModule(device, shaders[i].module, NULL);
     DestroyPipelineLayout(device, layout, NULL);

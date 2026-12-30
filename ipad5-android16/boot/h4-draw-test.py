@@ -90,17 +90,22 @@ def times(text):
     return values
 
 
-def compare(folder, geometry, control):
+def compare_small(folder, small, control):
+    compare(folder, small, control, small_targets=True)
+
+
+def compare(folder, candidate, control, small_targets=False):
     if os.geteuid() == 0 or platform.machine() != "aarch64" or os.sysconf("SC_PAGE_SIZE") != 16384:
         raise ValueError("Expected an unprivileged ARM64 host with 16 KiB pages")
     validate(folder)
-    pin(geometry, driver["GEOMETRY"])
-    pin(control, driver["SWIZZLE"])
-    result = {"geometry": [], "control": []}
+    pin(candidate, driver["SMALL" if small_targets else "GEOMETRY"])
+    pin(control, driver["GEOMETRY" if small_targets else "SWIZZLE"])
+    test = "small" if small_targets else "geometry"
+    result = {test: [], "control": []}
     warning = False
-    for name in ("geometry", "control", "control", "geometry", "control", "geometry", "geometry", "control"):
+    for name in (test, "control", "control", test, "control", test, test, "control"):
         proc = subprocess.run([folder / "linker64", folder / "queue-probe",
-                               geometry if name == "geometry" else control],
+                               candidate if name == test else control],
                               cwd=folder, env={"LD_LIBRARY_PATH": str(folder)},
                               timeout=24, check=True, capture_output=True, text=True)
         if proc.stderr:
@@ -123,7 +128,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     cmd = parser.add_subparsers(required=True)
     for name, op, params in (("prepare", prepare, ("rt", "probe", "geometry", "destination")),
-                             ("compare", compare, ("folder", "geometry", "control"))):
+                             ("compare-small", compare_small, ("folder", "small", "control")),
+                             ("compare", compare, ("folder", "candidate", "control"))):
         sub = cmd.add_parser(name)
         sub.set_defaults(operation=op)
         for param in params:
