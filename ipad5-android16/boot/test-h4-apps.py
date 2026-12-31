@@ -54,6 +54,10 @@ class TestApps(unittest.TestCase):
         self.assertEqual(measure("", 28), {})
         data = measure("\n".join(rows), 28)
         self.assertEqual(data["runner_to_ready_s"], 34)
+        self.assertEqual(data["runner_margin_ms"], -4000)
+        for ready, expected in ((None, False), (23.9999, True), (24, False), (28, False)):
+            result = measure("\n".join(rows), ready)
+            self.assertIs(result["runner_to_ready_under_30_seconds"], expected)
         self.assertEqual(data["host_preparation_s"], 6)
         self.assertEqual(data["host_phases_s"]["archive"], 1)
         self.assertIsNone(measure("\n".join(rows), None)["runner_to_ready_s"])

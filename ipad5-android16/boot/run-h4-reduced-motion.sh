@@ -508,6 +508,9 @@ python3 -IB "$boot/report-h4-apps.py" --classic-shortcuts "$result/guest.log" | 
 grep -Fq "\"profile\": \"${profile}-animator-zero-regions-shortcuts\"" "$result/report.json"
 grep -Eq '"input_focus_s": [0-9]' "$result/report.json"
 grep -Fq '"verified_startup_under_30_seconds": true' "$result/report.json"
+if [[ -n $prepared ]]; then
+    grep -Fq '"runner_to_ready_under_30_seconds": true' "$result/report.json"
+fi
 if [[ $native_scan == 1 ]]; then grep -Fq '"native_marker_search": true' "$result/report.json"; fi
 if [[ $sf_overlap == 1 ]]; then grep -Fq '"sf_gl_backpressure": false' "$result/report.json"; fi
 if [[ -n $tap_mode ]]; then grep -Fq '"original_audio_apex": {' "$result/report.json"; fi

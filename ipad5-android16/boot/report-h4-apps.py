@@ -490,8 +490,11 @@ def preparation(text, ready):
                       "post_verification", "configuration")
     parts = {k: (b-a)/100 for k, a, b in zip(stages, times[:-1], times[1:], strict=True)}
     elapsed = (times[-1] - times[0])/100
+    total = round(elapsed + ready, 4) if ready is not None else None
     return {**fixture, "host_phases_s": parts, "host_preparation_s": elapsed,
-            "runner_to_ready_s": round(elapsed + ready, 4) if ready is not None else None}
+            "runner_to_ready_s": total,
+            "runner_margin_ms": round((30 - total) * 1000, 3) if total is not None else None,
+            "runner_to_ready_under_30_seconds": total is not None and total < 30}
 
 
 def classic_shortcuts(text):

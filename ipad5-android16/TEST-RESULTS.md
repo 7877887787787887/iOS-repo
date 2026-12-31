@@ -4091,6 +4091,19 @@ passed. Wake took 949682 us. There were zero retained DRM error counts
 and zero audio underruns. The mode is a virtual timing, not measured
 frame throughput or evidence of physical panel support.
 
+### Prepared virtual panel repeat and timing check, 2026-12-31
+
+423 reached boot complete at 20.797 s, Home at 24.546 s, input focus at
+24.775 s and the drawer at 26.7572 s. Host setup added 2.13 s for a total
+of 28.8872 s. Both 422 and 423 passed 22 actions and the exit scan on
+separate cold guests using the same prepared disk. The median including
+host checks was 29.1568 s. The one-time disk preparation is excluded.
+
+Replayed both logs with the updated reporter. Prepared launches now
+require a runner-to-ready time strictly below 30 seconds in addition to
+the guest timing check. All 42 Linux app tests passed including missing
+evidence and the exact boundary. These two runs measure the VM only.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.
