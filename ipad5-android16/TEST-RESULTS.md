@@ -1671,6 +1671,43 @@ media resource query errors. The previous volume range and moveEffects
 messages did not appear in this snapshot. Log retention is incomplete,
 so these issues remain open. No physical iPad or speakers were tested.
 
+### AudioService startup and guided video, 2026-12-30
+
+Trial 250 recorded the main system server thread entering AudioService
+at sequence 5738, the invalid-display wake request at 5778 and the end
+of AudioService startup at 5780. This timing narrowed the search without
+a Java stack trace. The trial reached the drawer in 29.0156 s but lacked
+complete framework sleep evidence and remains incomplete.
+
+The opt-in H4 variant passes Display.INVALID_DISPLAY for the partial
+handleAudioEvent wake lock. CPU protection and the acquire and release
+calls remain in place. Two builds produced identical hashes for the jar,
+profile and three ARM64 ART files. All 4,491 profile entries matched.
+The equivalent source patch passed a dry run on the paired AOSP tree.
+
+**Trial 251 passed the combined VM checks.** Times in seconds from
+guest launch exclude staging. The Pi ran two virtual CPUs and 2 GiB RAM.
+
+| Boot property | SystemUI ready | Home visible | Launcher focus | App drawer |
+| ---: | ---: | ---: | ---: | ---: |
+| 20.058 | 21.677 | 24.191 | 25.224 | 27.1081 |
+
+The retained startup records span the 47 ms AudioService start and the
+power service callback. No invalid-display request appeared. All 22
+actions completed. The display cycle included 2,021 ms in suspend and a
+Home match 173.2 ms after wake. SELinux was enforcing. The six tracked
+DRM error counts were zero. AudioTrack returned 24,000 stereo frames of
+silence and SoundPool decoded the tap. Media Quality Service, codec
+configuration and resource query errors remain in the captured log.
+No physical iPad display, touch panel or audio path was tested.
+
+The guided and clean video exports use trial 241. Both preserve the
+36.62 s recording and its 286 preview updates over 1,099 encoded frames.
+Both decoded completely. Ten distinct content samples appeared during
+each Settings scroll. The second scroll restored the initial list.
+The synthetic touches and the 30 fps timeline do not measure panel
+latency. The guided version places cues outside the preview.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.

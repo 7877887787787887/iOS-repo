@@ -41,7 +41,36 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     return out
 
 
-def render(folder, output, clean):
+def guide(events, duration):
+    actions = ["Apps", "Settings", "Scroll down", "Scroll up", "Home", "Files", "Home", "Clock", "Home"]
+    if [e[0] for e in events] != actions:
+        raise ValueError("Expected the nine recorded H4 gestures")
+    starts = [0.0] + [e[1][0][0] - .35 for e in events] + [duration]
+    if not all(0 <= a < b < 59 for a, b in zip(starts, starts[1:])):
+        raise ValueError("Unexpected gesture timing")
+    captions = ["Tablet home screen", "Swipe up for apps", "Open Settings", "Scroll down",
+                "Scroll back up", "Return home", "Open Files", "Return home", "Open Clock", "Return home"]
+    result = markers([]).replace("PlayResY: 1024", "PlayResY: 1200")
+
+    def cue(a, b, style, text):
+        return f"Dialogue: 0,{stamp(a)},{stamp(b)},Touch,,0,0,0,,{{\\bord0\\shad0\\alpha&H00&{style}}}{text}\n"
+
+    result += cue(0, duration, r"\pos(30,14)\b1\fs29\c&HF3F5F7&", "Android 16")
+    result += cue(0, duration, r"\an9\pos(738,16)\fs24\c&HE1DBCB&", "J72t VM    /    Real time")
+    for i, (label, a, b) in enumerate(zip(captions, starts, starts[1:])):
+        result += cue(a, b, r"\pos(30,1111)\b1\fs43\c&HFFFFFF&", label)
+        count = "HOME" if not i else f"{i:02d}  /  09"
+        result += cue(a, b, r"\an9\pos(738,1120)\b1\fs26\c&HE1E77D&", count)
+    for i in range(10):
+        x = 30 + 71 * i
+        shape = f"m {x} 1170 l {x+65} 1170 {x+65} 1175 {x} 1175"
+        if i:
+            result += cue(0, starts[i], r"\pos(0,0)\p1\c&H544236&", shape)
+        result += cue(starts[i], duration, r"\pos(0,0)\p1\c&HE1E77D&", shape)
+    return result
+
+
+def render(folder, output, clean, guided=False):
     data = json.loads((folder / "tour.json").read_text())
     frames = data["frames"]
     duration = data["duration"]
@@ -54,6 +83,9 @@ def render(folder, output, clean):
         if not clean:
             (Path(tmp) / "touch.ass").write_text(markers(data["events"]))
             filters += ",ass=touch.ass"
+        if guided:
+            (Path(tmp) / "guide.ass").write_text(guide(data["events"], duration))
+            filters += ",pad=768:1200:0:60:0x101B2B,ass=guide.ass"
         args = ["ffmpeg", "-nostdin", "-v", "error", "-n", "-f", "rawvideo", "-pix_fmt", "rgb24",
                 "-s", "384x512", "-r", str(FPS), "-i", "-", "-an", "-vf", filters, "-c:v", "libx264",
                 "-threads", "3", "-pix_fmt", "yuv420p", "-preset", "veryfast", "-crf", "15",
@@ -82,5 +114,6 @@ if __name__ == "__main__":
     parser.add_argument("folder", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--clean", action="store_true")
+    parser.add_argument("--guided", action="store_true", help="Caption each gesture outside the screen")
     args = parser.parse_args()
-    render(args.folder, args.output, args.clean)
+    render(args.folder, args.output, args.clean, args.guided)

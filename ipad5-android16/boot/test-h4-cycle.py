@@ -33,6 +33,35 @@ ENTER = b"\xff\xff?PM: suspend entry (s2idle)\0"
 EXIT = b"\xff\xff?PM: suspend exit\0"
 
 
+class AudioStartup(unittest.TestCase):
+    def test_startup_boundaries_and_display_warning(self):
+        check = probe["check_startup_power"]
+        rows = [(1000, 834, 5738, 3, b"StartAudioService"),
+                (1000, 834, 5780, 2, b"StartAudioService took to complete: 55ms"),
+                (1000, 834, 5856, 3, b"OnBootPhase_500_com.android.server.power.PowerManagerService")]
+        bad = (1000, 834, 5778, 7, b"Tried to acquire wake lock for invalid display: 0\n")
+        check([(1000, 856, *bad[2:])], rows + rows, 834)
+        with self.assertRaisesRegex(ValueError, "Invalid display"):
+            check([bad], rows, 834)
+        for incomplete in (rows[1:], rows[:2], rows[::2], [*rows[:2], (1000, 834, 5779, *rows[2][3:])],
+                           [*rows, (1000, 834, 5781, *rows[1][3:])]):
+            with self.assertRaisesRegex(ValueError, "Incomplete"):
+                check([], incomplete, 834)
+
+    def test_wake_report_requires_both_markers_and_pcm(self):
+        check = runpy.run_path(str(here / "report-j72t-vm.py"))["startup_wake"]
+        start = "VM AudioService partial wake lock and ARM64 services verified\n"
+        end = "VM AudioService startup wake check passed\n"
+        self.assertIsNone(check(""))
+        with self.assertRaises(ValueError):
+            check(start + end)
+        with patch.dict(check.__globals__, silent_pcm=lambda log: True):
+            self.assertIn("CPU-only", check(start + end))
+            for text in (start, end, start + end + end, end + start):
+                with self.assertRaises(ValueError):
+                    check(text)
+
+
 class DisplayCycle(unittest.TestCase):
     def test_power_management_messages_bracketed_by_screen_transitions(self):
         check = probe["suspend_evidence"]

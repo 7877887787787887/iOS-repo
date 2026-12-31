@@ -445,8 +445,12 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                                 print("VM virtual backlight writer verified", *levels, flush=True)
                             if os.getenv("J72T_VM_DISPLAY_CYCLE") == "1":
                                 cycle = runpy.run_path(str(Path(__file__).with_name("check-h4-cycle.py")))
-                                cycle["framework"](decoder["text_entries"](ram, b"PowerManagerService"),
-                                                   start_record[0], start_record[1])
+                                pm_entries = list(decoder["text_entries"](ram, b"PowerManagerService"))
+                                cycle["framework"](pm_entries, *start_record[:2])
+                                if os.getenv("J72T_VM_AUDIO_WAKE"):
+                                    cycle["check_startup_power"](pm_entries, decoder["text_entries"](
+                                        ram, b"SystemServerTiming"), start_record[0])
+                                    print("VM AudioService startup wake check passed", flush=True)
                                 print("VM display cycle verified", json.dumps(timing, sort_keys=True), flush=True)
                             if os.getenv("J72T_VM_CAMERA"):
                                 check["camera_guard"](ram, *start_record[:2])

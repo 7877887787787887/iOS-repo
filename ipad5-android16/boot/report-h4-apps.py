@@ -235,12 +235,14 @@ def classic_shortcuts(text):
     cycle = suite["vm"]["display_cycle"](text)
     camera = suite["vm"]["camera_guard"](text)
     pcm = suite["vm"]["silent_pcm"](text)
+    wake = suite["vm"]["startup_wake"](text)
     return {**({"startup_services": service} if service else {}),
             **({"synthetic_power": power} if power else {}),
             **({"virtual_backlight": lights} if lights else {}),
             **({"display_cycle": cycle} if cycle else {}),
             **({"camera_guard": camera} if camera else {}),
             **({"silent_pcm": pcm} if pcm else {}),
+            **({"startup_wake": wake} if wake else {}),
             "profile": profile_name, "boot_completed_s": startup(text)[0],
             "home_s": home, "drawer_open_s": round(opened, 4), "actions_ms": actions,
             "under_30_seconds": max(home, opened, focus or 0) < 30}

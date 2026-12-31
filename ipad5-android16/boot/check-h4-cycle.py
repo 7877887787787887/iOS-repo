@@ -50,6 +50,27 @@ def clocks(kernel, off_ms):
     return active
 
 
+def check_startup_power(entries, timings, server):
+    # Check retained logd records. A missing boundary is an incomplete run.
+    phases = set()
+    for uid, pid, seq, _, msg in timings:
+        if uid != 1000 or pid != server:
+            continue
+        if msg == b"StartAudioService":
+            phases.add((seq, "start"))
+        elif re.fullmatch(rb"StartAudioService took to complete: [0-9]+ms", msg):
+            phases.add((seq, "end"))
+        elif msg == b"OnBootPhase_500_com.android.server.power.PowerManagerService":
+            phases.add((seq, "ready"))
+    if ([name for _, name in sorted(phases)] != ["start", "end", "ready"]
+            or len({seq for seq, _ in phases}) != 3):
+        raise ValueError("Incomplete AudioService startup timing")
+    for uid, pid, _, priority, msg in entries:
+        if (uid == 1000 and pid == server and priority >= 5
+                and msg.startswith(b"Tried to acquire wake lock for invalid display:")):
+            raise ValueError("Invalid display wake lock")
+
+
 def framework(entries, server, after):
     events = set()
     for uid, pid, seq, priority, msg in entries:

@@ -448,6 +448,10 @@ if package_home and os.getenv("J72T_VM_PACKAGE_DEVICES") == "1":
             if camera:
                 guard = runpy.run_path(str(src / "h4-camera.py"))
                 updated = guard["stage"](root / "system.img", Path(camera))
+                if os.getenv("J72T_VM_AUDIO_WAKE"):
+                    require(os.getenv("J72T_VM_PCM"), "Wake test requires PCM")
+                    wake = runpy.run_path(str(src / "h4-audio-wake.py"))
+                    updated = wake["stage"](root / "system.img", Path(os.environ["J72T_VM_AUDIO_WAKE"]))
         manifest = manifest.replace(hashes["system.img"].encode(), updated.encode())
         require(c["manifest"](manifest)["system.img"] == updated, "Missing launcher image pin")
         with (root / "system.img").open("rb") as stream:

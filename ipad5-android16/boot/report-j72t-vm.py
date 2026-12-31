@@ -158,7 +158,18 @@ def silent_pcm(log):
     return pcm
 
 
+def startup_wake(log):
+    rows = [line for line in log.splitlines() if line.startswith("VM AudioService")]
+    if not rows:
+        return None
+    if rows != ["VM AudioService partial wake lock and ARM64 services verified",
+                "VM AudioService startup wake check passed"] or not silent_pcm(log):
+        raise ValueError("Missing or inconsistent startup wake evidence")
+    return "CPU-only audio event lock, no invalid display in retained power records"
+
+
 def service_timing(log):
+    startup_wake(log)
     silent_pcm(log)
     camera_guard(log)
     display_cycle(log)

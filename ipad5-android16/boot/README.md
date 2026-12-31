@@ -2304,8 +2304,13 @@ guest exits with FFmpeg including libx264 and libass.
 
     python3 -IB "$BOOT/render-h4-tour.py" "$TOUR" "$OUTPUT/gestures.mp4"
     python3 -IB "$BOOT/render-h4-tour.py" "$TOUR" "$OUTPUT/clean.mp4" --clean
+    python3 -IB "$BOOT/render-h4-tour.py" "$TOUR" "$OUTPUT/guided.mp4" --guided
 
-Both files preserve the monotonic capture timeline. The 30 fps encoder
+The guided version places the VM label, gesture captions and progress
+outside the preview in a 768 by 1200 frame. It follows the nine actions
+in the saved event log. Use a fresh filename for each render.
+
+All files preserve the monotonic capture timeline. The 30 fps encoder
 holds each captured frame until the next one. The 768 by 1024 video is
 a 2x enlargement. Neither the encoded rate nor the dimensions measure
 physical iPad display performance. The first version draws a small
@@ -2392,6 +2397,30 @@ finishes. The observer checks for the software Codec2 service and rejects
 retained sound effect load failures. The tap is decoded without calling
 SoundPool.play. These checks cannot establish audible output, microphone
 performance, sample fidelity or glitch-free long playback.
+
+### Check AudioService startup with the combined H4 VM
+
+The paired Android tree imports android.view.Display. To apply the
+source change on a development copy, use h4-audio-wake.patch at the
+root of that tree. For the pinned H4 image, use the following alternative
+build on x86-64 Linux with debugfs, the paired AOSP prebuilts and over
+2 GiB of free space on /dev/shm. The output directory must be new.
+
+    python3 -IB "$BOOT/h4-audio-wake.py" "$H4_SYSTEM_IMG" "$AOSP" "$OUTPUT/wake"
+
+The builder changes one partial wake lock, preserves the original ART
+profile entries and verifies five output files. It uses the unmodified
+H4 system as input. Transfer the private wake directory to the Pi. Use
+the PCM standby module and the Camera2 retry bundle on a disposable VM.
+
+    bash "$BOOT/run-h4-reduced-motion.sh" --audio-wake "$WAKE" --pcm "$PCM" \
+        "$PACKAGE" "$RESPONSIVE_VM" "$H4_FILES" "$REDUCED/canvas" "$REDUCED/classic" classic \
+        "$POWER" --display-cycle "$CAMERA"
+
+The observer requires the AudioService start and end records before
+the power service phase 500 callback for the same system server. Missing
+timing boundaries or retained invalid-display warnings fail the check.
+The RAM scan can miss records. This add-on has no device install step.
 
 ### Check primary audio standby in the J72t source
 
