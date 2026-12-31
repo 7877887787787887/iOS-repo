@@ -5078,6 +5078,17 @@ The Android no-GPU VM test loaded the modified ICD and completed its
 instance lifecycle. No test exercised the new buffer-import branch.
 The patch and libraries must not be installed on the iPad.
 
+To exercise the actual patched memory allocation functions with a
+simulated winsys, run:
+
+    bash test-pvr-ahb-prototype.sh MESA25_SOURCE
+
+The test copies two pinned source files to temporary storage, applies
+the experimental patch there and runs under address and undefined
+behavior sanitizers. It checks borrowed AHB descriptors, reference
+release, FD ownership and error cleanup. It does not emulate a GPU,
+validate Android pixel formats or exercise buffer synchronization.
+
 ### H4 virtual panel metadata
 
 The optional J72t VM panel uses Orchard's 148 by 197 mm dimensions,

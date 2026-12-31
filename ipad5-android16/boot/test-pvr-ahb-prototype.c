@@ -1,0 +1,106 @@
+/* Host fixture. The build script inserts the actual prototype functions. */
+#include <assert.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <unistd.h>
+#include <fcntl.h>
+#include <errno.h>
+#include <inttypes.h>
+
+typedef int VkResult;
+typedef uint64_t VkDeviceSize;
+typedef void *VkDevice;
+typedef void *VkDeviceMemory;
+typedef struct { int unused; } VkAllocationCallbacks;
+typedef struct Base { int sType; const struct Base *pNext; } Base;
+typedef struct { int sType; const void *pNext; uint64_t allocationSize; } VkMemoryAllocateInfo;
+typedef struct { int sType; const void *pNext; int handleType; int fd; } VkImportMemoryFdInfoKHR;
+typedef struct AHardwareBuffer { int refs; int fd; int fds; } AHardwareBuffer;
+typedef struct { int sType; const void *pNext; AHardwareBuffer *buffer; } VkImportAndroidHardwareBufferInfoANDROID;
+typedef struct { int numFds; int data[1]; } native_handle_t;
+enum { VK_SUCCESS=0, VK_ERROR_OUT_OF_HOST_MEMORY=-1, VK_ERROR_OUT_OF_DEVICE_MEMORY=-2,
+       VK_ERROR_INVALID_EXTERNAL_HANDLE=-3, VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO=1,
+       VK_STRUCTURE_TYPE_WSI_MEMORY_ALLOCATE_INFO_MESA=2, VK_STRUCTURE_TYPE_IMPORT_MEMORY_FD_INFO_KHR=3,
+       VK_STRUCTURE_TYPE_EXPORT_MEMORY_ALLOCATE_INFO=4, VK_STRUCTURE_TYPE_IMPORT_ANDROID_HARDWARE_BUFFER_INFO_ANDROID=5,
+       VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT=1, VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT=2,
+       VK_OBJECT_TYPE_DEVICE_MEMORY=1, PVR_WINSYS_BO_FLAG_CPU_ACCESS=1 };
+enum pvr_winsys_bo_type { PVR_WINSYS_BO_TYPE_GPU, PVR_WINSYS_BO_TYPE_DISPLAY };
+struct pvr_winsys_bo { uint64_t size; void *map; };
+struct pvr_winsys;
+struct ops { VkResult (*buffer_create_from_fd)(struct pvr_winsys *, int, struct pvr_winsys_bo **);
+             VkResult (*buffer_create)(struct pvr_winsys *, uint64_t, uint64_t, int, int, struct pvr_winsys_bo **);
+             void (*buffer_destroy)(struct pvr_winsys_bo *); void (*buffer_unmap)(struct pvr_winsys_bo *); };
+struct pvr_winsys { int display_fd; uint64_t page_size; struct ops *ops; };
+struct pvr_device_memory { int base; struct pvr_winsys_bo *bo; AHardwareBuffer *ahb; };
+struct pvr_device { int vk; struct pvr_winsys *ws; struct { struct { uint64_t page_size; } *general_heap; } heaps;
+                    struct { uint64_t heap_used; struct { struct { uint64_t size; } memoryHeaps[1]; } memory; } *pdevice; };
+static int fail_import, destroy_count, close_count;
+static uint64_t mock_size = 16384;
+static native_handle_t handle;
+static const native_handle_t *AHardwareBuffer_getNativeHandle(AHardwareBuffer *a) {
+    handle.numFds=a->fds; handle.data[0]=a->fd; return &handle;
+}
+static void AHardwareBuffer_acquire(AHardwareBuffer *a) { a->refs++; }
+static void AHardwareBuffer_release(AHardwareBuffer *a) { a->refs--; }
+static VkResult import_bo(struct pvr_winsys *ws, int fd, struct pvr_winsys_bo **out) {
+    (void)ws; assert(fd>=0); if (fail_import) return VK_ERROR_INVALID_EXTERNAL_HANDLE;
+    *out=calloc(1,sizeof(**out)); assert(*out); (*out)->size=mock_size; return VK_SUCCESS;
+}
+static VkResult create_bo(struct pvr_winsys *w,uint64_t s,uint64_t a,int t,int f,struct pvr_winsys_bo **o) {
+    (void)w;(void)s;(void)a;(void)t;(void)f;(void)o; assert(0); return -1;
+}
+static void destroy_bo(struct pvr_winsys_bo *bo) { destroy_count++; free(bo); }
+static void unmap_bo(struct pvr_winsys_bo *bo) { (void)bo; assert(0); }
+static int fake_close(int fd) { close_count++; return close(fd); }
+#define close fake_close
+#define __ANDROID__ 1
+#define PVR_FROM_HANDLE(type,name,value) struct type *name=(value)
+#define vk_foreach_struct_const(var,start) for (const Base *var=(start);var;var=var->pNext)
+#define vk_object_alloc(v,a,s,t) calloc(1,(s))
+#define vk_object_free(v,a,p) free(p)
+#define vk_error(d,e) (e)
+#define vk_errorf(d,e,...) (e)
+#define vk_debug_ignored_stype(x) ((void)(x))
+#define ALIGN_POT(v,a) (((v)+(a)-1)&~((a)-1))
+#define p_atomic_add_return(p,v) (*(p)+=(v))
+#define p_atomic_add(p,v) (*(p)+=(v))
+#define pvr_device_memory_to_handle(p) ((VkDeviceMemory)(p))
+#include "pvr-ahb-functions.inc"
+#undef close
+
+int main(void) {
+    struct ops ops={import_bo,create_bo,destroy_bo,unmap_bo};
+    struct pvr_winsys ws={-1,4096,&ops};
+    struct pvr_device d={0};
+    __typeof__(*d.pdevice) pd={0};
+    __typeof__(*d.heaps.general_heap) heap={4096};
+    d.ws=&ws; d.pdevice=&pd; d.heaps.general_heap=&heap; pd.memory.memoryHeaps[0].size=32768;
+    int fds[2]; assert(pipe(fds)==0);
+    AHardwareBuffer ahb={0,fds[0],1};
+    VkImportAndroidHardwareBufferInfoANDROID ai={5,NULL,&ahb};
+    VkMemoryAllocateInfo info={1,&ai,4096}; VkDeviceMemory out=NULL;
+    assert(pvr_AllocateMemory(&d,&info,NULL,&out)==VK_SUCCESS && out && ahb.refs==1);
+    assert(close_count==0 && fcntl(fds[0],F_GETFD)>=0);
+    free_memory(&d,out,NULL); assert(ahb.refs==0 && destroy_count==1 && pd.heap_used==0);
+    fail_import=1; out=NULL;
+    assert(pvr_AllocateMemory(&d,&info,NULL,&out)==VK_ERROR_INVALID_EXTERNAL_HANDLE && !out && ahb.refs==0);
+    fail_import=0; mock_size=1;
+    assert(pvr_AllocateMemory(&d,&info,NULL,&out)==VK_ERROR_INVALID_EXTERNAL_HANDLE && ahb.refs==0);
+    mock_size=16384; pd.memory.memoryHeaps[0].size=1;
+    assert(pvr_AllocateMemory(&d,&info,NULL,&out)==VK_ERROR_OUT_OF_DEVICE_MEMORY && ahb.refs==0 && pd.heap_used==0);
+    pd.memory.memoryHeaps[0].size=32768; ahb.fds=0;
+    assert(pvr_AllocateMemory(&d,&info,NULL,&out)==VK_ERROR_INVALID_EXTERNAL_HANDLE);
+    ahb.fds=1; ai.buffer=NULL;
+    assert(pvr_AllocateMemory(&d,&info,NULL,&out)==VK_ERROR_INVALID_EXTERNAL_HANDLE);
+    ai.buffer=&ahb; VkImportMemoryFdInfoKHR fi={3,NULL,2,fds[0]}; ai.pNext=&fi;
+    assert(pvr_AllocateMemory(&d,&info,NULL,&out)==VK_ERROR_INVALID_EXTERNAL_HANDLE);
+    assert(close_count==0 && fcntl(fds[0],F_GETFD)>=0);
+    ai.pNext=NULL; info.pNext=&fi; out=NULL;
+    assert(pvr_AllocateMemory(&d,&info,NULL,&out)==VK_SUCCESS && out);
+    assert(close_count==1 && fcntl(fds[0],F_GETFD)==-1 && errno==EBADF);
+    free_memory(&d,out,NULL);
+    assert(pd.heap_used==0 && ahb.refs==0);
+    assert(close(fds[1])==0);
+    return 0;
+}

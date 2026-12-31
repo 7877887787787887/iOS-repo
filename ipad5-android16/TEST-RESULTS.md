@@ -5267,6 +5267,24 @@ physical kernel compatibility are incomplete or unverified. Mesa 25
 also differs from the packaged Mesa 27 development driver. The
 prototype is not suitable for installation or extension advertisement.
 
+### Simulated PowerVR AHB ownership tests 520
+
+A host fixture now extracts the actual patched Mesa 25 free_memory and
+pvr_AllocateMemory functions and runs them with a simulated winsys and
+Android buffer references. The test passed with address and undefined
+behavior sanitizers. It covered successful borrowed-FD import and
+release, import failure, undersized backing storage, heap exhaustion,
+missing buffer and descriptor, conflicting FD and AHB inputs, and the
+separate Vulkan-owned FD close path. The borrowed descriptor remained
+open and the AHB reference count returned to its initial value in the
+tested cases.
+
+The script verifies the source revision, copies the two source files to
+a temporary directory and applies the patch there. The original Mesa
+checkout remains unchanged. This test does not run the real DRM winsys,
+Android framework, format negotiation, synchronization or a GPU, and
+the extension remains disabled.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.

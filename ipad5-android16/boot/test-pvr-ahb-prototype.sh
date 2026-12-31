@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# Exercise the actual patched allocator with a simulated winsys. No GPU access.
+set -euo pipefail
+[[ $# == 1 ]] || { echo 'Expected pinned Mesa 25 source checkout' >&2; exit 2; }
+src=$(realpath -e "$1")
+here=$(dirname "$(realpath -e "$0")")
+[[ $(git -C "$src" rev-parse HEAD) == 1ab807486dbc8cd2a1bb6c10d2ebebc5e545faca ]]
+tmp=$(mktemp -d)
+trap 'rm -rf -- "$tmp"' EXIT
+mkdir -p "$tmp/src/imagination/vulkan"
+for file in pvr_device.c pvr_private.h; do
+    cp "$src/src/imagination/vulkan/$file" "$tmp/src/imagination/vulkan/$file"
+done
+patch -s -d "$tmp" -p1 < "$here/pvr-ahb-import-experimental.patch"
+python3 - "$tmp" <<'PY'
+from pathlib import Path
+import sys
+root = Path(sys.argv[1])
+source = (root / 'src/imagination/vulkan/pvr_device.c').read_text()
+start = source.index('static void free_memory(')
+end = source.index('VkResult pvr_GetMemoryFdKHR(', start)
+(root / 'pvr-ahb-functions.inc').write_text(source[start:end])
+PY
+cc -std=gnu11 -Wall -Wextra -Werror -Wno-unused-parameter \
+    -fsanitize=address,undefined -fno-omit-frame-pointer -I"$tmp" \
+    "$here/test-pvr-ahb-prototype.c" -o "$tmp/test"
+"$tmp/test"
+echo 'PASS AHB and file-descriptor ownership and failure paths with a simulated winsys'
