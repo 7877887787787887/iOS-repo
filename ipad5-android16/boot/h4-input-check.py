@@ -229,7 +229,7 @@ def after_light(uptime, restore_ms):
     return restore_ms is None or uptime >= (restore_ms + 1) / 1000
 
 
-def check(work, output, origin=None, stream=None, ring=None, checkpoint=None):
+def check(work, output, origin=None, stream=None, ring=None, checkpoint=None, *, focus_delivered=False):
     def expect(name, match, previous=0, *, restore_ms=None):
         deadline = time.monotonic() + 10
         while time.monotonic() < deadline:
@@ -256,8 +256,12 @@ def check(work, output, origin=None, stream=None, ring=None, checkpoint=None):
         raise RuntimeError("No new matching frame for " + name)
 
     seq = expect("home", vk["launcher_sample"])
-    # Give the launcher time to attach touch listeners after its first frame.
-    time.sleep(.5)
+    # The tablet run has both an InputDispatcher grant and a fresh Home
+    # sample. Keep the legacy settling time on controls without this proof.
+    if focus_delivered and os.getenv("J72T_VM_BOUND_TABLET") == "1":
+        print("VM first swipe after confirmed focus without fixed delay", flush=True)
+    else:
+        time.sleep(.5)
     stats = {}
     actions = [
         ("drawer", (184, 392, 150, 3, 115), drawer),
@@ -328,7 +332,8 @@ def check(work, output, origin=None, stream=None, ring=None, checkpoint=None):
     if os.getenv("J72T_VM_DISPLAY_CYCLE") == "1":
         cycle = runpy.run_path(str(here / "check-h4-cycle.py"))
         result = cycle["cycle"](work, stream, command, ring, vk["snapshot"], expect,
-                                vk["launcher_sample"], drawer, measure, samples, origin)
+                                vk["launcher_sample"], drawer, measure, samples, origin,
+                                checkpoint=checkpoint if os.getenv("J72T_VM_BOUND_TABLET") == "1" else None)
         if os.getenv("J72T_VM_CAMERA"):
             before = vk["snapshot"](work)[0]
             measure(work, 184, 392, 150, 4, 115, match=drawer_sample, origin=origin)
@@ -354,7 +359,7 @@ def check(work, output, origin=None, stream=None, ring=None, checkpoint=None):
     return result
 
 
-def run(work, destination, origin=None, ring=None, checkpoint=None):
+def run(work, destination, origin=None, ring=None, checkpoint=None, *, focus_delivered=False):
     work = work.resolve(strict=True)
     endpoint = work / "state.sock"
     if (work.parent != Path("/dev/shm") or not re.fullmatch("j72t-staged-[a-zA-Z0-9]{8}", work.name)
@@ -374,7 +379,8 @@ def run(work, destination, origin=None, ring=None, checkpoint=None):
                 raise RuntimeError("VM already stopped")
             try:
                 destination.mkdir(mode=0o700)
-                return check(work, destination, origin, stream, ring, checkpoint)
+                return check(work, destination, origin, stream, ring, checkpoint,
+                             focus_delivered=focus_delivered)
             finally:
                 # Allow the harness to scan retained logd data before guest RAM is released.
                 command(stream, "quit")

@@ -5,7 +5,18 @@ umask 077
 bound_tablet=0
 if [[ ${1:-} == --bound-tablet ]]; then
     shift
-    [[ ( $# == 6 && $6 == classic ) || ( $# == 7 && $1 == --record && $7 == classic ) ]] || exit 2
+    # Power and silent audio fixtures use only the virtual boot environment
+    # and vendor copy. Keep all system APKs and ART unchanged.
+    bound_args=("$@")
+    if [[ ${1:-} == --pcm ]]; then
+        [[ $# == 10 ]] || exit 2
+        bound_args=("${@:3}")
+    elif [[ ${1:-} == --record ]]; then
+        bound_args=("${@:2}")
+    fi
+    [[ ( ${#bound_args[@]} == 6 || ( ${#bound_args[@]} == 8 &&
+       ${bound_args[7]} == --display-cycle ) ) && ${bound_args[5]} == classic &&
+       ${bound_args[0]} != -* ]] || exit 2
     bound_tablet=1
 fi
 composer=
@@ -150,19 +161,20 @@ if [[ ${1:-} == --audio-wake ]]; then
 fi
 pcm=
 if [[ ${1:-} == --pcm ]]; then
-    [[ $# == 11 && -f $2 && ! -L $2 ]] || exit 2
+    [[ ( $# == 11 || ( $bound_tablet == 1 && $# == 10 ) ) && -f $2 && ! -L $2 ]] || exit 2
     pcm=$(realpath -e "$2")
     shift 2
 fi
 if [[ ${1:-} == --record ]]; then
     shift
-    [[ $# == 6 && $6 == classic ]] || exit 2
+    [[ ( $# == 6 || ( $bound_tablet == 1 && $# == 8 ) ) && $6 == classic ]] || exit 2
     record=1
 fi
 if [[ $# -lt 6 || $# -gt 9 || ( $6 != classic && $6 != pinch ) ||
       ( $# -ge 8 && $8 != --lights && $8 != --display-cycle ) ||
       ( $# == 9 && ( $6 != classic || $8 != --display-cycle ) ) ]]; then
-    echo "Usage: $0 --bound-tablet [--record] TABLET_PACKAGE RESPONSIVE_VM H4_FILES CANVAS_APPS_DIR TOUCH_DIR classic" >&2
+    echo "Usage: $0 --bound-tablet [--record] TABLET_PACKAGE RESPONSIVE_VM H4_FILES CANVAS_APPS_DIR TOUCH_DIR classic [POWER_MODULE --display-cycle]" >&2
+    echo "Usage: $0 --bound-tablet --pcm PCM_MODULE TABLET_PACKAGE RESPONSIVE_VM H4_FILES CANVAS_APPS_DIR TOUCH_DIR classic POWER_MODULE --display-cycle" >&2
     echo "Usage: $0 [--composer EXE] [--ui-sample] [--ui-driver SO | --ui-control SO | --ui-timing SO | --ui-geometry SO | --short-spin SO] [--format-service EXE] [--yv12 SO] [--decode-hevc DEX | --decode-layers DEX] [--video-codecs DIR | --codec-trace | --codec-guard LIB] [--media-profile LIB] [--clock-canvas APK] [--record | [--audio-wake DIR] --pcm PCM_MODULE] PACKAGE RESPONSIVE_VM H4_FILES CANVAS_APPS_DIR TOUCH_DIR classic|pinch [POWER_MODULE [--lights|--display-cycle [CAMERA_DIR]]]" >&2
     echo "Combined H4 options in order include [--boot-event MODULE | --event-control MODULE] [--init-log] [--press DIR | --immediate-taskbar DIR] --volume-groups --frequency MODULE --dropbox DIR --wake-policy FILE --scheduler KERNEL" >&2
     echo "For a combined recording use --clock-canvas APK --record --audio-wake DIR --pcm PCM_MODULE" >&2

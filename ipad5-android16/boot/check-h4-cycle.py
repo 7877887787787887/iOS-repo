@@ -71,7 +71,7 @@ def check_startup_power(entries, timings, server):
             raise ValueError("Invalid display wake lock")
 
 
-def framework(entries, server, after):
+def transitions(entries, server, after):
     events = set()
     for uid, pid, seq, priority, msg in entries:
         if uid != 1000 or pid != server or seq <= after or priority != 4:
@@ -81,9 +81,13 @@ def framework(entries, server, after):
         if msg.startswith(b"Waking up from "):
             button = msg.startswith(b"Waking up from Asleep ") and b", reason=WAKE_REASON_POWER_BUTTON," in msg
             events.add((seq, "on" if button else "other"))
-    rows = sorted(events)
+    return sorted(events)
+
+
+def framework(entries, server, after):
+    rows = transitions(entries, server, after)
     if [name for _, name in rows] != ["off", "on"] or rows[0][0] >= rows[1][0]:
-        raise ValueError("Missing or conflicting Android power-button transitions")
+        raise ValueError(f"Missing or conflicting Android power-button transitions {rows}")
 
 
 def check_button(work):
@@ -98,7 +102,8 @@ def check_button(work):
         raise ValueError("Expected the isolated virtual power button")
 
 
-def cycle(work, stream, command, ring, snapshot, expect, home, drawer, measure, matches, origin):
+def cycle(work, stream, command, ring, snapshot, expect, home, drawer, measure, matches, origin, *,
+          checkpoint=None):
     check_button(work)
     if state(ring()):
         raise ValueError("Screen changed before pulse")
@@ -136,6 +141,8 @@ def cycle(work, stream, command, ring, snapshot, expect, home, drawer, measure, 
     suspend_evidence(kernel)
     result["active_ms"] = clocks(kernel, result["off_interval_ms"])
     result["suspend_ms"] = result["off_interval_ms"] - result["active_ms"]
+    if checkpoint:
+        checkpoint(power=True)
     time.sleep(.5)
     for name, args, match in (("wakeDrawer", (184, 392, 150, 4, 115), drawer),
                               ("wakeReturn", (302, 498, 65, 5, None), home)):

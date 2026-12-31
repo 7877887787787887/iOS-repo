@@ -172,6 +172,22 @@ class AudioStartup(unittest.TestCase):
 
 
 class DisplayCycle(unittest.TestCase):
+    def test_replay_of_power_snapshots_includes_conflicts_and_checks_sequence(self):
+        early = "VM early power events [(127, 'off'), (203, 'on')]"
+        late = "VM late power events [(203, 'on')]"
+        setup = PREFIX.replace("VM display blank observed",
+                               "VM wake frame after restore required\nVM display blank observed")
+        restore = "VM wake frame after restore us 127000"
+        ok = setup.replace("VM battery icons", f"{restore}\n{early}\n{late}\nVM battery icons") + json.dumps(TIMES)
+        self.assertEqual(report(ok)["power_event_counts"], dict(early=2, late=1))
+        for bad in (ok.replace(early, ""), ok.replace(late, ""), ok.replace("203", "127"),
+                    ok.replace(early, late), ok.replace(late, late.replace("203", "204")),
+                    ok.replace(late, late.replace("on", "other")), ok.replace("127,", "999,"),
+                    ok.replace(restore, ""), ok.replace(early + "\n" + late, late + "\n" + early),
+                    ok.replace(late, "") + "\n" + late):
+            with self.assertRaises(ValueError):
+                report(bad)
+
     def test_power_management_messages_bracketed_by_screen_transitions(self):
         check = probe["suspend_evidence"]
         check(OFF + ENTER + EXIT + ON)
@@ -208,6 +224,12 @@ class DisplayCycle(unittest.TestCase):
         off = (1000, 811, 123, 4, SLEEP)
         on = (1000, 811, 150, 4, WAKE)
         check([on, off, on], 811, 120)
+        self.assertEqual(probe["transitions"]([on, off, on], 811, 120), [(123, "off"), (150, "on")])
+        # A contradictory wake observed in only one snapshot must still fail.
+        conflict = (1000, 811, 150, 4, WAKE.replace(b"POWER_BUTTON", b"CAMERA_LAUNCH"))
+        for early, late in (([off, conflict], [off, on]), ([off, on], [conflict])):
+            with self.assertRaisesRegex(ValueError, "other"):
+                check(late + early, 811, 120)
         for bad in ([], [on], [off], [off, (1000, 811, 122, 4, WAKE)],
                     [off, (1000, 811, 150, 4, WAKE.replace(b"POWER_BUTTON", b"PLUGGED_IN"))],
                     [on, (1000, 811, 123, 4, SLEEP.replace(b"power_button", b"timeout"))],
@@ -238,10 +260,17 @@ class DisplayCycle(unittest.TestCase):
             button()
         home, drawer = object(), object()
         touch = Mock(return_value={"match_ms": 400})
+        def checkpoint(*, power):
+            self.assertTrue(power)
+            self.assertEqual(button.call_count, 2)
+            self.assertEqual(frame.call_count, 1)
+            touch.assert_not_called()
+        observe = Mock(side_effect=checkpoint)
         states = iter((BASE, BASE + OFF, BASE + OFF, BASE + OFF + ON, OFF + ENTER + EXIT + CLOCKS + ON))
         with patch.dict(call.__globals__, check_button=Mock()), patch("time.sleep"), patch("builtins.print"):
             data = call(None, None, cmd, lambda: next(states), lambda _: (6,),
-                        frame, home, drawer, touch, {home: 1, drawer: 2}, 0)
+                        frame, home, drawer, touch, {home: 1, drawer: 2}, 0, checkpoint=observe)
+        observe.assert_called_once_with(power=True)
         self.assertEqual(button.call_count, 2)
         self.assertEqual([c.kwargs for c in frame.call_args_list], [{"restore_ms": 156050}, {}, {}])
         self.assertEqual([c.args for c in frame.call_args_list],
@@ -287,6 +316,33 @@ class DisplayCycle(unittest.TestCase):
         self.assertEqual(check(marker + cycle + frame + event), "zero devices handled, launcher restored")
         for bad in (marker + frame + event, cycle + marker + event, marker + cycle + frame,
                     marker + cycle + event + frame, cycle + frame + event, marker + cycle + frame + event * 2):
+            with self.assertRaises(ValueError):
+                check(bad)
+
+    def test_tablet_pcm_requires_unchanged_system_and_fresh_wake(self):
+        check = runpy.run_path(str(here / "report-j72t-vm.py"))["silent_pcm"]
+        stages = [
+            "VM H4 bound tablet required", "VM silent PCM paced APEX verified",
+            "VM selected AIDL Codec2 software store",
+            "PASS VM-only system.img 1409286144 bytes, clean header and matching bound digest",
+            "VM H4 bound tablet unchanged system verified",
+            "VM tablet PCM without camera replacement required", "VM silent PCM required",
+            "VM silent PCM speaker route verified",
+            PREFIX.replace("VM display blank observed",
+                           "VM wake frame after restore required\nVM display blank observed").replace(
+                               "VM battery icons", "VM wake frame after restore us 127000\nVM battery icons")
+            + json.dumps(TIMES),
+            "VM SoundPool decoded Effect_Tick.ogg", "VM silent PCM playback verified",
+        ]
+        ok = "\n".join(stages)
+        self.assertEqual(check(ok)["decoded_effect"], "Effect_Tick.ogg")
+        for row in stages:
+            for invalid in (ok.replace(row, ""), ok + "\n" + row):
+                with self.assertRaises(ValueError):
+                    check(invalid)
+        for bad in (ok + "\nVM Camera2 required", ok.replace(stages[3], stages[3].replace("14", "15")),
+                    ok.replace("VM wake frame after restore us 127000", ""),
+                    ok.replace(stages[4] + "\n" + stages[5], stages[5] + "\n" + stages[4])):
             with self.assertRaises(ValueError):
                 check(bad)
 

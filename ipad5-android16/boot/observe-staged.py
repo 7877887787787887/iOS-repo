@@ -419,6 +419,7 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                         else:
                             print("VM runtime failure: missing AR24 launcher frame", flush=True)
                             raise SystemExit(1)
+                    focus_delivered = False
                     if timed_home and os.getenv("J72T_VM_SERVICE_CHECK") == "1":
                         recheck_runtime(ram[offset:end if end >= 0 else offset + 524288],
                                         seen, time.monotonic() - start)
@@ -427,6 +428,7 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                         # Confirm delivery before the first automated gesture.
                         if not check["launcher_focused"](ram, *start_record[:2]):
                             raise ValueError("Missing Quickstep input focus")
+                        focus_delivered = True
                         print(f"{time.monotonic()-start:.3f}s observed Launcher3 input focus", flush=True)
                     if portrait:
                         for event in sorted(set(decoder["native_faults"](ram))):
@@ -474,8 +476,17 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                                 audio_pid = audio["route"](ring())
                                 print("VM silent PCM speaker route verified", flush=True)
                             camera_early = None
-                            def checkpoint(*, camera=False):
-                                nonlocal playing, camera_early, early_volume
+                            power_early = None
+                            def checkpoint(*, camera=False, power=False):
+                                nonlocal playing, camera_early, early_volume, power_early
+                                if power:
+                                    if power_early is not None:
+                                        raise ValueError("Repeated power checkpoint")
+                                    cycle_probe = runpy.run_path(str(Path(__file__).with_name("check-h4-cycle.py")))
+                                    power_early = list(decoder["text_entries"](ram, b"PowerManagerService"))
+                                    print("VM early power events", cycle_probe["transitions"](
+                                        power_early, *start_record[:2]), flush=True)
+                                    return
                                 if camera:
                                     if camera_early is not None:
                                         raise ValueError("Repeated camera checkpoint")
@@ -496,7 +507,8 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                                     navigation_evidence(current, seen, time.monotonic()-start,
                                                         bool(os.environ.get("J72T_VM_CLASSIC_TOUCH")))
                             timing = runner["run"](path.parent, Path(os.environ["J72T_VM_H4_CHECK"]),
-                                                   origin=start, ring=ring, checkpoint=checkpoint)
+                                                   origin=start, ring=ring, checkpoint=checkpoint,
+                                                   focus_delivered=focus_delivered)
                             if os.getenv("J72T_VM_SERVICE_CHECK") == "1":
                                 if check["service_record"](ram) != start_record:
                                     raise ValueError("SystemUI process evidence changed")
@@ -541,6 +553,12 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                             if os.getenv("J72T_VM_DISPLAY_CYCLE") == "1":
                                 cycle = runpy.run_path(str(Path(__file__).with_name("check-h4-cycle.py")))
                                 pm_entries = list(decoder["text_entries"](ram, b"PowerManagerService"))
+                                if os.getenv("J72T_VM_BOUND_TABLET") == "1":
+                                    if power_early is None:
+                                        raise ValueError("Missing power checkpoint")
+                                    print("VM late power events", cycle["transitions"](
+                                        pm_entries, *start_record[:2]), flush=True)
+                                    pm_entries.extend(power_early)
                                 cycle["framework"](pm_entries, *start_record[:2])
                                 if os.getenv("J72T_VM_AUDIO_WAKE"):
                                     cycle["check_startup_power"](pm_entries, decoder["text_entries"](

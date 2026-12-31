@@ -780,7 +780,9 @@ if sys.argv[12] == "1":
     if os.environ.get("J72T_VM_PCM"):
         import subprocess
         pcm = Path(os.environ["J72T_VM_PCM"])
-        require(paired and cycle == "1" and camera and service_check == "1" and
+        # The camera fixture replaces a system APK. Only the independently
+        # verified tablet package can exercise PCM without that fixture.
+        require(paired and cycle == "1" and (camera or tablet_spec) and service_check == "1" and
                 pcm.is_absolute() and pcm.is_file() and not pcm.is_symlink() and pcm.stat().st_size < 1048576,
                 "PCM requires a private combined H4 guest")
         for name, pin in (
@@ -793,6 +795,8 @@ if sys.argv[12] == "1":
                     "Unexpected audio module " + name)
             (Path("extra") / name).write_bytes(data)
             script = script.replace(hook, b'    "$bb" insmod /' + name.encode() + b'\n' + hook)
+        if tablet_spec:
+            print("VM tablet PCM without camera replacement required")
         print("VM silent PCM required")
     if os.getenv("J72T_VM_FREQ"):
         module = Path(os.environ["J72T_VM_FREQ"])

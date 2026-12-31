@@ -36,12 +36,36 @@ archive and Gen2 classic test inputs as the reduced-motion profile.
 The tablet system image passes through unchanged. The VM still adapts
 the vendor copy, device setup, recovery environment and volatile data.
 The Canvas directory supplies the virtual startup overlay. The Clock
-and launcher come from system.img. No optional driver overrides are
-allowed. Insert --record after --bound-tablet to capture navigation.
+and launcher come from system.img. Insert --record after --bound-tablet to capture navigation.
 That mode stores the preview and test screenshots in a private RAM
 directory on the host. Copy the desired results before host shutdown.
 
     bash run-h4-reduced-motion.sh --bound-tablet "$TABLET" "$RESPONSIVE_VM" "$H4_FILES" "$CANVAS" "$CLASSIC" classic
+
+For power and sleep tests append the pinned cycle module and
+--display-cycle. Use the module with the 450 ms wake event described
+below. For silent audio add --pcm and the standby-aware PCM module
+with its matching h4-pcm.dex and h4-audio.apex in the same directory.
+Run one guest at a time. Recording and the PCM probe are separate modes.
+
+    bash run-h4-reduced-motion.sh --bound-tablet "$TABLET" "$RESPONSIVE_VM" "$H4_FILES" "$CANVAS" "$CLASSIC" classic "$CYCLE_MODULE" --display-cycle
+    bash run-h4-reduced-motion.sh --bound-tablet --pcm "$PCM_DIR/j72t-vm-pcm.ko" "$TABLET" "$RESPONSIVE_VM" "$H4_FILES" "$CANVAS" "$CLASSIC" classic "$CYCLE_MODULE" --display-cycle
+
+Both modes check the same tablet system digest after guest preparation.
+The audio probe uses a temporary vendor APEX and ALSA modules. Camera2
+is left untouched because the separate camera trial replaces a system
+APK. These tests exercise virtual supply changes, the Android lights
+service, suspend-to-idle, a power-button wake, a new Home frame and
+post-wake touch. They cannot establish charging current, speaker output
+or physical resume on the iPad.
+
+The observer sends the first swipe without a fixed half-second pause
+only after confirming Quickstep focus and checking the Home frame in
+the bound guest. The report splits the time from Home to observed
+focus, observed focus to input, and input to a matching drawer frame.
+The first two numbers include time spent inspecting guest memory.
+The deadline still includes all three intervals and starts at VM
+launch after staging.
 
 Export the nine files for the offline iPadOS checker with the commands
 below. The updated checker selects the compiled list of expected hashes

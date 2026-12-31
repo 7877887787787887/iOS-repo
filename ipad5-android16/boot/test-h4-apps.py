@@ -47,6 +47,26 @@ def log(frame=29.8, driver="packaged", late=None):
 
 
 class TestApps(unittest.TestCase):
+    def test_tablet_power_cycle_preserves_dedicated_profile(self):
+        import subprocess
+        shell = Path(__file__).with_name("run-h4-reduced-motion.sh").read_text()
+        parse = shell[:shell.index('[[ $(uname -m)')] + '\n[[ $bound_tablet == 1 && $1 == tablet ]]'
+        base = ["tablet", "vm", "h4", "apps", "touch", "classic"]
+        for record in ([], ["--record"]):
+            for end in ([], ["module", "--display-cycle"], ["module"], ["module", "--lights"],
+                        ["module", "--display-cycle", "camera"], ["module", "--display-cycle", "next", "bad"]):
+                valid = len(end) == 0 or end == ["module", "--display-cycle"]
+                result = subprocess.run(["bash", "-c", parse, "test", "--bound-tablet",
+                                         *record, *base, *end], capture_output=True)
+                self.assertEqual(result.returncode, 0 if valid else 2, (record, end, result.stderr))
+        for bad in ([], base[:-1] + ["pinch"], ["--ui-sample"] + base[1:], ["--record", "--record"] + base[1:]):
+            result = subprocess.run(["bash", "-c", parse, "test", "--bound-tablet", *bad], capture_output=True)
+            self.assertEqual(result.returncode, 2)
+        for end in ([], ["module", "--display-cycle"], ["module", "--display-cycle", "camera"]):
+            result = subprocess.run(["bash", "-c", parse, "test", "--bound-tablet", "--pcm",
+                                     str(Path(__file__).resolve()), *base, *end], capture_output=True)
+            self.assertEqual(result.returncode, 0 if len(end) == 2 else 2, (end, result.stderr))
+
     def test_systemui_variants_are_identified_separately(self):
         lines = [app["converted"], *app["conversion"],
                  "VM only: Launcher3 tablet Canvas with matched ART",
@@ -337,6 +357,9 @@ class TestApps(unittest.TestCase):
         self.assertTrue(full["under_30_seconds"])
         self.assertTrue(full["verified_startup_under_30_seconds"])
         self.assertEqual(full["startup_margin_ms"], 4500)
+        self.assertEqual(full["first_swipe_intervals_ms"],
+                         dict(home_to_focus_observation=500, focus_observation_to_swipe=400,
+                              swipe_to_drawer=500))
         boundary = app["classic_shortcuts"](services.replace(": 25000,", ": 29500,"))
         self.assertTrue(boundary["startup_evidence_complete"])
         self.assertEqual(boundary["startup_margin_ms"], 0)

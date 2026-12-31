@@ -357,11 +357,17 @@ def classic_shortcuts(text):
     service = suite["vm"]["service_timing"](text)
     if service and max(service[k] for k in ("systemui_ready_s", "animation_finished_s", "runtime_running_s")) > home:
         raise ValueError("Startup services unconfirmed at Home")
+    intervals = {}
     if service and service["input_focus_s"] is not None:
         start = next(json.loads(s.split(" ", 3)[3])["input_since_boot_ms"]
                      for s in text.splitlines() if s.startswith("VM touch drawer "))
         if not home <= service["input_focus_s"] <= (start + 0.6) / 1000:
             raise ValueError("Focus outside Home to drawer interval")
+        intervals = {
+            "home_to_focus_observation": round((service["input_focus_s"] - home) * 1000, 1),
+            "focus_observation_to_swipe": round(start - service["input_focus_s"] * 1000, 1),
+            "swipe_to_drawer": round(opened * 1000 - start, 1),
+        }
     focus = service["input_focus_s"] if service else None
     power = suite["vm"]["synthetic_power"](text)
     lights = suite["vm"]["virtual_backlight"](text)
@@ -378,6 +384,7 @@ def classic_shortcuts(text):
     # service recheck or verified focus. Keep their timing, never credit a pass.
     ready = max(home, focus, opened) if focus is not None else None
     return {**vm_options(text),
+            **({"first_swipe_intervals_ms": intervals} if intervals else {}),
             **({"startup_services": service} if service else {}),
             **({"synthetic_power": power} if power else {}),
             **({"virtual_backlight": lights} if lights else {}),

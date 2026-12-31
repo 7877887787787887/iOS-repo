@@ -199,6 +199,23 @@ class TestFrame(unittest.TestCase):
                 self.assertFalse(check(fmt, pixel * (384 * 512)))
         self.assertFalse(check("AR24", b""))
 
+    def test_only_verified_tablet_focus_skips_the_settling_wait(self):
+        from unittest.mock import Mock, patch
+        check = runpy.run_path(str(Path(__file__).with_name("h4-input-check.py")))["check"]
+        vk = check.__globals__["vk"]
+        with patch.dict(vk, snapshot=lambda _: (1, None, b"AR24", 25, b"home"),
+                        png=lambda _: b"image", launcher_sample=lambda fmt, data: data == b"home"):
+            for tablet, focus, waits in (("1", True, 0), ("1", False, 1), ("0", True, 1)):
+                with tempfile.TemporaryDirectory() as work, \
+                     patch.dict("os.environ", {"J72T_VM_BOUND_TABLET": tablet}, clear=True), \
+                     patch("time.sleep") as sleep, \
+                     patch.dict(check.__globals__, measure=Mock(side_effect=RuntimeError("first swipe"))):
+                    with self.assertRaisesRegex(RuntimeError, "first swipe"):
+                        check(None, Path(work), focus_delivered=focus)
+                    self.assertEqual(sleep.call_count, waits)
+                    if waits:
+                        sleep.assert_called_once_with(.5)
+
     def test_tablet_style_rejects_blank_and_foreign_frames(self):
         from unittest.mock import patch
         h4 = runpy.run_path(str(Path(__file__).with_name("h4-input-check.py")))

@@ -105,10 +105,37 @@ def virtual_backlight(log):
                 initial=int(match[1]), low=402, high=1578, restored=int(match[1]))
 
 
+def power_observations(log):
+    """Replay the two retained lists without depending on guest log text."""
+    rows = [s for s in log.splitlines() if s.startswith(("VM early power events", "VM late power events"))]
+    if not rows:
+        return None
+    if len(rows) != 2:
+        raise ValueError("Incomplete power observations")
+    events = set()
+    counts = {}
+    pattern = r"\(([1-9][0-9]{0,14}), '(off|on)'\)"
+    for when, row in zip(("early", "late"), rows):
+        prefix = "VM " + when + " power events "
+        payload = row.removeprefix(prefix)
+        if not row.startswith(prefix) or len(payload) > 64:
+            raise ValueError("Invalid power observation")
+        found = [(int(seq), action) for seq, action in re.findall(pattern, payload)]
+        if repr(sorted(set(found))) != payload or any(seq >= 1 << 48 for seq, _ in found):
+            raise ValueError("Unexpected power events")
+        counts[when] = len(found)
+        events.update(found)
+    ordered = sorted(events)
+    if [kind for _, kind in ordered] != ["off", "on"] or ordered[0][0] >= ordered[1][0]:
+        raise ValueError("Inconsistent power events")
+    return counts
+
+
 def display_cycle(log):
     lines = [line for line in log.splitlines() if line.startswith(("VM display cycle", "VM display blank", "VM display brightness"))]
     frame = [line for line in log.splitlines() if line.startswith("VM wake frame")]
-    if not lines and not frame:
+    observations = power_observations(log)
+    if not lines and not frame and observations is None:
         return None
     prefix = "VM display cycle verified "
     if (len(lines) != 4 or not virtual_backlight(log)
@@ -137,6 +164,11 @@ def display_cycle(log):
                 or int(match[1]) > 1000 * data["home_ms"] + 1000):
             raise ValueError("Missing or inconsistent post-restore Home frame")
         data["home_commit_after_restore_us"] = int(match[1])
+    if observations is not None:
+        if (not frame or not log.index(frame[1]) < log.index("VM early power events")
+                < log.index("VM late power events") < log.index(lines[3])):
+            raise ValueError("Power snapshots outside wake cycle")
+        data["power_event_counts"] = observations
     return data
 
 
@@ -151,8 +183,21 @@ def camera_guard(log):
 
 
 def silent_pcm(log):
-    tap = [line for line in log.splitlines() if line.startswith(("VM selected AIDL", "VM SoundPool"))]
-    rows = [line for line in log.splitlines() if line.startswith("VM silent PCM")]
+    lines = log.splitlines()
+    tap = [line for line in lines if line.startswith(("VM selected AIDL", "VM SoundPool"))]
+    rows = [line for line in lines if line.startswith("VM silent PCM")]
+    tablet = any(line.startswith("VM tablet PCM") for line in lines)
+    if tablet:
+        chain = ["VM H4 bound tablet required", "VM silent PCM paced APEX verified",
+                 "PASS VM-only system.img 1409286144 bytes, clean header and matching bound digest",
+                 "VM H4 bound tablet unchanged system verified",
+                 "VM tablet PCM without camera replacement required",
+                 "VM silent PCM required", "VM silent PCM speaker route verified",
+                 "VM SoundPool decoded Effect_Tick.ogg", "VM silent PCM playback verified"]
+        if ([line for line in lines if line in chain or line.startswith(
+                ("VM tablet PCM", "VM H4 bound tablet ", "VM Camera2"))] != chain
+                or "home_commit_after_restore_us" not in (display_cycle(log) or {})):
+            raise ValueError("Incomplete bound tablet audio or wake evidence")
     if tap and (not rows or tap != ["VM selected AIDL Codec2 software store",
                                     "VM SoundPool decoded Effect_Tick.ogg"]):
         raise ValueError("Missing or inconsistent tap sound observations")
@@ -160,7 +205,7 @@ def silent_pcm(log):
         return None
     if rows != ["VM silent PCM paced APEX verified", "VM silent PCM required",
                 "VM silent PCM speaker route verified",
-                "VM silent PCM playback verified"] or not camera_guard(log):
+                "VM silent PCM playback verified"] or (not tablet and not camera_guard(log)):
         raise ValueError("Missing or inconsistent PCM observations")
     pcm = dict(rate_hz=48000, channels=2, frames=24000, route="virtual speaker")
     if tap:
