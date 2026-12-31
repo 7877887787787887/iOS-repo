@@ -2860,6 +2860,55 @@ did not count as a separate boot. The 36.61 s navigation tour retained
 views scrolling down and nine back up. No sampled black frames were
 observed. Both real-time H.264 exports decoded through all 1099 frames.
 
+### J72t tablet virtual power, display and audio, 2026-12-31
+
+The unchanged tablet308 system image ran in fresh ARM64 guests with
+the pinned virtual supply and display module. The J72t profile used
+two vCPUs, 2 GiB and 16 KiB pages, enforcing SELinux, reduced motion,
+a virtual display and adapted vendor and boot files. All times are host
+observations beginning at guest launch after staging. The deadline
+includes the first matching open drawer frame.
+
+| Trial | Boot complete | Home | Focus observed | Focus to swipe | Drawer | Full result |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| 310 | 21.027 s | 24.855 s | 25.891 s | 1239.7 ms | 28.2160 s | Passed |
+| 311 | 21.007 s | 25.989 s | 27.040 s | 732.5 ms | 28.4318 s | Failed power evidence |
+| 312 | 20.587 s | 24.743 s | 25.775 s | 742.3 ms | 27.3805 s | Passed |
+
+Only the bound profile drops the fixed 500 ms wait after confirmed
+focus and a Home sample, starting with 311. This advances the test
+input. It establishes no reduction in Android boot time by itself.
+The retained input timestamps and action durations still determine
+the first drawer time. Earlier reports from 308, 309 and 310 matched
+desktop replay after excluding the newly added time breakdown.
+
+Trial 310 checked four synthetic supply states, brightness 789 to 402
+to 1578 to 789, 2028 ms suspended and a fresh Home frame 1123.3 ms
+after the wake command. The post-wake swipe and return worked. Trial
+311 also showed new frames and both gestures but the Android framework
+check could not confirm a unique sleep and wake pair. The cause is
+unknown. The host still rejects that log.
+
+Trial 312 added an early PowerManagerService snapshot after confirming
+the post-restore frame and before the two post-wake gestures. The
+late scan remains mandatory. The combined sequence must contain only
+one power-button sleep and one matching wake in order. All conflicting
+transitions remain failures. This guest also staged a standby-aware
+audio APEX and silent ALSA driver in the VM without a Camera2 change.
+Both snapshots showed the same sleep and wake events. The guest spent
+2027 ms in suspend and Home was visible 1018 ms from the wake pulse.
+The first swipe after wake opened the drawer in 713.3 ms and the return
+took 1018.1 ms. All 22 startup and navigation actions passed. Median
+time to first sampled change was 593.15 ms. The silent endpoint accepted
+24000 stereo frames at 48000 Hz. SoundPool decoded Effect_Tick.ogg.
+No retained errors appeared in the six DRM categories checked.
+
+The Pi and desktop replay reports agreed byte for byte after adding
+the early and late event counts. All 309 tests in 21 suites passed on
+both hosts. GitHub validation ran against the test code in 905bf9f.
+A single combined success cannot establish reliability. Physical touch,
+charging, GPU, audio and native startup remain unverified.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.
