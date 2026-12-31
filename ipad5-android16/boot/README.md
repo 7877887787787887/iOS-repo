@@ -4896,6 +4896,26 @@ Retained drmhwc warnings or errors fail this profile. The standalone
 audit-graphics-services.py accepts --panel before the staging path.
 The older profiles still require their original logd evidence.
 
+### Read the first Home frame timing
+
+On a bound tablet launch the observer checks the preview sequence
+every 4 ms while waiting for a new image. It copies a frame only after
+the sequence has advanced to a committed value. The normal coherent
+copy check still compares headers before and after reading the plane.
+This polling interval describes the host observer. It does not measure
+the touch controller, panel refresh or frame throughput.
+
+The initial_home field in the classic shortcut report records distinct
+rejected samples before the first swipe. launcher_pending counts frames
+without the expected launcher. status_pending counts matching launcher
+frames that still have the known bare wallpaper in the status bar.
+The counts describe sampled frames and can miss intermediate updates.
+elapsed_ms ends at the first suitable sample. duration_ms includes
+saving the image and checking the power icon. focus_to_check_ms includes
+the native signal scan. check_to_input_ms ends at input injection.
+Earlier logs lack the sample breakdown. Their existing timestamps and
+under-30-second checks remain usable.
+
 ### Build the experimental one-period restart reserve
 
 The VM-only MonoPipe candidate keeps the steady startup ramp and
@@ -4972,6 +4992,16 @@ underrun count alone cannot establish continuity. The new profile
 requires a unique record matching the driver PID and interval.
 
 ### Graphics service identity and policy
+
+An absent Bionic property at the first post-navigation check triggers
+one complete read after the independent audio and wake checks. The
+observer reports how many copies of the name it saw, how many aligned
+to four bytes and how many candidate records crossed a 16 KiB boundary.
+The boundary count is diagnostic. It cannot establish whether the
+adjacent physical pages belong to the same mapping. No fragments are
+joined. The observer rejects conflicting values, unstable records,
+a changed PID and missing evidence on the final read. The report
+retains graphics_property_retry when the second check succeeds.
 
     bash check-graphics-transitions.sh TABLET321_PAIR
     J72T_VM_NATIVE_SCAN=1 python3 -IB audit-graphics-services.py /dev/shm/j72t-staged-XXXXXXXX

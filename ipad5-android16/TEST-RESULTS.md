@@ -4185,6 +4185,38 @@ passed the partial, delayed and consecutive write cases. Replaying
 The series verifier also rejected mixed audio components from 427
 and 428. No physical tablet or physical speaker was tested.
 
+### First Home frame readiness and graphics evidence, runs 430?432, 2026-12-31
+
+After rejecting a frame, the bound tablet observer now waits for the
+sequence to advance before copying the plane again. It polls the header
+every 4 ms and retains both coherent-copy and battery checks. The first
+two guests shared one prepared disk. The last used a fresh preparation
+with the same panel, restart reserve and synchronized PCM profile.
+
+| Run | Android boot | Status pending samples | Home check | Drawer including host | Full result |
+| --- | ---: | ---: | ---: | ---: | --- |
+| 430 | 20.319 s | 2 | 189.8 ms | 28.5750 s | Pass |
+| 431 | 20.425 s | 6 | 615.3 ms | 28.2094 s | Fail |
+| 432 | 20.285 s | 4 | 366.3 ms | 28.3244 s | Pass |
+
+All rejected first Home samples after focus matched the launcher but
+showed bare status wallpaper. The first swipe followed the completed
+check by 4.7, 2.3 and 2.7 ms respectively. Earlier trials lack this
+breakdown. No guest frame rate or Android startup speedup is inferred.
+
+431 lacked a complete retained init.svc.surfaceflinger property after
+navigation. The original code stopped before full audio verification.
+Its partial timing is the sum of host setup, input time and match
+latency. The exact reason for missing property evidence is unknown.
+The updated verifier still rejects the log.
+
+432 used the new missing-property handling and passed on the first
+read. Its kernel AR24 composer PID 701 matched Android. Both successful
+guests passed all 22 actions, wake, 128 ordered audio markers and the
+exit scan with zero retained DRM error counts. Neither guest exercised
+a live retry. Synthetic tests cover missing, conflicting and misordered
+records. The expanded host runner passed 370 tests across 24 suites.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.

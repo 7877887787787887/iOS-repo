@@ -19,6 +19,10 @@ def panel_pid(log):
     return int(rows[0])
 
 
+class MissingProperty(ValueError):
+    """No usable copy was retained. A conflicting value is a hard failure."""
+
+
 def check(mem, decoder, *, panel=None):
     # bionic/libc/system_properties/include/system_properties/prop_info.h
     # Four-byte serial, 92-byte value area, then the NUL-terminated name.
@@ -28,8 +32,12 @@ def check(mem, decoder, *, panel=None):
         for prefix in (b"init.svc.", b"init.svc_debug_pid.", b"ro.boottime."):
             key = prefix + name + b"\0"
             values = set()
+            matches = page_edges = aligned = 0
             for pos in decoder["literal_offsets"](mem, key, 96):
                 start = pos - 96
+                matches += 1
+                aligned += int(start % 4 == 0)
+                page_edges += int(start // 16384 != (pos + len(key) - 1) // 16384)
                 record = mem[start:pos+len(key)]
                 size = record[3]
                 # Bare init property names also occur in zero-filled buffers.
@@ -41,6 +49,9 @@ def check(mem, decoder, *, panel=None):
                 if record[:3] != bytes(3) or mem[start:pos+len(key)] != record:
                     raise ValueError(f"Updated or unstable {key!r}")
                 values.add(record[4:4+size])
+            if not values:
+                raise MissingProperty(f"No complete {key!r} value, names={matches}, "
+                                      f"aligned={aligned}, crossing_16k={page_edges}")
             if len(values) != 1:
                 raise ValueError(f"Expected one {key!r} value, got {len(values)}")
             fields.append(values.pop())
@@ -61,6 +72,16 @@ def check(mem, decoder, *, panel=None):
     if len({pid for pid, _ in states.values()}) != 3:
         raise ValueError("Duplicated graphics service PID")
     return states
+
+
+def check_retained(mem, decoder, live_ids, panel):
+    """Check every PID and property together after navigation."""
+    retained = check(mem, decoder, panel=panel)
+    if live_ids != {name: pid for name, (pid, _) in retained.items()}:
+        raise ValueError("Graphics PID changed during navigation")
+    if panel is not None:
+        print("VM panel AR24 composer verified", panel, flush=True)
+    print("VM graphics domains matched init properties and logd", flush=True)
 
 
 def live_domains(log):

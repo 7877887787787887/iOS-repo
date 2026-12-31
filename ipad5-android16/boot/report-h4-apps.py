@@ -341,7 +341,8 @@ def vm_options(text):
     records = [s for s in lines if s.startswith(prefix)]
     expanded = ("init_kernel_logging_requested" in result and
                 any(s.startswith("Verified H4 digest ") for s in lines))
-    if expanded or records or proof in lines:
+    pending = [line for line in lines if line.startswith("VM graphics property pending ")]
+    if expanded or records or proof in lines or pending:
         if not expanded or len(records) != 1 or lines.count(proof) != 1:
             raise ValueError("Incomplete live graphics checks")
         match = re.fullmatch(r"\{'vendor\.graphics\.allocator': ([1-9]\d{0,6}), "
@@ -349,6 +350,17 @@ def vm_options(text):
                              r"'surfaceflinger': ([1-9]\d{0,6})\}", records[0][len(prefix):])
         stages = ["VM expanded init log verified", records[0],
                   "VM SystemUI startup record rechecked after navigation", proof]
+        if pending:
+            retry, = pending
+            detail = re.fullmatch(
+                r"VM graphics property pending No complete b'((?:init\.svc\.|init\.svc_debug_pid\.|ro\.boottime\.)"
+                r"(?:vendor\.graphics\.allocator|vendor\.hwcomposer-3|surfaceflinger))\\x00' value, "
+                r"names=(\d+), aligned=(\d+), crossing_16k=(\d+)", retry)
+            if not detail or max(int(detail[3]), int(detail[4])) > int(detail[2]):
+                raise ValueError("Invalid graphics property retry")
+            stages.insert(-1, retry)
+            result["graphics_property_retry"] = dict(key=detail[1], names=int(detail[2]),
+                                                       aligned=int(detail[3]), crossing_16k=int(detail[4]))
         if (not match or len(set(match.groups())) != 3 or max(map(int, match.groups())) >= 4194304
                 or any(lines.count(stage) != 1 for stage in stages)
                 or sorted(stages, key=lines.index) != stages):
@@ -497,6 +509,32 @@ def preparation(text, ready):
             "runner_to_ready_under_30_seconds": total is not None and total < 30}
 
 
+def initial_home(text, focus, swipe):
+    """Split first-Home readiness from evidence saving and input setup."""
+    prefix = "VM initial Home samples "
+    lines = text.splitlines()
+    rows = [line for line in lines if line.startswith(prefix)]
+    if not rows:
+        return {}
+    sample, = rows
+    check, = [line for line in lines if line.startswith("VM home check start ms ")]
+    match = re.fullmatch(r"VM home check start ms (\d+\.\d) duration ms (\d+\.\d)", check)
+    if not match or lines.index(sample) >= lines.index(check):
+        raise ValueError("Missing or unordered Home check")
+    start, duration = map(float, match.groups())
+    data = json.loads(sample[len(prefix):])
+    fields = ("status_pending", "launcher_pending", "sequence")
+    if (not isinstance(data, dict) or set(data) != {*fields, "elapsed_ms"}
+            or any(type(data[k]) is not int or data[k] < 0 for k in fields)
+            or not data["status_pending"] + data["launcher_pending"] < data["sequence"] < 2**31
+            or type(data["elapsed_ms"]) not in (int, float)
+            or not 0 <= data["elapsed_ms"] <= duration + .1
+            or not focus * 1000 - .6 <= start <= start + duration <= swipe + .2):
+        raise ValueError("Inconsistent initial Home check")
+    return {**data, "duration_ms": duration, "focus_to_check_ms": round(start - focus * 1000, 1),
+            "check_to_input_ms": round(swipe - start - duration, 1)}
+
+
 def classic_shortcuts(text):
     _, profile_name, home, actions = read(text, shortcuts=True)
     if profile_name not in ("tablet-canvas-static-z2-gen2-shortcuts",
@@ -519,11 +557,13 @@ def classic_shortcuts(text):
     if service and max(service[k] for k in ("systemui_ready_s", "animation_finished_s", "runtime_running_s")) > home:
         raise ValueError("Startup services unconfirmed at Home")
     intervals = {}
+    initial = {}
     if service and service["input_focus_s"] is not None:
         start = next(json.loads(s.split(" ", 3)[3])["input_since_boot_ms"]
                      for s in text.splitlines() if s.startswith("VM touch drawer "))
         if not home <= service["input_focus_s"] <= (start + 0.6) / 1000:
             raise ValueError("Focus outside Home to drawer interval")
+        initial = initial_home(text, service["input_focus_s"], start)
         intervals = {
             "home_to_focus_observation": round((service["input_focus_s"] - home) * 1000, 1),
             "focus_observation_to_swipe": round(start - service["input_focus_s"] * 1000, 1),
@@ -551,6 +591,7 @@ def classic_shortcuts(text):
             (line.split()[2], json.loads(line.split(" ", 3)[3]))
             for line in text.splitlines() if re.match(r"VM (?:touch|app|Files|shortcut) \w+ \{", line))
     return {**options,
+            **({"initial_home": initial} if initial else {}),
             **({"first_swipe_intervals_ms": intervals} if intervals else {}),
             **({"startup_services": service} if service else {}),
             **({"synthetic_power": power} if power else {}),

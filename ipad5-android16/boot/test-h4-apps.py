@@ -509,6 +509,22 @@ echo "$reprime"
         with self.assertRaises(ValueError):
             clock(timed.replace("input_since_boot_ms", "old", 1), home, row)
 
+    def test_first_home_check_timing(self):
+        sample = ('VM initial Home samples {"status_pending": 1, "launcher_pending": 0, '
+                  '"sequence": 15, "elapsed_ms": 85.2}')
+        check = "VM home check start ms 24800.0 duration ms 95.3"
+        proof = sample + "\n" + check
+        read = app["initial_home"]
+        self.assertEqual(read(check, 24.6, 24900), {})
+        data = read(proof, 24.6, 24900)
+        self.assertEqual((data["focus_to_check_ms"], data["check_to_input_ms"]), (200, 4.7))
+        for bad in (proof + "\n" + sample, check + "\n" + sample, sample,
+                    proof.replace("85.2", "NaN"), proof.replace("85.2", "115.0"),
+                    proof.replace("15,", "0,"), proof.replace("24800", "24500"),
+                    proof.replace("95.3", "101.0")):
+            with self.assertRaises(ValueError):
+                read(bad, 24.6, 24900)
+
     def test_complete_first_swipe_deadline(self):
         with tempfile.TemporaryDirectory() as d:
             path = Path(d) / "timing.log"
@@ -590,6 +606,14 @@ echo "$reprime"
         log = "\n".join(lines)
         self.assertEqual(report(log)["graphics_service_pids"],
                          dict(allocator=672, composer=683, surfaceflinger=707))
+        pending = (r"VM graphics property pending No complete b'init.svc.surfaceflinger\x00' value, "
+                   "names=1, aligned=1, crossing_16k=1")
+        retried = "\n".join(lines[:-1] + [pending, lines[-1]])
+        self.assertEqual(report(retried)["graphics_property_retry"]["key"], "init.svc.surfaceflinger")
+        for bad in (log + "\n" + pending, retried.replace("names=1", "names=0"),
+                    retried.replace(lines[-1], ""), retried.replace(pending, pending + "\n" + pending)):
+            with self.assertRaises(ValueError):
+                report(bad)
         panel = log + "\n1.011s observed virtual panel dimensions\nVM panel AR24 composer verified 683"
         self.assertEqual(report(panel)["virtual_panel"]["hz"], 60)
         with self.assertRaises(ValueError):

@@ -68,6 +68,24 @@ class ServiceCheck(unittest.TestCase):
         data += bytes(-len(data) % 4)
         self.assertEqual(audit["check"](data + data, decoder)["vendor.hwcomposer-3"], (661, 6100000000))
 
+    def test_missing_and_conflicting_evidence_are_distinct(self):
+        check = audit["check_retained"]
+        ids = {key.decode(): 660+i for i, key in enumerate(audit["SERVICES"])}
+        original = fixture()
+        name = b"init.svc.surfaceflinger\0"
+        damaged = original.replace(name, b"x" * len(name))
+        split = damaged + bytes(16384-len(damaged)) + name
+        with self.assertRaisesRegex(audit["MissingProperty"], "names=1, aligned=1, crossing_16k=1"):
+            check(split, decoder, ids, 661)
+        for conflict in (fixture(state=b"stopped"), fixture(counter=1),
+                         fixture(extra=prop(name[:-1], b"stopped"))):
+            with self.assertRaises(ValueError) as exc:
+                check(conflict, decoder, ids, 661)
+            self.assertNotIsInstance(exc.exception, audit["MissingProperty"])
+        with self.assertRaisesRegex(ValueError, "PID changed"):
+            check(original, decoder, dict(ids, surfaceflinger=777), 661)
+        check(original, decoder, ids, 661)
+
     def test_conflicts(self):
         for raw in (b"", fixture(counter=1), fixture(counter=2), fixture(state=b"stopped"),
                     fixture(uid=0), fixture(duplicate=True),

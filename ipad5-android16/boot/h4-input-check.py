@@ -245,8 +245,15 @@ def check(work, output, origin=None, stream=None, ring=None, checkpoint=None, *,
         deadline = time.monotonic() + 10
         tablet_wake = restore_ms is not None and os.getenv("J72T_VM_BOUND_TABLET") == "1"
         partial = 0
+        first_home = name == "home" and focus_delivered and os.getenv("J72T_VM_BOUND_TABLET") == "1"
+        status_waits = rejected = 0
+        wait_start = time.monotonic()
         while time.monotonic() < deadline:
-            seq, _, fmt, uptime, rgb = vk["snapshot"](work)
+            if first_home and previous:
+                frame = vk["snapshot"](work, after=previous, deadline=deadline)
+            else:
+                frame = vk["snapshot"](work)
+            seq, _, fmt, uptime, rgb = frame
             if seq > previous and after_light(uptime, restore_ms) and match(fmt, rgb):
                 if tablet_wake and not settled_buttons(rgb):
                     partial += 1
@@ -255,8 +262,14 @@ def check(work, output, origin=None, stream=None, ring=None, checkpoint=None, *,
                     continue
                 if os.environ.get("J72T_VM_POWER") and waiting_for_status(name, rgb):
                     previous = seq
-                    time.sleep(.04)
+                    status_waits += 1
+                    if not first_home:
+                        time.sleep(.04)
                     continue
+                if first_home:
+                    print("VM initial Home samples", json.dumps(dict(
+                        status_pending=status_waits, launcher_pending=rejected, sequence=seq,
+                        elapsed_ms=round((time.monotonic() - wait_start) * 1000, 1))), flush=True)
                 with (output / (name + ".png")).open("xb") as out:
                     out.write(vk["png"](rgb))
                 if os.environ.get("J72T_VM_POWER"):
@@ -267,7 +280,11 @@ def check(work, output, origin=None, stream=None, ring=None, checkpoint=None, *,
                     print("VM wake frame after restore us", round(uptime * 1e6) - restore_ms * 1000,
                           flush=True)
                 return seq
-            time.sleep(.08)
+            if first_home:
+                previous = seq
+                rejected += 1
+            else:
+                time.sleep(.08)
         if seq > previous:
             with (output / (name + "-failed.png")).open("xb") as out:
                 out.write(vk["png"](rgb))

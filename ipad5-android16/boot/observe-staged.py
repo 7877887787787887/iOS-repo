@@ -439,7 +439,13 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                         print("Boot complete. Launcher3 display remains unconfirmed.", flush=True)
                     if preview:
                         deadline = min(start + timeout - 3, time.monotonic() + 10)
+                        last_preview = 0
                         while time.monotonic() < deadline:
+                            if last_preview and os.getenv("J72T_VM_BOUND_TABLET") == "1":
+                                frame = preview["snapshot"](path.parent, after=last_preview, deadline=deadline)
+                            else:
+                                frame = preview["snapshot"](path.parent)
+                            last_preview, _, fmt, _, rgb = frame
                             # Read after the RAM scan and before timestamping the frame.
                             # The service evidence must predate Home in the final report.
                             latest = ram[offset:end if end >= 0 else offset + 524288]
@@ -447,11 +453,11 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                                 recheck_runtime(latest, seen, time.monotonic() - start)
                             if os.getenv("J72T_VM_NO_ANIM") == "1":
                                 motion_evidence(latest, seen, time.monotonic() - start)
-                            _, _, fmt, _, rgb = preview["snapshot"](path.parent)
                             if preview["launcher_sample"](fmt, rgb):
                                 print(f"{time.monotonic()-start:.3f}s observed AR24 launcher frame", flush=True)
                                 break
-                            time.sleep(0.05)
+                            if os.getenv("J72T_VM_BOUND_TABLET") != "1":
+                                time.sleep(0.05)
                         else:
                             print("VM runtime failure: missing AR24 launcher frame", flush=True)
                             raise SystemExit(1)
@@ -595,6 +601,7 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                                     current = ram[offset:end if end >= 0 else offset + 524288]
                                     navigation_evidence(current, seen, time.monotonic()-start,
                                                         bool(os.environ.get("J72T_VM_CLASSIC_TOUCH")))
+                            pending_graphics = False
                             verify_graphics = expanded and bool(os.getenv("J72T_VM_PREPARED"))
                             if verify_graphics:
                                 graphics = runpy.run_path(str(Path(__file__).with_name("audit-graphics-services.py")))
@@ -611,12 +618,11 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                                     panel = None
                                     if "virtual panel dimensions" in seen:
                                         panel = graphics["panel_pid"](ring())
-                                    retained = graphics["check"](ram, decoder, panel=panel)
-                                    if live_ids != {name: pid for name, (pid, _) in retained.items()}:
-                                        raise ValueError("Graphics PID changed during navigation")
-                                    if panel is not None:
-                                        print("VM panel AR24 composer verified", panel, flush=True)
-                                    print("VM graphics domains matched init properties and logd", flush=True)
+                                    try:
+                                        graphics["check_retained"](ram, decoder, live_ids, panel)
+                                    except graphics["MissingProperty"] as exc:
+                                        print("VM graphics property pending", exc, flush=True)
+                                        pending_graphics = True
                                 if os.getenv("J72T_VM_UI_DRIVER"):
                                     jit_rows = decoder["text_entries"](ram, b"J72UiJit")
                                     if os.getenv("J72T_VM_UI_TIMING") == "1":
@@ -820,6 +826,10 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                                             decoder["text_entries"](ram, b"mediaserver"))
                                         print("VM Codec2 Vorbis decisions", json.dumps(caps, sort_keys=True),
                                               flush=True)
+                            if pending_graphics:
+                                # Keep independent wake and audio evidence. Retry the
+                                # complete check once, never merge partial observations.
+                                graphics["check_retained"](ram, decoder, live_ids, panel)
                             if trace:
                                 events = timeline["wake_report"](ram, marks, samples)
                                 for line in events or ["VM Launcher trace unavailable or incomplete"]:

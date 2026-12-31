@@ -199,6 +199,58 @@ class TestFrame(unittest.TestCase):
         with self.assertRaises(ValueError):
             detect(rgb[:-1])
 
+    def test_preview_polls_only_new_committed_frames(self):
+        from unittest.mock import Mock, patch
+        poll = code["next_sample"]
+        window = bytearray(frame(seq=2))
+        clock = Mock()
+        clock.monotonic.return_value = 0
+        sequence = iter((2, 3, 4, 6))
+        def advance(interval):
+            self.assertEqual(interval, .004)
+            clock.monotonic.return_value += interval
+            window[:4] = next(sequence).to_bytes(4, "little")
+        clock.sleep.side_effect = advance
+        # A write racing the copy returns None. Wait for the next coherent image.
+        reader = Mock(side_effect=[None, sample(frame(seq=6))])
+        with patch.dict(poll.__globals__, time=clock, sample=reader):
+            self.assertEqual(poll(window, 1, 1)[0], 3)
+        self.assertEqual(reader.call_count, 2)
+        self.assertEqual(clock.sleep.call_count, 4)
+
+    def test_preview_deadline_on_unchanged_or_busy_plane(self):
+        from unittest.mock import Mock, patch
+        poll = code["next_sample"]
+        for seq in (0, 2, 4, 5):
+            clock = Mock()
+            clock.monotonic.side_effect = [0, .004, .008]
+            reader = Mock()
+            with patch.dict(poll.__globals__, time=clock, sample=reader):
+                with self.assertRaises(TimeoutError):
+                    poll(frame(seq=seq), 2, .008)
+            reader.assert_not_called()
+
+    def test_wait_for_battery_after_launcher_before_swiping(self):
+        from unittest.mock import Mock, patch
+        check = runpy.run_path(str(Path(__file__).with_name("h4-input-check.py")))["check"]
+        vk = check.__globals__["vk"]
+        snap = Mock(side_effect=[(n, 1, "AR24", 25, pixels) for n, pixels in
+                                 enumerate((b"partial", b"wallpaper", b"complete"), 1)])
+        icon = Mock()
+        with tempfile.TemporaryDirectory() as work, \
+             patch.dict("os.environ", {"J72T_VM_BOUND_TABLET": "1", "J72T_VM_POWER": "1"}, clear=True), \
+             patch.dict(vk, snapshot=snap, png=lambda pixels: pixels,
+                        launcher_sample=lambda fmt, pixels: pixels != b"partial"), \
+             patch.dict(check.__globals__, check_power_icon=icon,
+                        waiting_for_status=lambda name, pixels: pixels == b"wallpaper",
+                        measure=Mock(side_effect=RuntimeError("first swipe"))):
+            with self.assertRaisesRegex(RuntimeError, "first swipe"):
+                check(None, Path(work), focus_delivered=True)
+            self.assertEqual((Path(work) / "home.png").read_bytes(), b"complete")
+        icon.assert_called_once_with("home", b"complete")
+        self.assertEqual([call.kwargs.get("after") for call in snap.call_args_list], [None, 1, 2])
+        self.assertEqual(snap.call_args_list[1].kwargs["deadline"], snap.call_args_list[2].kwargs["deadline"])
+
     def test_pixel_order(self):
         for fmt in (b"XR24", b"AR24", b"XB24", b"AB24"):
             n, fb, fourcc, uptime, rgb = sample(frame(fmt))

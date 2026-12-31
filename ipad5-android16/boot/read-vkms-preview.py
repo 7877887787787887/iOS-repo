@@ -109,7 +109,19 @@ def png(rgb):
     return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(rows, 1)) + chunk(b"IEND", b"")
 
 
-def snapshot(work):
+def next_sample(window, after, deadline):
+    """Wait for a committed sequence without repeatedly copying an unchanged plane."""
+    while time.monotonic() < deadline:
+        seq, = struct.unpack_from("<I", window)
+        if not seq & 1 and seq // 2 > after:
+            result = sample(window)
+            if result and result[0] > after:
+                return result
+        time.sleep(.004)
+    raise TimeoutError("No fresh committed primary plane before deadline")
+
+
+def snapshot(work, *, after=None, deadline=None):
     work = work.resolve(strict=True)
     if (work.parent != Path("/dev/shm") or not re.fullmatch("j72t-staged-[a-zA-Z0-9]{8}", work.name)
             or work.stat().st_uid != os.getuid() or work.stat().st_mode & 0o077
@@ -120,6 +132,8 @@ def snapshot(work):
         if not stat.S_ISREG(st.st_mode) or st.st_size != 2 << 30 or st.st_uid != os.getuid():
             raise ValueError("Unexpected guest RAM")
         with mmap.mmap(f.fileno(), SIZE, access=mmap.ACCESS_READ, offset=OFFSET) as window:
+            if after is not None:
+                return next_sample(window, after, deadline)
             for _ in range(20):
                 result = sample(window)
                 if result:
