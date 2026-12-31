@@ -1420,6 +1420,54 @@ involved. This exercises the packaged HAL through Linux class I/O
 in QEMU. Physical backlight levels, DWI hardware commands, panel
 wake and hardware rendering still require on-device verification.
 
+### Screen-off and wake with the H4 virtual power button, 2026-12-30
+
+The Android 16 VM used the classic touch decoder, software Canvas
+apps, two vCPUs, 2 GiB, the virtual supply fixture and the virtual
+backlight. The button used the QEMU PL061 GPIO line mapped to Linux
+KEY_POWER. The optional test ran after all normal navigation checks.
+
+Both original attempts, guests 233 and 234, met the boot deadline
+and failed the post-wake drawer check. The first failed with a
+camera wake reason and a Java crash. In guest 234 the kernel logged
+suspend-to-idle entry and exit. The backlight was off for 3178 ms.
+GestureLauncherService reported 269 ms between button presses and
+launched the camera. PowerManagerService reported a camera wake.
+Camera2 failed to start CameraActivity with an array length of zero
+and index zero. This evidence came from a filtered read of the
+guest logs before RAM release. The direct camera path remains open.
+
+Android's GestureLauncherService compares input uptime with a 300 ms
+double-press threshold. A brief, self-expiring 450 ms wakeup event at
+screen blank in the VM driver allows that interval to expire before
+the kernel enters suspend. Neither the gesture setting nor Camera2
+was modified. The two original failures remain rejected by the new
+reporter. A second module build reproduced the same hash.
+
+| Guest | Android complete | Home | Input focus | Drawer | Wake to Home | Swipe to drawer after wake |
+|---|---:|---:|---:|---:|---:|---:|
+| 235 | 21.639 s | 25.990 s | 27.077 s | 29.1634 s | 172.8 ms | 771.7 ms |
+| 236 | 20.548 s | 24.416 s | 25.516 s | 27.4554 s | 172.7 ms | 893.2 ms |
+
+Both fresh guests passed the initial 22 actions and the additional
+swipe and tap after wake. Each reported WAKE_REASON_POWER_BUTTON.
+Both had kernel suspend-to-idle entry and exit in the retained ring.
+In 235 the host inspected those messages separately. The VM clocks
+reported 2677 ms elapsed and 643 ms active. The stricter 236 test
+required the ordered kernel messages and an explicit suspend result.
+Its backlight was off for 2679 ms with 651 ms active, giving 2028 ms
+of suspend. Use 236 for the current report format. Its last tap after
+wake returned to Home in 1233.3 ms. All timings include observation
+overhead. Boot timing begins at VM launch after host preparation.
+
+The exit scans found no retained process crashes or failures in
+the six monitored DRM categories on the revised guests. The original
+boot artifacts matched their manifest. All 198 image-free H4 checks
+passed locally. A subset of 51 passed on the Pi. GitHub independent
+validation passed on 0f35e64 in run 52876176382. These results apply
+to the ARM64 VM. Physical GPIO, panel timing, suspend and battery
+life on the iPad require separate testing.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.
