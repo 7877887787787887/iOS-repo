@@ -596,10 +596,11 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
             else:
                 if sleep_audit:
                     audit = Path(__file__).with_name("sample-h4-sleep.sh").read_bytes().replace(b"\r\n", b"\n")
-                    check(digest(audit) == "26574f3425d451d312aa1af4f0556068463aabf02251f07bc08b8b1009cb3fcd",
+                    check(digest(audit) == "9cce4a0a7961a43a29d434674d429008ed63094a0685f49bcd4205e42e275529",
                           "Unexpected Android power log sampler")
                     sample += b"\n" + audit
                     print("VM Android sleep audit required")
+                    print("VM Android compositor audit required")
                 files.append(("/etc/j72vm-power.sh", sample, "vendor_configs_file"))
                 command = b"/vendor/etc/j72vm-power.sh"
             groups_arg = b" log readproc" if sleep_audit else b" log"

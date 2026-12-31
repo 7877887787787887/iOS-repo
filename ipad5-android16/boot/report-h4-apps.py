@@ -404,6 +404,8 @@ def vm_options(text):
                                                    map(int, match.groups())))
     panels = [s for s in lines if s.endswith(" observed virtual panel dimensions")]
     frames = [s for s in lines if s.startswith("VM panel AR24 composer verified ")]
+    if "VM Android compositor audit required" in lines and panels and not tree:
+        raise ValueError("Missing independent SurfaceFlinger property checkpoints")
     if panels or frames or tree:
         pid = result.get("graphics_service_pids", {}).get("composer")
         if not pid or len(panels) != 1 or frames != [f"VM panel AR24 composer verified {pid}"]:
@@ -769,6 +771,7 @@ def prepared_series(logs):
     identity = None
     panel = None
     layer_cache = None
+    audited = None
     for text in logs:
         result = classic_shortcuts(text)
         guest, = re.findall(r"^Private guest: (/dev/shm/j72t-staged-[A-Za-z0-9]{8})$", text, re.M)
@@ -783,6 +786,12 @@ def prepared_series(logs):
                 and "archive_and_fixture" in result["host_phases_s"]
                 and text.splitlines().count("VM exit scan finished") == 1):
             raise ValueError("Expected a complete prepared tablet trial")
+        cycle = result["display_cycle"]
+        verified = (isinstance(cycle, dict) and
+                    cycle.get("power_event_counts", {}).get("compositor_running") is True)
+        if times and audited != verified:
+            raise ValueError("Inconsistent compositor audit coverage")
+        audited = verified
         fixtures.add(result["prepared_fixture_sha256"])
         if times and layer_cache != result.get("sf_layer_cache"):
             raise ValueError("Inconsistent SurfaceFlinger cache selection")
@@ -806,6 +815,7 @@ def prepared_series(logs):
         raise ValueError("Need at least two launches from the same fixture")
     return {"prepared_fixture_sha256": fixtures.pop(), "runner_to_ready_s": times,
             **({"virtual_panel": panel} if panel else {}),
+            **({"compositor_audited_each_boot": True} if audited else {}),
             **({"sf_layer_cache": layer_cache} if layer_cache is not None else {}),
             **({"audio_components": identity, "playback": playback} if playback else {}),
             "host_preparation_s": setup,

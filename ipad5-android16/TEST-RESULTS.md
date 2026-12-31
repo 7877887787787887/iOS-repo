@@ -4557,6 +4557,44 @@ after navigation or at retry. Zero errors in the six retained DRM
 categories does not replace the missing property evidence.
 No physical iPad was used. 385 tests passed across 25 host suites.
 
+### Live Android compositor identity after wake, trials 480 and 481
+
+Two fresh guests used one prepared disk with native scanning, six-burst
+virtual audio and the display cycle. The pinned shell sampler now reads
+init.svc.surfaceflinger using getprop and requires pidof to return a
+single compositor. The observer verifies the running state and the PID
+against the pre-navigation domain sample before exit and again from
+retained RAM. The original Bionic tree and service identity checks
+still run. A successful property read can bring a page into memory.
+It cannot establish why trial 479 lacked the page.
+
+The offline power report now includes the blank snapshot. It had only
+replayed the early and late lists despite the observer using all three.
+The verifier rejects a wake event during blank, conflicting records,
+a different audit sequence, and loss of both property checkpoints on a
+panel run with compositor audit enabled. New series cannot mix audited
+and older trials.
+
+| Run | Boot complete | Home frame | Drawer with setup | SurfaceFlinger PID | Audit sequence | Wake to Home after light |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 480 | 20.837 s | 25.110 s | 29.6117 s | 711 | 20539 | 775.335 ms |
+| 481 | 20.658 s | 24.699 s | 28.8430 s | 695 | 21099 | 768.731 ms |
+
+Both passed 22 navigation actions, graphics and exit checks. Each
+recorded the property at offset 900 before and after navigation, six
+zero DRM error counts, 128 ordered stream markers, zero feeding
+underruns and no XRUN at synchronization. The virtual clip estimates
+varied from 237 to 366.333 ms. Drawer launches took median 1903.4 and
+1867.65 ms. Neither trial establishes native iPad performance.
+
+The paired replay verified both audits with 388.3 ms minimum boot
+margin. The host ran 386 tests in 25 suites. Final offline replay
+reproduced both complete JSON reports. Five separate removals from
+each log failed replay as expected. These included every compositor
+marker, the blank sample and the final property checkpoint. The
+additional runner check for compositor_running was added after the
+pair started and verified against both saved results.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.

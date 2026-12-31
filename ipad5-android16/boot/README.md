@@ -153,6 +153,14 @@ The bound tablet display cycle samples system_server power messages
 during the existing 2.5 s blank interval, again after Home restores,
 and during the exit check. All observations enter the same sequence
 and conflict checks. The separate Android sleep audit remains required.
+The post-wake sampler also checks that init.svc.surfaceflinger is running
+and that pidof returns exactly one compositor. In a prepared graphics
+test that PID must match the startup SELinux domain record. The observer
+verifies the audit before VM exit and on replay of retained guest RAM.
+The original independent property-tree and graphics log checks still
+have to pass. The JSON field display_cycle.power_event_counts.compositor_running
+is required for new bound display runs. Older saved reports can still
+be read but do not establish this additional check.
 
 The per-action primary_through_match report uses body_commits rows
 from input to the first target match. Each row records elapsed host

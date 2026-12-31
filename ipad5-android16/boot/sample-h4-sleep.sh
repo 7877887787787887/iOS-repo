@@ -31,4 +31,10 @@ pair=$(printf '%s\n' "$events" | awk -v pid="$server" '
         else print order
     }') || fail_audit classify
 read -r now rest < /proc/uptime
-log -p i -t J72VMPmAudit "$server $now $pair"
+# Read through Bionic after wake, before the host inspects the property
+# area. Check init's state and a unique service PID independently.
+sf=$(pidof surfaceflinger) || fail_audit surfaceflinger
+case "$sf" in ''|*[!0-9]*) fail_audit surfaceflinger ;; esac
+state=$(getprop init.svc.surfaceflinger) || fail_audit getprop
+[ "$state" = running ] || fail_audit getprop
+log -p i -t J72VMPmAudit "$server $now $pair $sf $state"

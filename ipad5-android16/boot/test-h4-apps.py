@@ -166,6 +166,11 @@ python3() {
         pair = [log(1), log(2)]
         self.assertTrue(run(iter([sample(28), sample(29.99)]), pair)["all_runner_to_ready_under_30_seconds"])
         self.assertFalse(run(iter([sample(28), sample(30)]), pair)["all_runner_to_ready_under_30_seconds"])
+        audited = dict(sample(28), display_cycle={"power_event_counts": {"compositor_running": True}})
+        self.assertTrue(run(iter([audited, audited]), pair)["compositor_audited_each_boot"])
+        for mixed in ([audited, sample(28)], [sample(28), audited]):
+            with self.assertRaisesRegex(ValueError, "audit coverage"):
+                run(iter(mixed), pair)
         cached = dict(sample(28), sf_layer_cache=True)
         uncached = dict(sample(28), sf_layer_cache=False)
         for row in (cached, uncached):
@@ -698,6 +703,8 @@ echo "$reprime"
                 report(bad)
         panel = log + "\n1.011s observed virtual panel dimensions\nVM panel AR24 composer verified 683"
         self.assertEqual(report(panel)["virtual_panel"]["hz"], 60)
+        with self.assertRaisesRegex(ValueError, "independent"):
+            report(panel + "\nVM Android compositor audit required")
         before = "VM SurfaceFlinger property tree before sleep 488"
         after = "VM SurfaceFlinger property tree after navigation 488"
         marked = panel.replace(lines[4], "\n".join([before, lines[4], after]))

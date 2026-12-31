@@ -238,7 +238,14 @@ class DisplayCycle(unittest.TestCase):
         source = (here / "sample-h4-sleep.sh").read_text()
         source = source.replace("read -r now rest < /proc/uptime", "now=162.01")
         mock = """
-pidof() { echo 811; }
+pidof() {
+    case "$*" in
+        "-s system_server") echo 811 ;;
+        surfaceflinger) echo 712 ;;
+        *) return 1 ;;
+    esac
+}
+getprop() { test "$*" = init.svc.surfaceflinger && echo running; }
 logcat() {
     test "$*" = "-b system -d -v brief --pid=811 --uid=1000 -s PowerManagerService:I" || exit 1
     cat
@@ -254,23 +261,38 @@ log() { printf '%s\\n' "$*"; }
                               (off.replace("power_button", "timeout") + on, "conflict")):
             p = subprocess.run(["bash", "-c", mock + source], input=row, text=True,
                                capture_output=True, check=True)
-            self.assertEqual(p.stdout, f"-p i -t J72VMPmAudit 811 162.01 {expected}\n")
+            self.assertEqual(p.stdout, f"-p i -t J72VMPmAudit 811 162.01 {expected} 712 running\n")
+
+        for bad, reason in (("echo 712", "surfaceflinger"), ("echo running", "getprop")):
+            run = subprocess.run(["bash", "-c", mock.replace(bad, "echo 712 713") + source],
+                                 input=off + on, text=True, capture_output=True)
+            self.assertNotEqual(run.returncode, 0)
+            self.assertIn("error " + reason, run.stdout)
+
+    def test_compositor_matches_startup_identity(self):
+        check = probe["sleep_audit"]
+        def verify(tail):
+            return check([(2000, 761, 20312, 4, b"811 162.02 SW " + tail)], 811, 3000, sf_pid=712)
+        self.assertEqual(verify(b"712 running"), 20312)
+        for bad in (b"713 running", b"712 stopped", b"712 running extra", b""):
+            with self.assertRaises(ValueError):
+                verify(bad)
 
     def test_audit_rejects_old_or_wrong_server_and_conflicting_result(self):
         check = probe["sleep_audit"]
-        body = b"811 162.02 SW"
+        body = b"811 162.02 SW 712 running"
         row = (2000, 761, 20312, 4, body)
         self.assertEqual(check([row, row], 811, 3000), 20312)
         malformed = (b"811 162.02 WS", b"812 162.02 SW", b"811 161.99 SW",
                      b"811 162.02 conflict", b"811 162.02 W")
         for bad in ([], [(1000, *row[1:])], [(2000, 761, 3000, 4, body)], [row, (2000, 762, 20313, 4, body)],
-                    *([(*row[:4], value)] for value in malformed)):
+                    *([(*row[:4], value + b" 712 running")] for value in malformed)):
             with self.assertRaises(ValueError):
                 check(bad, 811, 3000)
 
     def test_wait_for_live_sleep_result_retries_only_absence_before_exit(self):
         wait = probe["wait_for_audit"]
-        row = (2000, 765, 20312, 4, b"811 164.21 SW")
+        row = (2000, 765, 20312, 4, b"811 164.21 SW 712 running")
         read = Mock(side_effect=[[], [row]])
         with patch("time.sleep"):
             self.assertEqual(wait(read, 811, 3000), 20312)
@@ -278,7 +300,7 @@ log() { printf '%s\\n' "$*"; }
         with patch("time.monotonic", side_effect=[0, 1, 16]), patch("time.sleep"):
             with self.assertRaisesRegex(ValueError, "timed out"):
                 wait(lambda: [], 811, 3000)
-        for problem in ("pidof", "logcat", "classify"):
+        for problem in ("pidof", "logcat", "classify", "surfaceflinger", "getprop"):
             read = Mock(side_effect=[[(*row[:4], b"error " + problem.encode())], [row]])
             with self.assertRaisesRegex(ValueError, problem):
                 wait(read, 811, 3000)
@@ -308,6 +330,21 @@ log() { printf '%s\\n' "$*"; }
         live = "VM live sleep audit observed 501"
         checked = required + ok.replace(late, live + "\n" + late + "\n" + verified)
         self.assertEqual(report(checked)["power_event_counts"]["system_log"], 2)
+        blank = "VM blank power events [(127, 'off')]"
+        sf = "VM Android compositor audit "
+        staged = (checked.replace(early, "VM early power events []")
+                  .replace("VM display blank observed", "VM display blank observed\n" + blank)
+                  .replace(required, required + sf + "required\n")
+                  .replace(live, live + "\n" + sf + "running 501")
+                  .replace(verified, verified + "\n" + sf + "verified 501"))
+        self.assertEqual(report(staged)["power_event_counts"], dict(
+            blank=1, early=0, late=1, system_log=2, compositor_running=True))
+        for bad in (staged.replace(blank, ""), staged.replace(blank, blank + "\n" + blank),
+                    staged.replace(blank, blank.replace("off", "on")),
+                    staged.replace(sf + "running 501", sf + "running 502"),
+                    staged.replace(sf + "verified 501", "")):
+            with self.assertRaises(ValueError):
+                report(bad)
         for bad in (checked.replace(required, ""), checked.replace(verified, ""),
                     checked.replace(live, ""), checked.replace(live, live.replace("501", "504")),
                     checked.replace("501", "202"), checked.replace("501", "203"),

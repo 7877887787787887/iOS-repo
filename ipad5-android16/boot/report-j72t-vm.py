@@ -107,18 +107,25 @@ def virtual_backlight(log):
 
 
 def power_observations(log):
-    """Replay the two retained lists without depending on guest log text."""
+    """Replay the blank, restored and final power samples, including older two-sample logs."""
     rows = [s for s in log.splitlines() if s.startswith(("VM early power events", "VM late power events"))]
     audit = [s for s in log.splitlines() if s.startswith("VM Android sleep audit")]
     live = [s for s in log.splitlines() if s.startswith("VM live sleep audit")]
-    if not rows and not audit and not live:
+    blank = [s for s in log.splitlines() if s.startswith("VM blank power events")]
+    compositor = [s for s in log.splitlines() if s.startswith("VM Android compositor audit")]
+    if not rows and not audit and not live and not blank and not compositor:
         return None
     if len(rows) != 2:
         raise ValueError("Incomplete power observations")
     events = set()
     counts = {}
     pattern = r"\(([1-9][0-9]{0,14}), '(off|on)'\)"
-    for when, row in zip(("early", "late"), rows):
+    if blank and (len(blank) != 1 or "VM display blank observed" not in log
+                  or not log.index("VM display blank observed") < log.index(blank[0])
+                  < log.find("VM display brightness restored") < log.index(rows[0])):
+        raise ValueError("Misplaced blank power checkpoint")
+    samples = [("blank", blank[0])] if blank else []
+    for when, row in samples + list(zip(("early", "late"), rows)):
         prefix = "VM " + when + " power events "
         payload = row.removeprefix(prefix)
         if not row.startswith(prefix) or len(payload) > 64:
@@ -126,12 +133,14 @@ def power_observations(log):
         found = [(int(seq), action) for seq, action in re.findall(pattern, payload)]
         if repr(sorted(set(found))) != payload or any(seq >= 1 << 48 for seq, _ in found):
             raise ValueError("Unexpected power events")
+        if when == "blank" and any(action != "off" for _, action in found):
+            raise ValueError("Wake event before wake button")
         counts[when] = len(found)
         events.update(found)
     ordered = sorted(events)
     if [kind for _, kind in ordered] != ["off", "on"] or ordered[0][0] >= ordered[1][0]:
         raise ValueError("Inconsistent power events")
-    if audit or live:
+    if audit or live or compositor:
         match = re.fullmatch(r"VM Android sleep audit verified ([1-9][0-9]{0,14})", audit[-1]) if audit else None
         if (len(audit) != 2 or audit[0] != "VM Android sleep audit required"
                 or not match or not ordered[-1][0] < int(match[1]) < 1 << 48
@@ -139,6 +148,15 @@ def power_observations(log):
                 or not log.index(audit[0]) < log.index(rows[0]) < log.index(live[0])
                 < log.index(rows[1]) < log.index(audit[1]) < log.find("VM display cycle verified ")):
             raise ValueError("Missing, stale or conflicting Android power audit")
+        if compositor:
+            if (not blank or compositor != ["VM Android compositor audit required",
+                    "VM Android compositor audit running " + match[1],
+                    "VM Android compositor audit verified " + match[1]]
+                    or not log.index(compositor[0]) < log.index(blank[0]) < log.index(live[0])
+                    < log.index(compositor[1]) < log.index(rows[1]) < log.index(audit[1])
+                    < log.index(compositor[2]) < log.find("VM display cycle verified ")):
+                raise ValueError("Missing or conflicting Android compositor audit")
+            counts["compositor_running"] = True
         counts["system_log"] = 2
     return counts
 

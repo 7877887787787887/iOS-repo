@@ -549,8 +549,10 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                                         raise ValueError("Invalid live Android power checkpoint")
                                     probe = runpy.run_path(str(Path(__file__).with_name("check-h4-cycle.py")))
                                     live_audit = probe["wait_for_audit"](
-                                        lambda: decoder["text_entries"](ram, b"J72VMPmAudit"), *start_record[:2])
+                                        lambda: decoder["text_entries"](ram, b"J72VMPmAudit"), *start_record[:2],
+                                        sf_pid=live_ids["surfaceflinger"] if verify_graphics else None)
                                     print("VM live sleep audit observed", live_audit, flush=True)
+                                    print("VM Android compositor audit running", live_audit, flush=True)
                                     return
                                 if blank:
                                     if power_blank is not None or power_early is not None:
@@ -695,13 +697,15 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                                     pm_entries.extend(power_blank)
                                     pm_entries.extend(power_early)
                                     audit_seq = cycle["sleep_audit"](decoder["text_entries"](
-                                        ram, b"J72VMPmAudit"), *start_record[:2])
+                                        ram, b"J72VMPmAudit"), *start_record[:2],
+                                        sf_pid=live_ids["surfaceflinger"] if verify_graphics else None)
                                     if audit_seq != live_audit:
                                         raise ValueError("Android sleep audit changed after exit")
                                     if any(seq >= audit_seq for seq, _ in cycle["transitions"](
                                             pm_entries, *start_record[:2])):
                                         raise ValueError("Power event after Android sleep audit")
                                     print("VM Android sleep audit verified", audit_seq, flush=True)
+                                    print("VM Android compositor audit verified", audit_seq, flush=True)
                                 cycle["framework"](pm_entries, *start_record[:2])
                                 if os.getenv("J72T_VM_AUDIO_WAKE"):
                                     cycle["check_startup_power"](pm_entries, decoder["text_entries"](

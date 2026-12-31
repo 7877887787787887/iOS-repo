@@ -591,5 +591,10 @@ if [[ -n $pcm ]]; then
 fi
 if [[ $# == 9 ]]; then grep -Fq '"camera_guard": "' "$result/report.json"; fi
 if [[ $# -ge 8 ]]; then grep -Fq '"virtual_backlight": {' "$result/report.json"; fi
-if [[ ${J72T_VM_DISPLAY_CYCLE:-0} == 1 ]]; then grep -Fq '"display_cycle": {' "$result/report.json"; fi
+if [[ ${J72T_VM_DISPLAY_CYCLE:-0} == 1 ]]; then
+    grep -Fq '"display_cycle": {' "$result/report.json"
+    if [[ $bound_tablet == 1 ]]; then
+        grep -Fq '"compositor_running": true' "$result/report.json"
+    fi
+fi
 exit "$status"
