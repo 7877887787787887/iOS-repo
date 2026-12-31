@@ -2024,6 +2024,39 @@ before attributing app delays to these failures. No permissions were
 changed. Wakeup sysfs access errors and missing Android DropBox service
 messages also require follow-up. Physical drivers remain unverified.
 
+### H4 VM scheduling and navigation trial 268, 2026-12-30
+
+The isolated dual scheduling kernel built twice with identical compressed
+bytes. Both builds passed configuration, symbol version and embedded
+firmware checks. The desktop and Pi each passed 243 host checks.
+The VM retained SELinux enforcement. No package or iPad was modified.
+
+Android reported boot at 21.015 s, visible Home at 25.159 s, input focus
+at 26.209 s and the open drawer at 28.6785 s. All 22 pre-sleep actions
+passed. The display returned Home in 199.6 ms. The nine-action recording
+captured 263 updates over 36.61 s, 11 distinct Settings views down and
+10 up with no sampled black frames. Both real-time H.264 exports decoded
+through frame 1099. Settings first appeared at 1.296 s, Files at 2.127 s
+and Clock at 1.089 s after their respective inputs in the warm tour.
+Only Settings improved over the preceding recording. No overall speedup
+is established. The graphics allocator check, silent PCM route and
+three-frame HEVC decode passed. The additional volume audit rejected
+a damaged retained stream 4 record. Ten other ranges were readable.
+One Vorbis usage decision was absent from the retained sample.
+
+Early kernel records showed system_server moving one target into both
+CPU and cpuset top-app groups, and another into the three background
+groups. Mid-run and post-Camera2 counts showed zero retained process
+write denials, down from 537 in trial 267. The independent final log
+scan also found zero libprocessgroup errors. Three zero-return requests
+from the low-memory killer lacked confirmed membership for the same
+Photo Picker process. Android logged a kill and exit for that target.
+This is consistent with the kernel skipping an exiting process, though
+the exit flag was not captured. The strict placement audit did not pass.
+By Camera2 the ring had overwritten the early moves. Capture earlier
+on the next run. Remaining suspend-service and framework messages need
+separate investigation. The timing and driver results cover the VM only.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.
