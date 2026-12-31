@@ -7,7 +7,7 @@ import tempfile
 
 BASE = Path("hardware/interfaces/audio/aidl/default")
 CPP = BASE / "primary/StreamPrimary.cpp"
-HEADER = BASE / "include/core-impl/StreamPrimary.h"
+HEADER = BASE / "include/core-impl/StreamAlsa.h"
 PATCH = Path(__file__).resolve().with_name("h4-pcm-standby.patch")
 
 STUBS = r"""
@@ -15,6 +15,7 @@ STUBS = r"""
 #include <iostream>
 #include <mutex>
 #include <utility>
+#include <vector>
 namespace android {
 using status_t = int;
 constexpr int OK = 0, NO_INIT = -19;
@@ -26,13 +27,14 @@ int j72s_set_capture_switch(int, bool) { return 0; }
 struct StreamAlsa {
     int openResult = 0, closeResult = 0, positionResult = 0;
     int calls = 0, closedQueries = 0;
-    bool open = false;
-    int start() { open = openResult == 0; return openResult; }
-    int standby() { if (!closeResult) open = false; return closeResult; }
-    void shutdown() { open = false; }
+    std::vector<int> mAlsaDeviceProxies;
+    // ACCESSOR
+    int start() { if (!openResult) mAlsaDeviceProxies = {1}; return openResult; }
+    int standby() { if (!closeResult) mAlsaDeviceProxies.clear(); return closeResult; }
+    void shutdown() { mAlsaDeviceProxies.clear(); }
     int refinePosition(StreamDescriptor::Position*) {
         ++calls;
-        if (!open) { ++closedQueries; return android::NO_INIT; }
+        if (mAlsaDeviceProxies.empty()) { ++closedQueries; return android::NO_INIT; }
         return positionResult;
     }
 };
@@ -52,7 +54,6 @@ struct StreamPrimary : StreamAlsa {
     int refinePosition(StreamDescriptor::Position*);
     void closeJ72sCapture();
     void shutdown();
-    // FIELD
 };
 """
 
@@ -98,10 +99,10 @@ def exercise(root, patched):
     for name in ("standby", "start", "refinePosition", "closeJ72sCapture", "shutdown"):
         begin = source.index("StreamPrimary::" + name + "(")
         snippets.append(source[source.rindex("\n", 0, begin) + 1:source.index("\n}", begin) + 2])
-    fields = [line for line in (root / HEADER).read_text().splitlines() if "mJ72sPcmStarted" in line]
-    if fields != (["    bool mJ72sPcmStarted = false;"] if patched else []):
-        raise ValueError("Unexpected primary stream header")
-    fixture = STUBS.replace("// FIELD", "".join(fields)) + "\n".join(snippets) + "\n"
+    methods = [line for line in (root / HEADER).read_text().splitlines() if "hasOpenAlsaDevice" in line]
+    if len(methods) != int(patched):
+        raise ValueError("Unexpected ALSA device accessor")
+    fixture = STUBS.replace("// ACCESSOR", "".join(methods)) + "\n".join(snippets) + "\n"
     fixture += "constexpr bool patched = " + str(patched).lower() + ";\n" + EXERCISE
     binary = root / ("updated" if patched else "control")
     subprocess.run(["c++", "-std=c++17", "-Wall", "-Wextra", "-Werror", "-x", "c++",

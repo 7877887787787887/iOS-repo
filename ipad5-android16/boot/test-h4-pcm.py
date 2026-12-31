@@ -41,6 +41,15 @@ class SilentPcm(unittest.TestCase):
             with self.assertRaises(ValueError):
                 check([app], [tap], errors, sound, stores)
 
+    def test_position_warning_and_close_order(self):
+        check = pcm["verify"]
+        for when in (10001, app[2]):
+            with self.assertRaisesRegex(ValueError, "close after playback"):
+                check(True, [app], [service], [(*closed[:2], when, *closed[3:])], 690, 921, 9900)
+        warning = (1041, 690, 11999, 5, b"refinePosition: no opened devices")
+        with self.assertRaisesRegex(ValueError, "position queried"):
+            check(True, [app], [service], [warning, closed], 690, 921, 9900)
+
     def test_kernel_start(self):
         running = pcm["started"]
         self.assertFalse(running(ready, 690))

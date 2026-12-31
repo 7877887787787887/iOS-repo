@@ -1,42 +1,19 @@
---- a/hardware/interfaces/audio/aidl/default/include/core-impl/StreamPrimary.h
-+++ b/hardware/interfaces/audio/aidl/default/include/core-impl/StreamPrimary.h
-@@ -83,4 +83,6 @@
-     AlsaDeviceId mCurrAlsaDeviceId = kStubDeviceId;
-     bool mCurrUseJ72sPcm = false;
+--- a/hardware/interfaces/audio/aidl/default/include/core-impl/StreamAlsa.h
++++ b/hardware/interfaces/audio/aidl/default/include/core-impl/StreamAlsa.h
+@@ -55,3 +55,6 @@
+   protected:
 +    // Worker-only. The selected route survives standby, its PCM handles do not.
-+    bool mJ72sPcmStarted = false;
-     int mJ72sCaptureCard = -1;
-     void closeJ72sCapture();
++    bool hasOpenAlsaDevice() const { return !mAlsaDeviceProxies.empty(); }
++
+     // Called from 'start' to initialize 'mAlsaDeviceProxies', the vector must be non-empty.
+     virtual std::vector<alsa::DeviceProfile> getDeviceProfiles() = 0;
 --- a/hardware/interfaces/audio/aidl/default/primary/StreamPrimary.cpp
 +++ b/hardware/interfaces/audio/aidl/default/primary/StreamPrimary.cpp
-@@ -83,4 +83,5 @@
-     if (isStubStreamOnWorker()) return mStubDriver.standby();
-     const auto result = StreamAlsa::standby();
-+    if (result == ::android::OK) mJ72sPcmStarted = false;
-     closeJ72sCapture();
-     return result;
-@@ -97,4 +98,5 @@
-         mCurrUseJ72sPcm = mUseJ72sPcm;
-     }
-+    mJ72sPcmStarted = false;
-     if (shutdownAlsaStream) {
-         StreamAlsa::shutdown();  // Close currently opened ALSA devices.
-@@ -118,4 +120,5 @@
-     }
-     if (mCurrUseJ72sPcm) {
-+        mJ72sPcmStarted = true;
-         return ::android::OK;
-     }
-@@ -175,4 +178,7 @@
+@@ -175,4 +175,7 @@
  ::android::status_t StreamPrimary::refinePosition(StreamDescriptor::Position* position) {
      if (mCurrUseJ72sPcm) {
 +        // A status request can arrive before the next start. Let the worker
 +        // report UNKNOWN instead of asking a closed ALSA proxy for a timestamp.
-+        if (!mJ72sPcmStarted) return ::android::NO_INIT;
++        if (!hasOpenAlsaDevice()) return ::android::NO_INIT;
          return StreamAlsa::refinePosition(position);
      }
-@@ -193,3 +199,4 @@
- void StreamPrimary::shutdown() {
-+    mJ72sPcmStarted = false;
-     StreamAlsa::shutdown();
-     closeJ72sCapture();

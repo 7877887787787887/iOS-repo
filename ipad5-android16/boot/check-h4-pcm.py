@@ -52,8 +52,8 @@ def verify(playback, probe, system, alsa, audio_pid, server, after):
     events = set(probe)
     if len(events) != 1:
         raise ValueError("Missing or conflicting AudioTrack proof")
-    uid, pid, seq, level, msg = events.pop()
-    if (uid != 2000 or pid == server or seq <= after or level != 4 or
+    uid, pid, completed, level, msg = events.pop()
+    if (uid != 2000 or pid == server or completed <= after or level != 4 or
             msg != b"speaker frames=24000 rate=48000 channels=2"):
         raise ValueError("Invalid AudioTrack proof")
     found = False
@@ -67,9 +67,11 @@ def verify(playback, probe, system, alsa, audio_pid, server, after):
     active = False
     for uid, pid, seq, level, msg in alsa:
         if level >= 5:
-            raise ValueError("ALSA transfer warning or error")
-        if (uid == 1041 and pid == audio_pid and seq > after and
+            if msg == b"refinePosition: no opened devices":
+                raise ValueError("ALSA position queried without open devices")
+            raise ValueError("ALSA warning or error")
+        if (uid == 1041 and pid == audio_pid and seq > completed and
                 msg == b"teardownIo: closing PCM devices"):
             active = True
     if not active:
-        raise ValueError("Missing ALSA worker close")
+        raise ValueError("Missing ALSA worker close after playback")

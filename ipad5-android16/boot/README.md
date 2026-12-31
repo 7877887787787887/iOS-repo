@@ -2359,9 +2359,10 @@ kernel module and APEX must be in the same directory on the Pi.
 
 The equivalent source change enables the existing blocking MonoPipe
 writer in StreamAlsa. This affects ALSA outputs in this test service.
-The VM builder changes the corresponding ARM64 argument in the pinned
-H4 service, verifies the readback, regenerates the signed hashtree and
-signs the outer archive with the original AOSP development keys. It
+The VM builder changes the corresponding ARM64 argument and compiles
+the standby-aware position method described below. It then verifies the
+readback, regenerates the signed hashtree and signs the outer archive
+with the original AOSP development keys. It
 checks both signatures, alignment, and all other archive members. Use
 only with the matched test service. Keep this experiment off physical
 hardware. An unresponsive downstream device could stall the writer.
@@ -2402,16 +2403,30 @@ and after the patch with an ALSA test double.
     python3 -IB "$BOOT/test-h4-pcm-standby.py" "$AOSP"
     patch --dry-run --fuzz=0 -p1 -d "$AOSP" < "$BOOT/h4-pcm-standby.patch"
 
-The patch tracks successful PCM startup separately from the selected
-device. Position requests after standby, startup failure or shutdown
-return NO_INIT so the stream worker reports an unknown timestamp.
-When PCM is active the worker still asks ALSA and propagates errors.
+The source patch consults the worker's actual open device list. When
+the J72s route persists after standby but its proxies have been closed,
+a position request returns NO_INIT. The stream worker then reports an
+unknown timestamp. When PCM is active it still asks ALSA and propagates
+errors. The code does not add fields to either class.
 
-The pinned test APEX built by build-h4-pcm-apex.py includes the pacing
-change only. It does not include this source patch. To test standby in
-Android, build a separate AOSP audio service and test APEX with both
-patches. Verify the signed package and payload before updating the VM
-pins. Keep the ALSA warning gate in place for the full trial.
+For this specific prebuilt H4 service, the builder compiles the equivalent
+60-byte ARM64 method from h4-pcm-position.cpp using AOSP Clang r547379.
+The service digest pins the object layout and the code checks the exact
+method digest and the adjusting entry. The rest of the executable is
+reused, including the existing ALSA implementation. The APEX is limited
+to this disposable VM. For a full source build use h4-pcm-standby.patch
+on the paired J72s sources. Do not reuse the pinned method for any
+other service.
+
+To verify the ARM64 method separately, build the test on Linux with
+a new output path. Copy the resulting file to the Pi and run it there.
+
+    bash "$BOOT/test-h4-pcm-position.sh" "$AOSP" "$NEW_TEST"
+
+The test compares the linked method bytes with the guest method before
+export. It checks both entries, inactive routes, empty and cleared
+device lists, restart and error propagation using a counting ALSA stub.
+A successful ARM64 run exits with code zero.
 
 ### Compare taskbar shadow drawing on the packaged launcher
 
