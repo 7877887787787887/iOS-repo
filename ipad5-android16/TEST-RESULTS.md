@@ -4217,6 +4217,35 @@ exit scan with zero retained DRM error counts. Neither guest exercised
 a live retry. Synthetic tests cover missing, conflicting and misordered
 records. The expanded host runner passed 370 tests across 24 suites.
 
+### SurfaceFlinger property area verification, runs 433 and 434, 2026-12-31
+
+The new check follows the Android 16 Bionic property tree for
+init.svc.surfaceflinger after the first drawer round trip and after
+navigation. Both fresh preparations used the restart reserve and
+instrumented PCM profiles. Their disk digests differ. The old flat
+record checks still apply to all nine graphics properties.
+
+| Run | Boot complete | Home | Focus | Ready including setup | Wake frame |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 433 | 20.316 s | 24.121 s | 24.337 s | 28.1353 s | 999836 us |
+| 434 | 20.426 s | 24.758 s | 24.982 s | 28.6593 s | 839432 us |
+
+Both passed all 22 actions, 128 ordered stream markers, the graphics
+identity checks and exit scan. Both found the clean running record at
+offset 900 within the property area at both checkpoints. The entire
+120-byte record fit in one 16 KiB page. This does not explain the
+missing record from 431. The new parser rejects records requiring a
+second page. No unrelated physical pages are combined.
+
+433 used the first observer implementation. 434 used the integrated
+post-navigation check and retry handling. Neither required a retry.
+Both logs replayed successfully with the final report parser. Altered
+copies of 433 missing a checkpoint, repeating it, changing the offset
+or lacking independent service evidence were rejected. The failed
+431 log remained rejected. The host suite passed 372 tests across
+24 suites. After improving an error message the 46 app tests passed
+again and the 434 report was byte-identical on replay.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.

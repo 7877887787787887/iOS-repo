@@ -342,7 +342,8 @@ def vm_options(text):
     expanded = ("init_kernel_logging_requested" in result and
                 any(s.startswith("Verified H4 digest ") for s in lines))
     pending = [line for line in lines if line.startswith("VM graphics property pending ")]
-    if expanded or records or proof in lines or pending:
+    tree = [line for line in lines if line.startswith("VM SurfaceFlinger property tree ")]
+    if expanded or records or proof in lines or pending or tree:
         if not expanded or len(records) != 1 or lines.count(proof) != 1:
             raise ValueError("Incomplete live graphics checks")
         match = re.fullmatch(r"\{'vendor\.graphics\.allocator': ([1-9]\d{0,6}), "
@@ -350,17 +351,34 @@ def vm_options(text):
                              r"'surfaceflinger': ([1-9]\d{0,6})\}", records[0][len(prefix):])
         stages = ["VM expanded init log verified", records[0],
                   "VM SystemUI startup record rechecked after navigation", proof]
+        if tree:
+            if len(tree) != 2:
+                raise ValueError("Missing or repeated SurfaceFlinger tree checkpoint")
+            before, after = tree
+            match_offset = re.fullmatch(r"VM SurfaceFlinger property tree before sleep (\d{1,5})", before)
+            if not match_offset:
+                raise ValueError("Invalid SurfaceFlinger tree checkpoint")
+            offset = int(match_offset[1])
+            if (offset % 4 or not 240 <= offset <= 16384 - 120
+                    or after != f"VM SurfaceFlinger property tree after navigation {offset}"):
+                raise ValueError("Inconsistent SurfaceFlinger property locations")
+            stages.insert(2, before)
+            stages.insert(-1, after)
+            result["surfaceflinger_property_offset"] = offset
         if pending:
             retry, = pending
             detail = re.fullmatch(
                 r"VM graphics property pending No complete b'((?:init\.svc\.|init\.svc_debug_pid\.|ro\.boottime\.)"
                 r"(?:vendor\.graphics\.allocator|vendor\.hwcomposer-3|surfaceflinger))\\x00' value, "
                 r"names=(\d+), aligned=(\d+), crossing_16k=(\d+)", retry)
-            if not detail or max(int(detail[3]), int(detail[4])) > int(detail[2]):
+            if tree and retry == "VM graphics property pending No complete SurfaceFlinger property tree":
+                result["graphics_property_retry"] = {"key": "surfaceflinger_tree"}
+            elif detail and max(int(detail[3]), int(detail[4])) <= int(detail[2]):
+                result["graphics_property_retry"] = dict(key=detail[1], names=int(detail[2]),
+                                                           aligned=int(detail[3]), crossing_16k=int(detail[4]))
+            else:
                 raise ValueError("Invalid graphics property retry")
-            stages.insert(-1, retry)
-            result["graphics_property_retry"] = dict(key=detail[1], names=int(detail[2]),
-                                                       aligned=int(detail[3]), crossing_16k=int(detail[4]))
+            stages.insert(-2 if tree else -1, retry)
         if (not match or len(set(match.groups())) != 3 or max(map(int, match.groups())) >= 4194304
                 or any(lines.count(stage) != 1 for stage in stages)
                 or sorted(stages, key=lines.index) != stages):
@@ -369,7 +387,7 @@ def vm_options(text):
                                                    map(int, match.groups())))
     panels = [s for s in lines if s.endswith(" observed virtual panel dimensions")]
     frames = [s for s in lines if s.startswith("VM panel AR24 composer verified ")]
-    if panels or frames:
+    if panels or frames or tree:
         pid = result.get("graphics_service_pids", {}).get("composer")
         if not pid or len(panels) != 1 or frames != [f"VM panel AR24 composer verified {pid}"]:
             raise ValueError("Panel metadata and composer evidence disagree")

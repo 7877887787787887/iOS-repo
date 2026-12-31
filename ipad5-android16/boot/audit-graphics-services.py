@@ -1,5 +1,6 @@
 """Cross-check retained Bionic service properties against Android graphics logs."""
 import re
+import struct
 
 SERVICES = {
     b"vendor.graphics.allocator": b"android.hardware.graphics.allocator-service.minigbm",
@@ -17,6 +18,66 @@ def panel_pid(log):
     if len(rows) != 1 or int(rows[0]) >= 4194304:
         raise ValueError("Missing or duplicate AR24 plane preparation")
     return int(rows[0])
+
+
+# See Bionic prop_area.cpp and prop_area.h. Each area starts on a guest
+# page. Only follow offsets within the same captured 16 KiB page.
+PAGE = 16384
+SIGNATURE = struct.pack("<II", 0x504f5250, 0xfc6ed0ab)
+NODE = struct.Struct("<5I")
+SF_KEY = b"init.svc.surfaceflinger"
+
+
+def sf_offset(page):
+    if len(page) != PAGE or page[8:16] != SIGNATURE or any(page[16:128]):
+        return None
+    used = struct.unpack_from("<I", page)[0]
+    if not 112 <= used <= (1 << 20) - 128 or used % 4:
+        return None
+    data = page[128:128+used]
+    offset = 0
+    seen = set()
+    for token in SF_KEY.split(b"."):
+        offset = NODE.unpack_from(data, offset)[4]
+        while True:
+            if (offset < 112 or offset % 4 or offset in seen
+                    or offset + NODE.size > len(data)):
+                return None
+            seen.add(offset)
+            size, prop, left, right, _ = NODE.unpack_from(data, offset)
+            start = offset + NODE.size
+            if not size or start + size >= len(data) or data[start+size]:
+                return None
+            label = data[start:start+size]
+            if label == token:
+                break
+            # Bionic orders siblings by length before comparing bytes.
+            offset = left if (len(token), token) < (size, label) else right
+    if prop < 112 or prop % 4 or prop + 97 + len(SF_KEY) > len(data):
+        return None
+    if data[prop+96:prop+97+len(SF_KEY)] != SF_KEY + b"\0":
+        return None
+    if data[prop:prop+12] != b"\0\0\0\x07running\0":
+        raise ValueError("SurfaceFlinger property changed or not running")
+    return prop + 128
+
+
+def sf_area(mem):
+    found = []
+    for base in range(0, len(mem) - PAGE + 1, PAGE):
+        if mem[base+8:base+16] != SIGNATURE:
+            continue
+        page = mem[base:base+PAGE]
+        offset = sf_offset(page)
+        if offset is not None:
+            if sf_offset(mem[base:base+PAGE]) != offset:
+                raise ValueError("Unstable SurfaceFlinger property location")
+            found.append(offset)
+    if not found:
+        raise MissingProperty("No complete SurfaceFlinger property tree")
+    if len(found) != 1:
+        raise ValueError(f"Expected one complete SurfaceFlinger property tree, found {len(found)}")
+    return found[0]
 
 
 class MissingProperty(ValueError):
@@ -74,11 +135,15 @@ def check(mem, decoder, *, panel=None):
     return states
 
 
-def check_retained(mem, decoder, live_ids, panel):
+def check_retained(mem, decoder, live_ids, panel, *, sf_start=None):
     """Check every PID and property together after navigation."""
+    if sf_start is not None and sf_area(mem) != sf_start:
+        raise ValueError("Changed SurfaceFlinger property tree after navigation")
     retained = check(mem, decoder, panel=panel)
     if live_ids != {name: pid for name, (pid, _) in retained.items()}:
         raise ValueError("Graphics PID changed during navigation")
+    if sf_start is not None:
+        print("VM SurfaceFlinger property tree after navigation", sf_start, flush=True)
     if panel is not None:
         print("VM panel AR24 composer verified", panel, flush=True)
     print("VM graphics domains matched init properties and logd", flush=True)

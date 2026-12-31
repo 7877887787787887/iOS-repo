@@ -616,6 +616,19 @@ echo "$reprime"
                 report(bad)
         panel = log + "\n1.011s observed virtual panel dimensions\nVM panel AR24 composer verified 683"
         self.assertEqual(report(panel)["virtual_panel"]["hz"], 60)
+        before = "VM SurfaceFlinger property tree before sleep 488"
+        after = "VM SurfaceFlinger property tree after navigation 488"
+        marked = panel.replace(lines[4], "\n".join([before, lines[4], after]))
+        self.assertEqual(report(marked)["surfaceflinger_property_offset"], 488)
+        retry = "VM graphics property pending No complete SurfaceFlinger property tree"
+        self.assertEqual(report(marked.replace(after, retry + "\n" + after))["graphics_property_retry"],
+                         {"key": "surfaceflinger_tree"})
+        for bad in (marked.replace(after, after + "\n" + retry),
+                    marked.replace(after, ""), marked.replace(before, after),
+                    marked.replace("488", "489"), marked.replace("488", "16268"),
+                    marked.replace(after, after.replace("488", "484"))):
+            with self.assertRaises(ValueError):
+                report(bad)
         with self.assertRaises(ValueError):
             report(panel.replace("verified 683", "verified 707"))
         for bad in (log.replace("683", "672"), log.replace("707", "4194304"),

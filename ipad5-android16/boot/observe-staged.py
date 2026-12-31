@@ -533,8 +533,12 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                             camera_early = None
                             power_early = None
                             live_audit = None
+                            sf_start = None
                             def checkpoint(*, camera=False, power=False, audit=False):
-                                nonlocal playing, camera_early, early_volume, power_early, live_audit
+                                nonlocal playing, camera_early, early_volume, power_early, live_audit, sf_start
+                                if verify_graphics and sf_start is None and "virtual panel dimensions" in seen:
+                                    sf_start = graphics["sf_area"](ram)
+                                    print("VM SurfaceFlinger property tree before sleep", sf_start, flush=True)
                                 if audit:
                                     if power_early is None or live_audit is not None:
                                         raise ValueError("Invalid live Android power checkpoint")
@@ -618,8 +622,10 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                                     panel = None
                                     if "virtual panel dimensions" in seen:
                                         panel = graphics["panel_pid"](ring())
+                                        if sf_start is None:
+                                            raise ValueError("Missing early SurfaceFlinger property checkpoint")
                                     try:
-                                        graphics["check_retained"](ram, decoder, live_ids, panel)
+                                        graphics["check_retained"](ram, decoder, live_ids, panel, sf_start=sf_start)
                                     except graphics["MissingProperty"] as exc:
                                         print("VM graphics property pending", exc, flush=True)
                                         pending_graphics = True
@@ -829,7 +835,7 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                             if pending_graphics:
                                 # Keep independent wake and audio evidence. Retry the
                                 # complete check once, never merge partial observations.
-                                graphics["check_retained"](ram, decoder, live_ids, panel)
+                                graphics["check_retained"](ram, decoder, live_ids, panel, sf_start=sf_start)
                             if trace:
                                 events = timeline["wake_report"](ram, marks, samples)
                                 for line in events or ["VM Launcher trace unavailable or incomplete"]:

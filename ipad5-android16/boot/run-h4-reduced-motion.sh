@@ -431,6 +431,7 @@ if [[ $init_log == 1 ]]; then
     grep -Fxq 'VM expanded init log verified' "$result/guest.log"
     if [[ $panel_boot == 1 ]]; then
         grep -Eq '^VM panel AR24 composer verified [1-9][0-9]*$' "$result/guest.log"
+        grep -Eq '^VM SurfaceFlinger property tree before sleep [1-9][0-9]*$' "$result/guest.log"
     fi
     if [[ $expanded_boot == 1 ]]; then
         grep -Fxq 'VM graphics domains matched init properties and logd' "$result/guest.log"

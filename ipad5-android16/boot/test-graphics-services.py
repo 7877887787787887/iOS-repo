@@ -1,5 +1,6 @@
 """Synthetic Bionic property and logd records, including conflicting copies."""
 import runpy
+import struct
 from pathlib import Path
 import unittest
 
@@ -28,6 +29,55 @@ def fixture(*, counter=0, state=b"running", uid=1000, duplicate=False, extra=b""
 
 
 class ServiceCheck(unittest.TestCase):
+    @staticmethod
+    def page(offset=360):
+        raw = bytearray(16384)
+        struct.pack_into("<IIII", raw, 0, 16384, 0, 0x504f5250, 0xfc6ed0ab)
+        # root -> init -> svc -> longer sibling -> shorter sibling -> target
+        for pos, label, target, left, right, child in (
+                (0, b"", 0, 0, 0, 112),
+                (112, b"init", 0, 0, 0, 140),
+                (140, b"svc", 0, 0, 0, 164),
+                (164, b"aaaaaaaaaaaaaaaa", 0, 204, 0, 0),
+                (204, b"zygote", 0, 0, 232, 0),
+                (232, b"surfaceflinger", offset, 0, 0, 0)):
+            struct.pack_into("<5I", raw, 128+pos, len(label), target, left, right, child)
+            raw[148+pos:148+pos+len(label)] = label
+        record = prop(b"init.svc.surfaceflinger", b"running")
+        raw[128+offset:128+offset+len(record)] = record
+        return raw
+
+    def test_surfaceflinger_property_tree(self):
+        find = audit["sf_area"]
+        page = self.page()
+        self.assertEqual(find(bytes(16384) + page), 488)
+        self.assertEqual(find(self.page(16136)), 16264)
+        # Even if the bytes after the first page look like the rest of
+        # a property, no physical adjacency can establish a virtual link.
+        for broken in (page+page, self.page(16140) + bytes(16384),
+                       page.replace(b"running", b"stopped"), page[4:] + bytes(4),
+                       page.replace(b"init.svc.surfaceflinger", b"init.svc.surfaceflingex")):
+            with self.assertRaises(ValueError):
+                find(broken)
+        for at, value in ((0, 160), (128+164+8, 164), (128+204+12, 235),
+                          (128+232+4, 16384), (488, 0x07000002)):
+            bad = bytearray(page)
+            struct.pack_into("<I", bad, at, value)
+            with self.assertRaises(ValueError):
+                find(bad)
+
+    def test_post_stop_requires_same_tree_and_independent_service_checks(self):
+        verify = audit["check_retained"]
+        ids = {name.decode(): 660+i for i, name in enumerate(audit["SERVICES"])}
+        page = bytes(self.page())
+        with self.assertRaises(audit["MissingProperty"]):
+            verify(fixture(), decoder, ids, 661, sf_start=488)
+        with self.assertRaisesRegex(ValueError, "Changed SurfaceFlinger"):
+            verify(page + fixture(), decoder, ids, 661, sf_start=492)
+        with self.assertRaisesRegex(ValueError, "PID changed"):
+            verify(page + fixture(), decoder, dict(ids, surfaceflinger=703), 661, sf_start=488)
+        verify(page + fixture(), decoder, ids, 661, sf_start=488)
+
     def test_service_domains(self):
         start = b"\xff\xff?init: ... started service '%s' has pid %d\n"
         caller = (b"\xff\xff?servicemanager: Caller(pid=%d,uid=1000,sid=u:r:%s:s0) Found "

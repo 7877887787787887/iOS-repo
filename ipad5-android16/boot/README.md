@@ -4993,6 +4993,22 @@ requires a unique record matching the driver PID and interval.
 
 ### Graphics service identity and policy
 
+For prepared panel runs the observer now also follows the Bionic
+property tree for init.svc.surfaceflinger. It checks the Android 16
+property area header, traverses init, svc and surfaceflinger in order
+and verifies the full running record. It requires a clean serial and
+a unique stable record within the first 16 KiB page. This check is
+specific to the small service status area. It cannot handle a tree
+that requires another virtual page. See bionic/libc/system_properties
+in the Android source tree for the node and property layouts.
+
+The observer records the byte offset within the area after the first
+drawer round trip and verifies the same offset after navigation and
+wake. It never saves a guest memory address. The result field
+surfaceflinger_property_offset is independent of the existing graphics
+log, PID, service state and boot time checks. Older logs without tree
+markers retain their original coverage.
+
 An absent Bionic property at the first post-navigation check triggers
 one complete read after the independent audio and wake checks. The
 observer reports how many copies of the name it saw, how many aligned
