@@ -2499,6 +2499,70 @@ repeat tests in alternating order. Keep this optional. The default
 VM still uses its original driver. One pair of software-rendered
 guests cannot predict PowerVR or physical iPad performance.
 
+### H4 display composer, wake timing and reverse-order checks, 2026-12-31
+
+Trial 295 failed at the Camera2 process identity check after completing
+the 22 navigation matches. Its retained faults did not include the
+damaged start record, so the cause remains unconfirmed. Do not count
+it as a pass. Trial 296 captured both the Android binary process event
+and ActivityManager start from the same system-server thread. Replaying
+those launch bytes with six deliberate page splits in the UID field
+passed. Tests reject missing, ambiguous and contradictory continuations.
+The reader still needs a complete start and a corresponding app event
+in the same scan. These tests cover zero devices in the VM.
+
+Trial 296 ran the shader control before the experiment in 297. Both
+passed the full guest suite. A separate gralloc audit of 296 failed to
+produce a result. The strict gralloc audit of 297 passed. Both trials
+used extra read-only host observers near wake. The large difference
+between brightness and the Home check prompted a stricter observer
+starting with 297. A guest frame timestamp must now be later than the
+entire millisecond of the brightness callback. Keep wake results separate
+across this change. In 297 the matching frame arrived 859 ms after the
+guest restoration timestamp. The navigation dock changed while the
+search field and app row already matched.
+
+| Trial | Boot complete | Home | Input focus | Drawer | Longest retained UI swap |
+|---|---:|---:|---:|---:|---:|
+| 296 control | 20.251 s | 23.675 s | 24.712 s | 26.738 s | 3723 ms |
+| 297 SystemUI shader change | 20.946 s | 25.098 s | 26.168 s | 28.090 s | 1188 ms |
+
+Across 293, 294, 296 and 297 the mean of the two per-run maximum
+retained swaps dropped from 4099 to 2172 ms with the shader change.
+Mean input focus instead took 25.848 s versus 25.339 s on the control.
+The first Settings match took 2841 ms versus 2403 ms on average.
+The small sample and different host observers limit interpretation.
+Keep the standard shader compiler.
+
+The HWC3 build uses the existing ADBE and headless EDID patches.
+For valid displays it returns an empty optional for decoration support
+and zero layer picture profiles. A host test of the two patched methods
+also confirmed that unknown display handles return bad-display errors.
+Two builds produced the same 302672-byte ARM64 executable with four
+16 KiB aligned load segments and the packaged service's dependency list.
+
+Trial 298 used the candidate with the packaged SwiftShader driver.
+The 2 vCPU, 2 GiB, 16 KiB page VM used a 1536 by 2048 virtual display.
+After staging, Android signaled completion at 21.164 s, Home matched at
+24.500 s, Launcher3 had focus at 25.548 s and the drawer matched at
+27.767 s. The first Settings and Files screens took 2795 and 2383 ms.
+All 22 actions, display sleep and wake, Camera2 zero-device handling,
+silent PCM, video and three window formats passed. The strict allocator
+audit found only capability queries for the two unsupported formats.
+The six retained DRM error categories and observed SELinux denials
+were zero. Both desktop and Pi ran 283 host checks in 21 suites.
+
+The service's two targeted errors were absent in the live sample
+and retained log. Identification data and per-frame metadata keys
+still returned unsupported. The retained log contained 11 skipped-frame
+messages, and the longest retained SystemUI swap was 4208 ms. The
+last Home commit before the lights callback preceded it by about 2 ms.
+The first matching commit observed after it followed by 926 ms.
+Host time from wake input to verified Home was 1161 ms. This result
+does not demonstrate a latency improvement. Keep the service opt-in
+while repeating wake and frame tests. Native iPad boot, hardware
+rendering, power management and input remain unverified.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.
