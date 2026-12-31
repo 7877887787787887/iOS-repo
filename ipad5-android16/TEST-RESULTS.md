@@ -1840,6 +1840,46 @@ All 228 host checks passed in 16 suites on the PC and Pi.
 [GitHub validation](https://github.com/7877887787787887/iOS-repo/actions/runs/52892915739)
 passed for the media and input changes.
 
+### H4 Vorbis tuning comparison, 2026-12-30
+
+Trial 259 retained the existing output usage request and recorded
+its status. In all 12 cases, the Codec2 interface error was followed
+at the very next log sequence by a software Vorbis output usage
+response of 6 (C2_BAD_INDEX) for 0x5200081c. The diagnostic also
+retained a media server resource error. Android reported boot complete
+at 20.879 s, visible Home at 25.155 s, focus at 26.187 s and the
+app drawer at 28.6296 s. Three early volume curve errors and two
+effect-move warnings were present.
+
+The paired source decision method and the compiled H4 helper agreed
+on all 128 cases on x86-64 and ARM64 Linux. The 231 host tests passed
+in 16 suites on each machine. [GitHub validation](https://github.com/7877887787787887/iOS-repo/actions/runs/52894939165)
+passed. The source patch was applied to a scratch tree for testing.
+Only the pinned VM library was rebuilt with the new helper.
+
+Trial 260 used the capability guard. The 2 vCPU, 2 GiB guest reported
+boot completion at 20.480 s, Home at 24.142 s and input focus at
+25.188 s. The first drawer match was at 28.6866 s. It was 57 ms later
+than trial 259, so the single comparison does not establish a startup
+speedup. All 22 actions and nine post-wake gestures passed. Home was
+visible 174.8 ms after wake. All six monitored DRM error counts were
+zero. No black frames were found among the post-wake samples.
+
+The retained trial 260 records showed 12 Vorbis creations, 12 missing
+resource tuning decisions and 10 missing output usage decisions. Each
+logged decision reported 30 descriptors. Two usage records could not
+be confirmed individually. There were zero retained component interface
+configuration errors. The same-process audio probe had both decisions,
+24,000 silent frames at 48 kHz stereo and a successful SoundPool decode.
+All 11 volume ranges preceded playback. This run had no retained curve
+or effect-move warnings, though they still occur on other runs.
+
+A separate scan across process tags found a remaining resource query
+failure in FuseDaemon during HEVC setup, in the same process as the
+missing picture service message. The guard test checks media server
+resource errors and does not cover that video case. The DeskClock
+debugger agent warning also remains. No physical hardware was tested.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.
