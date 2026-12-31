@@ -1,7 +1,7 @@
 #!/bin/bash
 # Experimental Android 16 mapper discovery provider. Inputs are read-only.
 set -euo pipefail
-[[ $# == 4 || ( $# == 5 && $5 == --test-allocator ) ]] || { echo "Usage: $0 AOSP PREPARED_MINIGBM SYSTEM_IMG OUTPUT_DIR [--test-allocator]" >&2; exit 64; }
+[[ $# == 4 || ( $# == 5 && ( $5 == --test-allocator || $5 == --test-property ) ) ]] || { echo "Usage: $0 AOSP PREPARED_MINIGBM SYSTEM_IMG OUTPUT_DIR [--test-allocator|--test-property]" >&2; exit 64; }
 a=$(realpath "$1"); d=$(realpath "$2"); system_img=$(realpath "$3")
 mkdir -p "$4"; out=$(realpath "$4")
 b=$(cd "$(dirname "$0")" && pwd)
@@ -23,6 +23,9 @@ soname=libj72t_mapper5.so
 if [[ ${5:-} == --test-allocator ]]; then
     source_file=pvr-test-allocator.cpp
     soname=libj72t_test_allocator.so
+elif [[ ${5:-} == --test-property ]]; then
+    source_file=pvr-test-property.cpp
+    soname=libj72t_test_property.so
 fi
 cd "$a"
 aidl=hardware/interfaces/graphics/common/aidl/aidl_api/android.hardware.graphics.common/6
@@ -59,4 +62,6 @@ cxx=(-std=gnu++20 -fvisibility-inlines-hidden
     -isystem "$tc/include/c++/v1")
 
 "$cc" "${cxx[@]}" "${flags[@]}" -I"$out/gen" -Ihardware/interfaces/graphics/mapper/stable-c/include -I"$b" -Wall -Werror -c "$b/$source_file" -o "$out/provider.o"
-"$cc" -target aarch64-linux-android36 -fuse-ld=lld -nostdlib -shared -Wl,-soname,"$soname",-z,max-page-size=16384,-z,now,-z,relro,--no-undefined,--gc-sections "$d/begin.o" "$out/provider.o" "$out/lib/android.hardware.graphics.allocator-V2-ndk.so" "$d/lib/"{libbinder_ndk,libc++,libc,libdl}.so "$tc/lib/clang/20/lib/linux/libclang_rt.builtins-aarch64-android.a" "$d/end.o" -o "$out/$soname"
+deps=("$out/lib/android.hardware.graphics.allocator-V2-ndk.so" "$d/lib/libbinder_ndk.so")
+if [[ ${5:-} == --test-property ]]; then deps=(); fi
+"$cc" -target aarch64-linux-android36 -fuse-ld=lld -nostdlib -shared -Wl,-soname,"$soname",-z,max-page-size=16384,-z,now,-z,relro,--no-undefined,--gc-sections "$d/begin.o" "$out/provider.o" "${deps[@]}" "$d/lib/"{libc++,libc,libdl}.so "$tc/lib/clang/20/lib/linux/libclang_rt.builtins-aarch64-android.a" "$d/end.o" -o "$out/$soname"

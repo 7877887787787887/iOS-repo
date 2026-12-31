@@ -8758,3 +8758,30 @@ and behavior when the readiness property is stale after a manager failure,
 remain unverified. Android production SELinux enforcement was not tested by
 the permissive isolated diagnostic. The extension remains unadvertised and
 neither the provider nor the diagnostic is installed on the iPad.
+
+## Real Android service-manager VM diagnostic 545
+
+The [isolated VM runner](boot/test-pvr-real-service-vm.sh) now mounts a private
+BinderFS instance and loads the tablet321 vendor SELinux policy into the
+guest kernel in permissive mode. It starts the image's actual Android
+servicemanager and minigbm allocator service. Android's service utility
+confirmed that the allocator was registered. The declared-HAL provider then
+queried that real Binder service, obtained mapper suffix minigbm, opened the
+declared mapper, and accepted valid metadata and rejected incorrect pitches for
+seven buffers. The regular no-GPU ICD and Binder-RPC tests also passed.
+[VM output](boot/pvr-real-service-vm545.txt).
+
+This guest does not run Android init or the property service. A VM-only
+[property shim](boot/pvr-test-property.cpp) supplies servicemanager.ready and
+the corresponding libbase wait result; it does not replace the Android
+servicemanager, allocator service, Binder driver, or mapper. The guest also
+uses permissive SELinux and adds /vendor/lib64/hw to its library search path
+because Android's generated linker configuration is absent. Thus the test
+does not verify production property startup, enforced SELinux domains, or
+Android's configured SP-HAL linker namespace. The property shim is never
+installed on the iPad. Its reproducible SHA-256 is
+96905ea55251bc8805601ff7833c450c42c0d07e15686f3cc2b94e6795542f59.
+
+The VM has no physical PowerVR GPU. This is not an end-to-end Vulkan image
+import or presentation test. The experimental AHB extension remains
+unadvertised and the provider has not been installed or verified on the iPad.
