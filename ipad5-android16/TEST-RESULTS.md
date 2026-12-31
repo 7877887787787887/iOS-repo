@@ -2324,6 +2324,60 @@ silent playback, HEVC pixels and fixed guest CPU policy passed. Both
 hosts passed 264 tests across 21 suites. Repeatability remains open
 given the missing power and animation records in earlier trials.
 
+### H4 software press feedback and VM log retention, 2026-12-31
+
+Trial 284 verified two identical copies of all four BatteryService
+samples and the 15 audio groups. The init animation exit record was
+still missing after a second log read. The strict startup check failed.
+The observer now checks again immediately before reading the first
+Home frame, after the launcher activity scan.
+
+Trial 285 used the press feedback build and enabled kernel logging
+for init in the VM. The normal animation exit appeared. The 128 KiB
+buffer lost the boot banner and the early ALSA ready record. The three
+mixer controls and playback were still present. The observer rejected
+the run and the disposable guest was stopped. In trial 286 a 512 KiB
+buffer retained both records. The active ring was selected by its
+command line and expansion message. These are VM-only options.
+
+The two Launcher3 builds produced identical APK, ARM64 ODEX and VDEX
+files. Of 1135 APK entries only the secondary DEX, taskbar feedback XML
+and three signature entries differed from the preceding Canvas build.
+A captured Settings frame in 286 showed a blue Home press state, and
+the early return screen matched. The direct Settings return later missed
+the timing check. Its saved dock matched six earlier Search returns
+byte for byte. Differences from the primary dock were limited to the
+Gallery tile. The matcher now accepts either existing exact dock
+digest after any app. Field and app row checks remain mandatory. The
+test accepted the saved return and rejected one-bit changes in each
+region as well as Drawer, Settings and Files frames. Trial 286 remains
+recorded as a failure. Both desktop and Pi passed 269 tests in 21 suites.
+
+Trial 287 passed the full VM check with the recording enabled. Observed
+times from guest launch were 20.839 seconds for boot completion, 22.382
+for SystemUI readiness, 24.597 for the first Home frame, 25.632 for
+input focus and 28.212 for the app drawer. The pre-launch staging time
+is excluded. All 22 navigation actions matched. The first Settings and
+Files opens took 2643 and 2519 ms. Home shortcuts took 1276 ms for
+Settings, 1650 for Files, 1463 for Clock and 1381 for Search.
+
+The raw recording had 243 updates with six skipped. It showed 13
+distinct content samples scrolling down and 12 scrolling back up, with
+zero detected black frames. Both 36.63 second video exports decoded and
+matched the Pi copies. Ten guided chapter starts matched the captions.
+The pressed taskbar issue decreased from 145 retained RippleDrawable
+errors in trial 280 to zero in 287. This comparison includes differences
+in guest logging and proves neither a general speedup nor an error-free OS.
+
+Both power records matched at 34.55, 60.59, 90.64 and 120.75 seconds.
+The display cycle, silent playback, explicit volume ranges, Camera2
+handling without a camera, HEVC pixels and guest CPU policy passed.
+The display scan retained no DRM errors. Remaining messages included
+two early audio effect moves, two taskbar constructor lookups, missing
+composer capability queries and a wide-gamut configuration mismatch.
+The VM does not establish native PowerVR acceleration or touchscreen,
+audio, charging, storage or sleep operation on physical hardware.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.
