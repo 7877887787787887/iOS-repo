@@ -1,0 +1,76 @@
+# Android 16 on iPad 5 cellular ? J72t
+
+**December 31, 2026 ? iPad6,12 ? Apple A9 S8003 ? API 36**
+
+An earlier iPad trial reached Android framework completion at about 53 seconds.
+Launcher3 had no input focus and SystemUI crashed. The current tablet321 pair
+has passed offline checks and a VM test. A working Android Home screen on
+this iPad remains unconfirmed.
+
+## Build and startup
+
+| Component | Strongest evidence | Remaining work |
+| --- | --- | --- |
+| Storage layout | Earlier iPad trials mounted read-only system and vendor images with temporary writable data and metadata. | Verify persistence and recovery before any permanent installation. |
+| AOSP test build | Android 16 ARM64 userspace and the framework were built. | Test the current pair on the device. |
+| system.img | 1,409,286,144 bytes. Header and bound digest passed. | Native trial of this exact pair. |
+| vendor.img | 134,217,728 bytes. Header and bound digest passed. | Native trial of this exact pair. |
+| ARM64 kernel, device tree and initramfs | Earlier kernels ran on J72t. The H4 kernel configuration, device tree and ramdisk binding passed offline checks. | Verify the current runtime handoff. |
+| Early boot, first and second stage init | Earlier iPad trials progressed through mounts and Android service startup with SELinux enforcing. | Recheck remaining device denials under the current build. |
+| Zygote, System Server, Package Manager, Activity Manager | Physical trial 82a606a8 reached these at 20.032, 23.671, 27.419 and 44.162 seconds. | Repeat on the current pair. |
+| SystemUI and Launcher3 | Both started on physical hardware. The launcher lacked focus and SystemUI crashed during graphics buffer import. | Present and interact with Home reliably. |
+| Boot animation | Start and exit observed in guest logs. | Confirm visible animation on the iPad panel. |
+| Home and navigation | VM trial 491 passed 22 actions. Home appeared at 23.908 seconds and input focus at 24.133 seconds after launch. | Verify the physical panel and touchscreen together. |
+
+## Boot and recovery
+
+| Component | Verified status |
+| --- | --- |
+| Orchard and Omarchy A | Linux ran on the physical iPad. Several Android cold trials reached kernel and userspace startup. |
+| Live kernel switch | A reliable switch while the internal NVMe root remains active is unverified. |
+| iPadOS and Omarchy preservation | Staging retained the existing boot default and sibling files. Isolated trials do not establish a safe permanent layout. |
+| Automatic fallback | Some failures returned to Omarchy, including a 300-second timeout. Early hangs and all failure modes remain unverified. |
+| Return to iPadOS | iPadOS USB identity was observed after a failure. A controlled Android-to-iPadOS switch remains unproven. |
+| Direct iPadOS-to-Android launch | No demonstrated handoff, working Dopamine launch integration or permanent triple-boot selector. |
+| iPadOS app | Unsigned J72Check IPAs exist. The app verifies a board and files. It cannot boot Android. Signing, installation and physical app verification remain unconfirmed. |
+
+## Drivers
+
+| Component | Evidence | Open test |
+| --- | --- | --- |
+| CPU | A9 kernel support on hardware. Physical recovery trials used one CPU. The VM uses two virtual CPUs. | Both cores during native Android use. |
+| NVMe | Physical image mounts succeeded. | Reliable live handoff and persistent storage. |
+| Apple Z2 | 1,110 physical input reports and 2,054 position events. | Android touch-to-display latency. |
+| PowerVR and Vulkan | Kernel initialization and isolated GPU readback passed for all 3,145,728 pixels at 1536 ? 2048. | Stable Android composition and presentation on the panel. |
+| Apple display controller | The physical Linux panel ran at 1536 ? 2048 and 60 Hz. Isolated framebuffer imports succeeded. | Android scanout and sustained 60 FPS. |
+| Android renderer | The tablet321 vendor selects SwiftShader with ANGLE. A separate PowerVR HAL is packaged. | Native acceleration under the full Android service stack. |
+| BCM4355 Wi-Fi | Firmware initialized and wlan0 appeared. Offline service and library checks passed. | Android association and sustained traffic. |
+| Bluetooth | Patch loaded with an address warning. | Pairing and reconnection. |
+| Audio | Speaker PCM device detected and virtual playback tested. | Audible speaker output and microphone recording under native Android. |
+| Battery and charging | Battery readings were available. Earlier trials discharged on USB. | Reliable charging under load. |
+| Sleep and wake | VM display cycle passed. | Physical suspend and resume. |
+| Cellular and camera | Cellular deferred. Camera incomplete. | Physical integration. |
+| Firmware | All 21 vendor firmware files matched kernel copies. | Exercise each device on the current build. |
+| Kernel modules | All 41 indexed modules were reachable from 15 load targets. | Confirm live driver binding and function. |
+
+## Performance and next acceptance test
+
+The prepared runner reached the app drawer in **27.8409 seconds**, including
+1.60 seconds of per-launch setup. Creating its reusable disk was separate.
+The VM measured 21.57 visible changes/s scrolling down and 19.46 returning.
+The return swipe missed one capture. The 60 FPS video encoding cannot establish
+a 60 FPS interface.
+
+The next physical milestone requires a visible launcher with input focus,
+a successful touch gesture opening the drawer, and a return Home without
+a compositor restart. Record the image hashes, startup time, USB availability
+and recovery outcome for that trial.
+
+## Evidence
+
+- [Physical trial records](TEST-RESULTS.md#physical-cold-trials-on-2026-12-27)
+- [Physical service timings and display failures](TEST-RESULTS.md#usb-service-trial-and-the-j72t-panel)
+- [Offline package audit](TEST-RESULTS.md#offline-j72t-package-audit-486)
+- [Graphics import audit](TEST-RESULTS.md#offline-graphics-import-audit-487)
+- [Prepared VM trial 491](TEST-RESULTS.md#prepared-panel-recording-491)
+- [J72Check source](ipad-app/J72Check.swift)
