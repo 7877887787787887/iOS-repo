@@ -8,8 +8,9 @@ case ${1:-} in
     --clocked) clock=1; shift ;;
     --resume) clock=2; shift ;;
     --steady) clock=3; shift ;;
+    --reprime) clock=4; shift ;;
 esac
-[[ $# == 5 ]] || { echo "Usage: $0 [--clocked|--resume|--steady] AOSP AUDIO_PAYLOAD ALLOCATOR_BUILD SWIFTSHADER_BUILD NEW_OUTPUT" >&2; exit 2; }
+[[ $# == 5 ]] || { echo "Usage: $0 [--clocked|--resume|--steady|--reprime] AOSP AUDIO_PAYLOAD ALLOCATOR_BUILD SWIFTSHADER_BUILD NEW_OUTPUT" >&2; exit 2; }
 tools=$(dirname "$(realpath -e "$0")")
 payload=$(realpath -e "$2")
 ad=$(realpath -e "$3/lib")
@@ -40,8 +41,11 @@ fi
 if [[ $clock -ge 2 ]]; then
     patch --batch --fuzz=0 -d "$p" -p1 < "$tools/h4-monopipe-resume.patch"
 fi
-if [[ $clock == 3 ]]; then
+if [[ $clock -ge 3 ]]; then
     patch --batch --fuzz=0 -d "$p" -p1 < "$tools/h4-monopipe-steady.patch"
+fi
+if [[ $clock == 4 ]]; then
+    patch --batch --fuzz=0 -d "$p" -p1 < "$tools/h4-monopipe-reprime.patch"
 fi
 flags=(-target aarch64-linux-android36 -O2 -flto=thin -fsanitize=cfi -fsanitize-cfi-cross-dso -fsanitize-trap=cfi -fvisibility=default -fno-sanitize-link-runtime -fPIC -fno-rtti -fno-exceptions -std=gnu++20 -fvisibility-inlines-hidden -ffunction-sections -fdata-sections -fstack-protector-strong \
     -D_FORTIFY_SOURCE=2 \
@@ -97,4 +101,5 @@ pin=ef39865cb7d7463137a0f065158499fb2cd83090a2330874d8e88b52a91f0d5e
 if [[ $clock == 1 ]]; then pin=3837e29ff273bd5ac46398f5f7d88ff8cacd3ab4a2cca5a74de95352e786c1a3; fi
 if [[ $clock == 2 ]]; then pin=2172acc8decc95ae15a8d94c9ccf020055f00764b2505dc9627d04b9a450930a; fi
 if [[ $clock == 3 ]]; then pin=6212020489a871fe110ac65bb1ad1b848889c384e48978cbc742dd76c9911cb3; fi
+if [[ $clock == 4 ]]; then pin=2af776ac806a84cdeaffdf58babae6ca1434aba10ead0ee7ec056702843192a8; fi
 echo "$pin  $lib" | sha256sum -c -

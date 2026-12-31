@@ -1,4 +1,4 @@
-"""Derive a VM-only display variant of a verified expanded-log fixture."""
+"""Derive a VM-only driver variant of a verified expanded-log fixture."""
 from hashlib import sha256
 from pathlib import Path
 import gzip
@@ -12,9 +12,14 @@ ORIGINAL = "ad08da87c17c9432e673c81bd472b041ed0f77a23221190abb1a4066ba08d1eb"
 PANEL = "7dedc9e40ba491a9304557bda4ac8d4a93f5437a4bfd8aeefd5898b2b7899452"
 
 
-def replace_driver(blob, module):
-    if sha256(module).hexdigest() != PANEL:
-        raise ValueError("Unrecognized panel module")
+audio = runpy.run_path(str(Path(__file__).with_name("check-h4-pcm.py")))
+
+
+def replace_driver(blob, module, *, sync=False):
+    target = b"j72t-vm-pcm.ko" if sync else b"vkms.ko"
+    old = audio["TIMING_MODULE"] if sync else ORIGINAL
+    if sha256(module).hexdigest() != (audio["SYNC_MODULE"] if sync else PANEL):
+        raise ValueError("Unrecognized replacement driver")
     stream = zlib.decompressobj(31)
     stream.decompress(blob)
     if not stream.eof or not stream.unused_data:
@@ -28,7 +33,7 @@ def replace_driver(blob, module):
         name = raw[pos+110:pos+110+namesize]
         start = (pos+110+namesize+3) & ~3
         end = (start+size+3) & ~3
-        if name == b"vkms.ko\0":
+        if name == target + b"\0":
             found.append((pos, start, size, end))
         if name == b"TRAILER!!!\0":
             break
@@ -36,23 +41,34 @@ def replace_driver(blob, module):
     else:
         raise ValueError("Invalid VM cpio overlay")
     if len(found) != 1:
-        raise ValueError("Expected one virtual display module")
+        raise ValueError("Expected one matching driver")
     pos, start, size, end = found[0]
-    if sha256(raw[start:start+size]).hexdigest() != ORIGINAL:
-        raise ValueError("Unexpected original VKMS")
+    if sha256(raw[start:start+size]).hexdigest() != old:
+        raise ValueError("Unexpected original driver")
     replaced = (raw[:pos+54] + f"{len(module):08X}".encode() + raw[pos+62:start]
                 + module + bytes(-len(module) % 4) + raw[end:])
     return core + gzip.compress(replaced + bytes(-len(replaced) % 512), compresslevel=6, mtime=0)
 
 
-def derive(token, module, root=prepared["ROOT"]):
+def derive(token, module, root=prepared["ROOT"], *, sync=False):
     if os.environ.get("J72T_VM_INIT_LOG") != "1":
         raise ValueError("Expected expanded init logging")
     with tempfile.TemporaryDirectory(dir=root, prefix="h4-display-") as folder:
         work = Path(folder)
         prepared["attach"](work, token, root)
         path = work / "guest.gz"
-        new = replace_driver(path.read_bytes(), module)
+        new = replace_driver(path.read_bytes(), module, sync=sync)
+        if sync:
+            log = work / "preparation.log"
+            data = log.read_bytes()
+            before = b"VM silent PCM DMA required " + audio["TIMING_MODULE"].encode()
+            after = b"VM silent PCM DMA required " + audio["SYNC_MODULE"].encode()
+            if data.splitlines().count(before) != 1:
+                raise ValueError("Missing original PCM driver evidence")
+            log.unlink()
+            with log.open("xb") as out:
+                out.write(data.replace(before, after))
+            log.chmod(0o400)
         path.unlink()
         with path.open("xb") as out:
             out.write(new)
@@ -66,5 +82,8 @@ def derive(token, module, root=prepared["ROOT"]):
 
 
 if __name__ == "__main__":
-    module = Path(__file__).with_name("vkms-panel.ko").read_bytes()
-    print("Prepared H4 digest", derive(os.environ["J72T_VM_PREPARED"].removeprefix("panel-"), module))
+    mode, token = os.environ["J72T_VM_PREPARED"].split("-", 1)
+    if mode not in ("panel", "sync"):
+        raise ValueError("Unknown driver variant")
+    module = Path(__file__).with_name("sync-pcm.ko" if mode == "sync" else "vkms-panel.ko").read_bytes()
+    print("Prepared H4 digest", derive(token, module, sync=mode == "sync"))

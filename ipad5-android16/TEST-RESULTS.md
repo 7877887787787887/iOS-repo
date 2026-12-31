@@ -4126,6 +4126,36 @@ original failure before creating a summary. Linux passed 36 PCM tests
 and 43 app tests, including independent failure injection for both
 parallel checks. A driver correction remains outstanding.
 
+### Virtual PCM stop state and timer jitter in 426 and 427, 2026-12-31
+
+425 derived the post-stop fixture from the panel digest. Two builds
+of the ARM64 driver matched SHA-256
+34203aa33d57b5cfa6d961aadb67d76e7a5766e0311f5f3407a6ec3159f20f4a.
+The module records ALSA state after the stop transition and callback
+lateness. The verifier matches the stream interval and HAL PID to
+driver counters. Replaying 426 with the stricter PID comparison gave
+the original report byte for byte.
+
+| Run | Boot complete | Home | Focus | Drawer including setup | Peak callback delay |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 426 | 20.004 s | 23.936 s | 24.155 s | 27.3437 s | 1.819358 ms |
+| 427 | 20.606 s | 25.313 s | 25.535 s | 28.6874 s | 0.116169 ms |
+
+Both used 1.91 s host setup excluding one-time preparation. Both
+passed all 22 actions, display cycle and exit checks. Each stream
+presented 1536000 frames, 128 ordered markers, zero underruns during
+feeding, final counter 1 after feeding, and one driver interval.
+Both synchronized in SETUP with zero callbacks over one period late.
+The minimum measured lead at refill was 1568 and 4884 frames. Neither
+run reproduced the failure in 424. This does not establish its cause.
+
+Separately built the one-period restart reserve twice. The ARM64
+libraries and signed APEX files matched byte for byte. The deterministic
+MonoPipe tests passed at 48 kHz with interrupted, partial, delayed
+and consecutive writes. The candidate APEX digest is
+c4b7cb983b7a22a22b8df8ed9cdce260a608e76bc5b2bd8c9f57cf47648b4424.
+It has not been booted. Both runs above used the steady APEX.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.

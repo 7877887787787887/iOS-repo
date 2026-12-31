@@ -209,6 +209,24 @@ STEADY_TEST = r"""
 """
 
 
+REPRIME_TEST = r"""
+    for (int n : {1, 256, 1024, 4096}) {
+        now += 500000000L;
+        start = now;
+        s.mFifoWriter.offset = 0;
+        s.mFifoWriter.grants = {n};
+        assert(s.write(buf, n) == n);
+        assert(now == start + (n - n/4) * 1000000000L / 48000);
+        start = now;
+        s.mFifoWriter.offset = 0;
+        s.mFifoWriter.grants = {4096};
+        assert(s.write(buf, 4096) == 4096 && now == start + burst);
+    }
+    printf("PASS bounded one-period lead on reused route and no repeated credit\n");
+}
+"""
+
+
 def test(aosp):
     source = aosp / "frameworks/av/media/libnbaio/MonoPipe.cpp"
     body = source.read_bytes()
@@ -221,10 +239,13 @@ def test(aosp):
         resume_cases = clock_cases.replace(
             "now == start + burst);", "now == start + 2000000L);" + RESUME_TEST)
         steady_cases = TEST.rstrip()[:-1].replace("now == 80000000L", "now == 82666666L") + STEADY_TEST
+        reprime = steady_cases.rstrip()[:-1].replace(
+            "start + (i + 1) * burst", "start + 64000000L + i * burst") + REPRIME_TEST
         for patch, cases in [("h4-monopipe.patch", TEST),
                              ("h4-monopipe-clock.patch", clock_cases + "}"),
                              ("h4-monopipe-resume.patch", resume_cases + "}"),
-                             ("h4-monopipe-steady.patch", steady_cases)]:
+                             ("h4-monopipe-steady.patch", steady_cases),
+                             ("h4-monopipe-reprime.patch", reprime)]:
             subprocess.run(["patch", "-p1", "--batch", "--fuzz=0"], cwd=root, check=True,
                            input=Path(__file__).with_name(patch).read_bytes())
             data = (root / "MonoPipe.cpp").read_text()

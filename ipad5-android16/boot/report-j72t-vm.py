@@ -248,7 +248,7 @@ def silent_pcm(log):
                 # Historical logs can be replayed with the first measurement
                 # module. The stager only accepts the current driver.
                 pin = dma[0].removeprefix("VM silent PCM DMA required ")
-                if pin not in (check["TIMING_MODULE"], "90a3fb5b9921c686da9d5f27a0ebfff6148a379af892fe3694208a65aba64f0c",
+                if pin not in (check["SYNC_MODULE"], check["TIMING_MODULE"], "90a3fb5b9921c686da9d5f27a0ebfff6148a379af892fe3694208a65aba64f0c",
                                "05824c482999cc2c861d1d20933274d19dc7daeb57895232e3c09b9b5bc62dfa"):
                     raise ValueError("Unrecognized virtual DMA module")
                 extra["dma_module"] = pin
@@ -266,7 +266,7 @@ def silent_pcm(log):
                     raise ValueError("Clock pacing requires fine DMA stream evidence")
                 extra["clocked_writer"] = True
                 extra["clocked_apex_sha256"] = archive
-            timed = bool(dma) and pin == check["TIMING_MODULE"]
+            timed = bool(dma) and pin in (check["TIMING_MODULE"], check["SYNC_MODULE"])
             if resumed:
                 if not timed:
                     raise ValueError("Resume test requires measured refills")
@@ -349,6 +349,17 @@ def silent_pcm(log):
                             row, = [line for line in lines if line.startswith(tag)]
                             extra["refill_timing"] = check["refill_timing"](
                                 extra["streaming"], extra["dma"], json.loads(row[len(tag):]))
+                            if pin == check["SYNC_MODULE"]:
+                                tag = "VM PCM post-stop samples "
+                                record, = [line for line in lines if line.startswith(tag)]
+                                stream = extra["streaming"]
+                                details = check["sync_record"](json.loads(record[len(tag):]), stream)
+                                counters, = [line for line in lines if line.startswith("VM PCM driver records ")]
+                                expected = (details["pid"], stream["start_ms"], stream["stop_ms"],
+                                            stream["queued"], stream["advanced"])
+                                if counters.count(str(expected)) != 1:
+                                    raise ValueError("PCM post-stop PID or counters disagree")
+                                extra["post_stop"] = details
                             chain.insert(-1, row)
         prefixes = ("VM silent PCM", "VM bound Codec2", "VM original audio", "VM bounded audio", "VM selected AIDL",
                     "VM PCM counters", "VM PCM repeat verified", "VM PCM stereo verified",

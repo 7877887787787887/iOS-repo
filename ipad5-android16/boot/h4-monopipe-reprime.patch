@@ -1,0 +1,13 @@
+--- a/MonoPipe.cpp
++++ b/MonoPipe.cpp
+@@ -131,4 +131,9 @@
+                 (frames < 32768 - mFramesWritten ? frames : 32768 - mFramesWritten);
++        // On a reused route restore at most one 1024-frame period.
++        // Never borrow more than one quarter of the accepted frames.
++        // Keep the original clock on shorter scheduler delays.
++        const int64_t restart = idle && mFramesWritten >= 32768 ?
++                (frames < 4096 ? frames / 4 : 1024) : 0;
+         const int64_t target = origin +
+-                (frames * 1000000000LL - priming * 31250000LL) / rate;
++                ((frames - restart) * 1000000000LL - priming * 31250000LL) / rate;
+         const int64_t due = target < deadlineNs ? target : deadlineNs;

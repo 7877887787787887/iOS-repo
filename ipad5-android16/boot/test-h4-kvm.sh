@@ -89,7 +89,7 @@ if [[ -n ${J72T_VM_PACKAGE:-} ]]; then
             python3 -IB "$src/test-h4-dual.py" "$tablet_mode" "$J72T_VM_PACKAGE/trial"
         fi
     fi
-    if [[ ${J72T_VM_PREPARED:-} == panel-* ]]; then
+    if [[ ${J72T_VM_PREPARED:-} == panel-* || ${J72T_VM_PREPARED:-} == sync-* ]]; then
         [[ ${J72T_VM_SUBMITTED_PCM:-} == active && ${J72T_VM_BOUND_TABLET:-} == 1 ]]
         python3 -IB "$src/derive-h4-panel.py"
         exit 0

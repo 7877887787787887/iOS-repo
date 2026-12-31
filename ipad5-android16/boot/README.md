@@ -4896,6 +4896,51 @@ Retained drmhwc warnings or errors fail this profile. The standalone
 audit-graphics-services.py accepts --panel before the staging path.
 The older profiles still require their original logd evidence.
 
+### Build the experimental one-period restart reserve
+
+The VM-only MonoPipe candidate keeps the steady startup ramp and
+restores up to 1024 frames of lead after more than three burst times
+idle. It pays for at least three quarters of the accepted frames
+immediately. The following write uses the normal clock. For a full
+4096-frame write at 48 kHz the maximum change is 21.33 ms. The
+change is limited to reused routes after 32768 submitted frames.
+The steady profile and its acceptance criteria remain unchanged.
+
+    bash build-h4-monopipe.sh --reprime "$AOSP" "$WORK/apex_payload.img" "$ALLOCATOR_BUILD" "$SWIFTSHADER_BUILD" "$WORK/reprime"
+    python3 -IB test-h4-monopipe.py "$AOSP"
+    python3 -IB build-h4-pcm-apex.py "$AOSP" "$BASE_VENDOR" "$WORK/reprime/h4-audio.apex" "$WORK/reprime/libnbaio_mono.so" "$WORK/output/libalsautilsv2.so"
+
+The signed audio package is a separate build artifact. The prepared
+panel and sync fixtures keep their existing APEX. Do not substitute
+the new APEX under the steady digest or reuse a boot result from that
+profile to claim a runtime improvement.
+
+### Trace a virtual PCM stop after ALSA has updated its state
+
+Use the same prepared virtual panel inputs and args above. Build the
+diagnostic module in a fresh directory and copy the resulting
+j72t-vm-pcm.ko to sync-pcm.ko beside the scripts on the VM host.
+
+    bash build-vm-touch.sh "$CANDIDATE" "$SAVED_BUILD" "$AOSP" "$WORK/sync" --pcm-sync
+    bash run-h4-reduced-motion.sh --prepare-sync "$PANEL_DIGEST" "${args[@]}"
+    # Use the new digest printed by --prepare-sync.
+    bash run-h4-reduced-motion.sh --boot-panel "$SYNC_DIGEST" "${args[@]}"
+
+Keep the original --active-pcm input path in args. Preparation checks
+the previous digest and replaces only the pinned virtual PCM module
+inside the second cpio archive. The derived fixture keeps the same
+read-only disk, kernel, panel and Android package. It updates the module
+digest in its private preparation log.
+
+The driver measures callbacks delayed by more than one 1024-frame
+period and reports peak callback lateness in ns. It reads ALSA state
+in sync_stop after cancelling the timer. State 4 indicates XRUN at
+synchronization. An XRUN after the final sample and an interruption
+during playback have different implications. Compare the driver stop
+time with the presentation time and all 128 markers. Android's
+underrun count alone cannot establish continuity. The new profile
+requires a unique record matching the driver PID and interval.
+
 ### Graphics service identity and policy
 
     bash check-graphics-transitions.sh TABLET321_PAIR

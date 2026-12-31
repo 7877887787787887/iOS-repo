@@ -438,6 +438,20 @@ class SilentPcm(unittest.TestCase):
             with self.subTest(key=key), self.assertRaises(ValueError):
                 read(rows, 688, {**stream, key: val})
 
+    def test_sync_record(self):
+        kernel = (b"\xff\xff?J72VM sync pid=683 start=84588 state=4 xrun=1 "
+                  b"late=1 peak_ns=21333335 endnd\n")
+        evidence = pcm["sync_evidence"](kernel)
+        read = pcm["sync_record"]
+        stream = {"start_ms": 84588}
+        self.assertTrue(read(evidence, stream, 683)["xrun"])
+        self.assertFalse(pcm["sync_evidence"](kernel[3:]))
+        for bad in ([], list(evidence)*2, [(684, 84588, 4, 1, 1, 21333335)],
+                    [(683, 84589, 4, 1, 1, 21333335)], [(683, 84588, 4, 0, 1, 21333335)],
+                    [(683, 84588, 1, 0, 1, 21333334)]):
+            with self.assertRaises(ValueError):
+                read(bad, stream, 683)
+
     def test_continuous_stream(self):
         kernel = b"\xff\xff?J72VM stream pid=688 start=80100 n=128 errors=0 first=6032 last=1530032 endnd\n"
         stamps = pcm["stream_evidence"](kernel)

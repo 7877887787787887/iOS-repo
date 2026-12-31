@@ -541,6 +541,13 @@ log() { printf '%s\\n' "$*"; }
             min_lead_frames=600, min_lead_at_us=135722, stop_gap_us=150000))
         timed = clocked.replace(dma_pin.split()[-1], module).replace(fine_dma, fine_dma + "\n" + record)
         self.assertEqual(check(timed)["refill_timing"]["refills"], 374)
+        sync_pin = runpy.run_path(str(here / "check-h4-pcm.py"))["SYNC_MODULE"]
+        sync = timed.replace(module, sync_pin) + "\nVM PCM driver records [(683, 85030, 117130, 1540096, 1540096)]"
+        post = "\nVM PCM post-stop samples [[683,85030,1,0,0,765432]]"
+        self.assertEqual(check(sync + post)["post_stop"]["peak_ns"], 765432)
+        for broken in (sync, sync + post*2, sync + post.replace("683", "684"), sync + post.replace("85030", "85031")):
+            with self.assertRaises(ValueError):
+                check(broken)
         resume_pin = runpy.run_path(str(here / "build-h4-pcm-apex.py"))["RESUMED"]
         resumed = timed.replace(clock, resume_pin)
         self.assertEqual(check(resumed)["resume_credit_frames"], 4096)

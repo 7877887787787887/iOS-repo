@@ -1,0 +1,59 @@
+--- a/j72t-vm-pcm.c
++++ b/j72t-vm-pcm.c
+@@ -69,6 +69,9 @@
+     u64 last_us, max_gap_us, gap_end_us, min_at_us;
+     s64 min_lead;
+     unsigned int refills;
++    bool stop_pending;
++    unsigned int late_ticks;
++    u64 peak_late_ns;
+ };
+ 
+ static enum hrtimer_restart tick(struct hrtimer *timer)
+@@ -76,6 +79,13 @@
+     struct stream *s = container_of(timer, struct stream, timer);
+     if (!atomic_read(&s->running))
+         return HRTIMER_NORESTART;
++    if (s->sub->stream == SNDRV_PCM_STREAM_PLAYBACK) {
++        s64 late = ktime_to_ns(ktime_sub(ktime_get(), hrtimer_get_expires(timer)));
++        if (late > ktime_to_ns(s->period))
++            s->late_ticks++;
++        if (late > 0 && (u64)late > s->peak_late_ns)
++            s->peak_late_ns = late;
++    }
+     snd_pcm_period_elapsed(s->sub);
+     if (!atomic_read(&s->running))
+         return HRTIMER_NORESTART;
+@@ -114,6 +124,15 @@
+     struct stream *s = sub->runtime->private_data;
+     atomic_set(&s->running, 0);
+     hrtimer_cancel(&s->timer);
++    // ALSA sets the new state after trigger(STOP). Read it here, before
++    // the next prepare resets the stream, with the timer fully stopped.
++    if (s->stop_pending) {
++        pr_info("J72VM sync pid=%d start=%llu state=%d xrun=%u late=%u peak_ns=%llu end\n",
++                s->opener, s->started_ms, (int)sub->runtime->state,
++                sub->runtime->state == SNDRV_PCM_STATE_XRUN,
++                s->late_ticks, s->peak_late_ns);
++        s->stop_pending = false;
++    }
+     return 0;
+ }
+ 
+@@ -216,6 +235,8 @@
+         s->last_us = s->max_gap_us = s->gap_end_us = s->min_at_us = 0;
+         s->min_lead = 0;
+         s->refills = 0;
++        s->late_ticks = 0;
++        s->peak_late_ns = 0;
+         s->base = ktime_get();
+         s->started_ms = ktime_to_ms(ktime_get_boottime());
+         s->opener = current->tgid;
+@@ -237,6 +258,7 @@
+         if (sub->stream == SNDRV_PCM_STREAM_PLAYBACK && atomic_read(&s->running) && s->stamps) {
+             struct snd_pcm_runtime *rt = sub->runtime;
+             u64 elapsed = ktime_us_delta(ktime_get(), s->base);
++            s->stop_pending = true;
+             pr_info("J72VM refill pid=%d start=%llu count=%u gap=%llu at=%llu min=%lld when=%llu tail=%llu end\n",
+                     s->opener, s->started_ms, s->refills, s->max_gap_us, s->gap_end_us,
+                     s->min_lead, s->min_at_us, elapsed - s->last_us);

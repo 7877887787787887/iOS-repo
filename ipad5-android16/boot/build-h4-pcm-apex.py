@@ -16,6 +16,8 @@ HAL = "/bin/hw/android.hardware.audio.service-aidl.example"
 OLD = "e0dc43889c3b3b7057a5241dd7fb87213ae6f3de76c96c6dc883b189755b69f9"
 NEW = "5c105855f72ea440b385ba3fc07965bf77fbca54e4946f813764b792dbe05356"
 BOUNDED = "5a3d4018926e68dd1081eec871692eef01d8c5ad3248ed82e72ad323fff44855"
+REPRIME_MONO = "2af776ac806a84cdeaffdf58babae6ca1434aba10ead0ee7ec056702843192a8"
+REPRIME = "c4b7cb983b7a22a22b8df8ed9cdce260a608e76bc5b2bd8c9f57cf47648b4424"
 STEADY_MONO = "6212020489a871fe110ac65bb1ad1b848889c384e48978cbc742dd76c9911cb3"
 STEADY = "71ec3a7f35532c3eefbc0a759864e74b5db18792c60c4b8d6f2ebfc732267688"
 SUBMITTED = "a9a4010327013aa28b721d21e90c98711904b13d0bb9c4c5abe21c1db8aee127"
@@ -132,9 +134,9 @@ def build(aosp, vendor, dest, bounded=None, output=None):
             if bounded is not None:
                 replace_library(payload, bounded, "/lib64/libnbaio_mono.so",
                                 "9b7be1f7c2df2f5cb21c94a9de728ed4f6b48f680f579fc64ec25ff86da942cf",
-                                (MONO, CLOCK_MONO, RESUME_MONO, STEADY_MONO))
+                                (MONO, CLOCK_MONO, RESUME_MONO, STEADY_MONO, REPRIME_MONO))
             if output is not None:
-                check(bounded is not None and digest(bounded) in (RESUME_MONO, STEADY_MONO),
+                check(bounded is not None and digest(bounded) in (RESUME_MONO, STEADY_MONO, REPRIME_MONO),
                       "Expected a supported MonoPipe for output position tracking")
                 replace_library(payload, output, "/lib64/libalsautilsv2.so",
                                 "53cea10cfa8db596862161c2da12beae701b762dd1302cd7589ca79c2fcf51f1",
@@ -164,7 +166,7 @@ def build(aosp, vendor, dest, bounded=None, output=None):
         print("Verified signed APEX", digest(new), flush=True)
         archives = {MONO: BOUNDED, CLOCK_MONO: CLOCKED, RESUME_MONO: RESUMED}
         if output is not None:
-            expected = {RESUME_MONO: SUBMITTED, STEADY_MONO: STEADY}[digest(bounded)]
+            expected = {RESUME_MONO: SUBMITTED, STEADY_MONO: STEADY, REPRIME_MONO: REPRIME}[digest(bounded)]
         else:
             check(bounded is None or digest(bounded) in archives, "Steady playback requires output tracking")
             expected = NEW if bounded is None else archives[digest(bounded)]

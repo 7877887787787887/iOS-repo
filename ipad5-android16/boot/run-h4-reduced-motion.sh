@@ -8,6 +8,9 @@ expanded_boot=0
 panel_boot=0
 case ${1:-} in
     --prepare-boot) prepared=create; shift ;;
+    --prepare-sync)
+        [[ ${2:-} =~ ^[0-9a-f]{64}$ ]] || exit 2
+        prepared=sync-$2; expanded_boot=1; shift 2 ;;
     --prepare-panel)
         [[ ${2:-} =~ ^[0-9a-f]{64}$ ]] || exit 2
         prepared=panel-$2; expanded_boot=1; shift 2 ;;
@@ -395,7 +398,7 @@ if (( status != 0 )); then
     exit "$status"
 fi
 tail -5 "$result/guest.log"
-if [[ $prepared == create || $prepared == init-* || $prepared == panel-* ]]; then
+if [[ $prepared == create || $prepared == init-* || $prepared == panel-* || $prepared == sync-* ]]; then
     [[ $status == 0 ]]
     grep -Eq '^Prepared H4 digest [0-9a-f]{64}$' "$result/guest.log"
     exit 0

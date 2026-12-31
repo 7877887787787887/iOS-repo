@@ -32,6 +32,23 @@ class PanelTest(unittest.TestCase):
         self.assertEqual((w, h, *pair(66)), (1536, 2048, 148, 197))
         self.assertEqual(int.from_bytes(data[54:56], "little")*10000, (w+hb)*(h+vb)*60)
 
+    def test_sync_overlay(self):
+        first = gzip.compress(b"original")
+        panel = entry(b"vkms.ko", b"unchanged")
+        tail = entry(b"TRAILER!!!", b"")
+        old = entry(b"j72t-vm-pcm.ko", b"old")
+        sha = lambda v: hashlib.sha256(v).hexdigest()
+        with patch.dict(replace.__globals__["audio"], TIMING_MODULE=sha(b"old"), SYNC_MODULE=sha(b"sync")):
+            base = first + gzip.compress(panel + old + tail)
+            out = replace(base, b"sync", sync=True)
+            expected = panel + entry(b"j72t-vm-pcm.ko", b"sync") + tail
+            self.assertTrue(gzip.decompress(out[len(first):]).startswith(expected))
+            for invalid in (panel, panel + old*2, panel + entry(b"j72t-vm-pcm.ko", b"other")):
+                with self.assertRaises(ValueError):
+                    replace(first + gzip.compress(invalid + tail), b"sync", sync=True)
+            with self.assertRaises(ValueError):
+                replace(base, b"wrong", sync=True)
+
     def test_overlay(self):
         first = gzip.compress(b"original")
         other = entry(b"init", b"unchanged")

@@ -33,11 +33,32 @@ DMA = re.compile(rb"\xff\xff\?J72VM dma pid=(\d+) start=(\d+) buffer=(\d+) perio
 ACTIVE_PROBE = "e262c231ccc8fbd4b85263ef29a5bfc291215ef1c55a56a6494ab58fcfe9a48d"
 STANDBY_PROBE = "0ed5553ea550e4790488a36b471b902a2fb8ca9f2f043350ff7d26c68bc1e9ce"
 LEGACY_ACTIVE_PROBE = "42ea47e5b7928d02c63551ebc538c5bf059b547f6d9c4a8021df6c276a28f3f5"
+SYNC_MODULE = "34203aa33d57b5cfa6d961aadb67d76e7a5766e0311f5f3407a6ec3159f20f4a"
 TIMING_MODULE = "4d6d7828e9b20722c055c5c987650e4a023ca0878bf994c8b8e2f12b2cfe3669"
 REFILL = re.compile(rb"\xff\xff\?J72VM refill pid=(\d+) start=(\d+) count=(\d+) gap=(\d+) "
                     rb"at=(\d+) min=(-?\d+) when=(\d+) tail=(\d+) end(?:nd\n|\0)")
 REFILL_FIELDS = ("start_ms", "refills", "longest_gap_us", "gap_end_us", "min_lead_frames",
                  "min_lead_at_us", "stop_gap_us")
+
+
+SYNC = re.compile(rb"\xff\xff\?J72VM sync pid=(\d+) start=(\d+) state=(\d+) xrun=(\d+) "
+                  rb"late=(\d+) peak_ns=(\d+) end(?:nd\n|\0)")
+
+
+def sync_evidence(kernel):
+    return {tuple(map(int, row)) for row in SYNC.findall(kernel)}
+
+
+def sync_record(rows, stream, pid=None):
+    row, = rows
+    worker, start, state, xrun, late, peak = row
+    if (any(type(n) is not int or n < 0 for n in row) or not 0 < worker < 4194304
+            or (pid is not None and worker != pid) or start != stream["start_ms"]
+            or state > 8 or xrun != int(state == 4)
+            or bool(late) != (peak > 21333334)):
+        raise ValueError("Invalid PCM post-stop evidence")
+    return dict(pid=worker, start_ms=start, state=state, xrun=bool(xrun),
+                late_ticks=late, peak_ns=peak)
 
 
 def refill_evidence(kernel):

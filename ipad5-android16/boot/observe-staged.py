@@ -515,6 +515,7 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                             stream_marks = set()
                             dma_marks = set()
                             refills = set()
+                            sync_rows = set()
                             timing_pcm = os.getenv("J72T_VM_TIMING_PCM") == "1"
                             dma_pcm = os.getenv("J72T_VM_DMA_PCM")
                             pcm_mode = os.getenv("J72T_VM_BOUNDED_PCM")
@@ -553,6 +554,7 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                                         dma_marks.update(audio["dma_evidence"](pcm_ring))
                                         if timing_pcm:
                                             refills.update(audio["refill_evidence"](pcm_ring))
+                                            sync_rows.update(audio["sync_evidence"](pcm_ring))
                                         if timing_pcm:
                                             print("VM PCM refill before power", sorted(refills), flush=True)
                                         print("VM PCM before power check", sorted(stream_marks),
@@ -588,6 +590,7 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                                                 dma_marks.update(audio["dma_evidence"](pcm_ring))
                                                 if timing_pcm:
                                                     refills.update(audio["refill_evidence"](pcm_ring))
+                                                    sync_rows.update(audio["sync_evidence"](pcm_ring))
                                 if os.environ.get("J72T_VM_PACING", "off") != "off":
                                     current = ram[offset:end if end >= 0 else offset + 524288]
                                     navigation_evidence(current, seen, time.monotonic()-start,
@@ -695,6 +698,9 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                                         dma_marks.update(audio["dma_evidence"](pcm_ring))
                                         if timing_pcm:
                                             refills.update(audio["refill_evidence"](pcm_ring))
+                                            sync_rows.update(audio["sync_evidence"](pcm_ring))
+                                    if sync_rows:
+                                        print("VM PCM post-stop samples", json.dumps(sorted(sync_rows)), flush=True)
                                     events = set(decoder["text_entries"](ram, b"J72Stream"))
                                     presentations = set(decoder["text_entries"](ram, b"J72Present"))
                                     if os.getenv("J72T_VM_SUBMITTED_PCM") == "active":
@@ -771,6 +777,8 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                                                     reserve=dma_pcm == "reserve")
                                                 print("VM PCM DMA verified", json.dumps(geometry, sort_keys=True), flush=True)
                                                 if timing_pcm:
+                                                    if sync_rows:
+                                                        audio["sync_record"](sync_rows, stream, audio_pid)
                                                     times = audio["refill_interval"](refills, audio_pid, stream, geometry)
                                                     print("VM PCM refill verified", json.dumps(times, sort_keys=True), flush=True)
                                 print("VM silent PCM playback verified", flush=True)
