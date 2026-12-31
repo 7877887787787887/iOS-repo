@@ -3,11 +3,48 @@ import android.media.AudioAttributes;
 import android.media.AudioDeviceInfo;
 import android.media.AudioFormat;
 import android.media.AudioTrack;
+import android.media.SoundPool;
+import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.util.Log;
 
-public final class H4PcmProbe {
+public final class H4PcmProbe implements SoundPool.OnLoadCompleteListener, Runnable {
+    private int decoded;
+    private int result = -1;
+
+    @Override
+    public void onLoadComplete(SoundPool source, int id, int status) {
+        decoded = id;
+        result = status;
+        Looper.myLooper().quitSafely();
+    }
+
+    @Override
+    public void run() {
+        Looper.myLooper().quitSafely();
+    }
+
+    // Decode the stock Android tap through SoundPool and its real codec.
+    // Do not play it. The separate AudioTrack check remains digital silence.
+    private void decodeTap() {
+        SoundPool pool = new SoundPool.Builder().setMaxStreams(1).build();
+        Handler handler = new Handler(Looper.myLooper());
+        try {
+            pool.setOnLoadCompleteListener(this);
+            int sample = pool.load("/product/media/audio/ui/Effect_Tick.ogg", 1);
+            if (sample <= 0) throw new IllegalStateException("Tap file not opened");
+            handler.postDelayed(this, 5000);
+            Looper.loop();
+            if (sample != decoded || result != 0) {
+                throw new IllegalStateException("Tap decode failed, status=" + result);
+            }
+            Log.i("J72SFX", "SoundPool decoded Effect_Tick.ogg");
+        } finally {
+            pool.release();
+        }
+    }
+
     public static void main(String[] args) {
         if (args.length != 1 || !"j72t-vm-pcm".equals(args[0])) {
             throw new IllegalArgumentException("Expected the disposable VM");
@@ -54,5 +91,6 @@ public final class H4PcmProbe {
         } finally {
             if (track != null) track.release();
         }
+        new H4PcmProbe().decodeTap();
     }
 }

@@ -72,7 +72,10 @@ python3 -IB "$boot/report-h4-apps.py" --classic-shortcuts "$result/guest.log" | 
 grep -Fq "\"profile\": \"${profile}-animator-zero-regions-shortcuts\"" "$result/report.json"
 grep -Eq '"input_focus_s": [0-9]' "$result/report.json"
 if [[ $# -ge 7 ]]; then grep -Fq '"synthetic_power": [' "$result/report.json"; fi
-if [[ -n $pcm ]]; then grep -Fq '"silent_pcm": {' "$result/report.json"; fi
+if [[ -n $pcm ]]; then
+    grep -Fq '"silent_pcm": {' "$result/report.json"
+    grep -Fq '"decoded_effect": "Effect_Tick.ogg"' "$result/report.json"
+fi
 if [[ $# == 9 ]]; then grep -Fq '"camera_guard": "' "$result/report.json"; fi
 if [[ $# -ge 8 ]]; then grep -Fq '"virtual_backlight": {' "$result/report.json"; fi
 if [[ ${J72T_VM_DISPLAY_CYCLE:-0} == 1 ]]; then grep -Fq '"display_cycle": {' "$result/report.json"; fi

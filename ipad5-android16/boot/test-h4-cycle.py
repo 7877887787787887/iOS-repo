@@ -145,6 +145,14 @@ class DisplayCycle(unittest.TestCase):
         for row in lines:
             with self.assertRaises(ValueError):
                 check(setup + ok.replace(row, ""))
+        selected = "VM selected AIDL Codec2 software store\n"
+        decoded = "VM SoundPool decoded Effect_Tick.ogg\n"
+        new = selected + setup + ok + "\n" + decoded
+        self.assertEqual(check(new)["decoded_effect"], "Effect_Tick.ogg")
+        for bad in (selected + setup + ok, setup + ok + "\n" + decoded, selected + decoded,
+                    new + decoded, new + selected, decoded + setup + ok + "\n" + selected):
+            with self.assertRaises(ValueError):
+                check(bad)
         for bad in (camera + ok, ok, setup + ok + "\n" + lines[3], setup + "\n".join(reversed(lines))):
             with self.assertRaises(ValueError):
                 check(bad)

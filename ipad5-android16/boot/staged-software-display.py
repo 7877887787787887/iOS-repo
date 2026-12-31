@@ -277,10 +277,13 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
                        b'    write /dev/kmsg J72VM-runtime-running\n')
         if service_check:
             # Both PID and StartServices must stay readable through the
-            # shortcut checks. logd compresses completed chunks.
+            # shortcut checks. Include the events buffer to keep focus
+            # requests and grants together before logd compresses chunks.
             marker += (b'\non property:init.svc.surfaceflinger=running\n'
                        b'    exec_background u:r:shell:s0 shell shell log -- /system/bin/sh -c "'
                        b'logcat -b system -G 16777216 && logcat -b main -G 16777216 && '
+                       b'logcat -b events -G 4194304 && '
+                       b"logcat -b events -g | grep -F 'events: ring buffer is 4 MiB (' >/dev/null && "
                        b"logcat -b system -g | grep -F 'system: ring buffer is 16 MiB (' >/dev/null && "
                        b"logcat -b main -g | grep -F 'main: ring buffer is 16 MiB (' >/dev/null && "
                        b'setprop debug.j72vm.retention confirmed || setprop debug.j72vm.retention failed"\n\n'
@@ -359,7 +362,7 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
             check(lights_probe and probe.is_absolute() and probe.is_file() and not probe.is_symlink()
                   and probe.stat().st_size < 65536, "Expected the H4 silent PCM probe")
             data = probe.read_bytes()
-            check(digest(data) == "907057e6aa6e6c022d37a3cc709963a36abaa53b44c6710d1b38c4ae7a32cb54",
+            check(digest(data) == "07c3b2126d5df911f3552176586fc3412de380c7fb074a3aa4ce5653729bebb0",
                   "Unexpected H4 PCM probe DEX")
             files.append(("/etc/j72vm-pcm.dex", data, "vendor_configs_file"))
             marker += (b'\non property:sys.boot_completed=1\n'
@@ -504,6 +507,17 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
         audio["images"]["update"](image, audio["APEX"], "vendor_apex_file", audio["OLD"],
                                     lambda _: replacement)
         print("VM silent PCM paced APEX verified")
+        # H4 targets 202504. Its framework manifest limits the HIDL
+        # software store to level 8, but HalSelection defaults to HIDL.
+        prop = "/build.prop"
+        pin_props = "95d615784d559b1fea069665277850ba82a26117bccc4bd15f992b347596d17d"
+        source = read(prop)
+        check(original[prop] == pin_props and source.endswith(b"# end of file\n")
+              and b"media.c2.hal.selection" not in source, "Unexpected H4 codec settings")
+        updated = source[:-len(b"# end of file\n")] + b"media.c2.hal.selection=aidl\n# end of file\n"
+        audio["images"]["update"](image, prop, "vendor_file", pin_props, lambda _: updated, mode="0600")
+        original[prop] = digest(updated)
+        print("VM selected AIDL Codec2 software store")
     compiled = b"/precompiled_sepolicy/" in run("debugfs", "-R", "ls -p /etc/selinux", image)
     check(compiled == packaged, "Unexpected compiled VM policy state")
     if packaged:

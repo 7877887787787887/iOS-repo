@@ -85,6 +85,7 @@ FILES = ARM64 + UI_ARCHIVES + (
 PROPERTIES = {
     "ro.zygote": "zygote64", "ro.hardware.egl": "angle", "ro.hardware.vulkan": "j72s",
     "dalvik.vm.dex2oat64.enabled": "true",
+    "media.c2.hal.selection": "aidl",
     "ro.surface_flinger.default_composition_pixel_format": "5",
 }
 VENDOR_IMAGE_PROPERTIES = {"ro.sf.lcd_density": "320", "ro.vendor.product.cpu.abilist": "arm64-v8a"}

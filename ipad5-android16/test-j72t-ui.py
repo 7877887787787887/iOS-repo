@@ -15,6 +15,10 @@ properties = check["PROPERTIES"]
 assert not check["property_errors"](["ro.zygote?=zygote32"] + [
     k + "=" + v for k, v in properties.items()], properties)
 assert len(check["property_errors"](["ro.zygote=zygote32"], properties)) == len(properties)
+codec = "media.c2.hal.selection"
+assert properties[codec] == "aidl"
+for values in ([], ["hidl"], ["aidl", "hidl"], ["aidl", "aidl"]):
+    assert check["property_errors"]([codec + "=" + value for value in values], {codec: "aidl"})
 bad = bytearray(inputs[check["VULKAN"]])
 bad[18] = 40
 try:

@@ -141,14 +141,21 @@ def camera_guard(log):
 
 
 def silent_pcm(log):
+    tap = [line for line in log.splitlines() if line.startswith(("VM selected AIDL", "VM SoundPool"))]
     rows = [line for line in log.splitlines() if line.startswith("VM silent PCM")]
+    if tap and (not rows or tap != ["VM selected AIDL Codec2 software store",
+                                    "VM SoundPool decoded Effect_Tick.ogg"]):
+        raise ValueError("Missing or inconsistent tap sound observations")
     if not rows:
         return None
     if rows != ["VM silent PCM paced APEX verified", "VM silent PCM required",
                 "VM silent PCM speaker route verified",
                 "VM silent PCM playback verified"] or not camera_guard(log):
         raise ValueError("Missing or inconsistent PCM observations")
-    return dict(rate_hz=48000, channels=2, frames=24000, route="virtual speaker")
+    pcm = dict(rate_hz=48000, channels=2, frames=24000, route="virtual speaker")
+    if tap:
+        pcm.update(decoder="Codec2 software", decoded_effect="Effect_Tick.ogg")
+    return pcm
 
 
 def service_timing(log):

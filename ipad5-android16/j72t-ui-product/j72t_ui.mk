@@ -35,6 +35,10 @@ PRODUCT_PACKAGES += \
 # installed by base_system.mk for clients that start through EGL/OpenGL ES.
 PRODUCT_VENDOR_PROPERTIES += ro.hardware.egl=angle
 
+# At target FCM 202504 the framework declares the software Codec2 store
+# via AIDL. HalSelection otherwise probes HIDL and finds no decoders.
+PRODUCT_VENDOR_PROPERTIES += media.c2.hal.selection=aidl
+
 # PixelFormat::BGRA_8888 matches the ADBE primary plane's linear DRM ARGB8888
 # and the target requested by the J72t composer on its first validation.
 PRODUCT_VENDOR_PROPERTIES += ro.surface_flinger.default_composition_pixel_format=5

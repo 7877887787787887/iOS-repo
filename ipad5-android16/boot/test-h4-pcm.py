@@ -24,6 +24,23 @@ class SilentPcm(unittest.TestCase):
             with self.assertRaises(ValueError):
                 route(bad)
 
+    def test_soundpool_requires_the_same_process_and_a_successful_load(self):
+        check = pcm["decoded"]
+        tap = (2000, 2049, 12090, 4, b"SoundPool decoded Effect_Tick.ogg")
+        service = (1013, 702, 8000, 4, b'Available Codec2 services: "software"')
+        check([app], [tap, tap], [], [], [service])
+        for bad in ([], [tap, (*tap[:2], 12100, *tap[3:])], [(1000, *tap[1:])],
+                    [(2000, 199, *tap[2:])], [(*tap[:2], app[2], *tap[3:])],
+                    [(*tap[:3], 6, tap[4])], [(*tap[:4], b"decoded")]):
+            with self.assertRaises(ValueError):
+                check([app], bad, [], [], [service])
+        failed = (1000, 921, 8392, 5, b"Error while loading samples")
+        no_codec = (*service[:4], b"No Codec2 services declared in the manifest.")
+        for errors, sound, stores in (([], [], []), ([], [], [service, no_codec]),
+                                      ([failed], [], [service]), ([], [failed], [service])):
+            with self.assertRaises(ValueError):
+                check([app], [tap], errors, sound, stores)
+
     def test_kernel_start(self):
         running = pcm["started"]
         self.assertFalse(running(ready, 690))

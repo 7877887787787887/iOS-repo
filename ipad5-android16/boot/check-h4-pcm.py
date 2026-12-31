@@ -28,6 +28,24 @@ def started(kernel, pid):
     return True
 
 
+def decoded(probe, tap, effects, sound, codecs):
+    """Require a positive callback from the same post-playback probe."""
+    first, second = set(probe), set(tap)
+    if len(first) != 1 or len(second) != 1:
+        raise ValueError("Missing or conflicting tap decode")
+    uid, pid, seq, level, message = second.pop()
+    speaker = first.pop()
+    if ((uid, pid) != speaker[:2] or uid != 2000 or seq <= speaker[2] or level != 4
+            or message != b"SoundPool decoded Effect_Tick.ogg"):
+        raise ValueError("Unrelated SoundPool result")
+    for rows in (effects, sound):
+        if any(row[3] >= 5 for row in rows):
+            raise ValueError("Sound effect load warning or error")
+    stores = {msg for _, _, _, _, msg in codecs if b"Codec2 services" in msg}
+    if stores != {b'Available Codec2 services: "software"'}:
+        raise ValueError("Missing or conflicting software codec service")
+
+
 def verify(playback, probe, system, alsa, audio_pid, server, after):
     if not playback:
         raise ValueError("Missing kernel PCM start")

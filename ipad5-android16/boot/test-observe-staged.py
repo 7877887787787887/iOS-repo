@@ -37,6 +37,17 @@ class StartupTests(unittest.TestCase):
             "185.000s observed display pacing failed"])
         self.assertIn("display pacing failed", seen)
 
+    def test_runtime_trigger_after_boot_snapshot(self):
+        observe = observer["recheck_runtime"]
+        seen = {"boot completed"}
+        marker = b"J72VM-runtime-running"
+        with redirect_stdout(io.StringIO()) as out:
+            observe(marker + b"\0", seen, 22)
+            observe(b"\xff\xff?" + marker, seen, 23)
+            observe(b"\xff\xff?" + marker + b"\0", seen, 24)
+            observe(b"\xff\xff?" + marker + b"\0", seen, 25)
+        self.assertEqual(out.getvalue(), "24.000s observed Zygote and SurfaceFlinger running\n")
+
     def test_navigation_evidence_rejects_partial_pacing_and_unrequested_touch(self):
         seen = set()
         with redirect_stdout(io.StringIO()) as out:

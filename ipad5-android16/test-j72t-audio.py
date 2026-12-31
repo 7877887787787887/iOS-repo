@@ -24,6 +24,17 @@ def require(condition, message):
     if not condition:
         raise ValueError(message)
 
+# The software store is a framework HAL. On this product the older HIDL
+# declaration is filtered out by the vendor compatibility level.
+product = (overlay / "j72t_ui.mk").read_text()
+selections = re.findall(r"(?m)^\s*PRODUCT_VENDOR_PROPERTIES\s*\+=\s*media\.c2\.hal\.selection=(\S+)", product)
+require(selections == ["aidl"], "Expected J72t AIDL Codec2 selection")
+manifest = xml.parse(str(aosp / "frameworks/av/media/mediaserver/manifest_media_c2_software.xml"),
+                     xml_parser)
+require(any(hal.findtext("name") == "android.hardware.media.c2" and
+            hal.findtext("fqname") == "IComponentStore/software"
+            for hal in manifest.findall("./hal[@format='aidl']")), "Missing AIDL software codec store")
+
 name = "audio_policy_configuration.xml"
 with tempfile.TemporaryDirectory() as tmp:
     root = Path(tmp)
@@ -68,5 +79,6 @@ require(features.tag == "permissions" and sorted(n.get("name") for n in features
 makefile = (overlay/"j72t_vendor.mk").read_text()
 copy = f"$(J72T_DEVICE_PATH)/{feature.as_posix()}:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/{feature.name}"
 require(makefile.count(copy) == 1, "Missing or duplicate audio feature copy rule")
+print("PASS AIDL software Codec2 selection and framework declaration")
 print("PASS Android 16 AIDL schema, 5 includes, 3 modules, speaker, mic, headphones, ALSA sources and 2 app features")
 print("Scope:", "staged overlay" if args.staged else "AOSP device tree", "(no runtime playback or capture)")

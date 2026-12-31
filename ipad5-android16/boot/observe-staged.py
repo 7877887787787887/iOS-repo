@@ -100,6 +100,15 @@ def property_events(log):
             yield label
 
 
+def recheck_runtime(log, seen, elapsed):
+    # Boot completion can be observed just before init handles the compound
+    # runtime trigger. Read a fresh snapshot after the launcher frame scan.
+    runtime = "Zygote and SurfaceFlinger running"
+    if runtime not in seen and runtime in property_events(log):
+        print(f"{elapsed:.3f}s observed {runtime}", flush=True)
+        seen.add(runtime)
+
+
 def navigation_evidence(log, observed, elapsed, classic):
     # The fixed printk window can wrap before the optional post-wake or
     # recording checks finish. Keep first observations, including failures.
@@ -365,6 +374,8 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                             print("VM runtime failure: missing AR24 launcher frame", flush=True)
                             raise SystemExit(1)
                     if timed_home and os.getenv("J72T_VM_SERVICE_CHECK") == "1":
+                        recheck_runtime(ram[offset:end if end >= 0 else offset + 524288],
+                                        seen, time.monotonic() - start)
                         # Confirm delivery before the first automated gesture.
                         if not check["launcher_focused"](ram, *start_record[:2]):
                             raise ValueError("Missing Quickstep input focus")
@@ -442,7 +453,13 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                                 print("VM Camera2 zero devices handled", flush=True)
                             if audio:
                                 playing |= audio["started"](ring(), audio_pid)
-                                audio["verify"](playing, decoder["text_entries"](ram, b"J72PCM"),
+                                probe = list(decoder["text_entries"](ram, b"J72PCM"))
+                                audio["decoded"](probe, decoder["text_entries"](ram, b"J72SFX"),
+                                                 decoder["text_entries"](ram, b"AS.SfxHelper"),
+                                                 decoder["text_entries"](ram, b"SoundPool::Sound"),
+                                                 decoder["text_entries"](ram, b"Codec2Client"))
+                                print("VM SoundPool decoded Effect_Tick.ogg", flush=True)
+                                audio["verify"](playing, probe,
                                                 decoder["text_entries"](ram, b"AudioSystem"),
                                                 decoder["text_entries"](ram, b"AHAL_StreamAlsa"),
                                                 audio_pid, *start_record[:2])

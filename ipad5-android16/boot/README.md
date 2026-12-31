@@ -2376,9 +2376,21 @@ startup. The observer checks mixer selection and PCM start from the
 same audio process, a full playback position on the built-in speaker
 route, an ALSA close record, and retained AudioSystem errors and ALSA
 transfer warnings. Omitting the --pcm option and module path restores
-the normal Camera2 test. A pass does not establish audible sound,
-microphone performance, sample fidelity, codec loading or glitch-free
-long playback.
+the standard Camera2 test.
+
+The pinned vendor targets framework compatibility level 202504. Its
+software Codec2 service uses AIDL, while the unconfigured client probes
+HIDL. The VM adds media.c2.hal.selection=aidl to the private vendor copy.
+The J72t UI product makefile supplies the same property for new builds.
+The VM validates the original property file digest and checks its updated
+contents, mode and label. It leaves the original pair unchanged.
+
+The probe also loads the stock Effect_Tick.ogg with SoundPool. A matching
+callback must return success in the same probe process after AudioTrack
+finishes. The observer checks for the software Codec2 service and rejects
+retained sound effect load failures. The tap is decoded without calling
+SoundPool.play. These checks cannot establish audible output, microphone
+performance, sample fidelity or glitch-free long playback.
 
 ### Compare taskbar shadow drawing on the packaged launcher
 
