@@ -1939,6 +1939,39 @@ unverified. Trial 265 also logged unsupported gralloc formats 0x3b and
 software graphics. Real iPad display, audio, power and touch are untested
 with this configuration.
 
+### H4 asynchronous release and graphics diagnostics, 2026-12-30
+
+The 264 and 265 shell processes exited immediately after the Java
+release call. In this AOSP tree the JNI entry point calls releaseAsync.
+JMediaCodec handles kWhatAsyncReleaseComplete by stopping its looper.
+In trial 266 the probe identified its one new MediaCodec_looper and
+waited for that thread to finish before reporting success. This changes
+the disposable test process. Platform media services and the base H4
+images were unchanged. Two DEX builds matched byte for byte. FFmpeg
+verified the test stream independently. Both hosts passed 238 tests.
+
+A live allocator scan after Camera2 returned Home counted 14 unsupported
+RGBA_10101010 descriptors and 10 unsupported YCBCR_P210 descriptors.
+It found no other service warnings and no retained error messages from
+GraphicBufferAllocator, C2AllocatorGralloc or C2SoftHevcDec. AIDL
+Allocator::isSupported and allocation both call convertToCrosDescriptor.
+The Android APV decoder queries P210 support and HardwareBitmapUploader
+can test 10-bit RGBA with a one-pixel allocation. The logs cannot
+attribute every request to a caller. Neither format is verified as
+supported. The test still uses software graphics and virtual devices.
+
+Trial 266 passed. Boot completion was observed at 20.384 s, Home at
+23.984 s, launcher focus at 25.018 s and the drawer at 27.3794 s. All
+22 actions and the nine post-wake gestures matched. Home returned in
+198.4 ms after wake. No black previews were observed during the tour.
+The silent audio, 12 pairs of Vorbis decisions, independent software
+HEVC configuration, three frames, 18,432 samples and end of stream
+all passed. The probe verified looper exit. No Codec2Client errors
+from that process, release transaction failures or unlinkToDeath
+messages appeared in the retained diagnostics. This is one run.
+The DeskClock debugger message persists. The physical device and
+native GPU have not been tested with this revision.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.
