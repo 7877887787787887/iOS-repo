@@ -26,17 +26,20 @@
  
  #include "git_sha1.h"
  #include "hwdef/rogue_hw_utils.h"
-@@ -55,6 +59,9 @@
+@@ -55,6 +59,12 @@
  #include "pvr_limits.h"
  #include "pvr_pds.h"
  #include "pvr_private.h"
 +#ifdef __ANDROID__
++#include <limits.h>
++#include "drm-uapi/drm_fourcc.h"
++#include "util/u_gralloc/u_gralloc.h"
 +#include "vk_android.h"
 +#endif
  #include "pvr_robustness.h"
  #include "pvr_tex_state.h"
  #include "pvr_types.h"
-@@ -2137,9 +2144,35 @@
+@@ -2137,9 +2147,35 @@
     p_atomic_add(&device->pdevice->heap_used, -mem->bo->size);
  
     device->ws->ops->buffer_destroy(mem->bo);
@@ -73,7 +76,7 @@
  
  VkResult pvr_AllocateMemory(VkDevice _device,
                              const VkMemoryAllocateInfo *pAllocateInfo,
-@@ -2147,6 +2180,16 @@
+@@ -2147,6 +2183,16 @@
                              VkDeviceMemory *pMem)
  {
     const VkImportMemoryFdInfoKHR *fd_info = NULL;
@@ -90,7 +93,7 @@
     PVR_FROM_HANDLE(pvr_device, device, _device);
     enum pvr_winsys_bo_type type = PVR_WINSYS_BO_TYPE_GPU;
     struct pvr_device_memory *mem;
-@@ -2154,8 +2197,6 @@
+@@ -2154,8 +2200,6 @@
     VkResult result;
  
     assert(pAllocateInfo->sType == VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO);
@@ -99,7 +102,7 @@
     mem = vk_object_alloc(&device->vk,
                           pAllocator,
                           sizeof(*mem),
-@@ -2163,8 +2204,28 @@
+@@ -2163,8 +2207,28 @@
     if (!mem)
        return vk_error(device, VK_ERROR_OUT_OF_HOST_MEMORY);
  
@@ -128,7 +131,7 @@
        case VK_STRUCTURE_TYPE_WSI_MEMORY_ALLOCATE_INFO_MESA:
           if (device->ws->display_fd >= 0)
              type = PVR_WINSYS_BO_TYPE_DISPLAY;
-@@ -2173,6 +2234,13 @@
+@@ -2173,6 +2237,13 @@
           fd_info = (void *)ext;
           break;
        case VK_STRUCTURE_TYPE_EXPORT_MEMORY_ALLOCATE_INFO:
@@ -142,7 +145,7 @@
           break;
        default:
           vk_debug_ignored_stype(ext->sType);
-@@ -2180,9 +2248,113 @@
+@@ -2180,9 +2251,148 @@
        }
     }
  
@@ -228,6 +231,41 @@
 +      }
 +      /* Match the size reported by Mesa's Android buffer-properties path.
 +       * Do not acquire a reference or import the fd on mismatch. */
++      if (dedicated_info && dedicated_info->image != VK_NULL_HANDLE) {
++         PVR_FROM_HANDLE(pvr_image, image, dedicated_info->image);
++         uint32_t fourcc;
++         switch (desc.format) {
++         case AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM: fourcc = DRM_FORMAT_ABGR8888; break;
++         case AHARDWAREBUFFER_FORMAT_R8G8B8X8_UNORM: fourcc = DRM_FORMAT_XBGR8888; break;
++         case AHARDWAREBUFFER_FORMAT_B8G8R8A8_UNORM: fourcc = DRM_FORMAT_ARGB8888; break;
++         default:
++            result = VK_ERROR_FORMAT_NOT_SUPPORTED;
++            goto err_vk_object_free_mem;
++         }
++         if (desc.stride > INT_MAX || image->memlayout != PVR_MEMLAYOUT_LINEAR ||
++             image->vk.mip_levels != 1 || image->vk.array_layers != 1 ||
++             image->vk.samples != VK_SAMPLE_COUNT_1_BIT || image->mip_levels[0].offset != 0) {
++            result = VK_ERROR_FORMAT_NOT_SUPPORTED;
++            goto err_vk_object_free_mem;
++         }
++         struct u_gralloc *gralloc = u_gralloc_create(U_GRALLOC_TYPE_AUTO);
++         if (!gralloc) {
++            result = VK_ERROR_INVALID_EXTERNAL_HANDLE;
++            goto err_vk_object_free_mem;
++         }
++         struct u_gralloc_buffer_handle gh = {
++            .handle = handle, .hal_format = desc.format, .pixel_stride = (int)desc.stride,
++         };
++         struct u_gralloc_buffer_basic_info layout = { 0 };
++         int layout_result = u_gralloc_get_buffer_basic_info(gralloc, &gh, &layout);
++         u_gralloc_destroy(&gralloc);
++         if (layout_result || layout.num_planes != 1 || layout.modifier != DRM_FORMAT_MOD_LINEAR ||
++             layout.drm_fourcc != fourcc || layout.offsets[0] != 0 || layout.strides[0] <= 0 ||
++             (uint64_t)layout.strides[0] != image->mip_levels[0].pitch) {
++            result = VK_ERROR_INVALID_EXTERNAL_HANDLE;
++            goto err_vk_object_free_mem;
++         }
++      }
 +      off_t ahb_size = lseek(handle->data[0], 0, SEEK_END);
 +      if (ahb_size <= 0 ||
 +          (!allocated_ahb && (uint64_t)ahb_size != pAllocateInfo->allocationSize)) {
@@ -257,7 +295,7 @@
  
        assert(
           fd_info->handleType == VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT ||
-@@ -2207,7 +2379,7 @@
+@@ -2207,7 +2417,7 @@
                              VK_ERROR_INVALID_EXTERNAL_HANDLE,
                              "Aligned requested size too large for the given fd "
                              "%" PRIu64 "B > %" PRIu64 "B",
@@ -266,7 +304,7 @@
                              mem->bo->size);
           device->ws->ops->buffer_destroy(mem->bo);
           goto err_vk_object_free_mem;
-@@ -2222,7 +2394,10 @@
+@@ -2222,7 +2432,10 @@
         *
         * If the import fails, we leave the file descriptor open.
         */
@@ -278,7 +316,7 @@
     } else {
        /* Align physical allocations to the page size of the heap that will be
         * used when binding device memory (see pvr_bind_memory()) to ensure the
-@@ -2247,6 +2422,22 @@
+@@ -2247,6 +2460,22 @@
           goto err_vk_object_free_mem;
     }
  
@@ -301,7 +339,7 @@
     heap_used = p_atomic_add_return(&device->pdevice->heap_used, mem->bo->size);
     if (heap_used > device->pdevice->memory.memoryHeaps[0].size) {
        free_memory(device, mem, pAllocator);
-@@ -2258,6 +2449,10 @@
+@@ -2258,6 +2487,10 @@
     return VK_SUCCESS;
  
  err_vk_object_free_mem:

@@ -5555,6 +5555,31 @@ rendered. AHB layout, modifiers, feature reporting, synchronization,
 physical kernel compatibility and iPad presentation remain unverified.
 The extension stays disabled and the prototype must not be installed.
 
+### Experimental AHB linear image layout validation 534
+
+For dedicated Android images the prototype now queries gralloc buffer
+metadata before importing memory. Its initial supported path accepts a
+single linear plane for RGBA, RGBX or BGRA, with the expected DRM
+fourcc, zero offset and a row stride matching the PowerVR image's
+first mip level. It also requires one mip level, one layer and one
+sample. Other layouts are rejected in this prototype until their
+handling is implemented.
+
+The sanitizer fixture exercises the actual patched allocation function
+with mocked gralloc metadata. It covered gralloc creation and query
+failures, wrong plane count, modifier, fourcc, offset and stride, as
+well as incompatible image layout, mip count and sample count. Matching
+mocked metadata passed. Existing AHB ownership, image bind, export,
+property and format tests also passed.
+
+The Android ARM64 ICD rebuilt with stripped SHA-256
+4f7e83bc381cf23ce480808181c3a0888abe2c3a2cae4979afab26006f46a2b7.
+It loaded in the no-PowerVR guest and passed the HAL lifecycle and
+Binder checks. The guest did not execute this import branch. Gralloc
+metadata, actual DMA-BUF contents, color semantics, GPU rendering,
+nonlinear or multiplane images and physical iPad compatibility remain
+unverified. The extension stays disabled and must not be installed.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.
