@@ -131,8 +131,8 @@ if [[ -n $yv12 ]]; then
     grep -Fxq "VM H4 YV12 allocator verified" "$result/guest.log"
 fi
 if [[ -n $decode ]]; then
-    grep -Fxq "VM HEVC pixel probe staged" "$result/guest.log"
-    grep -Fxq "VM HEVC pixels verified" "$result/guest.log"
+    grep -Fxq "VM HEVC release probe staged" "$result/guest.log"
+    grep -Fxq "VM HEVC pixels and looper exit verified" "$result/guest.log"
 fi
 if [[ -n $video ]]; then
     grep -Fxq "VM HEVC resource and surface policy verified" "$result/guest.log"

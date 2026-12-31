@@ -13,6 +13,32 @@ service = (1000, 921, 11000, 3, b"audio")
 closed = (1041, 690, 12100, 3, b"teardownIo: closing PCM devices")
 
 
+class GraphicsAllocation(unittest.TestCase):
+    def test_service_rejections_do_not_substitute_for_client_failures(self):
+        audit = runpy.run_path(str(Path(__file__).with_name("audit-h4-gralloc.py")))
+        prefix = audit["PREFIX"]
+        rgb = (1000, 600, 50, 6, prefix + b"0x3b")
+        yuv = (1000, 600, 52, 6, prefix + b"0x3c")
+        partial = (1000, 600, 54, 6, prefix + b"0x3b\x00bad")
+        failed = (1000, 600, 56, 6, b"Failed to allocate. Unsupported combination")
+        rows = {tag: [] for tag in audit["CLIENTS"]}
+        check = audit["classify"]
+        initial = check([rgb, yuv, rgb, partial], rows)
+        self.assertEqual(initial["unsupported_descriptors"], {"RGBA_10101010": 1, "YCBCR_P210": 1})
+        self.assertEqual(initial["unknown_or_incomplete_format"], 1)
+        self.assertEqual(sum(initial["retained_client_errors"].values()), 0)
+        client = (1046, 746, 59, 6, b"fetchGraphicBlock for Output failed with status 14")
+        rows[b"C2SoftHevcDec"] = [client, client]
+        later = check([failed, rgb], rows)
+        self.assertEqual(later["retained_client_errors"]["C2SoftHevcDec"], 1)
+        self.assertEqual(later["other_service_warnings_or_errors"], 1)
+        for invalid in ([], [rgb, (1000, 601, *yuv[2:])]):
+            with self.assertRaises(ValueError):
+                check(invalid, rows)
+        with self.assertRaises(ValueError):
+            audit["reader"]["inspect"](Path("/tmp"), audit["audit"])
+
+
 class VolumeStartup(unittest.TestCase):
     def test_ranges_precede_playback_with_early_and_late_errors_preserved(self):
         volume = runpy.run_path(str(Path(__file__).with_name("audit-h4-volume.py")))
@@ -120,13 +146,26 @@ class SilentPcm(unittest.TestCase):
                 check([decision], rows, errors, missing)
 
     def test_video_pixels_require_a_complete_same_process_decode(self):
-        check = pcm["hevc_pixels"]
+        client = (2000, 1230, 805, 4, b'Available Codec2 services: "software"')
+        def check(probe, decisions, codecs, logs=(client,)):
+            return pcm["hevc_pixels"](probe, decisions, codecs, logs)
         start = (2000, 1230, 800, 4, b"begin software HEVC")
-        end = (2000, 1230, 910, 4, b"HEVC frames=3 samples=18432 timestamps=3 eos=1")
+        end = (2000, 1230, 910, 4, b"HEVC frames=3 samples=18432 timestamps=3 eos=1 looper=exited")
         created = (2000, 1230, 810, 4, b"Created component [c2.android.hevc.decoder] for [c2.android.hevc.decoder]")
         bound = (2000, 1230, 820, 3, b"[c2.android.hevc.decoder] buffers are bound to CCodec for this session")
         cap = (2000, 1230, 850, 3, b"[c2.android.hevc.decoder#324] absent index=0x60010821 descriptors=35")
         self.assertEqual(check([end, start, end], [cap], [bound, created]), start[:2])
+        failure = (2000, 1230, 915, 6, b"release -- transaction failed.")
+        for invalid in ([], [client, failure], [client, (*failure[:3], 3, b"release -- call failed: 2.")],
+                        [client, (*failure[:2], 905, *failure[3:])],
+                        [(2000, 1231, *client[2:])], [(*client[:2], 918, *client[3:])]):
+            with self.assertRaises(ValueError):
+                check([start, end], [cap], [created, bound], invalid)
+        old_end = (*end[:4], end[4].split(b" looper=")[0])
+        with self.assertRaises(ValueError):
+            check([start, old_end], [cap], [created, bound])
+        other = (2000, 1231, *failure[2:])
+        self.assertEqual(check([start, end], [cap], [created, bound], [client, other]), start[:2])
         for wrong in ([], [created], [(2000, 1037, *created[2:]), bound], [created, (*bound[:2], 880, *bound[3:])]):
             with self.assertRaises(ValueError):
                 check([start, end], [cap], wrong)
@@ -153,6 +192,16 @@ class SilentPcm(unittest.TestCase):
             verified = "VM HEVC pixels verified\n"
             result = check(staged + audio + start + verified + ready)
             self.assertEqual(result["hevc_decode"], dict(frames=3, samples=18432, timestamps=3, eos=True))
+            self.assertNotIn("hevc_looper_exited", result)
+            fresh = "VM HEVC release probe staged\n"
+            teardown = "VM HEVC pixels and looper exit verified\n"
+            updated = check(fresh + audio + start + teardown + ready)
+            self.assertTrue(updated["hevc_looper_exited"])
+            self.assertEqual(updated["retained_probe_client_errors"], 0)
+            for bad in (fresh + start + verified + ready, staged + start + teardown + ready,
+                        fresh + start + ready, fresh + start + teardown + teardown + ready):
+                with self.assertRaises(ValueError):
+                    check(audio + bad)
             for bad in (staged + start + ready, start + verified + ready, staged + verified + start + ready):
                 with self.assertRaises(ValueError):
                     check(audio + bad)

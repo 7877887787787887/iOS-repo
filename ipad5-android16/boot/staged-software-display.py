@@ -377,14 +377,14 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
             check(pcm_probe and lights_probe and dex.is_absolute() and dex.is_file()
                   and not dex.is_symlink() and dex.stat().st_size < 65536, "Expected HEVC test DEX")
             payload = dex.read_bytes()
-            check(digest(payload) == "4fc02659de71c8e3d69ea758f1ad5afdb68cf6feb28e43923bdd7889cff16e53",
+            check(digest(payload) == "9772fed140bd911dce7df5feb25e09f4facdbfc5d6d460e5af5dce54cd5970c5",
                   "Unexpected HEVC test DEX")
             files.append(("/etc/j72vm-video.dex", payload, "vendor_configs_file"))
             marker += (b'\non property:sys.boot_completed=1\n'
                        b'    exec_background u:r:shell:s0 shell shell log -- /system/bin/sh -c "'
                        b'sleep 65; CLASSPATH=/vendor/etc/j72vm-video.dex /system/bin/app_process64 '
                        b'/system/bin H4VideoProbe j72t-vm-hevc || log -p e -t J72Video launch-failed"\n')
-            print("VM HEVC pixel probe staged")
+            print("VM HEVC release probe staged")
         if pcm_probe:
             probe = Path(pcm_probe).with_name("h4-pcm.dex")
             check(lights_probe and probe.is_absolute() and probe.is_file() and not probe.is_symlink()

@@ -203,7 +203,9 @@ def codec_capabilities(log):
     if video:
         pixels = (len(video) == 4 and video[0] == "VM HEVC pixel probe staged"
                   and video[2] == "VM HEVC pixels verified")
-        if pixels:
+        released = (len(video) == 4 and video[0] == "VM HEVC release probe staged"
+                    and video[2] == "VM HEVC pixels and looper exit verified")
+        if pixels or released:
             video = [video[1], video[3]]
         if (len(video) != 2 or video[0] != "VM HEVC resource and surface policy verified"
                 or not re.fullmatch(r"VM HEVC ByteBuffer verified descriptors=[1-9]\d{0,3}", video[1])
@@ -211,7 +213,9 @@ def codec_capabilities(log):
             raise ValueError("Missing or inconsistent video evidence")
         return {"mode": "video", "unadvertised": values,
                 **({"hevc_decode": {"frames": 3, "samples": 18432, "timestamps": 3, "eos": True}}
-                   if pixels else {}), "hevc_descriptors": int(video[1].split("=")[1]),
+                   if pixels or released else {}),
+                **({"hevc_looper_exited": True, "retained_probe_client_errors": 0} if released else {}),
+                "hevc_descriptors": int(video[1].split("=")[1]),
                 "retained_resource_errors": 0}
     return {"mode": "guard", "unadvertised": values}
 

@@ -458,10 +458,11 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                             if audio:
                                 playing |= audio["started"](ring(), audio_pid)
                                 probe = list(decoder["text_entries"](ram, b"J72PCM"))
+                                codec_clients = list(decoder["text_entries"](ram, b"Codec2Client"))
                                 audio["decoded"](probe, decoder["text_entries"](ram, b"J72SFX"),
                                                  decoder["text_entries"](ram, b"AS.SfxHelper"),
                                                  decoder["text_entries"](ram, b"SoundPool::Sound"),
-                                                 decoder["text_entries"](ram, b"Codec2Client"))
+                                                 codec_clients)
                                 print("VM SoundPool decoded Effect_Tick.ogg", flush=True)
                                 audio["verify"](playing, probe,
                                                 decoder["text_entries"](ram, b"AudioSystem"),
@@ -482,9 +483,9 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                                             clients = list(decoder["text_entries"](ram, b"CCodec"))
                                             if os.getenv("J72T_VM_VIDEO_PROBE"):
                                                 key = audio["hevc_pixels"](
-                                                    decoder["text_entries"](ram, b"J72Video"), rows, clients)
+                                                    decoder["text_entries"](ram, b"J72Video"), rows, clients, codec_clients)
                                                 rows = [r for r in rows if r[:2] != key]
-                                                print("VM HEVC pixels verified", flush=True)
+                                                print("VM HEVC pixels and looper exit verified", flush=True)
                                             count = audio["video_check"](
                                                 rows, clients,
                                                 audio["resource_failures"](ram, decoder["HEADER"]), video)

@@ -106,13 +106,21 @@ def resource_failures(mem, header):
             yield uid, pid, seq, mem[start], message[:-1]
 
 
-def hevc_pixels(probe, decisions, codecs):
+def hevc_pixels(probe, decisions, codecs, client_logs):
     rows = sorted(set(probe), key=lambda r: r[2])
     if (len(rows) != 2 or rows[0][:2] != rows[1][:2] or rows[0][0] != 2000
             or rows[0][3:] != (4, b"begin software HEVC")
-            or rows[1][3:] != (4, b"HEVC frames=3 samples=18432 timestamps=3 eos=1")):
+            or rows[1][3:] != (4, b"HEVC frames=3 samples=18432 timestamps=3 eos=1 looper=exited")):
         raise ValueError("Incomplete HEVC pixel test")
     key = rows[0][:2]
+    # Java may return before native release. Include messages after the
+    # last test marker as well as failures while the probe was running.
+    own = {r for r in client_logs if r[:2] == key}
+    if any(r[3] >= 6 or r[4].startswith(b"release --") for r in own):
+        raise ValueError("HEVC Codec2 client failure")
+    if not any(rows[0][2] < r[2] < rows[1][2] and r[3:] ==
+               (4, b'Available Codec2 services: "software"') for r in own):
+        raise ValueError("Missing HEVC software service evidence")
     def belongs(row):
         return row[:2] == key and rows[0][2] < row[2] < rows[1][2]
     created = b"Created component [c2.android.hevc.decoder] for [c2.android.hevc.decoder]"

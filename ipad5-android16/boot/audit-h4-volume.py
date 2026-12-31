@@ -59,7 +59,7 @@ def audit(ram):
                  entries(ram, b"APM_AudioPolicyManager"), entries(ram, b"AudioFlinger"))
 
 
-def inspect(root):
+def inspect(root, callback=audit):
     if (root.parent != Path("/dev/shm") or not re.fullmatch("j72t-staged-[a-zA-Z0-9]{8}", root.name)
             or root.is_symlink() or root.stat().st_uid != os.getuid() or root.stat().st_mode & 0o077
             or not (root / "h4-selftest").is_file()):
@@ -69,7 +69,7 @@ def inspect(root):
         if not stat.S_ISREG(info.st_mode) or info.st_size != 2 << 30 or info.st_uid != os.getuid():
             raise ValueError("Expected the private H4 guest RAM file")
         with mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as ram:
-            return audit(ram)
+            return callback(ram)
 
 
 if __name__ == "__main__":

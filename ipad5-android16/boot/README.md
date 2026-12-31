@@ -2598,9 +2598,19 @@ Y values 32, 128 and 224 in order, Cb 96 and Cr 160. Presentation
 timestamps start at 1,000,000 microseconds and advance by 40,000.
 The check requires an end-of-stream buffer, return from the Java
 release call and matching software codec logs in the probe process.
-It does not check later asynchronous native teardown. See trials 264
-and 265 in TEST-RESULTS.md for a subsequent release transaction error. The independent
-system HEVC configuration and all audio checks remain required.
+This AOSP build releases MediaCodec asynchronously. The shell probe
+captures its one new MediaCodec_looper thread, calls release and waits
+up to three seconds for that thread to exit. The JNI handler stops it
+on kWhatAsyncReleaseComplete. The deadline applies only to the media
+test, well after startup. Never stop the Android thread manually.
+
+Use the rebuilt DEX. Old logs still report their pixel results without
+the new looper evidence. The stricter observer requires a matching
+software service record and checks all retained Codec2Client entries
+from the probe process, including those after the Java result. A release
+failure or error from that process fails the check. This does not detect
+lost records or prove that every native allocation has been freed.
+The independent system HEVC configuration and audio checks remain required.
 This covers pixel accuracy for three intra frames. It does not measure
 sustained frame rate, screen presentation, GPU decoding or inter frames.
 
@@ -2632,6 +2642,17 @@ header at a page end, a compatible following header, and a separate
 ActivityTaskManager record matching the component, measured duration,
 thread and time window. The observed Home timestamp still comes from
 the live monitor. No timestamp is backdated from a recovered record.
+
+### Check VM graphics allocation diagnostics
+
+Use the live private guest directory after Camera2 returns to Home.
+Run before the VM exits. The report counts retained service descriptor
+rejections, incomplete or unfamiliar format names and errors at three
+client tags. Android's isSupported and allocate paths share a descriptor
+converter. The service message alone cannot distinguish the callers.
+Missing records do not prove that a format works.
+
+    python3 -IB "$BOOT/audit-h4-gralloc.py" "$GUEST"
 
 ### Audit retained H4 volume setup
 

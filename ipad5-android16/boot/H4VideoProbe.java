@@ -85,20 +85,48 @@ public final class H4VideoProbe {
         throw new IllegalStateException("HEVC timeout");
     }
 
+    // On this paired Android build JMediaCodec stops its own looper on
+    // kWhatAsyncReleaseComplete. Keep this short-lived app_process alive
+    // until that exact attached thread has exited. Never stop it ourselves.
+    private static Thread codecLooper() {
+        Thread found = null;
+        for (Thread thread : Thread.getAllStackTraces().keySet()) {
+            if ("MediaCodec_looper".equals(thread.getName()) && thread.isAlive()) {
+                if (found != null) throw new IllegalStateException("Multiple codec loopers");
+                found = thread;
+            }
+        }
+        return found;
+    }
+
+    private static void releaseAndWait(MediaCodec codec) throws InterruptedException {
+        Thread looper;
+        try {
+            looper = codecLooper();
+            if (looper == null) throw new IllegalStateException("Missing codec looper");
+        } finally {
+            codec.release();
+        }
+        looper.join(3000);
+        if (looper.isAlive() || codecLooper() != null)
+            throw new IllegalStateException("Codec looper still running");
+    }
+
     public static void main(String[] args) throws Exception {
         if (args.length != 1 || !"j72t-vm-hevc".equals(args[0])) throw new IllegalArgumentException();
         Log.i("J72Video", "begin software HEVC");
         try {
+            if (codecLooper() != null) throw new IllegalStateException("Existing codec looper");
             MediaCodec codec = MediaCodec.createByCodecName("c2.android.hevc.decoder");
             try {
                 decode(codec);
             } finally {
-                codec.release();
+                releaseAndWait(codec);
             }
         } catch (Exception error) {
             Log.e("J72Video", "decode failed", error);
             throw error;
         }
-        Log.i("J72Video", "HEVC frames=3 samples=18432 timestamps=3 eos=1");
+        Log.i("J72Video", "HEVC frames=3 samples=18432 timestamps=3 eos=1 looper=exited");
     }
 }
