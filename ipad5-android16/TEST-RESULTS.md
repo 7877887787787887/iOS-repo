@@ -5178,6 +5178,29 @@ build in an isolated host environment. It is not an ARM64 Android driver,
 does not reproduce the packaged Mesa 27 development binary, and cannot
 be installed on the iPad. The source checkout remained unchanged.
 
+### Experimental Android ARM64 Mesa 25 PowerVR build
+
+The MSI's Android NDK 27.2 ARM64 sysroot was copied to an isolated
+desktop workspace. Its transfer archive SHA-256 matched on both
+machines. An Android API 35 cross configuration of the local Mesa
+25.0.0-devel checkout 1ab807486dbc8cd2a1bb6c10d2ebebc5e545faca
+compiled all 576 Ninja steps, including the PowerVR Vulkan and Rogue
+libraries. The build used the AOSP Clang r547379, Android stub option
+and the existing Android libdrm library for linkage. The Mesa source
+checkout remained unchanged.
+
+After stripping debug information both outputs were AArch64 ELF files
+with 16 KiB LOAD alignment. The Vulkan library SHA-256 is
+987335ac4226df0bb8e474096e6ea22b1a69e53a016a79b3ac5bf9654104b457.
+The Rogue library SHA-256 is
+b0fed1a93a6e721ccc466f91ba6473a09b0e4bfbe2eed6662eee0d4069594ca7.
+The Vulkan library exports the ICD entry point but no HMI Android HAL
+object. It depends on the separate Rogue library and other Android
+libraries. These are experimental build outputs, not a replacement for
+the packaged driver. Android HAL loading, Android hardware-buffer
+support, kernel compatibility, runtime behavior and the iPad display
+remain unverified. No image or device was modified.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.
