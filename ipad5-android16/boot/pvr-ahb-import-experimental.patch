@@ -23,7 +23,17 @@
  
  #include "git_sha1.h"
  #include "hwdef/rogue_hw_utils.h"
-@@ -2137,7 +2141,10 @@
+@@ -55,6 +59,9 @@
+ #include "pvr_limits.h"
+ #include "pvr_pds.h"
+ #include "pvr_private.h"
++#ifdef __ANDROID__
++#include "vk_android.h"
++#endif
+ #include "pvr_robustness.h"
+ #include "pvr_tex_state.h"
+ #include "pvr_types.h"
+@@ -2137,7 +2144,10 @@
     p_atomic_add(&device->pdevice->heap_used, -mem->bo->size);
  
     device->ws->ops->buffer_destroy(mem->bo);
@@ -35,7 +45,7 @@
     vk_object_free(&device->vk, pAllocator, mem);
  }
  
-@@ -2147,6 +2154,13 @@
+@@ -2147,6 +2157,13 @@
                              VkDeviceMemory *pMem)
  {
     const VkImportMemoryFdInfoKHR *fd_info = NULL;
@@ -49,7 +59,7 @@
     PVR_FROM_HANDLE(pvr_device, device, _device);
     enum pvr_winsys_bo_type type = PVR_WINSYS_BO_TYPE_GPU;
     struct pvr_device_memory *mem;
-@@ -2163,8 +2177,25 @@
+@@ -2163,8 +2180,25 @@
     if (!mem)
        return vk_error(device, VK_ERROR_OUT_OF_HOST_MEMORY);
  
@@ -75,7 +85,7 @@
        case VK_STRUCTURE_TYPE_WSI_MEMORY_ALLOCATE_INFO_MESA:
           if (device->ws->display_fd >= 0)
              type = PVR_WINSYS_BO_TYPE_DISPLAY;
-@@ -2180,7 +2211,57 @@
+@@ -2180,7 +2214,61 @@
        }
     }
  
@@ -96,7 +106,11 @@
 +         }
 +      } else {
 +         PVR_FROM_HANDLE(pvr_image, image, dedicated_info->image);
-+         if (!(desc.usage & (AHARDWAREBUFFER_USAGE_GPU_FRAMEBUFFER |
++         VkFormat buffer_format = vk_ahb_format_to_image_format(desc.format);
++         if ((buffer_format != VK_FORMAT_UNDEFINED &&
++              image->vk.format != VK_FORMAT_UNDEFINED &&
++              image->vk.format != buffer_format) ||
++             !(desc.usage & (AHARDWAREBUFFER_USAGE_GPU_FRAMEBUFFER |
 +                             AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE |
 +                             AHARDWAREBUFFER_USAGE_GPU_DATA_BUFFER)) ||
 +             desc.width != image->vk.extent.width ||
@@ -133,7 +147,7 @@
        VkDeviceSize aligned_alloc_size =
           ALIGN_POT(pAllocateInfo->allocationSize, device->ws->page_size);
  
-@@ -2222,7 +2303,10 @@
+@@ -2222,7 +2310,10 @@
         *
         * If the import fails, we leave the file descriptor open.
         */
@@ -145,7 +159,7 @@
     } else {
        /* Align physical allocations to the page size of the heap that will be
         * used when binding device memory (see pvr_bind_memory()) to ensure the
-@@ -2247,6 +2331,12 @@
+@@ -2247,6 +2338,12 @@
           goto err_vk_object_free_mem;
     }
  

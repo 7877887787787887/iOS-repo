@@ -5385,6 +5385,25 @@ usage equivalence, layout, synchronization, export and hardware
 execution remain incomplete or unverified. The Android hardware-buffer
 extension is still disabled. Do not install this prototype.
 
+### Experimental AHB known-format compatibility check 526
+
+For dedicated images, the Mesa 25 prototype now compares a known
+Android buffer format mapped by vk_ahb_format_to_image_format against
+the image's Vulkan format. The check rejects a mismatch when both
+formats are defined. If either is undefined, the prototype does not
+establish format compatibility. External and implementation-defined
+formats remain unverified.
+
+The actual patched allocator passed simulated-winsys sanitizer tests
+for matching and mismatched known formats and the undefined paths.
+The mapping function was mocked in the host fixture. The ARM64 ICD
+rebuilt with stripped SHA-256
+834f378e7e6d4015f80887adec51a6c2acb386db93e7ce01021c6f6c7b798665
+and passed the private no-GPU Android HAL lifecycle and Binder checks.
+That guest did not import a hardware buffer or render a frame. This is
+not complete format, layout, feature or usage validation. The extension
+remains disabled and the prototype is not suitable for installation.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.
