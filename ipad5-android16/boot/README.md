@@ -5075,6 +5075,21 @@ property alone. Compare submission intervals, gaps between flips
 and submissions, and input latency as well as startup. A property
 observation does not establish that a frame met its deadline.
 
+For the optional VM copy experiment use --j72t-h4-prefetch in the
+build command instead of --j72t-h4-panel-timing. Install that output
+beside the other modules as vkms-prefetch.ko. Add --panel-prefetch
+immediately before --panel-timing in each preparation and launch step.
+When setting the phase, put --sf-phase-ms 6 before --panel-prefetch.
+The variant samples four pixels per loop and prefetches 256 bytes ahead
+in the source row. It records scheduling counters around each sample.
+
+For offline replay set J72T_VM_PREFETCH=1 when running audit-h4-tour.py
+to require both commits.json and switches.json. The audit matches every
+swipe commit including missed previews and separates samples by guest
+task switches. Elapsed time can also include guest interrupts and host
+vCPU pauses. Zero run delay may mean scheduler accounting was inactive.
+The captured preview is a sampled view of the virtual display.
+
 The overlay builder checks the timing module digest. No physical module
 is modified or installed.
 

@@ -53,7 +53,7 @@ def timings(data):
     return times + [duration]
 
 
-def commit_profile(rows, frames, stamps, first, last):
+def commit_profile(rows, frames, stamps, first, last, switches=None):
     """Match the captured content interval to the guest's DRM commit records."""
     if not isinstance(rows, list) or not 1 <= len(rows) <= 2048:
         raise ValueError("Invalid VKMS history size")
@@ -85,7 +85,34 @@ def commit_profile(rows, frames, stamps, first, last):
     result["submit_to_flip"] = summary([row[4]-row[0] for row in actual])
     # A negative value indicates overlap with the previous flip wait.
     result["after_flip_to_submit"] = summary([b[0]-a[4] for a, b in zip(actual, actual[1:])])
-    return dict(commits=len(actual), ms=result)
+    report = dict(commits=len(actual), ms=result)
+    if switches is None:
+        return report
+    if not isinstance(switches, list) or not 1 <= len(switches) <= 2048:
+        raise ValueError("Invalid switch history size")
+    events = {}
+    for row in switches:
+        if (not isinstance(row, list) or len(row) != 5
+                or any(type(n) is not int or n < 0 for n in row)
+                or not row[0] or row[0] % 2 or row[0] in events or row[3] != 0x31574b56
+                or any(n >= 2**32 for n in row[:3]) or row[4] >= 2**64):
+            raise ValueError("Invalid switch entry")
+        events[row[0]] = row
+    if not all(k in events for k in keys):
+        raise ValueError("Incomplete scheduler timing for swipe")
+    interrupted = {k for k in keys if events[k][1] or events[k][2]}
+    captured = {frames[i][1] for i in range(first, last+1)}
+    report["scheduler"] = dict(
+        voluntary=sum(events[k][1] for k in keys),
+        involuntary=sum(events[k][2] for k in keys),
+        run_delay_ns=sum(events[k][4] for k in keys),
+        interrupted=len(interrupted),
+        missed_interrupted=sorted(interrupted - captured),
+        missed_uninterrupted=sorted(set(keys) - interrupted - captured))
+    for name, group in (("interrupted", interrupted), ("uninterrupted", set(keys) - interrupted)):
+        elapsed = [history[k][3] - history[k][2] for k in group]
+        report["scheduler"][name + "_copy_ms"] = summary(elapsed) if elapsed else None
+    return report
 
 
 def audit(folder):
@@ -101,6 +128,15 @@ def audit(folder):
         if not isinstance(history, list):
             raise ValueError("Invalid VKMS timing file")
     frames = data["frames"]
+    switches = None
+    events = folder / "switches.json"
+    if events.exists() or events.is_symlink() or os.getenv("J72T_VM_PREFETCH") == "1":
+        if (history is None or events.is_symlink() or not events.is_file()
+                or events.stat().st_size > 256*1024):
+            raise ValueError("Missing or invalid scheduler trace")
+        switches = json.loads(events.read_text())
+        if not isinstance(switches, list) or not switches:
+            raise ValueError("Missing scheduler data")
     home = checks["vk"]["launcher_sample"]
     settings = checks["settings_uncovered"]
     tests = [home, checks["drawer"], settings, None, settings, home,
@@ -164,7 +200,7 @@ def audit(folder):
             if "guest_ns" in data:
                 stamps = data["guest_ns"]
                 if history is not None:
-                    row["drm"] = commit_profile(history, frames, stamps, a, b)
+                    row["drm"] = commit_profile(history, frames, stamps, a, b, switches)
                 span = stamps[b] - stamps[a]
                 row["guest_motion_ms"] = round(span / 1e6, 1)
                 # Never count a missed capture as an observed content change.
@@ -182,12 +218,15 @@ if __name__ == "__main__":
     parser.add_argument("--require-clear", action="store_true")
     parser.add_argument("--clock-canvas", action="store_true")
     args = parser.parse_args()
+    require_switches = os.getenv("J72T_VM_PREFETCH") == "1"
     require_timing = os.getenv("J72T_VM_PANEL_TIMING") == "1"
     for k in list(os.environ):
         if k.startswith("J72T_VM_"):
             del os.environ[k]
     os.environ.update(J72T_VM_TABLET_STYLE="1", J72T_VM_LAUNCHER_CANVAS="1", J72T_VM_APP_CANVAS="1")
-    if require_timing:
+    if require_switches:
+        os.environ["J72T_VM_PREFETCH"] = "1"
+    if require_timing or require_switches:
         os.environ["J72T_VM_PANEL_TIMING"] = "1"
     if args.clock_canvas:
         os.environ["J72T_VM_CLOCK_CANVAS"] = "1"

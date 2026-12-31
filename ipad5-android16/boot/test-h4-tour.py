@@ -88,6 +88,25 @@ class TourAudit(unittest.TestCase):
             with self.assertRaises(ValueError):
                 profile(altered, *args)
 
+    def test_scheduler_overlap(self):
+        profile = self.audit["commit_profile"]
+        rows = [[k, 0x31544b56, k*100, k*100+1, k*100+2, k*100+3, k*100+4]
+                for k in (2, 4, 6)]
+        args = (rows, [(1., 2), (1.1, 6)], [202, 602], 0, 1)
+        events = [[k, 0, int(k == 4), 0x31574b56, 0] for k in (2, 4, 6)]
+        result = profile(*args, events)["scheduler"]
+        self.assertEqual(result["missed_interrupted"], [4])
+        self.assertEqual(result["involuntary"], 1)
+        self.assertEqual(result["missed_uninterrupted"], [])
+        for bad in ([], events[1:], events + events[:1], [None], [events[0][:-1]]):
+            with self.assertRaises(ValueError):
+                profile(*args, bad)
+        for column, value in ((0, 3), (1, -1), (2, True), (3, 1), (4, 2**64)):
+            altered = [row.copy() for row in events]
+            altered[0][column] = value
+            with self.assertRaises(ValueError):
+                profile(*args, altered)
+
     def test_dense_swipe_timeline(self):
         self.assertEqual(render["FPS"], 60)
         rows = []

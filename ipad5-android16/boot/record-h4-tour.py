@@ -46,8 +46,8 @@ def capture(work, output, stream):
             # The recorder is finished. Scan twice to reject rows being published.
             import struct
             layout = struct.Struct("<II5Q")
-            def history():
-                raw = os.pread(f.fileno(), 2048 * layout.size, vk["OFFSET"] + 0xd0000)
+            def history(offset=0xd0000):
+                raw = os.pread(f.fileno(), 2048 * layout.size, vk["OFFSET"] + offset)
                 if len(raw) != 2048 * layout.size:
                     raise ValueError("Short VKMS timing window")
                 return list(layout.iter_unpack(raw))
@@ -56,6 +56,14 @@ def capture(work, output, stream):
                 raise ValueError("Missing VKMS commit history")
             with (output / "commits.json").open("x") as out:
                 json.dump(rows, out)
+            if os.getenv("J72T_VM_PREFETCH") == "1":
+                layout = struct.Struct("<4IQ")
+                switches = sorted(a for a, b in zip(history(0xf0000), history(0xf0000))
+                                  if a == b and a[0])
+                if not switches or any(row[3] != 0x31574b56 for row in switches):
+                    raise ValueError("Missing VKMS scheduler history")
+                with (output / "switches.json").open("x") as out:
+                    json.dump(switches, out)
     _, _, fmt, _, rgb = vk["snapshot"](work)
     if not vk["launcher_sample"](fmt, rgb):
         raise ValueError("Tour did not return Home")

@@ -65,6 +65,14 @@ class PanelTest(unittest.TestCase):
                 self.assertTrue(replace(base, b"timing").startswith(first))
             with self.assertRaises(ValueError):
                 replace(base, b"timing")
+            with patch.dict(os.environ, J72T_VM_PREFETCH="1"), patch.dict(
+                    replace.__globals__, PREFETCH=sha(b"prefetch")):
+                with self.assertRaises(ValueError):
+                    replace(base, b"prefetch")
+                with patch.dict(os.environ, J72T_VM_PANEL_TIMING="1"):
+                    self.assertTrue(replace(base, b"prefetch").startswith(first))
+                    with self.assertRaises(ValueError):
+                        replace(base, b"module")
             out = replace(base, b"module")
             self.assertTrue(out.startswith(first))
             self.assertTrue(gzip.decompress(out[len(first):]).startswith(other + entry(b"vkms.ko", b"module") + tail))

@@ -8,6 +8,7 @@ import tempfile
 import zlib
 
 prepared = runpy.run_path(str(Path(__file__).with_name("prepared-h4.py")))
+PREFETCH = "8d42e61591bf8ed02fd31708f6dff7d30b802f49f3f8be27057bb190af915593"
 TIMED_PANEL = "86e86c34e6b9a4f76a0b401fa1ff9d8dca2f3806facba2d85ecdac1a0f83af02"
 ORIGINAL = "ad08da87c17c9432e673c81bd472b041ed0f77a23221190abb1a4066ba08d1eb"
 PANEL = "7dedc9e40ba491a9304557bda4ac8d4a93f5437a4bfd8aeefd5898b2b7899452"
@@ -20,6 +21,10 @@ def replace_driver(blob, module, *, sync=False):
     target = b"j72t-vm-pcm.ko" if sync else b"vkms.ko"
     old = audio["TIMING_MODULE"] if sync else ORIGINAL
     panel = TIMED_PANEL if os.environ.get("J72T_VM_PANEL_TIMING") == "1" else PANEL
+    if os.environ.get("J72T_VM_PREFETCH") == "1":
+        if os.environ.get("J72T_VM_PANEL_TIMING") != "1":
+            raise ValueError("Prefetch requires timed panel")
+        panel = PREFETCH
     if sha256(module).hexdigest() != (audio["SYNC_MODULE"] if sync else panel):
         raise ValueError("Unrecognized replacement driver")
     stream = zlib.decompressobj(31)
@@ -88,5 +93,7 @@ if __name__ == "__main__":
     if mode not in ("panel", "sync"):
         raise ValueError("Unknown driver variant")
     panel = "vkms-timing.ko" if os.environ.get("J72T_VM_PANEL_TIMING") == "1" else "vkms-panel.ko"
+    if os.environ.get("J72T_VM_PREFETCH") == "1":
+        panel = "vkms-prefetch.ko"
     module = Path(__file__).with_name("sync-pcm.ko" if mode == "sync" else panel).read_bytes()
     print("Prepared H4 digest", derive(token, module, sync=mode == "sync"))

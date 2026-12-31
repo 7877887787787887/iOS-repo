@@ -34,7 +34,13 @@ if [[ ${1:-} == --sf-phase-ms ]]; then
     [[ ${2:-} == 1 || ${2:-} == 6 ]] || exit 2
     sf_phase=$2
     shift 2
+    [[ ${1:-} == --panel-timing || ${1:-} == --panel-prefetch ]] || exit 2
+fi
+panel_prefetch=0
+if [[ ${1:-} == --panel-prefetch ]]; then
+    shift
     [[ ${1:-} == --panel-timing ]] || exit 2
+    panel_prefetch=1
 fi
 panel_timing=0
 if [[ ${1:-} == --panel-timing ]]; then
@@ -348,6 +354,7 @@ if [[ -n $prepared ]]; then
     [[ $record == 0 || $six_burst == 1 ]] || exit 2
     export J72T_VM_PREPARED="$prepared"
     if [[ $sf_phase != default ]]; then export J72T_VM_SF_PHASE="$sf_phase"; fi
+    if [[ $panel_prefetch == 1 ]]; then export J72T_VM_PREFETCH=1; fi
     if [[ $panel_timing == 1 ]]; then export J72T_VM_PANEL_TIMING=1; fi
 fi
 if [[ $native_scan == 1 ]]; then
