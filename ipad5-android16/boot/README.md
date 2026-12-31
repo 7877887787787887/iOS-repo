@@ -2327,7 +2327,9 @@ guest exits with FFmpeg including libx264 and libass.
 
 The guided version places the VM label, gesture captions and progress
 outside the preview in a 768 by 1200 frame. It follows the nine actions
-in the saved event log. Use a fresh filename for each render.
+in the saved event log. The guided MP4 also has ten chapters, starting
+with Home and then each gesture at its caption time. The clean export
+keeps the screen alone. Use a fresh filename for each render.
 
 All files preserve the monotonic capture timeline. The 30 fps encoder
 holds each captured frame until the next one. The 768 by 1024 video is
@@ -2877,6 +2879,31 @@ Complete permission failures are grouped by target path and by writer.
 The root path is shown as /. Generic follow-up messages and incomplete
 records have separate counters. A low count alone cannot verify successful
 process placement. The logs omit the controller and may lose records.
+
+### Preload the H4 VM audio curves
+
+For the combined frequency, DropBox, HID and silent PCM trial, put
+`--volume-groups` immediately before `--frequency` in the
+`run-h4-reduced-motion.sh` command. The option applies to the disposable
+vendor copy only. It derives the engine configuration from three pinned
+H4 XML files. It preserves the five device curves per original stream,
+gives CALL_ASSISTANT the PATCH curves used by the fallback, and supplies
+the initial Android 16 ranges before AudioService runs. The HAL still
+uses the default product strategies. No speaker calibration is inferred.
+
+This image has twelve spare inodes. To keep its 128 MiB geometry the
+power and backlight readers share one file. Init starts each branch
+separately with its original groups and schedule. The run checks every
+staged payload and SELinux label, the engine digest, parsing of all
+fifteen groups before volume setup, eleven effective stream ranges and
+step factors, absence of retained invalid curves, and silent playback.
+The step factors are 3.5 for voice after aliasing and 1.0 for the rest.
+The observer saves relevant HAL, curve and effect messages after the
+first drawer round trip and merges them with the final scan. A late
+standalone scan can miss the HAL message as the log rotates. For a
+read-only check after the PCM result and before guest exit, run
+
+    python3 -IB "$BOOT/audit-h4-volume.py" --groups "$PRIVATE_GUEST"
 
 ### Audit retained H4 volume setup
 

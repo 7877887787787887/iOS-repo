@@ -89,6 +89,64 @@ class ProcessGroups(unittest.TestCase):
 
 
 class VolumeStartup(unittest.TestCase):
+    def test_engine_groups_require_hal_and_all_correct_factors(self):
+        volume = runpy.run_path(str(Path(__file__).with_name("audit-h4-volume.py")))
+        rows = [(1000, 812, 5300 + i, 4,
+                 b"updateIndexFactors() stream:%d index min/max:%d/%d indexStepFactor:%.1f" %
+                 (i, lo, hi, 3.5 if i == 0 else 1.0)) for i, (lo, hi) in volume["RANGES"].items()]
+        config = (1041, 652, 903, 3, b"getEngineConfig: number of strategies parsed: 0, "
+                  b"default strategy: -1, number of volume groups parsed: 15")
+        check = volume["check"]
+        got = check(812, 16000, rows, [], [], groups=[config])
+        self.assertEqual((got["engine_seq"], got["streams"]), (903, 11))
+        from unittest.mock import patch
+        live = {b"AHAL_Config": [config], b"AS.AudioService": rows, b"J72PCM": [app]}
+        with patch.dict(volume["audit"].__globals__, service=lambda _: (812, 100),
+                        entries=lambda _, tag: live.get(tag, [])):
+            early = volume["snapshot"](None)
+            del live[b"AHAL_Config"]
+            self.assertEqual(volume["audit"](None, groups=True, early=early)["engine_seq"], 903)
+            with self.assertRaises(ValueError):
+                volume["audit"](None, groups=True)
+            live[b"AHAL_Config"] = [(*config[:2], 905, *config[3:])]
+            with self.assertRaises(ValueError):
+                volume["audit"](None, groups=True, early=early)
+        error = (1041, 670, 1200, 6, b"invalid volume index range in the curve:")
+        for missing in ([], [(1000, *config[1:])], [(*config[:2], 5315, *config[3:])],
+                        [(*config[:4], config[4].replace(b"15", b"14"))],
+                        [config, (*config[:4], b"getEngineConfig: No audio configuration files found")]):
+            with self.assertRaises(ValueError):
+                check(812, 16000, rows, [], [], groups=missing)
+        with self.assertRaises(ValueError):
+            check(812, 16000, rows, [error], [], groups=[config])
+        rows[0] = (*rows[0][:4], rows[0][4].replace(b"3.5", b"1.0"))
+        with self.assertRaises(ValueError):
+            check(812, 16000, rows, [], [], groups=[config])
+
+    def test_explicit_groups_preserve_points_and_internal_fallback(self):
+        from xml.etree import ElementTree as ET
+        module = runpy.run_path(str(Path(__file__).with_name("h4-volume-groups.py")))
+        curves = ET.Element("volumes")
+        refs = ET.fromstring("<volumes><reference name='flat'><point>0,-600</point>"
+                             "<point>100,0</point></reference></volumes>")
+        for stream in module["LIMITS"]:
+            for n in range(5):
+                ET.SubElement(curves, "volume", stream="AUDIO_STREAM_" + stream,
+                              deviceCategory=str(n), ref="flat")
+        groups = ET.fromstring(module["compose"](curves, refs)).findall("volumeGroups/volumeGroup")
+        self.assertEqual(len(groups), 15)
+        self.assertEqual(groups[0].findtext("indexMax"), "5")
+        self.assertEqual(groups[-1].findtext("name"), "AUDIO_STREAM_CALL_ASSISTANT")
+        for group in groups:
+            self.assertEqual(len(group.findall("volume")), 5)
+            for row in group.findall("volume"):
+                self.assertEqual([p.text for p in row], ["0,-600", "100,0"])
+        curves.remove(curves[0])
+        with self.assertRaises(ValueError):
+            module["compose"](curves, refs)
+        with self.assertRaises(ValueError):
+            module["build"](lambda path: b"" if path == module["TARGET"] else b"wrong")
+
     def test_ranges_precede_playback_with_early_and_late_errors_preserved(self):
         volume = runpy.run_path(str(Path(__file__).with_name("audit-h4-volume.py")))
         rows = [(1000, 812, 5300 + i, 4,

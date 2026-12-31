@@ -21,6 +21,15 @@ class GuidedTour(unittest.TestCase):
         self.assertIn("0:00:08.65,0:00:11.00", next(line for line in captions.splitlines()
                                                     if line.endswith("09  /  09")))
 
+    def test_chapters_align_with_captions(self):
+        chapters = render["chapters"](events, 11)
+        self.assertTrue(chapters.startswith(";FFMETADATA1\n[CHAPTER]\nTIMEBASE=1/100\nSTART=0\n"))
+        self.assertEqual(chapters.count("[CHAPTER]"), 10)
+        self.assertIn("START=265\nEND=365\ntitle=Scroll down\n", chapters)
+        self.assertTrue(chapters.endswith("START=865\nEND=1100\ntitle=Return home\n"))
+        with self.assertRaises(ValueError):
+            render["chapters"]([("Apps", [(.351, 100, 150)], .4), *events[1:]], 11)
+
     def test_wrong_tour_rejected(self):
         for data, end in [(events[:-1], 11), (events[::-1], 11), (events, 8)]:
             with self.assertRaises(ValueError):

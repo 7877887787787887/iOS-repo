@@ -3,6 +3,9 @@
 # QEMU virt needs a PCI host driver and its own ext4 partition identity.
 set -euo pipefail
 umask 077
+if [[ ${J72T_VM_VOLUME_GROUPS:-0} != 0 ]]; then
+    [[ ${J72T_VM_VOLUME_GROUPS} == 1 && -n ${J72T_VM_FREQ:-} ]] || exit 2
+fi
 extended=()
 limit=385
 cores=1
@@ -480,7 +483,8 @@ if package_home and os.getenv("J72T_VM_PACKAGE_DEVICES") == "1":
                        power_probe=bool(power_probe), lights_probe=lights == "1",
                        pcm_probe=os.getenv("J72T_VM_PCM"), video_probe=os.getenv("J72T_VM_VIDEO_PROBE"),
                        yv12=os.getenv("J72T_VM_YV12"), format_service=os.getenv("J72T_VM_FORMAT_SERVICE"),
-                       wake_policy=wake_policy, input_policy=input_policy)
+                       wake_policy=wake_policy, input_policy=input_policy,
+                       volume_groups=os.getenv("J72T_VM_VOLUME_GROUPS") == "1")
     if shadow is not None:
         experiment = runpy.run_path(str(src / ("h4-tablet-style.py" if style else "h4-launcher-shadow.py")))
         require(hashes["system.img"] == experiment["art"]["SYSTEM"], "Wrong launcher baseline")

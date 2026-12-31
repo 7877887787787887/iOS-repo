@@ -85,7 +85,8 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
             settings_probe=False, cpu_trace=False, fallback=None, retain_system=False, packaged=False,
             pacing="off", app_art=None, sf_trace=None, server_probe=None, tablet_style=False,
             static_progress=None, service_check=False, power_probe=False, lights_probe=False, pcm_probe=None,
-            video_probe=None, yv12=None, format_service=None, wake_policy=None, input_policy=False):
+            video_probe=None, yv12=None, format_service=None, wake_policy=None, input_policy=False,
+            volume_groups=False):
     def check(ok, detail):
         if not ok:
             raise ValueError(detail)
@@ -252,6 +253,14 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
         cmds += ["rm " + cil, "rm " + compiled]
         files = [(target, driver, "same_process_hal_file"), ("/build.prop", props, "vendor_file"),
                  (cil, policy + rules, "vendor_configs_file")]
+    if volume_groups:
+        check(input_policy and packaged and pcm_probe and reduced_motion and lights_probe,
+              "Explicit groups require the silent H4 input guest")
+        groups = runpy.run_path(str(Path(__file__).with_name("h4-volume-groups.py")))
+        engine = groups["build"](read)
+        check(digest(engine) == "ae4cfcfffc271e5aa4163a82e01e8875ac11f6e05e1a0e5d0b0a8a4431894c40",
+              "Unexpected VM engine configuration")
+        files.append((groups["TARGET"], engine, "vendor_configs_file"))
     # The VM has no Bluetooth HCI. Match the VM donor's capabilities
     # so Android does not repeatedly launch the physical adapter service.
     unsupported = ("/etc/permissions/android.hardware.bluetooth.xml",
@@ -417,7 +426,10 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
             sample = Path(__file__).with_name("sample-h4-lights.sh").read_bytes().replace(b"\r\n", b"\n")
             check(digest(sample) == "216d79d6b40a366af45da75f4a230471f39d33d29ee10142c96a48a61aef328b",
                   "Unexpected VM backlight sampler")
-            files.append(("/etc/j72vm-lights.sh", sample, "vendor_configs_file"))
+            if volume_groups:
+                light_script = sample
+            else:
+                files.append(("/etc/j72vm-lights.sh", sample, "vendor_configs_file"))
             marker += (b'\non property:sys.boot_completed=1\n'
                        b'    exec_background u:r:shell:s0 shell shell log readproc -- /system/bin/sh '
                        b'/vendor/etc/j72vm-lights.sh j72t-kvm-lights\n')
@@ -425,9 +437,18 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
             sample = Path(__file__).with_name("sample-h4-power.sh").read_bytes().replace(b"\r\n", b"\n")
             check(digest(sample) == "96adbfbc227a91ea336e3a392fec709565863fec46379d3533ff05708c0981ce",
                   "Unexpected VM power sampler")
-            files.append(("/etc/j72vm-power.sh", sample, "vendor_configs_file"))
+            # The 128 MiB vendor has only 12 spare inodes. Share script storage
+            # while retaining separate processes, groups and sampling schedules.
+            if volume_groups:
+                sample = (b'#!/system/bin/sh\ncase "$1" in\nj72t-kvm-lights)\n' + light_script
+                          + b'\n;;\nj72t-kvm-power)\n' + sample + b'\n;;\n*) exit 2 ;;\nesac\n')
+                files.append(("/etc/j72vm-lights.sh", sample, "vendor_configs_file"))
+                command = b"/vendor/etc/j72vm-lights.sh j72t-kvm-power"
+            else:
+                files.append(("/etc/j72vm-power.sh", sample, "vendor_configs_file"))
+                command = b"/vendor/etc/j72vm-power.sh"
             marker += (b'\non property:sys.boot_completed=1\n'
-                       b'    exec_background u:r:shell:s0 shell shell log -- /system/bin/sh /vendor/etc/j72vm-power.sh\n')
+                       b'    exec_background u:r:shell:s0 shell shell log -- /system/bin/sh ' + command + b'\n')
         if pacing == "trace":
             sample = Path(__file__).with_name("sample-h4-launch.sh").read_bytes().replace(b"\r\n", b"\n")
             check(digest(sample) == LAUNCH_SAMPLER, "Unexpected VM thread sampler")
@@ -583,9 +604,11 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
         print("PASS H4 conversion driver, companion graphics, policy and property digests"
               if dual_driver else "PASS packaged graphics, policy and property digests")
     for path, data, context in files:
-        check(read(path) == data, "Guest readback mismatch")
+        check(read(path) == data, f"Guest readback mismatch at {path}")
         run("debugfs", "-R", f"ea_get -f {context}.check {path} security.selinux", image)
         check(Path(context + ".check").read_bytes() == Path(context).read_bytes(), "Bad guest label")
+    if volume_groups:
+        print("VM explicit engine volume groups staged")
     check(all(not read(path) for path in unsupported), "Unexpected VM Bluetooth hardware")
     if wake_policy:
         print("VM H4 four wakeup labels verified")

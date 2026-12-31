@@ -17,7 +17,7 @@ RANGES = {0: (1, 15), 1: (0, 7), 2: (0, 7), 3: (0, 15), 4: (1, 7), 5: (0, 7),
 RANGE = re.compile(rb"updateIndexFactors\(\) stream:(\d+) index min/max:(\d+)/(\d+) indexStepFactor:(\d+(?:\.\d+)?)")
 
 
-def check(server, playback, audio, policy, effects):
+def check(server, playback, audio, policy, effects, *, groups=None):
     seen = {}
     for uid, pid, seq, level, msg in set(audio):
         if uid != 1000 or pid != server:
@@ -33,6 +33,8 @@ def check(server, playback, audio, policy, effects):
         if (RANGES.get(stream) != (low, high) or float(match[4]) <= 0 or stream in seen
                 or not 0 < seq < playback):
             raise ValueError("Unexpected stream range or order")
+        if groups is not None and float(match[4]) != (3.5 if stream == 0 else 1.0):
+            raise ValueError("Unexpected volume step factor")
         seen[stream] = seq
     if set(seen) != set(RANGES) or len(set(seen.values())) != len(RANGES):
         raise ValueError("Missing or conflicting stream setup")
@@ -43,10 +45,32 @@ def check(server, playback, audio, policy, effects):
         events = {seq for _, _, seq, level, msg in rows if level >= 5 and msg.startswith(prefix)}
         result[label + "_before_ranges"] = sum(t < start for t in events)
         result[label + "_during_or_after"] = sum(t >= start for t in events)
+    if groups is not None:
+        configs = set()
+        for uid, pid, seq, level, msg in groups:
+            if not msg.startswith(b"getEngineConfig:"):
+                continue
+            if (uid != 1041 or not 1 < pid < 4194304 or pid == server or level != 3 or
+                    not 0 < seq < start or msg != b"getEngineConfig: number of strategies parsed: 0, "
+                    b"default strategy: -1, number of volume groups parsed: 15"):
+                raise ValueError("Unexpected VM audio HAL configuration")
+            configs.add((pid, seq))
+        if len(configs) != 1 or result["invalid_curve_before_ranges"] or result["invalid_curve_during_or_after"]:
+            raise ValueError("Missing explicit VM volume groups or invalid curve")
+        result["engine_groups"] = 15
+        result["engine_seq"] = configs.pop()[1]
     return result
 
 
-def audit(ram):
+def snapshot(ram):
+    # Keep only the three kinds of early messages used by the final audit.
+    return {tag: {entry for entry in entries(ram, tag) if entry[4].startswith(prefix)}
+            for tag, prefix in ((b"AHAL_Config", b"getEngineConfig:"),
+                                (b"APM_AudioPolicyManager", b"invalid volume index range"),
+                                (b"AudioFlinger", b"moveEffects()"))}
+
+
+def audit(ram, *, groups=False, early=None):
     server, start = service(ram)[:2]
     probes = set(entries(ram, b"J72PCM"))
     if len(probes) != 1:
@@ -55,8 +79,15 @@ def audit(ram):
     if (uid != 2000 or pid == server or seq <= start or level != 4 or
             msg != b"speaker frames=24000 rate=48000 channels=2"):
         raise ValueError("Unexpected PCM result")
+    def retained(tag):
+        records = set(entries(ram, tag))
+        if early is not None:
+            records.update(early[tag])
+        return records
+
     return check(server, seq, entries(ram, b"AS.AudioService"),
-                 entries(ram, b"APM_AudioPolicyManager"), entries(ram, b"AudioFlinger"))
+                 retained(b"APM_AudioPolicyManager"), retained(b"AudioFlinger"),
+                 groups=retained(b"AHAL_Config") if groups else None)
 
 
 def inspect(root, callback=audit):
@@ -73,6 +104,10 @@ def inspect(root, callback=audit):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
-        sys.exit("Usage: audit-h4-volume.py PRIVATE_H4_GUEST_DIR")
-    print(json.dumps(inspect(Path(sys.argv[1])), indent=2))
+    if len(sys.argv) == 3 and sys.argv[1] == "--groups":
+        result = inspect(Path(sys.argv[2]), lambda ram: audit(ram, groups=True))
+        print("VM explicit volume policy verified", json.dumps(result, sort_keys=True))
+    elif len(sys.argv) != 2:
+        sys.exit("Usage: audit-h4-volume.py [--groups] PRIVATE_H4_GUEST_DIR")
+    else:
+        print(json.dumps(inspect(Path(sys.argv[1])), indent=2))

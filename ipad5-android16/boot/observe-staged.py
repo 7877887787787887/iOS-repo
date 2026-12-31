@@ -436,6 +436,9 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                             runner = runpy.run_path(str(Path(__file__).with_name("h4-input-check.py")))
                             def ring():
                                 return ram[max(0, offset-131072):offset+131072]
+                            volume = early_volume = None
+                            if os.getenv("J72T_VM_VOLUME_GROUPS") == "1":
+                                volume = runpy.run_path(str(Path(__file__).with_name("audit-h4-volume.py")))
                             audio = None
                             playing = False
                             if os.environ.get("J72T_VM_PCM"):
@@ -444,7 +447,7 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                                 print("VM silent PCM speaker route verified", flush=True)
                             camera_early = None
                             def checkpoint(*, camera=False):
-                                nonlocal playing, camera_early
+                                nonlocal playing, camera_early, early_volume
                                 if camera:
                                     if camera_early is not None:
                                         raise ValueError("Repeated camera checkpoint")
@@ -452,6 +455,12 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                                     print("VM early camera records", len(camera_early[0]),
                                           len(camera_early[1]), flush=True)
                                     return
+                                # Snapshot after the first drawer round trip. Scanning guest
+                                # RAM before the first input delays the measured swipe.
+                                if volume and early_volume is None:
+                                    early_volume = volume["snapshot"](ram)
+                                    print("VM audio engine records after first return",
+                                          len(early_volume[b"AHAL_Config"]), flush=True)
                                 if audio:
                                     playing |= audio["started"](ring(), audio_pid)
                                 if os.environ.get("J72T_VM_PACING", "off") != "off":
@@ -502,6 +511,12 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                                                 decoder["text_entries"](ram, b"AHAL_StreamAlsa"),
                                                 audio_pid, *start_record[:2])
                                 print("VM silent PCM playback verified", flush=True)
+                                if volume:
+                                    if early_volume is None:
+                                        raise ValueError("Missing early volume checkpoint")
+                                    result = volume["audit"](ram, groups=True, early=early_volume)
+                                    print("VM explicit volume policy verified",
+                                          json.dumps(result, sort_keys=True), flush=True)
                                 pair = os.getenv("J72T_VM_VIDEO_CODECS")
                                 if pair or os.getenv("J72T_VM_MEDIA_PROFILE"):
                                     video = audio["picture_profile"](

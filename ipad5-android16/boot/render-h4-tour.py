@@ -41,7 +41,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     return out
 
 
-def guide(events, duration):
+def timeline(events, duration):
     actions = ["Apps", "Settings", "Scroll down", "Scroll up", "Home", "Files", "Home", "Clock", "Home"]
     if [e[0] for e in events] != actions:
         raise ValueError("Expected the nine recorded H4 gestures")
@@ -50,6 +50,22 @@ def guide(events, duration):
         raise ValueError("Unexpected gesture timing")
     captions = ["Tablet home screen", "Swipe up for apps", "Open Settings", "Scroll down",
                 "Scroll back up", "Return home", "Open Files", "Return home", "Open Clock", "Return home"]
+    return starts, captions
+
+
+def chapters(events, duration):
+    starts, captions = timeline(events, duration)
+    ticks = [round(t * 100) for t in starts]
+    result = ";FFMETADATA1\n"
+    for label, a, b in zip(captions, ticks[:-1], ticks[1:], strict=True):
+        if b <= a:
+            raise ValueError("Chapter shorter than the caption time base")
+        result += f"[CHAPTER]\nTIMEBASE=1/100\nSTART={a}\nEND={b}\ntitle={label}\n"
+    return result
+
+
+def guide(events, duration):
+    starts, captions = timeline(events, duration)
     result = markers([]).replace("PlayResY: 1024", "PlayResY: 1200")
 
     def cue(a, b, style, text):
@@ -83,11 +99,14 @@ def render(folder, output, clean, guided=False):
         if not clean:
             (Path(tmp) / "touch.ass").write_text(markers(data["events"]))
             filters += ",ass=touch.ass"
+        metadata = []
         if guided:
+            (Path(tmp) / "chapters.txt").write_text(chapters(data["events"], duration))
+            metadata = ["-f", "ffmetadata", "-i", "chapters.txt", "-map", "0:v:0", "-map_chapters", "1"]
             (Path(tmp) / "guide.ass").write_text(guide(data["events"], duration))
             filters += ",pad=768:1200:0:60:0x101B2B,ass=guide.ass"
         args = ["ffmpeg", "-nostdin", "-v", "error", "-n", "-f", "rawvideo", "-pix_fmt", "rgb24",
-                "-s", "384x512", "-r", str(FPS), "-i", "-", "-an", "-vf", filters, "-c:v", "libx264",
+                "-s", "384x512", "-r", str(FPS), "-i", "-", *metadata, "-an", "-vf", filters, "-c:v", "libx264",
                 "-threads", "3", "-pix_fmt", "yuv420p", "-preset", "veryfast", "-crf", "15",
                 "-movflags", "+faststart", "-metadata", "title=J72t Android 16 | VM navigation", output.absolute()]
         with subprocess.Popen(args, cwd=tmp, stdin=subprocess.PIPE) as process:
