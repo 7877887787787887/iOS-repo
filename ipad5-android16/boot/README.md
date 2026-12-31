@@ -92,7 +92,23 @@ After the last battery sample it waits until guest uptime reaches
 from the system buffer for UID 1000. The sampler reports a process
 ID, uptime and short result. The host independently checks the two
 memory snapshots and rejects conflicts. Keep the entire test running
-through its exit scan even after the first drawer frame.
+through its exit scan even after the first drawer frame. The guest stays
+live for up to 15 seconds after the wake gestures so Android can finish
+the audit. The host checks its identity and sequence number again in
+the exit scan.
+
+On the bound tablet cycle the first Home frame after brightness restore
+must also match the three settled navigation glyphs. Each region is
+15 by 15 pixels at preview resolution. The reference bit mask uses
+the same white threshold as audit-h4-taskbar.py. This rejects a frame
+where Back or Recents is only partly visible even if the combined
+navigation area is bright enough for the ordinary Home check.
+`partial_button_frames` counts distinct sampled frames that matched
+Home but did not match the button mask. The elapsed wake time includes
+waiting for all three buttons. For an independent check run
+`python3 -IB audit-h4-taskbar.py "$GUEST_LOG"` during navigation, before
+the screen blanks. This companion check tracks pixel counts. Only
+the main test checks the precise shape of each button.
 
 Export the nine files for the offline iPadOS checker with the commands
 below. The updated checker selects the compiled list of expected hashes

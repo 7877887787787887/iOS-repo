@@ -229,12 +229,30 @@ def after_light(uptime, restore_ms):
     return restore_ms is None or uptime >= (restore_ms + 1) / 1000
 
 
+def settled_buttons(rgb):
+    # The initial and post-navigation tablet308 frames in trials 310-315
+    # share all 675 threshold bits. Check shape as well as pixel count.
+    if len(rgb) != 384 * 512 * 3:
+        return False
+    bits = bytes(min(rgb[k:k+3]) > 224 for x in (260, 295, 329)
+                 for y in range(452, 467)
+                 for k in range((384*y+x)*3, (384*y+x+15)*3, 3))
+    return hashlib.sha256(bits).hexdigest() == "aa66b3518935b67da090144859ae0dd0b1d47c436ca0e337ab8bf0129d4a700e"
+
+
 def check(work, output, origin=None, stream=None, ring=None, checkpoint=None, *, focus_delivered=False):
     def expect(name, match, previous=0, *, restore_ms=None):
         deadline = time.monotonic() + 10
+        tablet_wake = restore_ms is not None and os.getenv("J72T_VM_BOUND_TABLET") == "1"
+        partial = 0
         while time.monotonic() < deadline:
             seq, _, fmt, uptime, rgb = vk["snapshot"](work)
             if seq > previous and after_light(uptime, restore_ms) and match(fmt, rgb):
+                if tablet_wake and not settled_buttons(rgb):
+                    partial += 1
+                    previous = seq
+                    time.sleep(.012)
+                    continue
                 if os.environ.get("J72T_VM_POWER") and waiting_for_status(name, rgb):
                     previous = seq
                     time.sleep(.04)
@@ -244,6 +262,8 @@ def check(work, output, origin=None, stream=None, ring=None, checkpoint=None, *,
                 if os.environ.get("J72T_VM_POWER"):
                     check_power_icon(name, rgb)
                 if restore_ms is not None:
+                    if tablet_wake:
+                        print("VM wake buttons verified after partial frames", partial, flush=True)
                     print("VM wake frame after restore us", round(uptime * 1e6) - restore_ms * 1000,
                           flush=True)
                 return seq

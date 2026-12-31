@@ -404,6 +404,8 @@ if power_probe:
     if cycle == "1":
         expected_power = "4649c5f0617bcf98d9be2be8c9f05b74e53917da8fd8c00027bd256a54d044ae"
         print("VM display cycle required")
+        if tablet_spec:
+            print("VM wake buttons required")
         print("VM wake frame after restore required")
     require(sha(power_module) == expected_power,
             "Unexpected QEMU power module")

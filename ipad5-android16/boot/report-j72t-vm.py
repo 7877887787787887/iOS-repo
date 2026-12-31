@@ -145,8 +145,9 @@ def power_observations(log):
 def display_cycle(log):
     lines = [line for line in log.splitlines() if line.startswith(("VM display cycle", "VM display blank", "VM display brightness"))]
     frame = [line for line in log.splitlines() if line.startswith("VM wake frame")]
+    buttons = [line for line in log.splitlines() if line.startswith("VM wake buttons")]
     observations = power_observations(log)
-    if not lines and not frame and observations is None:
+    if not lines and not frame and not buttons and observations is None:
         return None
     prefix = "VM display cycle verified "
     if (len(lines) != 4 or not virtual_backlight(log)
@@ -175,6 +176,13 @@ def display_cycle(log):
                 or int(match[1]) > 1000 * data["home_ms"] + 1000):
             raise ValueError("Missing or inconsistent post-restore Home frame")
         data["home_commit_after_restore_us"] = int(match[1])
+    if buttons:
+        proof = re.fullmatch(r"VM wake buttons verified after partial frames (0|[1-9][0-9]{0,2})", buttons[-1])
+        if (not frame or len(buttons) != 2 or buttons[0] != "VM wake buttons required" or not proof
+                or not log.index(lines[0]) < log.index(buttons[0]) < log.index(frame[0])
+                or not log.index(lines[2]) < log.index(buttons[1]) < log.index(frame[1])):
+            raise ValueError("Missing or misplaced tablet wake buttons")
+        data["partial_button_frames"] = int(proof[1])
     if observations is not None:
         if (not frame or not log.index(frame[1]) < log.index("VM early power events")
                 < log.index("VM late power events") < log.index(lines[3])):

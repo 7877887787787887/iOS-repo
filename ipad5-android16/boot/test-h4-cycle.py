@@ -36,6 +36,30 @@ EXIT = b"\xff\xff?PM: suspend exit\0"
 class Taskbar(unittest.TestCase):
     audit = runpy.run_path(str(here / "audit-h4-taskbar.py"))
 
+    def test_tablet_wake_masks_reject_fades_and_displaced_pixels(self):
+        settled = runpy.run_path(str(here / "h4-input-check.py"))["settled_buttons"]
+        rgb = bytearray(384 * 512 * 3)
+        # Thresholded Back, Home and Recents from the tablet308 dock.
+        shapes = [
+            [(10, 1), (8, 4), (7, 5), (5, 7), (4, 8), (5, 7), (7, 5), (9, 3)],
+            [(6, 2), (4, 6), (3, 7), (3, 8), (3, 8), (3, 8), (3, 7), (4, 5)],
+            [(0, 0)] + [(3, 8)] * 6 + [(3, 7)],
+        ]
+        for x, rows in zip((260, 295, 329), shapes):
+            for y, (left, width) in enumerate(rows, 455):
+                k = 3 * (384 * y + x + left)
+                rgb[k:k+3*width] = b"\xff" * (3*width)
+        self.assertTrue(settled(rgb))
+        self.assertFalse(settled(rgb[:-3]))
+        for x in (268, 299, 332):
+            k = 3 * (384 * 456 + x)
+            faded = rgb.copy()
+            faded[k] = 224
+            self.assertFalse(settled(faded))
+            faded[k-3:k] = b"\xff" * 3
+            self.assertEqual(self.audit["buttons"](faded), self.audit["buttons"](rgb))
+            self.assertFalse(settled(faded))
+
     def test_glyph_regions_are_independent(self):
         rgb = bytearray(384 * 512 * 3)
         for i, x in enumerate((260, 295, 329)):
@@ -231,6 +255,17 @@ log() { printf '%s\\n' "$*"; }
         restore = "VM wake frame after restore us 127000"
         ok = setup.replace("VM battery icons", f"{restore}\n{early}\n{late}\nVM battery icons") + json.dumps(TIMES)
         self.assertEqual(report(ok)["power_event_counts"], dict(early=2, late=1))
+        buttons = "VM wake buttons verified after partial frames 2"
+        required_buttons = "VM wake buttons required"
+        settled = ok.replace("VM wake frame after restore required",
+                             required_buttons + "\nVM wake frame after restore required").replace(
+                                 restore, buttons + "\n" + restore)
+        self.assertEqual(report(settled)["partial_button_frames"], 2)
+        for bad in (settled.replace(required_buttons, ""), settled.replace(buttons, ""),
+                    settled + "\n" + buttons, settled.replace(buttons, buttons[:-1] + "-1"),
+                    settled.replace(buttons + "\n" + restore, restore + "\n" + buttons)):
+            with self.assertRaises(ValueError):
+                report(bad)
         required = "VM Android sleep audit required\n"
         verified = "VM Android sleep audit verified 501"
         live = "VM live sleep audit observed 501"
