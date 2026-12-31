@@ -99,7 +99,7 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
             ui_geometry=False, ui_spin=False, composer=None, yv12=None, format_service=None, wake_policy=None, input_policy=False,
             volume_groups=False, sf_overlap=False, sleep_audit=False, tap=None, tap_dex=None,
             bounded_pcm=False, repeat_pcm=False, pattern_pcm=False, stream_pcm=False, dma_pcm=None,
-            clock_pcm=False):
+            clock_pcm=False, timing_pcm=False, resume_pcm=False):
     def check(ok, detail):
         if not ok:
             raise ValueError(detail)
@@ -181,8 +181,11 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
     bound_pcm = tap == "packaged-pcm"
     check(not bounded_pcm or bound_pcm, "Expected Tablet321 PCM")
     check(not repeat_pcm or bounded_pcm, "Repeated playback requires the counter module")
-    check(not clock_pcm or dma_pcm == "fine", "Clock pacing requires fine DMA observation")
-    check(dma_pcm is None or (dma_pcm in ("1", "fine") and stream_pcm), "DMA observation requires the stream probe")
+    check(dma_pcm != "reserve" or resume_pcm, "Reserved DMA requires timed resume")
+    check(not resume_pcm or timing_pcm, "Resume test requires refill timing")
+    check(not timing_pcm or clock_pcm, "Timed playback requires the clocked writer")
+    check(not clock_pcm or dma_pcm in ("fine", "reserve"), "Clock pacing requires fine DMA observation")
+    check(dma_pcm is None or (dma_pcm in ("1", "fine", "reserve") and stream_pcm), "DMA observation requires the stream probe")
     check(not stream_pcm or pattern_pcm, "Stream test requires stereo markers")
     check(not pattern_pcm or repeat_pcm, "Stereo markers require the repeated playback probe")
     if tap == "packaged" or bound_pcm:
@@ -538,7 +541,7 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
                        b'/system/bin H4PcmProbe j72t-vm-pcm || log -p e -t J72PCM launch-failed"\n')
         if lights_probe:
             sample = Path(__file__).with_name("sample-h4-lights.sh").read_bytes().replace(b"\r\n", b"\n")
-            check(digest(sample) == "216d79d6b40a366af45da75f4a230471f39d33d29ee10142c96a48a61aef328b",
+            check(digest(sample) == "83fe851da3405350661aa205ab9de5197d61fff36084eccba4704e5be24bd2c4",
                   "Unexpected VM backlight sampler")
             if volume_groups:
                 light_script = sample
@@ -699,7 +702,7 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
         check(package.is_file() and not package.is_symlink() and package.stat().st_size < 24 << 20,
               "Expected private bounded audio archive")
         replacement = package.read_bytes()
-        audio_pin = audio["CLOCKED" if clock_pcm else "BOUNDED"]
+        audio_pin = audio["RESUMED" if resume_pcm else "CLOCKED" if clock_pcm else "BOUNDED"]
         check(digest(replacement) == audio_pin, "Unrecognized bounded audio archive")
         audio["images"]["update"](image, audio["APEX"], "vendor_apex_file", audio["OLD"],
                                     lambda _: replacement)
@@ -718,8 +721,10 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
         # report each half burst so the virtual sink can wake sooner.
         # The shorter ring keeps the 2048-frame period. The fine profile
         # retains four bursts and reports each quarter burst instead.
-        multiplier = (3 if dma_pcm == "1" else 4) if stream_pcm else 2
-        periods = 16 if dma_pcm == "fine" else multiplier * 2
+        # With five bursts a half-full start needs a third complete
+        # write. Keep the 1024-frame callback cadence unchanged.
+        multiplier = {"1": 3, "reserve": 5}.get(dma_pcm, 4) if stream_pcm else 2
+        periods = multiplier * (4 if dma_pcm in ("fine", "reserve") else 2)
         settings = key + f"={multiplier}\n".encode()
         if stream_pcm:
             settings += count + f"={periods}\n".encode()
@@ -790,7 +795,10 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
             if stream_pcm:
                 print("VM silent PCM period count verified", periods)
                 if dma_pcm:
-                    print("VM silent PCM DMA required 05824c482999cc2c861d1d20933274d19dc7daeb57895232e3c09b9b5bc62dfa")
+                    driver = "05824c482999cc2c861d1d20933274d19dc7daeb57895232e3c09b9b5bc62dfa"
+                    if timing_pcm:
+                        driver = runpy.run_path(str(Path(__file__).with_name("check-h4-pcm.py")))["TIMING_MODULE"]
+                    print("VM silent PCM DMA required", driver)
                 print("VM silent PCM continuous stream required", expected_probe)
             elif pattern_pcm:
                 print("VM silent PCM stereo markers required", expected_probe)

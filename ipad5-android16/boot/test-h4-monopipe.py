@@ -140,6 +140,34 @@ CLOCK_TEST = r"""
 """
 
 
+RESUME_TEST = r"""
+    // After a long pause, queue one burst without an extra sleep.
+    // The next deadline still includes the two short FIFO waits.
+    start = now;
+    s.mFifoWriter.offset = 0;
+    s.mFifoWriter.grants = {4096};
+    assert(s.write(buf, 4096) == 4096 && now == start + burst - 2000000L);
+    start = now;
+    now += 125000000L;
+    for (int i = 0; i < 2; ++i) {
+        s.mFifoWriter.offset = 0;
+        s.mFifoWriter.grants = {4096};
+        assert(s.write(buf, 4096) == 4096);
+    }
+    assert(now == start + 2 * burst);
+    now += 700000000L;
+    start = now;
+    for (int i = 0; i < 375; ++i) {
+        s.mFifoWriter.offset = 0;
+        s.mFifoWriter.grants = {4096};
+        assert(s.write(buf, 4096) == 4096);
+        if (i == 0) assert(now == start);
+    }
+    assert(now == start + 374 * burst);
+    printf("PASS bounded one-burst restart and catch-up after 125 ms delay\n");
+"""
+
+
 def test(aosp):
     source = aosp / "frameworks/av/media/libnbaio/MonoPipe.cpp"
     body = source.read_bytes()
@@ -148,8 +176,12 @@ def test(aosp):
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         (root / "MonoPipe.cpp").write_bytes(body)
+        clock_cases = TEST.rstrip()[:-1] + CLOCK_TEST
+        resume_cases = clock_cases.replace(
+            "now == start + burst);", "now == start + 2000000L);" + RESUME_TEST)
         for patch, cases in [("h4-monopipe.patch", TEST),
-                             ("h4-monopipe-clock.patch", TEST.rstrip()[:-1] + CLOCK_TEST + "}")]:
+                             ("h4-monopipe-clock.patch", clock_cases + "}"),
+                             ("h4-monopipe-resume.patch", resume_cases + "}")]:
             subprocess.run(["patch", "-p1", "--batch", "--fuzz=0"], cwd=root, check=True,
                            input=Path(__file__).with_name(patch).read_bytes())
             data = (root / "MonoPipe.cpp").read_text()

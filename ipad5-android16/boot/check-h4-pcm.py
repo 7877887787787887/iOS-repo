@@ -30,24 +30,65 @@ DMA = re.compile(rb"\xff\xff\?J72VM dma pid=(\d+) start=(\d+) buffer=(\d+) perio
                  rb"threshold=(\d+) primed=(\d+) end(?:nd\n|\0)")
 
 
+TIMING_MODULE = "4d6d7828e9b20722c055c5c987650e4a023ca0878bf994c8b8e2f12b2cfe3669"
+REFILL = re.compile(rb"\xff\xff\?J72VM refill pid=(\d+) start=(\d+) count=(\d+) gap=(\d+) "
+                    rb"at=(\d+) min=(-?\d+) when=(\d+) tail=(\d+) end(?:nd\n|\0)")
+REFILL_FIELDS = ("start_ms", "refills", "longest_gap_us", "gap_end_us", "min_lead_frames",
+                 "min_lead_at_us", "stop_gap_us")
+
+
+def refill_evidence(kernel):
+    return {tuple(map(int, row)) for row in REFILL.findall(kernel)}
+
+
+def refill_interval(rows, audio_pid, stream, dma):
+    row, = set(rows)
+    if row[0] != audio_pid:
+        raise ValueError("Refill record from another service")
+    return refill_timing(stream, dma, dict(zip(REFILL_FIELDS, row[1:], strict=True)))
+
+
+def refill_timing(stream, dma, data):
+    if (not isinstance(data, dict) or set(data) != set(REFILL_FIELDS)
+            or any(type(x) is not int for x in data.values())):
+        raise ValueError("Invalid DMA refill fields")
+    span = (stream["stop_ms"] - stream["start_ms"]) * 1000
+    end = span - data["stop_gap_us"]
+    gap = data["longest_gap_us"]
+    written = stream["queued"] - dma["primed"]
+    if (data["start_ms"] != stream["start_ms"] or data["stop_gap_us"] < 0
+            or not 0 < gap <= data["gap_end_us"] <= end + 2000
+            or not 0 <= data["min_lead_at_us"] <= end + 2000
+            or not -dma["period"] < data["min_lead_frames"] <= dma["buffer"]
+            or not 0 < data["refills"] <= written
+            or written > data["refills"] * dma["buffer"]
+            or gap * data["refills"] < end - 2000):
+        raise ValueError("Inconsistent DMA refill timing")
+    return data
+
+
 def dma_evidence(kernel):
     return {tuple(map(int, row)) for row in DMA.findall(kernel)}
 
 
-def dma_interval(rows, audio_pid, stream, *, fine=False):
+def dma_interval(rows, audio_pid, stream, *, fine=False, reserve=False):
     row, = set(rows)
     if row[0] != audio_pid:
         raise ValueError("DMA record from another audio service")
     return dma_geometry(stream, dict(zip(("start_ms", "buffer", "period", "threshold", "primed"),
-                                         row[1:], strict=True)), fine=fine)
+                                         row[1:], strict=True)), fine=fine, reserve=reserve)
 
 
-def dma_geometry(stream, data, *, fine=False):
-    size, period = (16384, 1024) if fine else (12288, 2048)
+def dma_geometry(stream, data, *, fine=False, reserve=False):
+    if reserve and not fine:
+        raise ValueError("Reserved DMA requires fine periods")
+    size = 20480 if reserve else 16384 if fine else 12288
+    period = 1024 if fine else 2048
+    primed = 12288 if reserve else 8192
     if (not isinstance(data, dict) or set(data) != {"start_ms", "buffer", "period", "threshold", "primed"}
             or any(type(n) is not int for n in data.values())
             or data["start_ms"] != stream["start_ms"] or data["buffer"] != size
-            or data["period"] != period or data["threshold"] != size // 2 or data["primed"] != 8192
+            or data["period"] != period or data["threshold"] != size // 2 or data["primed"] != primed
             or stream["advanced"] % data["period"]
             or not 0 <= stream["queued"] - stream["advanced"] <= data["buffer"]):
         raise ValueError("Unexpected virtual DMA buffer or start")
@@ -98,9 +139,12 @@ def presentation(first, extra, marks, records):
                 or record["request_ms"] != request or record["complete_ms"] != finish
                 or not request < record["head_ms"] <= finish
                 or not -1 <= record["at_head"] <= frames or not 0 <= record["age_ms"] <= 500
-                or finish - record["age_ms"] < request or tail > track["advanced"]
-                or tail > (finish - record["age_ms"] - track["start_ms"] + 2) * 48):
+                or finish - record["age_ms"] < request or tail > track["advanced"]):
             raise ValueError(f"Incomplete presentation for {frames} frames")
+        elapsed = finish - record["age_ms"] - track["start_ms"]
+        if tail > (elapsed + 2) * 48:
+            raise ValueError(f"Early presentation for {frames} frames at {elapsed} ms, "
+                             f"marker tail {tail} requires {tail / 48:.3f} ms")
     return records
 
 

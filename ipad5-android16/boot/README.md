@@ -375,6 +375,41 @@ clocked_writer and clocked_apex_sha256. The stager rejects an archive
 from the other pacing mode. Both modes use the same timing and
 continuity checks. The virtual sound card has no audible output.
 
+The --timing-pcm diagnostic uses the same clocked APEX and DEX
+with an instrumented playback module. It measures each new ALSA
+commit against the sample clock. Use --resume-pcm to compare an
+alternative writer that queues the first burst after a long pause
+without sleeping for another full burst. The deadline still bounds
+partial transfers. Both options require the 16-period configuration.
+
+    bash build-vm-touch.sh "$KERNEL" "$TOUCH_BUILD" "$AOSP" "$WORK/timing" --pcm-timing
+    bash build-h4-monopipe.sh --resume "$AOSP" "$WORK/apex_payload.img" "$ALLOCATOR_BUILD" "$SWIFTSHADER_BUILD" "$WORK/resume-mono"
+    mkdir -m 700 "$WORK/resume"
+    cp "$WORK/timing/module/j72t-vm-pcm.ko" "$WORK/timing/module/h4-pcm.dex" "$WORK/resume/"
+    python3 -IB build-h4-pcm-apex.py "$AOSP" "$BASE_VENDOR" "$WORK/resume/h4-audio.apex" "$WORK/resume-mono/libnbaio_mono.so"
+
+Copy that resume directory to the VM host. For the timing control,
+use a second copy with the --clocked APEX in place of h4-audio.apex.
+
+    bash run-h4-reduced-motion.sh --native-scan --bound-tablet --resume-pcm "$RESUME/j72t-vm-pcm.ko" "$CODEC" "$RESPONSIVE_VM" "$H4_FILES" "$CANVAS" "$CLASSIC" classic "$CYCLE_MODULE" --display-cycle
+
+For the three-burst startup trial, substitute --reserve-pcm for
+--resume-pcm with the same directory. This changes only the virtual
+ring geometry. Twenty periods of 1024 frames put the start threshold
+at 10240 frames. Three 4096-frame writes must be queued at start.
+The buffer can hold 426.67 ms at 48 kHz. The extra initial write can
+cost a burst of startup latency. The 32-second stream and all timing
+checks still apply.
+
+In silent_pcm.refill_timing, longest_gap_us is the longest interval
+between nonempty refills including the first one from DMA start.
+min_lead_frames compares the previous application pointer with the
+continuous 48 kHz sample clock just before each refill. The reported
+ALSA cursor advances in whole periods. gap_end_us and min_lead_at_us
+are offsets from DMA start. stop_gap_us is the time from the last
+refill to stop. These figures describe the silent virtual device.
+A restart still fails the single-interval check.
+
 The power reader also checks for a split PowerManagerService tag
 at 16 KiB page boundaries. It accepts a reconstructed transition
 only with an intact header, a complete event, stable bytes and a
@@ -2625,6 +2660,13 @@ compares the UID, PID, time and brightness of each write. The light
 service must have made all four writes as system. The final write
 must match the initial one. Reported levels use the device tree
 range of 0 to 1973 after Android rounds to 8-bit grayscale.
+
+Each readback is logged with two different tags, J72VMLight and
+J72VMDwiCopy. The observer requires a complete sequence of four in
+at least one tag. It permits one missing copy and rejects conflicting,
+misordered or duplicate samples. It never combines two incomplete
+sets. All four kernel records are still mandatory. The script issues
+the same brightness requests regardless of logging.
 
 Require virtual_backlight in report.json along with synthetic_power,
 startup_services, all 22 gesture times and verified_startup_under_30_seconds.

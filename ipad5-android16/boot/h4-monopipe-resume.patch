@@ -1,0 +1,18 @@
+--- a/MonoPipe.cpp
++++ b/MonoPipe.cpp
+@@ -121,6 +121,11 @@
+                 mWriteTs.tv_sec * 1000000000LL + mWriteTs.tv_nsec : startNs;
+-        // Discard stale credit after a real pause. Cap the pacing interval
+-        // to the same 8192-frame limit as the per-call stall deadline.
+-        const int64_t origin = previous < startNs - 4096000000000LL / rate ?
+-                startNs : previous;
++        // A reused output pipe can resume after the ALSA ring has drained.
++        // Let its first burst return immediately so the second one can
++        // reach the two-burst start threshold without an 85 ms wait.
++        // Preserve the sample clock through shorter scheduling gaps.
++        const int64_t burstNs = 4096000000000LL / rate;
++        const bool idle = mWriteTsValid && previous < startNs - 3 * burstNs;
++        const int64_t credit = idle && mFramesWritten >= 98304 ? burstNs : 0;
++        const int64_t origin = idle ? startNs - credit : previous;
++        // Cap the interval to the per-call stall budget.
+         const int64_t frames = totalFramesWritten < 8192 ? totalFramesWritten : 8192;

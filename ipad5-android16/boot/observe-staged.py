@@ -479,6 +479,8 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                             audio_marks = set()
                             stream_marks = set()
                             dma_marks = set()
+                            refills = set()
+                            timing_pcm = os.getenv("J72T_VM_TIMING_PCM") == "1"
                             dma_pcm = os.getenv("J72T_VM_DMA_PCM")
                             pcm_mode = os.getenv("J72T_VM_BOUNDED_PCM")
                             playing = False
@@ -509,6 +511,10 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                                         pcm_ring = ring()
                                         stream_marks.update(audio["stream_evidence"](pcm_ring))
                                         dma_marks.update(audio["dma_evidence"](pcm_ring))
+                                        if timing_pcm:
+                                            refills.update(audio["refill_evidence"](pcm_ring))
+                                        if timing_pcm:
+                                            print("VM PCM refill before power", sorted(refills), flush=True)
                                         print("VM PCM before power check", sorted(stream_marks),
                                               sorted(dma_marks), flush=True)
                                     power_early = list(decoder["power_entries"](ram, start_record[0]))
@@ -538,6 +544,8 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                                             stream_marks.update(audio["stream_evidence"](pcm_ring))
                                             if dma_pcm:
                                                 dma_marks.update(audio["dma_evidence"](pcm_ring))
+                                                if timing_pcm:
+                                                    refills.update(audio["refill_evidence"](pcm_ring))
                                 if os.environ.get("J72T_VM_PACING", "off") != "off":
                                     current = ram[offset:end if end >= 0 else offset + 524288]
                                     navigation_evidence(current, seen, time.monotonic()-start,
@@ -583,8 +591,11 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                                 print("VM synthetic power verified offline USB AC unplugged", flush=True)
                             if os.getenv("J72T_VM_LIGHTS") == "1":
                                 lights = runpy.run_path(str(Path(__file__).with_name("check-h4-lights.py")))
-                                levels = lights["verify"](decoder["text_entries"](ram, b"J72VMLight"),
-                                                          ring())
+                                readings, counts = power["paired_records"](
+                                    decoder["text_entries"](ram, b"J72VMLight"),
+                                    decoder["text_entries"](ram, b"J72VMDwiCopy"))
+                                print("VM brightness sample counts", *counts, flush=True)
+                                levels = lights["verify"](readings, ring())
                                 print("VM virtual backlight writer verified", *levels, flush=True)
                             if os.getenv("J72T_VM_DISPLAY_CYCLE") == "1":
                                 cycle = runpy.run_path(str(Path(__file__).with_name("check-h4-cycle.py")))
@@ -624,12 +635,16 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                                     stream_marks.update(audio["stream_evidence"](pcm_ring))
                                     if dma_pcm:
                                         dma_marks.update(audio["dma_evidence"](pcm_ring))
+                                        if timing_pcm:
+                                            refills.update(audio["refill_evidence"](pcm_ring))
                                     events = set(decoder["text_entries"](ram, b"J72Stream"))
                                     presentations = set(decoder["text_entries"](ram, b"J72Present"))
                                     print("VM PCM presentation samples", sorted(presentations), flush=True)
                                     print("VM PCM stream samples", sorted(events), sorted(stream_marks), flush=True)
                                     if dma_pcm:
                                         print("VM PCM DMA samples", sorted(dma_marks), flush=True)
+                                        if timing_pcm:
+                                            print("VM PCM refill samples", sorted(refills), flush=True)
                                 codec_clients = list(decoder["text_entries"](ram, b"Codec2Client"))
                                 tap_events = set(decoder["text_entries"](ram, b"J72SFX"))
                                 audio["decoded"](probe, tap_events,
@@ -679,8 +694,12 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                                             print("VM PCM stream verified", json.dumps(stream, sort_keys=True), flush=True)
                                             if dma_pcm:
                                                 geometry = audio["dma_interval"](
-                                                    dma_marks, audio_pid, stream, fine=dma_pcm == "fine")
+                                                    dma_marks, audio_pid, stream, fine=dma_pcm in ("fine", "reserve"),
+                                                    reserve=dma_pcm == "reserve")
                                                 print("VM PCM DMA verified", json.dumps(geometry, sort_keys=True), flush=True)
+                                                if timing_pcm:
+                                                    times = audio["refill_interval"](refills, audio_pid, stream, geometry)
+                                                    print("VM PCM refill verified", json.dumps(times, sort_keys=True), flush=True)
                                 print("VM silent PCM playback verified", flush=True)
                                 if volume:
                                     if early_volume is None:

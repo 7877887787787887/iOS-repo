@@ -23,25 +23,30 @@ def verify(entries):
             raise ValueError(f"Bad VM power sample at {deadline}s")
 
 
-def paired(primary, copy):
+def paired_records(primary, copy):
     """Require one intact log stream. Never combine incomplete streams to pass."""
     streams = [sorted(set(rows), key=lambda row: row[2]) for rows in (primary, copy)]
     counts = [len(rows) for rows in streams]
     if sorted(counts) not in ([3, 4], [4, 4]):
-        raise ValueError(f"Incomplete or extra VM power records {counts}")
+        raise ValueError(f"Incomplete or extra VM sample records {counts}")
     complete = streams[counts.index(4)]
-    verify(complete)
     index = {row[4]: i for i, row in enumerate(complete)}
     order = []
     for channel, rows in enumerate(streams):
         for uid, pid, seq, priority, msg in rows:
             if (uid != 2000 or not 1 < pid < 4194304 or priority != 4
                     or not 0 < seq < 1 << 48 or msg not in index):
-                raise ValueError("Conflicting VM power measurement")
+                raise ValueError("Conflicting VM sample")
             order.append((seq, index[msg], channel))
     order.sort()
     if (len({seq for seq, _, _ in order}) != len(order)
             or any(a[1:] >= b[1:] for a, b in zip(order, order[1:]))):
-        raise ValueError("Duplicated or out-of-order VM power measurement")
+        raise ValueError("Duplicated or out-of-order VM sample")
+    return complete, counts
+
+
+def paired(primary, copy):
+    complete, counts = paired_records(primary, copy)
+    verify(complete)
     return dict(primary=counts[0], copy=counts[1],
                 uptime_s=[float(row[4].split()[0]) for row in complete])

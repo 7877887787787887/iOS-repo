@@ -3577,6 +3577,102 @@ ten chapter cues start at the original input captions. The desktop
 copy matched the Pi SHA-256 digest. The display area is an enlarged
 384 by 512 capture, so this cannot measure physical display performance.
 
+### Measuring virtual audio refills while opening apps, 2026-12-31
+
+The timing module records the previous application position before
+each nonempty refill. It compares that position with elapsed samples
+at 48 kHz. It keeps counts and timing only. A host replay exercised
+the driver with an empty commit, two valid updates, a late write and
+a stopped stream. The synthetic data included a 108 ms gap and a
+48-frame deficit. The stereo tests also replayed the actual Java
+markers through 12288, 16384 and 20480-frame rings. Repeated builds
+produced identical ARM64 modules and the original probe DEX.
+
+Trial 357 used the clocked writer from 356 with the timing module.
+Boot completed at 20.717 s, Home appeared at 24.875 s and input focus
+at 25.230 s. The 22 navigation targets were recorded. The long track
+split into four intervals with 21, 50, 52 and 5 markers. The second
+interval reached a minimum lead of 248 frames, about 5.17 ms, at the
+end of a 165.313 ms gap. Android reported zero feeding underruns and
+all 1536000 frames. The driver continuity check failed.
+
+Trial 358 preserved the clock through scheduling gaps of up to three
+bursts and allowed one burst of credit when a primed pipe resumed
+after a longer pause. The deterministic tests included a 125 ms
+delay and a complete 375-burst stream after idle. Boot completed at
+21.262 s with Home at 24.817 s and input focus at 25.184 s. All 22
+navigation targets were recorded. The first marked interval ended
+185.318 ms after its last refill. The two intervals recorded 68 and
+60 markers. The stream log also contained an unexpected UID despite
+a matching probe PID. Its cause is unresolved. The verifier rejected
+the record. No timing or identity check was relaxed.
+
+Trial 359 increased the virtual ring from 16 to 20 periods without
+changing the 1024-frame period. The measured start threshold rose
+from 8192 to 10240 frames. The driver saw 12288 frames at start and
+128 markers with zero errors in one interval. Boot completed at
+20.576 s and Home appeared at 23.936 s. All four DWI writes were
+present but only three DisplayManager readings passed the Android
+log filter. The trial stopped before full presentation checks.
+The reason for the missing record remains unknown.
+
+The VM now logs a second copy of each brightness readback as it does
+for BatteryService. The observer requires one complete sequence and
+at least three matching copies in order. A simulated pair missing
+different readings was rejected. A complete sequence with one
+missing copy passed only after the four independent kernel writes
+matched. Neither the HAL brightness scale nor the test deadlines
+changed.
+
+Trial 360 passed with the same 20 periods and the paired brightness
+logs. Android booted at 20.130 s. Home appeared at 23.684 s, focus
+at 24.058 s and the first drawer at 25.844 s. All 22 navigation
+targets passed. Settings took 2392.3 and 1708.7 ms. Files took
+2512.0 and 1592.8 ms. Both log tags retained four samples and the
+kernel recorded brightness levels 789, 402, 1578, 789. Sleep and
+wake passed with Home restored 958.358 ms after the backlight.
+
+The driver started 164 ms after the long playback request compared
+with 84 ms in 358. The sample clock measured at least 2127 frames
+(44.31 ms) of lead at refills. The longest refill gap was 277.663 ms.
+All nine short markers and all 128 long markers passed in order.
+The long playback head took 31.876 s, and final presentation took
+32.219 s. There were zero underruns while feeding and one at the end
+of the finite track. The desktop reproduced the JSON report byte for
+byte and rejected 29 altered variants of the playback evidence.
+
+Trial 361 repeated the same configuration. Boot completion was
+20.752 s, Home 24.263 s, input focus 24.620 s and drawer 26.1148 s.
+All 22 targets, four brightness measurements in each log and sleep
+and wake were recorded. The 48000-frame track started in the driver
+at 64423 ms. Android reported final presentation at 65416 ms with
+zero age. Its last marker implied 48000 frames at the tail. Only
+993 ms had elapsed against a required 1000 ms. This failed the
+existing check even with its 2 ms tolerance. The new regression case
+uses these observations. The error now distinguishes early timestamps
+from other presentation failures.
+
+A separate replay of the saved long-stream data checked continuity,
+DMA geometry and refill timing. It confirmed all 128 markers, a
+31.883 s head interval, 32.225 s to presentation and 7751 frames
+of minimum lead at refills. This partial replay lacks the original
+tap ordering evidence. The combined run remains failed. The larger
+buffer is experimental. One of the two runs with paired brightness
+logs passed every combined check.
+
+The Pi and desktop passed 337 host tests in 22 suites with each log
+reader. Reports 342, 343, 347, 351, 353 and 360 replayed unchanged.
+The offline tablet321 audit rechecked the exact system and vendor
+images, kernel, initrd, 118 APK signatures and 38 APEX payloads.
+The 16 absent guest link targets matched the allowlist. Across 43
+early and vendor modules the audit checked 3640 imported symbols.
+The two-contact replay covered 14336 positions and eight releases.
+The charging and service suites each passed eight host tests. The
+temporary ext4 image tests and the AOSP and staged audio policy
+checks also passed. All measurements above are from a disposable
+2 GiB, two-vCPU ARM64 guest or offline checks. No iPad boot, physical
+audio, native GPU or charging result follows from them.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.

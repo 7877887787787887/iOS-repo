@@ -17,6 +17,8 @@ typedef unsigned long snd_pcm_uframes_t;
 typedef uint32_t u32;
 typedef uint64_t u64;
 typedef int16_t s16;
+typedef int64_t s64;
+#define atomic_read(p) (*(p))
 static u64 now_us;
 #define USEC_PER_SEC 1000000
 #define ktime_get() now_us
@@ -27,7 +29,10 @@ static u64 div_u64_rem(u64 value, u32 divisor, u32 *remainder) {
     return value / divisor;
 }
 struct stream {
-    u64 base;
+    u64 base, last_us, max_gap_us, gap_end_us, min_at_us;
+    s64 min_lead;
+    unsigned int refills;
+    int running;
     unsigned long inspected, marks[3], first_stamp, last_stamp;
     u32 left, right, valid, ids, hits, stamps, errors;
 };
@@ -44,6 +49,26 @@ struct snd_pcm_substream { struct snd_pcm_runtime *runtime; int stream; };
 
 
 MAIN = r"""
+static void test_refill(void) {
+    struct stream s = { .running = 1 };
+    struct pos c = { .appl_ptr = 8192 };
+    s16 ring[2048] = {0};
+    struct snd_pcm_runtime rt = { &s, &c, ring, 1024, 256, 48000 };
+    struct snd_pcm_substream sub = { &rt, 0 };
+    s.inspected = c.appl_ptr;
+    now_us = 85000;
+    assert(vm_ack(&sub) == 0 && s.refills == 0);
+    c.appl_ptr += 1024;
+    assert(vm_ack(&sub) == 0 && s.refills == 1 && s.min_lead == 4112);
+    now_us = 193000;
+    c.appl_ptr += 1024;
+    assert(vm_ack(&sub) == 0 && s.refills == 2 && s.min_lead == -48);
+    assert(s.max_gap_us == 108000 && s.gap_end_us == 193000 && s.min_at_us == 193000);
+    s.running = 0;
+    c.appl_ptr += 1024;
+    assert(vm_ack(&sub) == 0 && s.refills == 2);
+}
+
 static void test_pointer(void) {
     struct stream s = { .base = 123456789 };
     struct snd_pcm_runtime rt = { .private_data = &s, .buffer_size = 16384,
@@ -90,12 +115,17 @@ static void test_pointer(void) {
     assert(vm_pointer(&sub) == 15360);
     now_us++;
     assert(vm_pointer(&sub) == 0);
+    rt.buffer_size = 20480;
+    now_us = s.base + 426666;
+    assert(vm_pointer(&sub) == 19456);
+    now_us++;
+    assert(vm_pointer(&sub) == 0);
 }
-// Replay the streaming track with both DMA ring sizes. Exercise
+// Replay the streaming track with all three DMA ring sizes. Exercise
 // full writes, repeated ring wrap and a late lost marker.
 static void test_dma_ring(const s16 (*data)[2], u32 size, u32 period) {
     for (int drop = 0; drop <= 1; ++drop) {
-        s16 ring[2 * 16384] = {0};
+        s16 ring[2 * 20480] = {0};
         struct stream s = {0};
         struct pos c = {0};
         struct snd_pcm_runtime rt = { &s, &c, ring, size, period, 48000 };
@@ -120,6 +150,7 @@ static void test_dma_ring(const s16 (*data)[2], u32 size, u32 period) {
     }
 }
 int main(int argc, char **argv) {
+    test_refill();
     test_pointer();
     assert(argc == 2);
     int frames = atoi(argv[1]);
@@ -130,6 +161,7 @@ int main(int argc, char **argv) {
     if (streaming) {
         test_dma_ring(data, 12288, 2048);
         test_dma_ring(data, 16384, 1024);
+        test_dma_ring(data, 20480, 1024);
     }
     for (int mode = 0; mode < (streaming ? 9 : 6); ++mode) {
         s16 ring[514] = {0};
@@ -186,7 +218,7 @@ def verify(aosp):
         work = Path(temp)
         for name in ("H4PcmProbe.java", "j72t-vm-pcm.c"):
             shutil.copyfile(here / name, work / name)
-        for patch in ("counters", "repeat", "pattern", "stream", "dma"):
+        for patch in ("counters", "repeat", "pattern", "stream", "dma", "timing"):
             subprocess.run(["patch", "-s", "-p1", "--batch", "--fuzz=0"], cwd=work, check=True,
                            input=(here / f"h4-pcm-{patch}.patch").read_bytes())
         src = (work / "H4PcmProbe.java").read_text()
@@ -201,7 +233,7 @@ def verify(aosp):
             "else {" + body + "System.out.write(samples); } System.out.flush(); }}")
         subprocess.run([java / "javac", "Signal.java"], cwd=work, check=True)
         src = (work / "j72t-vm-pcm.c").read_text()
-        method = src[src.index("static int vm_ack("):src.index("static int vm_trigger(")]
+        method = src[src.index("static void vm_refill("):src.index("static int vm_trigger(")]
         pointer = src[src.index("static snd_pcm_uframes_t vm_pointer("):src.index("static const struct snd_pcm_ops")]
         (work / "check.c").write_text(HEADER + method + pointer + MAIN)
         subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-O2",
@@ -212,7 +244,7 @@ def verify(aosp):
             if len(data) != int(frames) * 4:
                 raise ValueError("Invalid Java buffer")
             subprocess.run([work / "check", frames], input=data, cwd=work, check=True, timeout=5)
-    print("PASS 12288/16384-frame DMA rings, late marker corruption, period timing, stereo probes and 128 stream markers, wrap, gain, duplicate, shifted and missing blocks,"
+    print("PASS 12288/16384/20480-frame DMA rings, late marker corruption, period timing, stereo probes and 128 stream markers, wrap, gain, duplicate, shifted and missing blocks,"
           " silence, missing or swapped channels, capture and rewind")
 
 

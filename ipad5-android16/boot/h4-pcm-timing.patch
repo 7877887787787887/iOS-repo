@@ -1,0 +1,49 @@
+--- a/j72t-vm-pcm.c
++++ b/j72t-vm-pcm.c
+@@ -68,2 +68,5 @@
+     snd_pcm_uframes_t first_stamp, last_stamp, primed;
++    u64 last_us, max_gap_us, gap_end_us, min_at_us;
++    s64 min_lead;
++    unsigned int refills;
+ };
+@@ -139 +142,22 @@
++// Record refill timing without retaining any audio. Compare the old
++// application pointer with the sample clock before adding this write.
++// ALSA's reported hardware pointer advances only on period boundaries.
++static void vm_refill(struct stream *s, snd_pcm_uframes_t pos,
++                      u64 elapsed_us, unsigned int rate)
++{
++    u64 gap = elapsed_us - s->last_us;
++    s64 lead = (s64)pos - (s64)div_u64(elapsed_us * rate, USEC_PER_SEC);
++
++    if (gap > s->max_gap_us) {
++        s->max_gap_us = gap;
++        s->gap_end_us = elapsed_us;
++    }
++    if (!s->refills || lead < s->min_lead) {
++        s->min_lead = lead;
++        s->min_at_us = elapsed_us;
++    }
++    s->refills++;
++    s->last_us = elapsed_us;
++}
++
+ // Only inspect newly committed virtual playback frames. Never export
+@@ -156,2 +180,4 @@
+     }
++    if (end > pos && atomic_read(&s->running))
++        vm_refill(s, pos, ktime_us_delta(ktime_get(), s->base), rt->rate);
+     for (; pos < end && s->hits < 4; ++pos) {
+@@ -189,2 +215,5 @@
+     case SNDRV_PCM_TRIGGER_START:
++        s->last_us = s->max_gap_us = s->gap_end_us = s->min_at_us = 0;
++        s->min_lead = 0;
++        s->refills = 0;
+         s->base = ktime_get();
+@@ -209,2 +238,6 @@
+             struct snd_pcm_runtime *rt = sub->runtime;
++            u64 elapsed = ktime_us_delta(ktime_get(), s->base);
++            pr_info("J72VM refill pid=%d start=%llu count=%u gap=%llu at=%llu min=%lld when=%llu tail=%llu end\n",
++                    s->opener, s->started_ms, s->refills, s->max_gap_us, s->gap_end_us,
++                    s->min_lead, s->min_at_us, elapsed - s->last_us);
+             pr_info("J72VM dma pid=%d start=%llu buffer=%lu period=%lu threshold=%lu primed=%lu end\n",

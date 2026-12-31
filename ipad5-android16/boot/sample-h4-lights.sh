@@ -13,6 +13,7 @@ sample() {
     case "$writer" in ''|*[!0-9]*) exit 1 ;; esac
     read -r now rest < /proc/uptime
     /system/bin/log -p i -t J72VMLight "$1 $now $2 $actual $writer"
+    /system/bin/log -p i -t J72VMDwiCopy "$1 $now $2 $actual $writer"
 }
 restore() {
     /system/bin/cmd display set-brightness "$saved"

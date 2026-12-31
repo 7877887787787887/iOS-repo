@@ -28,6 +28,19 @@ class Backlight(unittest.TestCase):
         self.assertEqual(probe["dwi"](1.0), 1973)
         self.assertEqual(verify(ENTRIES[::-1] + ENTRIES, KERNEL), [990, 402, 1578, 990])
 
+    def test_independent_readback_copies(self):
+        paired = runpy.run_path(str(here / "check-h4-power.py"))["paired_records"]
+        a = [(uid, pid, seq * 2, level, msg) for uid, pid, seq, level, msg in ENTRIES]
+        b = [(uid, pid+12, seq+1, level, msg) for uid, pid, seq, level, msg in a]
+        for rows, other in [(a, b), (a[1:], b), (a, b[:-1])]:
+            selected, counts = paired(rows, other)
+            self.assertEqual(counts, [len(rows), len(other)])
+            self.assertEqual(verify(selected, KERNEL), [990, 402, 1578, 990])
+        for one, two in [(a[1:], b[:-1]), (a, a), (a, b[:2]), (a, b[1:] + [(*b[0][:4], b"bad")]),
+                         (b, a), (a, b[1:] + [(1000, *b[0][1:])])]:
+            with self.assertRaises(ValueError):
+                paired(one, two)
+
     def test_reject_missing_stale_and_wrong_writer(self):
         for damaged in (b"", KERNEL[:-5], KERNEL + KERNEL, KERNEL.replace(b"uid=1000", b"uid=2000"),
                         KERNEL.replace(b"pid=191", b"pid=18", 1), KERNEL.replace(b"slot=2", b"slot=1"),
@@ -87,7 +100,9 @@ level=0.5
         complete = run("")
         self.assertEqual(complete.returncode, 0)
         self.assertEqual(complete.stderr.split(), ["0.2", "0.8", "0.5"])
-        self.assertEqual(len(complete.stdout.splitlines()), 4)
+        rows = complete.stdout.splitlines()
+        self.assertEqual(len(rows), 8)
+        self.assertEqual(rows[::2], [row.replace("J72VMDwiCopy", "J72VMLight") for row in rows[1::2]])
         failed = run("0.8")
         self.assertNotEqual(failed.returncode, 0)
         self.assertEqual(failed.stderr.split(), ["0.2", "0.8", "0.5"])

@@ -270,6 +270,19 @@ class SilentPcm(unittest.TestCase):
                              ("request_ms", 57661), ("head_ms", 58292), ("head_ms", True)):
             with self.assertRaises(ValueError):
                 check([{**samples[0], field: value}, *samples[1:]])
+        # Trial 361. The API returned all frames before enough time
+        # had elapsed from the measured start of the second interval.
+        short = dict(extra[0], start_ms=64423, request_ms=64259, complete_ms=65416)
+        short_stamp = dict(samples[1], request_ms=64259, head_ms=65166, at_head=33792,
+                           complete_ms=65416, age_ms=0)
+        def replay(sample):
+            return pcm["presentation"](first, [short, extra[1]],
+                                       [markers[0], [64423, 3, "456", 6032, 24032, 42032], markers[2]],
+                                       [samples[0], sample, samples[2]])
+        with self.assertRaisesRegex(ValueError, "Early presentation for 48000 frames at 993 ms"):
+            replay(short_stamp)
+        short["complete_ms"] = short_stamp["complete_ms"] = 65423
+        self.assertEqual(replay(short_stamp)[1]["presented"], 48000)
         first["advanced"] = 23999
         with self.assertRaises(ValueError):
             check(samples)
@@ -295,6 +308,30 @@ class SilentPcm(unittest.TestCase):
             with self.subTest(field=field), self.assertRaises(ValueError):
                 pcm["continuity"](previous, {**data, field: value})
 
+    def test_refill_timing(self):
+        raw = (b"\xff\xff?J72VM refill pid=688 start=80100 count=374 gap=110004 at=5240000 "
+               b"min=3004 when=16000210 tail=220000 endnd\n")
+        rows = pcm["refill_evidence"](raw)
+        self.assertFalse(pcm["refill_evidence"](raw[:-1]))
+        self.assertFalse(pcm["refill_evidence"](raw[3:]))
+        self.assertEqual(pcm["refill_evidence"](raw[:-3] + b"\0"), rows)
+        stream = dict(start_ms=80100, stop_ms=112186, queued=1540096)
+        dma = dict(buffer=16384, primed=8192, period=1024)
+        read = pcm["refill_interval"]
+        timing = read(rows, 688, stream, dma)
+        self.assertEqual(timing["min_lead_frames"], 3004)
+        self.assertEqual(timing["longest_gap_us"], 110004)
+        for bad in (set(), rows | pcm["refill_evidence"](raw.replace(b"=374", b"=375"))):
+            with self.assertRaises(ValueError):
+                read(bad, 688, stream, dma)
+        with self.assertRaises(ValueError):
+            read(rows, 689, stream, dma)
+        for key, val in (("start_ms", 80101), ("longest_gap_us", 60000), ("gap_end_us", 1000),
+                         ("min_lead_at_us", 32000000), ("min_lead_frames", -1024), ("refills", 20),
+                         ("stop_gap_us", -1), ("refills", True), ("unknown", 9)):
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                pcm["refill_timing"](stream, dma, {**timing, key: val})
+
     def test_dma_runtime_binding(self):
         raw = b"\xff\xff?J72VM dma pid=688 start=80100 buffer=12288 period=2048 threshold=6144 primed=8192 endnd\n"
         rows = pcm["dma_evidence"](raw)
@@ -308,6 +345,13 @@ class SilentPcm(unittest.TestCase):
         self.assertEqual(data["buffer"], 12288)
         fine = {(688, 80100, 16384, 1024, 8192, 8192)}
         self.assertEqual(read(fine, 688, stream, fine=True)["period"], 1024)
+        reserve = {(688, 80100, 20480, 1024, 10240, 12288)}
+        self.assertEqual(read(reserve, 688, stream, fine=True, reserve=True)["primed"], 12288)
+        for small, deep in ((True, False), (False, True)):
+            with self.assertRaises(ValueError):
+                read(reserve, 688, stream, fine=small, reserve=deep)
+        with self.assertRaises(ValueError):
+            read(fine, 688, stream, fine=True, reserve=True)
         with self.assertRaises(ValueError):
             read(fine, 688, stream)
         with self.assertRaises(ValueError):

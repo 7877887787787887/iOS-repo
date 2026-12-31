@@ -535,7 +535,28 @@ log() { printf '%s\\n' "$*"; }
         self.assertIs(check(clocked)["clocked_writer"], True)
         self.assertEqual(check(clocked)["clocked_apex_sha256"], clock)
         self.assertNotIn("clocked_writer", check(fine))
-        for broken in (short.replace(apex, clock), streaming.replace(apex, clock),
+        module = runpy.run_path(str(here / "check-h4-pcm.py"))["TIMING_MODULE"]
+        record = "VM PCM refill verified " + json.dumps(dict(
+            start_ms=85030, refills=374, longest_gap_us=110000, gap_end_us=190000,
+            min_lead_frames=600, min_lead_at_us=135722, stop_gap_us=150000))
+        timed = clocked.replace(dma_pin.split()[-1], module).replace(fine_dma, fine_dma + "\n" + record)
+        self.assertEqual(check(timed)["refill_timing"]["refills"], 374)
+        resume_pin = runpy.run_path(str(here / "build-h4-pcm-apex.py"))["RESUMED"]
+        resumed = timed.replace(clock, resume_pin)
+        self.assertEqual(check(resumed)["resume_credit_frames"], 4096)
+        self.assertEqual(check(resumed)["clocked_apex_sha256"], resume_pin)
+        reserve_dma = "VM PCM DMA verified " + json.dumps(
+            dict(start_ms=85030, buffer=20480, period=1024, threshold=10240, primed=12288))
+        reserve = resumed.replace(fine_dma, reserve_dma).replace(
+            "period count verified 16", "period count verified 20").replace(
+            "multiplier verified 4", "multiplier verified 5")
+        self.assertEqual(check(reserve)["dma"]["primed"], 12288)
+        for broken in (reserve.replace(reserve_dma, fine_dma), reserve.replace(resume_pin, clock),
+                       reserve.replace("multiplier verified 5", "multiplier verified 4"),
+                       reserve.replace("period count verified 20", "period count verified 16"),
+                       reserve.replace("12288", "8192"), clocked.replace(clock, resume_pin), timed.replace(record, ""), timed + "\n" + record, timed.replace(clock, apex),
+                       timed.replace(module, dma_pin.split()[-1]), timed.replace("110000", "11"),
+                       short.replace(apex, clock), streaming.replace(apex, clock),
                        clocked + "\nVM silent PCM bounded APEX verified " + apex,
                        fine.replace(apex, "0" * 64), fine.replace(dma_pin.split()[-1], old_pin), fine.replace(fine_dma, dma),
                        fine.replace("period count verified 16", "period count verified 8"),

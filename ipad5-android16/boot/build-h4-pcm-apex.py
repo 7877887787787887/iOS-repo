@@ -16,6 +16,8 @@ HAL = "/bin/hw/android.hardware.audio.service-aidl.example"
 OLD = "e0dc43889c3b3b7057a5241dd7fb87213ae6f3de76c96c6dc883b189755b69f9"
 NEW = "5c105855f72ea440b385ba3fc07965bf77fbca54e4946f813764b792dbe05356"
 BOUNDED = "5a3d4018926e68dd1081eec871692eef01d8c5ad3248ed82e72ad323fff44855"
+RESUMED = "f2e4ec529a2437d4eb2ba37dec55ef03309e15b0705577fffe2da6b77cbdab01"
+RESUME_MONO = "2172acc8decc95ae15a8d94c9ccf020055f00764b2505dc9627d04b9a450930a"
 CLOCKED = "b4d8debcdb51c507ae4542744e85aa9150d83f841ca8e98b6216bc6c3d871c91"
 CLOCK_MONO = "3837e29ff273bd5ac46398f5f7d88ff8cacd3ab4a2cca5a74de95352e786c1a3"
 MONO = "ef39865cb7d7463137a0f065158499fb2cd83090a2330874d8e88b52a91f0d5e"
@@ -65,7 +67,7 @@ def call(*args):
 
 def replace_pipe(payload, library):
     path = "/lib64/libnbaio_mono.so"
-    check(library.is_file() and not library.is_symlink() and digest(library) in (MONO, CLOCK_MONO),
+    check(library.is_file() and not library.is_symlink() and digest(library) in (MONO, CLOCK_MONO, RESUME_MONO),
           "Expected the bounded ARM64 MonoPipe library")
     original = call("debugfs", "-R", "cat " + path, payload)
     check(hashlib.sha256(original).hexdigest() ==
@@ -151,7 +153,8 @@ def build(aosp, vendor, dest, bounded=None):
                     check(out.read(name) == (payload.read_bytes() if name == "apex_payload.img" else src.read(name)),
                           "Unexpected APEX member " + name)
         print("Verified signed APEX", digest(new), flush=True)
-        expected = NEW if bounded is None else (CLOCKED if digest(bounded) == CLOCK_MONO else BOUNDED)
+        archives = {MONO: BOUNDED, CLOCK_MONO: CLOCKED, RESUME_MONO: RESUMED}
+        expected = NEW if bounded is None else archives[digest(bounded)]
         check(digest(new) == expected, "Unexpected paced audio archive")
         new.rename(dest)
 
