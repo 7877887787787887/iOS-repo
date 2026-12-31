@@ -8813,3 +8813,54 @@ search path, and has no physical PowerVR GPU. Production property startup,
 enforced policy and linker namespaces, stale readiness, Vulkan image import
 and physical display remain unverified. Do not deploy the diagnostic helper
 or experimental provider to the iPad.
+
+## Cached Mapper 5 discovery and concurrency VM diagnostics 549–550
+
+The experimental provider now retains a reference-counted Mapper 5 state and
+allocator Binder after successful declared-HAL discovery. A mutex protects
+initialization and cache replacement; each query retains its own state
+reference until its imported buffer is freed. The readiness property is
+still checked on every query. A Binder reported dead by AIBinder_isAlive
+causes cache invalidation and a fresh, fail-closed lookup. The experimental
+PowerVR caller uses RTLD_NODELETE so the provider state can survive between
+buffer imports. Neither library is installed on the iPad, and the AHB
+extension remains unadvertised.
+
+On the same ARM64 VM fixture, the earlier uncached trial had a median of
+1,398.85 microseconds for six later valid-buffer queries; the cached trial
+had a median of 8.72 microseconds for six later queries. The cached first
+query was 1,522 microseconds. These are small single-run VM samples, timed
+only around provider calls. They do not measure Android frame rate, app
+startup, overall boot time or physical iPad performance.
+[Uncached output](boot/pvr-cache-baseline-vm548.txt),
+[cached output](boot/pvr-cache-stress-vm549.txt).
+
+The cached Android VM trial used the real Binder service manager, allocator
+service, property area and mapper under the same VM-only permissive SELinux
+and pre-seeded property conditions documented for diagnostic 547. It passed
+seven valid/wrong-pitch pairs plus 672 concurrent valid and invalid queries.
+The [stress runner](boot/test-pvr-cache-stress-vm.sh) checks all results and
+timing records. Host simulated-winsys AHB ownership and error tests, the
+pinned Mesa mapping tests, the real-service regression, and the real Binder
+device/not-ready regression also passed.
+
+Two additional VM runs used a fake allocator/service-manager adapter: after
+one successful query, a simulated dead Binder plus missing service caused a
+second query of the unchanged valid buffer to fail; a separate run did the
+same when readiness became false.
+[Simulated death](boot/pvr-cache-death-vm550.txt),
+[readiness change](boot/pvr-cache-not-ready-vm550.txt).
+The [loss runner](boot/test-pvr-cache-loss-vm.sh) reproduces these cases.
+This does not prove when Android notices an actual service death, that a stale
+ready property cannot cause a wait, or that the real iPad GPU supports this
+path. Real service restart, Android enforcing policy, proper linker
+namespaces, end-to-end Vulkan import and physical presentation remain open.
+
+The Android provider SHA-256 is
+65e66dbc45b336e4bb4476a15175dd6116146f86b99417ba7f33d2bd9b954669;
+the stripped experimental ICD is
+be8d6f970ecd21fe76638b8c4b56744f1423631a5a0f618890bd7b20e877e1ba.
+The builders reproduce both stress and cache-loss probes; their SHA-256
+values are 8652669d468bd999ccd768b72ae7022f0c2fb0b20eeeceb319e71b9f006aa79f
+and 8002c78df3fe6c2d5c6e4693ddc842e3c9f39feab7f992d43d8badcb39c1e7d7,
+respectively.

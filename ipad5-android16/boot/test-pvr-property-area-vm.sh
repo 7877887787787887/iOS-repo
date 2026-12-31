@@ -36,8 +36,8 @@ import zipfile
 with zipfile.ZipFile('runtime.apex') as z:
     z.extract('apex_payload.img')
 PY
-check c2ec7d13a47fbeb5b864615f077a7b1831124de3bdcd568c2a67b20f46632a44 "$here/libj72t_mapper5-declared.so"
-check b56f65797082458396428ee2b340a1771b1d9a023e1302b3789f0f45e0318c1c "$here/libvulkan_powervr_mesa.so"
+check 65e66dbc45b336e4bb4476a15175dd6116146f86b99417ba7f33d2bd9b954669 "$here/libj72t_mapper5-declared.so"
+check be8d6f970ecd21fe76638b8c4b56744f1423631a5a0f618890bd7b20e877e1ba "$here/libvulkan_powervr_mesa.so"
 mkdir extra
 cc -O2 -static -Wall -Wextra -Werror -o extra/binder-create "$here/pvr-binder-create.c"
 cc -O2 -static -Wall -Wextra -Werror -o extra/selinux-load "$here/pvr-selinux-load.c"

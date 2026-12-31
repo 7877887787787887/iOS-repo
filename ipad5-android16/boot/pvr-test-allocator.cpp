@@ -13,10 +13,13 @@ static bool test_mode(const char *value) {
     const char *mode = std::getenv("J72_FAKE_MAPPER_CASE");
     return mode && !std::strcmp(mode, value);
 }
+static unsigned service_lookups, ready_reads;
 extern "C" __attribute__((visibility("default")))
 int __system_property_get(const char *name, char *value) {
     if (name && !std::strcmp(name, "servicemanager.ready")) {
-        if (test_mode("not-ready")) { value[0] = '\0'; return 0; }
+        if (test_mode("not-ready") || (test_mode("ready-once") && ready_reads++ > 0)) {
+            value[0] = '\0'; return 0;
+        }
         std::memcpy(value, "true", 5); return 4;
     }
     auto real = reinterpret_cast<int (*)(const char *, char *)>(dlsym(RTLD_NEXT, "__system_property_get"));
@@ -53,11 +56,18 @@ bool AServiceManager_isDeclared(const char *name) {
 extern "C" __attribute__((visibility("default")))
 AIBinder *AServiceManager_checkService(const char *name) {
     if (!AServiceManager_isDeclared(name) || test_mode("missing-service")) return nullptr;
+    if (test_mode("service-dies") && service_lookups++ > 0) return nullptr;
     static auto allocator = ndk::SharedRefBase::make<FakeAllocator>();
     ndk::SpAIBinder binder = allocator->asBinder();
     if (!binder.get()) return nullptr;
     AIBinder_incStrong(binder.get());
     return binder.get();
+}
+extern "C" __attribute__((visibility("default")))
+bool AIBinder_isAlive(const AIBinder *binder) {
+    if (test_mode("service-dies")) return false;
+    auto real = reinterpret_cast<bool (*)(const AIBinder *)>(dlsym(RTLD_NEXT, "AIBinder_isAlive"));
+    return real && real(binder);
 }
 extern "C" __attribute__((visibility("default")))
 void *AServiceManager_openDeclaredPassthroughHal(const char *type, const char *suffix, int flags) {

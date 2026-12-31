@@ -38,9 +38,9 @@ import zipfile
 with zipfile.ZipFile('runtime.apex') as z:
     z.extract('apex_payload.img')
 PY
-check c2ec7d13a47fbeb5b864615f077a7b1831124de3bdcd568c2a67b20f46632a44 "$here/libj72t_mapper5-declared.so"
-check b56f65797082458396428ee2b340a1771b1d9a023e1302b3789f0f45e0318c1c "$here/libvulkan_powervr_mesa.so"
-check 4af9ee5dd1f7234f8f6cecb0dd869521ad14277723bc11fbc0f4b76feebedce5 "$here/libj72t_test_allocator.so"
+check 65e66dbc45b336e4bb4476a15175dd6116146f86b99417ba7f33d2bd9b954669 "$here/libj72t_mapper5-declared.so"
+check be8d6f970ecd21fe76638b8c4b56744f1423631a5a0f618890bd7b20e877e1ba "$here/libvulkan_powervr_mesa.so"
+check fa262490a69fb886644ef804c47bf0fc43ea4fa7b628b182218843c150eb6461 "$here/libj72t_test_allocator.so"
 mkdir extra
 printf "%s" "$mapper_case" > extra/j72-mapper-case
 install -m755 "$here/libj72t_test_allocator.so" extra/libj72t_test_allocator.so

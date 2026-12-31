@@ -64,12 +64,12 @@ decoder and imported-handle adapter passed malformed-input and cleanup
 tests. The experimental driver can now call a device-specific provider when
 Mesa reports an unknown layout. Host mock and Android VM diagnostics passed;
 end-to-end Vulkan import and physical J72t behavior remain unproven. A
-declared-HAL provider passed a VM test using Android's real Binder service
-manager, allocator service, shared property area and vendor mapper. A test
-helper pre-seeded the ready property; SELinux was permissive. Full Android
-property startup, production linker namespaces, stale readiness and the
-physical GPU remain unverified. The AHB extension remains unadvertised.
-[Diagnostic and evidence](TEST-RESULTS.md#android-shared-property-area-vm-diagnostic-547).
+declared-HAL provider passed VM tests using Android's real Binder service
+manager, allocator and mapper. Experimental caching reduced repeated query
+time in a small VM sample and passed concurrent and simulated service-loss
+checks. Property startup, enforcing policy, service restart and physical GPU
+behavior remain unverified. The AHB extension remains unadvertised.
+[Diagnostic and evidence](TEST-RESULTS.md#cached-mapper-5-discovery-and-concurrency-vm-diagnostics-549550).
 
 ## Performance and next acceptance test
 

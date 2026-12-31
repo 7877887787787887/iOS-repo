@@ -149,7 +149,7 @@ static int fake_query(const native_handle_t *h, uint32_t fourcc, uint32_t w, uin
     provider_calls++; return provider_accept;
 }
 static void *fake_dlopen(const char *name, int flags) {
-    assert(!strcmp(name,"libj72t_mapper5.so") && flags==(RTLD_NOW | RTLD_LOCAL));
+    assert(!strcmp(name,"libj72t_mapper5.so") && flags==(RTLD_NOW | RTLD_LOCAL | RTLD_NODELETE));
     return provider_available ? &handle : NULL;
 }
 static void *fake_dlsym(void *lib, const char *name) {

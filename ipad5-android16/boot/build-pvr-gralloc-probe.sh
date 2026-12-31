@@ -2,7 +2,7 @@
 # Build an isolated Android guest probe. These prepared trees are build inputs,
 # not device software to install. The probe is never linked into the driver.
 set -euo pipefail
-[[ $# == 4 || ( $# == 5 && $5 == --mapper5 ) || ( $# == 6 && $5 == --mapper5 && $6 == --provider ) || ( $# == 7 && $5 == --mapper5 && $6 == --provider && $7 == --no-service ) ]] || { echo "Usage: $0 AOSP PREPARED_MINIGBM MESA_PRIVATE_ROOT OUTPUT_DIR [--mapper5 [--provider [--no-service]]]" >&2; exit 64; }
+[[ $# == 4 || ( $# == 5 && $5 == --mapper5 ) || ( $# == 6 && $5 == --mapper5 && $6 == --provider ) || ( $# == 7 && $5 == --mapper5 && $6 == --provider && ( $7 == --no-service || $7 == --cache-stress || $7 == --cache-loss ) ) ]] || { echo "Usage: $0 AOSP PREPARED_MINIGBM MESA_PRIVATE_ROOT OUTPUT_DIR [--mapper5 [--provider [--no-service|--cache-stress|--cache-loss]]]" >&2; exit 64; }
 a=$(realpath "$1")
 d=$(realpath "$2")
 p=$(realpath "$3")
@@ -16,9 +16,11 @@ if [[ ${5:-} == --mapper5 ]]; then
     patch -s "$out/probe.cpp" < "$b/pvr-mapper5-metadata-probe.patch"
     if [[ ${6:-} == --provider ]]; then
         patch -s "$out/probe.cpp" < "$b/pvr-provider-probe.patch"
-        if [[ ${7:-} == --no-service ]]; then
-            patch -s "$out/probe.cpp" < "$b/pvr-declared-unavailable-probe.patch"
-        fi
+        case "${7:-}" in
+            --no-service) patch -s "$out/probe.cpp" < "$b/pvr-declared-unavailable-probe.patch" ;;
+            --cache-stress) patch -s "$out/probe.cpp" < "$b/pvr-cache-stress-probe.patch" ;;
+            --cache-loss) patch -s "$out/probe.cpp" < "$b/pvr-cache-loss-probe.patch" ;;
+        esac
     fi
     mapper_flags=(-Ihardware/interfaces/graphics/mapper/stable-c/include)
 fi

@@ -1,0 +1,52 @@
+--- a/probe.cpp
++++ b/probe.cpp
+@@ -13,6 +13,9 @@
+ #include <android/hardware/graphics/mapper/IMapper.h>
+ #include <dlfcn.h>
+ #include <cstring>
++#include <time.h>
++#include <atomic>
++#include <thread>
+ #include "pvr-mapper5-adapter.h"
+ 
+ static int mapper_import(void *ctx, const void *native, void **out) {
+@@ -96,12 +99,36 @@
+         width, height, layout.fourcc, 0ULL,
+         static_cast<unsigned long long>(layout.stride), static_cast<unsigned long long>(layout.size));
+     dlclose(library);
+-    void *provider = dlopen("/data/libj72t_mapper5.so", RTLD_NOW | RTLD_LOCAL);
++    void *provider = dlopen("/data/libj72t_mapper5.so", RTLD_NOW | RTLD_LOCAL | RTLD_NODELETE);
+     if (!provider) { fprintf(stderr, "PROVIDER dlopen: %s\n", dlerror()); return false; }
+     auto query = reinterpret_cast<int (*)(const native_handle_t *, uint32_t, uint32_t, uint32_t, uint64_t)>(
+         dlsym(provider, "j72_pvr_mapper5_query"));
+-    if (!query || !query(buf.native, h->format, width, height, h->strides[0]) ||
+-        query(buf.native, h->format, width, height, h->strides[0] + 4)) return false;
++    if (!query) return false;
++    timespec begin{}, middle{}, end{};
++    if (clock_gettime(CLOCK_MONOTONIC, &begin)) return false;
++    int good = query(buf.native, h->format, width, height, h->strides[0]);
++    if (clock_gettime(CLOCK_MONOTONIC, &middle)) return false;
++    int bad = query(buf.native, h->format, width, height, h->strides[0] + 4);
++    if (clock_gettime(CLOCK_MONOTONIC, &end) || !good || bad) return false;
++    auto nanos = [](const timespec &a, const timespec &b) -> long long {
++        return (static_cast<long long>(b.tv_sec) - a.tv_sec) * 1000000000LL + b.tv_nsec - a.tv_nsec;
++    };
++    printf("PROVIDER timing %ux%u good_ns=%lld reject_ns=%lld\n",
++           width, height, nanos(begin, middle), nanos(middle, end));
++    std::atomic<int> failures{0};
++    std::thread workers[4];
++    for (auto &worker : workers) {
++        worker = std::thread([&]() {
++            for (int iteration = 0; iteration < 12; ++iteration) {
++                if (query(buf.native, h->format, width, height, h->strides[0]) != 1 ||
++                    query(buf.native, h->format, width, height, h->strides[0] + 4) != 0)
++                    ++failures;
++            }
++        });
++    }
++    for (auto &worker : workers) worker.join();
++    if (failures.load() != 0) return false;
++    printf("PROVIDER concurrency %ux%u calls=96 passed\n", width, height);
+     dlclose(provider);
+     printf("PROVIDER verified %ux%u\n", width, height);
+     if (ret) return false;
