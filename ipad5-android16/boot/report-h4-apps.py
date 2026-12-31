@@ -266,6 +266,20 @@ def vm_options(text):
         if ("egl_windows" not in result or [line for line in lines if line in chain] != chain
                 or any(key.startswith("systemui_") for key in result)):
             raise ValueError("Inconsistent composer trial")
+    event_chain = ["VM BootReceiver bounded lookup staged", "VM BootReceiver observer staged",
+                   "VM BootReceiver event activation verified", "VM BootReceiver bounded lookup verified"]
+    trace = [line for line in lines if line.startswith("VM BootReceiver ")]
+    denial = "VM control observed original tracefs directory denial"
+    if denial in lines:
+        if (trace != event_chain[1:3] or lines.count(denial) != 1
+                or not lines.index(event_chain[1]) < lines.index(denial) < lines.index(event_chain[2])):
+            raise ValueError("Contradictory BootReceiver control")
+        result["bootreceiver_control_denial"] = True
+    if trace:
+        if (not result.get("init_kernel_logging_requested") or not result.get("immediate_taskbar")
+                or trace not in (event_chain, event_chain[1:3])):
+            raise ValueError("Incomplete BootReceiver test")
+        result["bootreceiver_event"] = "lookup" if trace == event_chain else "control"
     if "immediate_taskbar" in result:
         if ("experimental_composer" not in result or "software_press_feedback" not in result
                 or "home_commit_after_restore_us" not in (suite["vm"]["display_cycle"](text) or {})):
@@ -327,6 +341,9 @@ def classic_shortcuts(text):
     codec = suite["vm"]["codec_capabilities"](text)
     if media and not clock:
         raise ValueError("Missing Clock on combined media guest")
+    # Legacy logs can have Home pixels and successful gestures without a
+    # service recheck or verified focus. Keep their timing, never credit a pass.
+    ready = max(home, focus, opened) if focus is not None else None
     return {**vm_options(text),
             **({"startup_services": service} if service else {}),
             **({"synthetic_power": power} if power else {}),
@@ -340,6 +357,9 @@ def classic_shortcuts(text):
             **({"codec_capabilities": codec} if codec else {}),
             "profile": profile_name, "boot_completed_s": startup(text)[0],
             "home_s": home, "drawer_open_s": round(opened, 4), "actions_ms": actions,
+            "startup_evidence_complete": ready is not None,
+            "startup_margin_ms": round((30 - ready) * 1000, 3) if ready is not None else None,
+            "verified_startup_under_30_seconds": ready is not None and ready < 30,
             "under_30_seconds": max(home, opened, focus or 0) < 30}
 
 

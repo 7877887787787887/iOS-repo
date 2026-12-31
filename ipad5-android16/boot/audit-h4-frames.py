@@ -26,6 +26,20 @@ def coverage(intervals):
     return total
 
 
+def last_window_times(message):
+    # CanvasContext records the last native-window calls, not the total
+    # time blocked inside eglSwapBuffers. A reported zero can be synthetic.
+    fields = (b"DequeueBufferDuration", b"QueueBufferDuration")
+    result = {}
+    for label, key in zip(("dequeue", "queue"), fields, strict=True):
+        values = re.findall(rb"(?:^|, )" + key + rb"=([^,]*)(?=,|$)", message)
+        if (message.count(key + b"=") != 1 or len(values) != 1 or not values[0].isdigit()
+                or len(values[0]) > 19 or int(values[0]) >= 1 << 63):
+            return None
+        result[label] = ms(int(values[0]))
+    return result
+
+
 def analyze(identity, entries):
     _, start, ui, _, _ = identity
     frames = []
@@ -53,7 +67,8 @@ def analyze(identity, entries):
         gaps = {phases[i] + "_to_" + phases[i+1]: ms(b-a)
                 for i, (a, b) in enumerate(zip(t, t[1:]))}
         frames.append(dict(seq=seq, intended_ms=ms(t[0]), finished_ms=ms(t[-1]),
-                           interval_ms=ms(t[-1]-t[0]), phases_ms=gaps))
+                           interval_ms=ms(t[-1]-t[0]), phases_ms=gaps,
+                           last_window_ms=last_window_times(message)))
     if not frames:
         raise ValueError("No complete SystemUI slow frame records")
     return dict(pid=ui, retained_frames=frames, incomplete=incomplete,

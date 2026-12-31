@@ -24,6 +24,14 @@ fi
 record=0
 usage=
 video=
+event=
+lookup=0
+if [[ ${1:-} == --boot-event || ${1:-} == --event-control ]]; then
+    [[ $# -ge 4 && -f $2 && ! -L $2 && $3 == --init-log && $4 == --immediate-taskbar ]] || exit 2
+    if [[ $1 == --boot-event ]]; then lookup=1; fi
+    event=$(realpath -e "$2")
+    shift 2
+fi
 init_log=0
 if [[ ${1:-} == --init-log ]]; then
     [[ ${2:-} == --press || ${2:-} == --immediate-taskbar || ${2:-} == --volume-groups ]] || exit 2
@@ -143,7 +151,7 @@ if [[ $# -lt 6 || $# -gt 9 || ( $6 != classic && $6 != pinch ) ||
       ( $# -ge 8 && $8 != --lights && $8 != --display-cycle ) ||
       ( $# == 9 && ( $6 != classic || $8 != --display-cycle ) ) ]]; then
     echo "Usage: $0 [--composer EXE] [--ui-sample] [--ui-driver SO | --ui-control SO] [--format-service EXE] [--yv12 SO] [--decode-hevc DEX | --decode-layers DEX] [--video-codecs DIR | --codec-trace | --codec-guard LIB] [--media-profile LIB] [--clock-canvas APK] [--record | [--audio-wake DIR] --pcm PCM_MODULE] PACKAGE RESPONSIVE_VM H4_FILES CANVAS_APPS_DIR TOUCH_DIR classic|pinch [POWER_MODULE [--lights|--display-cycle [CAMERA_DIR]]]" >&2
-    echo "Combined H4 options in order include [--init-log] [--press DIR | --immediate-taskbar DIR] --volume-groups --frequency MODULE --dropbox DIR --wake-policy FILE --scheduler KERNEL" >&2
+    echo "Combined H4 options in order include [--boot-event MODULE | --event-control MODULE] [--init-log] [--press DIR | --immediate-taskbar DIR] --volume-groups --frequency MODULE --dropbox DIR --wake-policy FILE --scheduler KERNEL" >&2
     echo "For a combined recording use --clock-canvas APK --record --audio-wake DIR --pcm PCM_MODULE" >&2
     exit 2
 fi
@@ -157,6 +165,10 @@ touch=$(realpath -e "$5")
 # Never inherit another experiment's options.
 for key in "${!J72T_VM_@}"; do unset "$key"; done
 if [[ -n $media ]]; then export J72T_VM_MEDIA_PROFILE="$media"; fi
+if [[ -n $event ]]; then
+    [[ -n $frequency ]] || exit 2
+    export J72T_VM_EVENT="$event" J72T_VM_EVENT_LOOKUP="$lookup"
+fi
 if [[ $init_log == 1 ]]; then export J72T_VM_INIT_LOG=1; fi
 if [[ -n $feedback ]]; then export J72T_VM_PRESS="$feedback"; fi
 if [[ $immediate == 1 ]]; then
@@ -223,6 +235,10 @@ echo "Guest log $result/guest.log"
 status=0
 bash "$boot/test-h4-kvm.sh" "$vm" "$files" > "$result/guest.log" 2>&1 || status=$?
 tail -5 "$result/guest.log"
+if [[ -n $event ]]; then
+    grep -Fxq 'VM BootReceiver event activation verified' "$result/guest.log"
+    if [[ $lookup == 1 ]]; then grep -Fxq 'VM BootReceiver bounded lookup verified' "$result/guest.log"; fi
+fi
 if [[ $init_log == 1 ]]; then
     grep -Fxq 'VM init kernel logging requested' "$result/guest.log"
     grep -Fxq 'VM expanded init log verified' "$result/guest.log"
@@ -308,6 +324,7 @@ fi
 python3 -IB "$boot/report-h4-apps.py" --classic-shortcuts "$result/guest.log" | tee "$result/report.json"
 grep -Fq "\"profile\": \"${profile}-animator-zero-regions-shortcuts\"" "$result/report.json"
 grep -Eq '"input_focus_s": [0-9]' "$result/report.json"
+grep -Fq '"verified_startup_under_30_seconds": true' "$result/report.json"
 if [[ -n $clock ]]; then grep -Fq '"clock_activity": {' "$result/report.json"; fi
 if [[ $# -ge 7 ]]; then grep -Fq '"synthetic_power": [' "$result/report.json"; fi
 if [[ -n $pcm ]]; then

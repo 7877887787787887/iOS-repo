@@ -2616,6 +2616,65 @@ directory. The longest retained SystemUI buffer swap took 4497 ms.
 No policies were relaxed. These results cover the VM with SwiftShader.
 Native boot, display, touch and physical audio remain unverified.
 
+### BootReceiver event activation and SystemUI queue measurements, 2026-12-31
+
+Trial 301 recorded an enforcing SELinux directory write denial at
+error_report_end. AOSP init opens the enable file with O_CREAT. In
+the pinned Orchard kernel, lookup_open can check the parent directory
+before resolving an uncached eventfs entry. Trial 302 requested a
+bounded lookup before the existing write. Trial 303 restored the
+original script. Both started the same read-only kernel observer.
+Two independent module builds matched. The edited private system copy
+passed all five e2fsck passes. No SELinux rules or trace events changed.
+
+| VM result | 302 with lookup | 303 control |
+|---|---:|---:|
+| Tracefs directory denial observed in early ring | No | Yes |
+| Initially inactive, then five active samples | Yes | Yes |
+| Android boot complete | 21.144 s | 21.296 s |
+| SystemUI services ready | 22.759 s | 23.001 s |
+| Home visible | 25.769 s | 24.861 s |
+| Launcher3 input focus | 26.854 s | 25.933 s |
+| App drawer open | 28.7626 s | 28.2144 s |
+| Time remaining to 30 s | 1237.4 ms | 1785.6 ms |
+| Home with complete navigation glyphs after brightness restore | 780 ms | 1025 ms |
+
+The lookup logged 0 ms. The control reproduced the denial at 6.922 s
+of guest uptime and the event still became active. The observer checks
+the global tracepoint key and never subscribes. It cannot prove that
+BootReceiver processed a real error. Keep the change optional. This pair
+shows no startup speed benefit. Startup begins at VM launch after staging.
+
+The combined runner now requires startup service and delivered focus
+evidence for a verified sub-30 s result. A legacy gesture timing alone
+cannot earn it. The host tests covered absent service checks and an
+exact 30 s boundary. Both machines passed 291 checks in 21 suites.
+
+Both full VM runs passed 22 navigation actions, wake, camera absence
+handling, silent playback, volume policy, codec and EGL window checks.
+The first 302 run used the initial log reader. Replaying its captured
+markers with the stricter reader also passed. The final report checks
+were rerun on both full logs. Neither run tested the physical iPad.
+
+For the longest retained SystemUI swap in each of six trials, HWUI's
+last native-window calls were much shorter than the swap interval.
+The frame audit now reports these counters separately. Durations in ms
+are from the same retained frame in each row.
+
+| VM | Swap interval | Last dequeue | Last queue |
+|---|---:|---:|---:|
+| 298 | 4208.051 | 0.010 | 0.186 |
+| 299 | 1514.205 | 0.008 | 0.182 |
+| 300 | 3824.718 | 0.010 | 1.708 |
+| 301 | 4496.700 | 0.010 | 2.969 |
+| 302 | 3356.828 | 0.011 | 0.177 |
+| 303 | 4449.763 | 0.012 | 0.237 |
+
+Trial 300 still failed its volume audit. The queue and dequeue counters
+are last-call measurements. They do not identify all work or stalls
+inside ANGLE and SwiftShader. Profile synchronization and compiler work
+overlapping the slow swaps before changing queue depth.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.

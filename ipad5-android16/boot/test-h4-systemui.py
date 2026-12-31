@@ -22,6 +22,19 @@ class FrameTiming(unittest.TestCase):
         body = "Davey! " + ", ".join(f"{k}={v * 1000000}" for k, v in fields)
         return (10042, pid, seq, 4, body.encode())
 
+    def test_window_durations_are_separate_from_the_swap_interval(self):
+        row = self.frame(51, (5, 6, 7, 10, 11, 12, 13, 15, 4512, 4513))
+        raw = b", DequeueBufferDuration=9685, QueueBufferDuration=2968537, "
+        report = self.audit["analyze"](self.identity, [(*row[:4], row[4] + raw)])
+        frame = report["retained_frames"][0]
+        self.assertEqual(frame["last_window_ms"], {"dequeue": 0.01, "queue": 2.969})
+        self.assertEqual(report["swap_ms"], 4497)
+        parse = self.audit["last_window_times"]
+        self.assertEqual(parse(raw.replace(b"9685", b"0"))["dequeue"], 0)
+        for bad in (b"", raw + raw, raw.split(b", Queue")[0], raw.replace(b"9685", b"-1"),
+                    raw.replace(b"9685", b"9223372036854775808"), raw.replace(b"9685", b"9ms")):
+            self.assertIsNone(parse(b"Davey! ..." + bad))
+
     def test_simultaneous_swap_and_traversal_count_once(self):
         first = self.frame(40, (5, 6, 7, 10, 11, 12, 13, 15, 22, 23))
         second = self.frame(41, (12, 13, 14, 20, 21, 22, 23, 24, 25, 26))

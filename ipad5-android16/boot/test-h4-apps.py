@@ -283,7 +283,17 @@ class TestApps(unittest.TestCase):
                     .replace("VM H4 app drawer and Home verified",
                              "VM H4 app drawer and Home verified\nVM SystemUI startup record rechecked after navigation"))
         services = services.replace("All milestones observed by 24.100s", "All milestones observed by 24.600s")
-        stats = app["classic_shortcuts"](services)["startup_services"]
+        full = app["classic_shortcuts"](services)
+        self.assertTrue(full["startup_evidence_complete"])
+        self.assertTrue(full["under_30_seconds"])
+        self.assertTrue(full["verified_startup_under_30_seconds"])
+        self.assertEqual(full["startup_margin_ms"], 4500)
+        boundary = app["classic_shortcuts"](services.replace(": 25000,", ": 29500,"))
+        self.assertTrue(boundary["startup_evidence_complete"])
+        self.assertEqual(boundary["startup_margin_ms"], 0)
+        self.assertFalse(boundary["under_30_seconds"])
+        self.assertFalse(boundary["verified_startup_under_30_seconds"])
+        stats = full["startup_services"]
         self.assertEqual(stats["input_focus_s"], 24.6)
         self.assertEqual(stats["systemui_start_services_ms"], 531)
         for invalid in (services.replace("7.9s observed main and system 16 MiB verified\n", ""),
@@ -309,6 +319,10 @@ class TestApps(unittest.TestCase):
                 app["classic_shortcuts"](no_anim.replace(missing, ""))
         result = app["classic_shortcuts"](text)
         self.assertEqual(result["drawer_open_s"], 25.5)
+        self.assertFalse(result["startup_evidence_complete"])
+        self.assertIsNone(result["startup_margin_ms"])
+        self.assertFalse(result["verified_startup_under_30_seconds"])
+        self.assertTrue(result["under_30_seconds"])
         self.assertEqual(len(result["actions_ms"]), 22)
         self.assertFalse(app["classic_shortcuts"](text.replace(": 25000,", ": 29500,"))["under_30_seconds"])
         with self.assertRaises(ValueError):

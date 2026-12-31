@@ -72,6 +72,20 @@ class Taskbar(unittest.TestCase):
             "VM display blank", "VM wake frame after restore required\nVM display blank").replace(
             "VM battery icons", "VM wake frame after restore us 108443\nVM battery icons") + json.dumps(TIMES)
         self.assertTrue(options(text)["immediate_taskbar"])
+        events = ["VM BootReceiver bounded lookup staged", "VM BootReceiver observer staged",
+                  "VM BootReceiver event activation verified", "VM BootReceiver bounded lookup verified"]
+        with_log = "VM init kernel logging requested\nVM expanded init log verified\n" + text + "\n"
+        self.assertEqual(options(with_log + "\n".join(events))["bootreceiver_event"], "lookup")
+        self.assertEqual(options(with_log + "\n".join(events[1:3]))["bootreceiver_event"], "control")
+        denial = "VM control observed original tracefs directory denial"
+        control = [events[1], denial, events[2]]
+        self.assertTrue(options(with_log + "\n".join(control))["bootreceiver_control_denial"])
+        for bad in (events[1:], events[:-1], events + events, events[::-1], events[:1] + events[2:],
+                    control + [denial], [denial] + events[1:3], events + [denial]):
+            with self.assertRaises(ValueError):
+                options(with_log + "\n".join(bad))
+        with self.assertRaises(ValueError):
+            options(text + "\n" + "\n".join(events))
         for bad in (text.replace(lines[2], ""), text.replace(lines[7], ""),
                     text.replace(lines[6], lines[6] + "\n" + lines[6]), "\n".join(lines)):
             with self.assertRaises(ValueError):
@@ -85,6 +99,47 @@ class Taskbar(unittest.TestCase):
             self.assertNotEqual(press["PINS"][kind][1], new)
         with self.assertRaises(ValueError):
             press["immediate_taskbar"](bytes(32))
+
+
+class BootReceiver(unittest.TestCase):
+    event = runpy.run_path(str(here / "h4-boot-event.py"))
+
+    def test_only_wait_for_the_existing_enable_file(self):
+        write = self.event["WRITE"]
+        prepare = self.event["prepare"]
+        original = b"on boot\n" + write
+        fixed = prepare(original)
+        self.assertEqual(fixed, b"on boot\n" + self.event["WAIT"] + write)
+        for bad in (b"", fixed, original + original, original.replace(b" 1\n", b" 0\n")):
+            with self.assertRaises(ValueError):
+                prepare(bad)
+
+    def test_event_requires_kernel_activation_and_exact_lookup(self):
+        active = b"\xff\xff?J72VM error_report_end active five samples end"
+        off = b"\xff\xff?J72VM error_report_end initially inactive end"
+        lookup = self.event["LOOKUP"]
+        ok = lookup + b"took 0ms"
+        denial = b'avc: denied { write } for name="error_report_end" dev="tracefs"'
+        failed = b"init: Command 'write " + self.event["ENABLE"] + b" 1' failed"
+
+        def run(parts, wait=True):
+            seen = set()
+            for entry in parts:
+                self.event["observe"](entry, seen)
+            with patch("builtins.print"):
+                self.event["verify"](seen, wait)
+
+        run([off, ok, ok, active])
+        run([off, active], False)
+        run([off, denial, active], False)
+        with self.assertRaises(ValueError):
+            run([off, ok, active], False)
+        for data in ([ok, active], [off, ok], [off, active], [off, ok, active, denial],
+                     [off, ok, active, failed], [off, ok, active, lookup + b"timed out"],
+                     [off, lookup + b"took ", active], [off, ok, active[3:]],
+                     [off, ok, active, b"\xff\xff?J72VM error_report_end timeout end"]):
+            with self.subTest(data=data), self.assertRaises(ValueError):
+                run(data)
 
 
 class AudioStartup(unittest.TestCase):

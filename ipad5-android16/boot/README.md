@@ -2241,8 +2241,14 @@ must match the initial one. Reported levels use the device tree
 range of 0 to 1973 after Android rounds to 8-bit grayscale.
 
 Require virtual_backlight in report.json along with synthetic_power,
-startup_services, all 22 gesture times and under_30_seconds. The
-brightness cycle is a separate post-boot check. Use a fresh guest
+startup_services, all 22 gesture times and verified_startup_under_30_seconds.
+The combined runner requires this last field to be true. It requires
+the complete service checks, Launcher3 focus, Home pixels and an open
+drawer before 30 seconds from guest launch. Exactly 30 seconds fails.
+The signed startup_margin_ms shows how much time remained. Older logs
+without focus verification retain the under_30_seconds timing result
+but have a null margin and cannot pass the verified startup check.
+The brightness cycle is a separate post-boot check. Use a fresh guest
 with neither optional argument to return to the normal VM.
 The virtual sink has no DWI register access. Tests do not measure
 actual screen luminance, power draw, panel wake or hardware flicker.
@@ -3023,6 +3029,43 @@ Absent samples are counts of observed frames without bright glyphs.
 They cannot establish reachability, continuous absence, or a display
 refresh rate. Use the subsequent drawer and Home gestures to test
 navigation independently.
+
+### Verify error reporting during the H4 startup test
+
+Use the VM-only observer with the display-cycle composer and immediate
+taskbar options above. Build against the saved kernel configuration and
+symbol table used for the virtual CPU policy module. Use a fresh output
+directory and transfer only the module to the private KVM workspace.
+
+    bash "$BOOT/build-vm-touch.sh" "$CANDIDATE" "$SAVED_BUILD" "$AOSP" "$NEW_OUTPUT" --event
+
+Insert one of these argument groups immediately after --composer EXE.
+Keep the remaining combined options including --volume-groups and
+--frequency. EVENT_KO is the path to module/j72t-vm-event.ko on the Pi.
+
+    --boot-event "$EVENT_KO" --init-log --immediate-taskbar "$OUT"
+    --event-control "$EVENT_KO" --init-log --immediate-taskbar "$OUT"
+
+The first option stages a bounded 50 ms wait for the existing tracefs
+enable file before the original write. The second keeps the original
+init script. Neither changes SELinux policy. Omit the event option and
+its module to drop the observer on the next VM launch. Both experiments
+require an initially inactive kernel tracepoint and five consecutive
+active samples, taken 200 ms apart. The observer registers no callback.
+It measures global activation. It cannot identify the subscriber or
+prove delivery of a real kernel error to system_server.
+
+Check bootreceiver_event in the report for lookup or control. A retained
+directory denial on the control sets bootreceiver_control_denial. If the
+lookup was requested, missing wait evidence, timeouts and observed
+denials on that directory fail verification. Check the retained logs
+separately for other denials. The kernel log is a finite ring.
+
+The frame audit now reports last_window_ms per slow frame when both
+HWUI counters are present. Queue and dequeue are the most recent
+native-window durations. They do not partition the whole swap interval.
+A zero can mean that HWUI ignored an earlier dequeue. Missing or
+ambiguous measurements are null.
 
 ### Measure SystemUI startup on the H4 VM
 

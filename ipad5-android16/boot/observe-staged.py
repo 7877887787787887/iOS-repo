@@ -293,6 +293,10 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
     offset = -1
     expanded = os.getenv("J72T_VM_INIT_LOG") == "1"
     service_anchor = -1
+    boot_event = None
+    if os.getenv("J72T_VM_EVENT"):
+        boot_event = runpy.run_path(str(Path(__file__).with_name("h4-boot-event.py")))
+        activation = set()
     frequency = None
     if os.getenv("J72T_VM_FREQ"):
         frequency = runpy.run_path(str(Path(__file__).with_name("h4-vm-frequency.py")))
@@ -329,6 +333,8 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                 if expanded and not orchard and "expanded log" not in seen:
                     print("VM expanded init log verified", flush=True)
                     seen.add("expanded log")
+                if boot_event and not orchard:
+                    boot_event["observe"](log, activation)
                 if frequency and "policy registered" not in seen and frequency["registered"](log, policy_khz):
                     print(f"VM guest policy registered {policy_khz} kHz", flush=True)
                     seen.add("policy registered")
@@ -416,6 +422,8 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                     if timed_home and os.getenv("J72T_VM_SERVICE_CHECK") == "1":
                         recheck_runtime(ram[offset:end if end >= 0 else offset + 524288],
                                         seen, time.monotonic() - start)
+                        if boot_event:
+                            boot_event["verify"](activation, os.environ["J72T_VM_EVENT_LOOKUP"] == "1")
                         # Confirm delivery before the first automated gesture.
                         if not check["launcher_focused"](ram, *start_record[:2]):
                             raise ValueError("Missing Quickstep input focus")

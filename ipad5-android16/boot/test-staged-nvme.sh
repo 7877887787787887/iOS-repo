@@ -539,6 +539,10 @@ if package_home and os.getenv("J72T_VM_PACKAGE_DEVICES") == "1":
                         "Immediate taskbar requires the display-cycle composer trial")
             updated = feedback["stage"](root / "system.img", Path(os.environ["J72T_VM_PRESS"]),
                                         immediate=immediate)
+            if os.getenv("J72T_VM_EVENT_LOOKUP") == "1":
+                require(immediate and os.getenv("J72T_VM_EVENT") and os.getenv("J72T_VM_INIT_LOG") == "1",
+                        "Missing BootReceiver observer")
+                updated = runpy.run_path(str(src / "h4-boot-event.py"))["stage"](root / "system.img")
         manifest = manifest.replace(hashes["system.img"].encode(), updated.encode())
         require(c["manifest"](manifest)["system.img"] == updated, "Missing launcher image pin")
         with (root / "system.img").open("rb") as stream:
@@ -772,6 +776,18 @@ if sys.argv[12] == "1":
         Path("extra/j72t-vm-freq.ko").write_bytes(data)
         script = script.replace(hook, b'    "$bb" insmod /j72t-vm-freq.ko\n' + hook)
         print("VM fixed policy module staged")
+        if os.getenv("J72T_VM_EVENT"):
+            module = Path(os.environ["J72T_VM_EVENT"])
+            require(os.getenv("J72T_VM_IMMEDIATE") == "1" and os.getenv("J72T_VM_INIT_LOG") == "1"
+                    and os.getenv("J72T_VM_EVENT_LOOKUP") in ("0", "1")
+                    and module.is_absolute() and module.is_file() and not module.is_symlink()
+                    and module.stat().st_size < 1048576, "Expected a paired H4 event test")
+            data = module.read_bytes()
+            require(sha(data) == "e1ea9fa57d270941435795413c72c02b03635a7b94b66246b33ac27923691c8f",
+                    "Unexpected event module")
+            Path("extra/j72t-vm-event.ko").write_bytes(data)
+            script = script.replace(hook, b'    "$bb" insmod /j72t-vm-event.ko\n' + hook)
+            print("VM BootReceiver observer staged")
     if power_probe:
         Path("extra/j72t-vm-power.ko").write_bytes(power_module)
         script = script.replace(hook, b'    "$bb" insmod /j72t-vm-power.ko\n'+hook)
