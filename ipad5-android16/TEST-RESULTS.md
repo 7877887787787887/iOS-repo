@@ -5068,6 +5068,16 @@ This guest uses virtual DRM. It does not reproduce the physical
 PowerVR hardware, Android compositor service or the iPad's card
 numbering. The native failure and physical Home screen remain unverified.
 
+### Missing display diagnostic test 504
+
+The private ARM64 VM first ran the improved probe without the card1
+alias and required the new display-open diagnostic and a nonzero exit.
+It then created the VM alias and passed the buffer import and
+framebuffer checks. The earlier probe also passed with the updated
+runner. The negative test is enabled only for the diagnostic probe
+digest. These tests exercised virtual DRM. No physical display was
+disconnected and the iPad was not tested.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.

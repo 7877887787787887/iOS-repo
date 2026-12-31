@@ -78,9 +78,18 @@ echo "PASS image allocator composer system graphics drmrpc DRM 0666"
 export LD_LIBRARY_PATH=/apex/com.android.runtime/lib64/bionic:/system/lib64:/vendor/lib64
 "$bb" chroot "$r" /data/ipc-user /data/gralloc-ipc
 if [ -x /adbe-buffers ]; then
+    "$bb" cp /adbe-buffers "$r/data/"
+    if [ -f /adbe-diagnostic ]; then
+        # Exercise the diagnostic without a card1 before making the VM alias.
+        if "$bb" chroot "$r" /data/ipc-user /data/adbe-buffers > /adbe-missing 2>&1; then
+            echo "Unexpected success without display card" >&2
+            exit 1
+        fi
+        "$bb" grep -Fq 'ADBE open display card:' /adbe-missing
+        echo "PASS ADBE missing display card diagnostic"
+    fi
     # The physical probe opens card1. Only the VM has a single card0.
     "$bb" ln -s card0 /dev/dri/card1
-    "$bb" cp /adbe-buffers "$r/data/"
     "$bb" chroot "$r" /data/ipc-user /data/adbe-buffers
 fi
 if [ -x /ipc-flip ]; then

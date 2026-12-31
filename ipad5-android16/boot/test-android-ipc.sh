@@ -60,6 +60,9 @@ if [[ -n "$buffers" ]]; then
         *) echo "Unexpected ADBE probe" >&2; exit 1 ;;
     esac
     install -m755 "$buffers" extra/adbe-buffers
+    if [[ "$buffer_hash" == 3bc6b57954f5134f436d0ab3cb4f08bada94d388818b80fc344bf4ded18b890d ]]; then
+        touch extra/adbe-diagnostic
+    fi
 fi
 install -m755 "$here/ipc-init.sh" extra/j72t-ipc
 install -m755 "$probe" extra/gralloc-ipc
