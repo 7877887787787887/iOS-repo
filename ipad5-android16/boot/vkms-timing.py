@@ -1,5 +1,6 @@
 """Instrument a private VKMS module source copy for the J72t KVM test."""
 from pathlib import Path
+import os
 import sys
 
 
@@ -138,3 +139,15 @@ if __name__ == "__main__":
     instrument(Path(sys.argv[1]))
     if sys.argv[2:] == ["--prefetch"]:
         prefetch_variant(Path(sys.argv[1]))
+        if os.environ.get("J72T_VM_EXPERIMENT_NICE") == "1":
+            driver = Path(sys.argv[1]) / "vkms_drv.c"
+            text = driver.read_text()
+            old = "    j72vm_sample(old_state);"
+            if text.count(old) != 1:
+                raise ValueError("Unexpected sampling call")
+            driver.write_text(text.replace(old, """    {
+        int original_nice = task_nice(current);
+        set_user_nice(current, -10);
+        j72vm_sample(old_state);
+        set_user_nice(current, original_nice);
+    }"""))

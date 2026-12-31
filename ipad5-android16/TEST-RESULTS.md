@@ -4967,6 +4967,31 @@ short. Scheduling changes need an A/B trial with the same capture and
 full navigation checks before they can be considered an improvement.
 These observations concern the instrumented VM preview path.
 
+### VM copy priority experiment 498
+
+A VM-only module temporarily set the current display copy worker to
+nice -10 and restored its previous nice value after the copy. It used
+the prefetch instrumentation from trial 497. The module SHA-256 was
+f86c1b30a9f9704d8429992719a465dad8f99ea91475f8f0d3fb8f61800fb49e.
+401 host tests passed across 25 suites. Trial 498 passed all 22 actions
+and the desktop timing replay. It reached Android completion at
+20.685 s and the drawer after 29.3152 s including launch preparation.
+Trial 497 took 20.561 s and 28.158 s respectively.
+
+The down swipe retained 14 changes and missed no previews, compared
+with 13 changes and three missed previews in 497. The up swipe retained
+13 changes and missed two previews, compared with 12 and two. Median
+submission intervals remained roughly 44 ms in both directions.
+Twelve of 22 action timings improved and the paired median changed by
+-0.8 ms. One run per setting cannot establish a general improvement.
+Changing a shared worker's priority can affect other work. The priority
+experiment is opt-in, remains VM-only, and is not the default.
+
+The earlier 497 module remains pinned in the runner. Reproducing 498
+requires J72T_VM_EXPERIMENT_NICE=1 while building the prefetch variant,
+and explicitly pinning the resulting digest in an isolated VM fixture.
+Never use this option for a physical driver.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.
