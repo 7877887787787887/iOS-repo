@@ -1,0 +1,121 @@
+#!/usr/bin/env bash
+# Build a private ARM64 HWC3 candidate using the H4 allocator build's headers and CRT.
+set -euo pipefail
+umask 077
+export LC_ALL=C
+[[ $# == 4 ]] || { echo "Usage: $0 AOSP FIXED_PAIR ALLOCATOR_BUILD NEW_OUTPUT" >&2; exit 2; }
+b=$(dirname "$(realpath -e "$0")")
+a=$(realpath -e "$1")
+pair=$(realpath -e "$2")
+ad=$(realpath -e "$3")
+d=$(realpath -m "$4")
+# These names become unquoted tokens in generated Ninja rules.
+[[ $d =~ ^/[a-zA-Z0-9_./-]+$ && $ad =~ ^/[a-zA-Z0-9_./-]+$ ]] || exit 2
+mkdir "$d"
+mkdir "$d"/{src,gen,obj,lib}
+src=$d/src
+v=$d/lib
+(cd "$ad"; sha256sum -c - <<'SUMS'
+08c0c1e9f33018327b3757307eab69faff583d5cbac37f5c553a1cffb556e0a5  allocator
+8956add0cc9501e0ae265c58bcbfe87a2ce16d3b7e8e66c1163bfab0911add22  probe-crt.o
+8703453e41637538b26a57ce0461f0ad5f2abfbcdf9303166b82b47131a3d4be  end.o
+SUMS
+)
+(cd "$pair"; echo '98d32674324b52833557a7c9eb48f31edde54a80555ca445e74f4362b4d24ab3  vendor.img' | sha256sum -c -)
+for l in libui libutils libhardware android.hardware.graphics.composer3-V4-ndk; do
+    debugfs -R "dump /lib64/$l.so $v/$l.so" "$pair/vendor.img" 2>>"$d/debugfs.log"
+    test -s "$v/$l.so"
+done
+debugfs -R "dump /bin/hw/android.hardware.composer.hwc3-service.drm $d/orig" "$pair/vendor.img" 2>>"$d/debugfs.log"
+(cd "$d"; echo "fddd5330d3deec37c995763a817a72cf88ef152635600c4a88273549e40884a8  orig" | sha256sum -c -)
+cd "$a"
+test "$(git -C external/libdisplay-info rev-parse HEAD)" = 448cdcc9101f219db23dca37d54c509e2942977a
+git -C external/libdisplay-info diff --quiet HEAD --
+git -C external/drm_hwcomposer archive 002126e4cbf3e57c5375bf4106cde90a6977eeb0|tar -xC "$src"
+for p in "$PWD"/device/apple/j72t-port/android-stage/drm-hwc-adbe-client-{backend,target}.patch "$b"/../j72t-ui-product/android-stage/drm-hwc-headless-edid.patch;do (cd "$src";git apply --no-index "$p");done
+(cd "$src"; git apply --no-index "$b/h4-composer-queries.patch")
+common=hardware/interfaces/common/aidl/aidl_api/android.hardware.common/2
+gfx=hardware/interfaces/graphics/common/aidl/aidl_api/android.hardware.graphics.common/6
+hwc=hardware/interfaces/graphics/composer/aidl/aidl_api/android.hardware.graphics.composer3/4
+drm=hardware/interfaces/drm/common/aidl/aidl_api/android.hardware.drm.common/1
+for f in "$drm"/android/hardware/drm/*.aidl "$gfx"/android/hardware/graphics/common/*.aidl "$hwc"/android/hardware/graphics/composer3/*.aidl;do
+ version=6
+ if [[ $f == "$hwc"/* ]]; then version=4; elif [[ $f == "$drm"/* ]]; then version=1; fi
+ prebuilts/build-tools/linux-x86/bin/aidl --lang=ndk --structured --stability vintf --version="$version" -I"$common" -I"$gfx" -I"$hwc" -I"$drm" -h "$d/gen" -o "$d/gen" "$f"
+done
+tc=prebuilts/clang/host/linux-x86/clang-r547379
+cc=$tc/bin/clang
+flags=(-target aarch64-linux-android36 -O2 -fPIC -ffunction-sections -fdata-sections -fstack-protector-strong -D_FORTIFY_SOURCE=2
+    -DANDROID -D__ANDROID_VENDOR__ -D__ANDROID_VNDK__ -D__ANDROID_VENDOR_API__=202504
+    -D__BIONIC_NO_PAGE_SIZE_MACRO -DANDROID_API_LEVEL=36 -D_FILE_OFFSET_BITS=64 -D_GNU_SOURCE=1 -DNDEBUG -DHAS_DMABUF_SYSTEM_HEAP -nostdlibinc
+    -I"$d/gen" -I"$d/src" -Iexternal/libdrm/include/drm
+    -isystem external/libdrm
+    -isystem system/core/libcutils/include
+    -isystem system/core/libsystem/include
+    -isystem system/core/libutils/include
+    -isystem system/logging/liblog/include
+    -isystem system/core/libsync/include
+    -isystem system/memory/libdmabufheap/include
+    -isystem hardware/libhardware/include
+    -isystem frameworks/native/libs/nativewindow/include
+    -isystem frameworks/native/libs/nativebase/include
+    -isystem frameworks/native/libs/arect/include
+    -isystem frameworks/native/libs/binder/ndk/include_ndk
+    -isystem frameworks/native/libs/binder/ndk/include_cpp
+    -isystem frameworks/native/libs/binder/ndk/include_platform
+    -isystem bionic/libc/include
+    -isystem bionic/libc/kernel/uapi/asm-arm64
+    -isystem bionic/libc/kernel/uapi
+    -isystem bionic/libc/kernel/android/scsi
+    -isystem bionic/libc/kernel/android/uapi)
+cxx=(-std=gnu++20 -fvisibility-inlines-hidden
+    -isystem system/libbase/include -Wno-invalid-offsetof
+    -isystem system/memory/libion/kernel-headers -fno-exceptions -fno-rtti -nostdinc++
+    -isystem "$tc/android_libc++/platform/aarch64/include/c++/v1"
+    -isystem "$tc/include/c++/v1")
+extra=("-ffile-prefix-map=$src=external/drm_hwcomposer" -mno-outline-atomics -fPIE -I"$src"
+    -isystem hardware/interfaces/common/support/include
+    -isystem system/libhidl/base/include
+    -isystem system/libhidl/transport/include
+    -isystem frameworks/native/libs/gralloc/types/include
+    -isystem frameworks/native/libs/binder/include
+    -isystem frameworks/native/libs/binder/include_rpc_unstable
+    -isystem system/core/libutils/binder/include
+    -isystem frameworks/native/libs/binder/ndk/include_platform
+    -isystem system/libfmq/base
+    -isystem system/libfmq/include)
+flags+=(-I"$ad/gen" -Iexternal/libdisplay-info/include -DHAS_LIBDISPLAY_INFO -DHWC2_INCLUDE_STRINGIFICATION -DHWC2_USE_CPP11 -DUSE_IMAPPER4_METADATA_API -isystem frameworks/native/libs/ui/include -isystem frameworks/native/libs/ui/include_vndk -isystem frameworks/native/libs/ui/include_types -isystem external/libdrm/android -isystem frameworks/native/libs/math/include -isystem frameworks/native/libs/nativewindow/include-private -isystem frameworks/native/libs/graphicsenv/include -isystem system/core/libprocessgroup/include)
+touch "$d/pnp.ids"
+python3 external/libdisplay-info/tool/gen-search-table.py "$d/pnp.ids" "$d/pnp-id-table.c" pnp_id_table
+{
+ echo 'rule cxx'
+ echo "  command = $cc ${cxx[*]} ${flags[*]} ${extra[*]} -MD -MF \$out.d -c \$in -o \$out"
+ echo '  depfile = $out.d'
+ echo 'rule c'
+ echo "  command = $cc ${flags[*]} -std=gnu11 -fPIE -mno-outline-atomics -MD -MF \$out.d -c \$in -o \$out"
+ echo '  depfile = $out.d'
+ for f in $(sed -n '87,143s@^ *"\([^"]*\.cpp\)".*@\1@p' "$src/Android.bp") bufferinfo/legacy/BufferInfoLibdrm.cpp;do
+  echo "build $d/obj/$(basename "$f").o: cxx $src/$f"
+ done
+ echo "build $d/obj/NativeHandle.cpp.o: cxx hardware/interfaces/common/support/NativeHandle.cpp"
+ for f in external/libdisplay-info/{cta,cta-vic-table,cvt,displayid,dmt-table,edid,gtf,info,log,memory-stream}.c "$d/pnp-id-table.c";do
+  echo "build $d/obj/$(basename "$f").o: c $f"
+ done
+ echo "builddir = $d"
+} >"$d/driver.ninja"
+prebuilts/build-tools/linux-x86/bin/ninja -f "$d/driver.ninja" -j6 >"$d/compile.log" 2>&1 || { tail -20 "$d/compile.log" >&2; exit 1; }
+test "$(find "$d/obj" -maxdepth 1 -name '*.o' | wc -l)" -eq 47
+"$tc/bin/clang" -target aarch64-linux-android36 -fuse-ld=lld -nostdlib -pie \
+    -Wl,-z,max-page-size=16384,-z,now,-z,relro,-z,separate-code,--gc-sections,--build-id=sha1,--no-undefined,--dynamic-linker=/system/bin/linker64 \
+    "$ad/probe-crt.o" "$d"/obj/*.o \
+    "$tc/lib/clang/20/lib/linux/libclang_rt.builtins-aarch64-android.a" -Wl,--exclude-libs,ALL \
+    "$ad"/lib/{libcutils,libdrm}.so "$v/libhardware.so" "$ad/libhidlbase.so" "$ad/lib/libsync.so" "$v"/{libui,android.hardware.graphics.composer3-V4-ndk}.so \
+    "$ad"/{libbase,libbinder_ndk}.so "$ad/lib/liblog.so" "$v/libutils.so" "$ad"/lib/{libc++,libc,libm,libdl}.so "$ad/end.o" -o "$d/composer"
+"$tc/bin/llvm-strip" --strip-all "$d/composer"
+cd "$d"
+for f in orig composer; do
+    readelf -dW "$f" | awk '/NEEDED/{print $NF}' >"$f.needed"
+    readelf -Wl "$f" | awk '$1=="LOAD" {n++;if ($NF!="0x4000") exit 1} END{if(n<3)exit 1}'
+done
+cmp orig.needed composer.needed
+echo 'ce79a2c19b9588dfc0b8341dfdcc6f3453ec133746d6ab576972d35a388a5221  composer' | sha256sum -c -

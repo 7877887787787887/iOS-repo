@@ -87,7 +87,7 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
             settings_probe=False, cpu_trace=False, fallback=None, retain_system=False, packaged=False,
             pacing="off", app_art=None, sf_trace=None, server_probe=None, tablet_style=False,
             static_progress=None, service_check=False, power_probe=False, lights_probe=False, pcm_probe=None,
-            video_probe=None, layer_probe=False, ui_sample=False, ui_driver=None, ui_control=False, yv12=None, format_service=None, wake_policy=None, input_policy=False,
+            video_probe=None, layer_probe=False, ui_sample=False, ui_driver=None, ui_control=False, composer=None, yv12=None, format_service=None, wake_policy=None, input_policy=False,
             volume_groups=False):
     def check(ok, detail):
         if not ok:
@@ -132,6 +132,9 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
               "Wake labels require the packaged VM power and backlight profiles")
     if format_service:
         check(yv12, "Format queries require the YV12 disposable guest")
+    if composer is not None:
+        check(composer and layer_probe and volume_groups and packaged and pcm_probe and format_service
+              and not (dual_driver or ui_driver or ui_sample), "Unexpected composer test profile")
     if ui_control:
         check(ui_driver, "Missing control driver")
     if ui_driver is not None:
@@ -617,6 +620,19 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
                                        original[path], lambda _: service, mode="0755")
             original[path] = digest(service)
             print("VM H4 format service verified")
+        if composer:
+            path = "/bin/hw/android.hardware.composer.hwc3-service.drm"
+            binary = Path(composer)
+            check(binary.is_absolute() and not binary.is_symlink() and binary.is_file()
+                  and binary.stat().st_size < 512 << 10, "Expected private VM composer")
+            payload = binary.read_bytes()
+            check(original[path] == "fddd5330d3deec37c995763a817a72cf88ef152635600c4a88273549e40884a8"
+                  and digest(payload) == "ce79a2c19b9588dfc0b8341dfdcc6f3453ec133746d6ab576972d35a388a5221",
+                  "Unexpected H4 composer pair")
+            audio["images"]["update"](image, path, "hal_graphics_composer_default_exec",
+                                       original[path], lambda _: payload, mode="0755")
+            original[path] = digest(payload)
+            print("VM H4 composer replacement verified")
         # H4 targets 202504. Its framework manifest limits the HIDL
         # software store to level 8, but HalSelection defaults to HIDL.
         prop = "/build.prop"

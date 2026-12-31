@@ -97,11 +97,80 @@ def launcher_focused(mem, server, after):
                     for seq, event in events.items()))
 
 
+CAMERA_START = re.compile(rb"\x04ActivityManager\0Start proc ([1-9][0-9]{0,6}):com\.android\.camera2/")
+CAMERA_PACKAGE = b"com.android.camera2"
+
+
+def camera_continuation(mem, start, fields):
+    # ProcessList writes binary AM_PROC_START before the ActivityManager text.
+    # Only use it to identify an actual, unique second page of a torn UID.
+    page = 16384
+    uid, server, tid, seq, sec, ns, length = fields
+    cut = page - start % page
+    if uid != 1000 or not 48 <= cut < length <= 256:
+        return None
+    head = mem[start:start + cut]
+    match = CAMERA_START.match(head)
+    if not match or not re.fullmatch(rb"(?:u(?:0(?:a[0-9]{0,5})?)?)?", head[match.end():]):
+        return None
+    # A complete physical continuation needs no repair. The existing
+    # Camera2 guard still verifies its owner against the app event.
+    if re.match(rb"u0a[0-9]{1,4} for ", mem[start+match.end():start+length]):
+        return None
+    camera = int(match[1])
+    if camera >= 4194304 or camera == server:
+        raise ValueError("Unexpected Camera2 PID at page boundary")
+
+    # Android event list, six fields. Pin user 0, PID, type tags and package.
+    prefix = struct.pack("<IBBBiBiB", 30014, 3, 6, 0, 0, 0, camera, 0)
+    def string(value):
+        return struct.pack("<BI", 2, len(value)) + value
+    candidates = set()
+    for hit in re.finditer(re.escape(prefix), mem):
+        pos = hit.start()
+        if pos < HEADER.size:
+            continue
+        h = HEADER.unpack_from(mem, pos - HEADER.size)
+        u, p, t, n, s, sub, size = h
+        if ((u, p, t) != (uid, server, tid) or not 0 < n < seq or seq-n > 64
+                or sub >= 10**9 or not 0 <= (sec-s)*10**9 + ns-sub <= 500000000
+                or not 26 <= size <= 256 or pos + size > len(mem)
+                or (pos-HEADER.size)//page != (pos+size-1)//page):
+            continue
+        body = mem[pos:pos+size]
+        owner = struct.unpack_from("<i", body, len(prefix))[0]
+        if not 10000 <= owner <= 19999:
+            continue
+        base = prefix + struct.pack("<i", owner) + string(CAMERA_PACKAGE)
+        for kind in (b"top-activity", b"activity", b"next-top-activity", b"next-activity"):
+            for cls in (b"CameraLauncher", b"CameraActivity"):
+                component = b"{com.android.camera2/com.android.camera." + cls + b"}"
+                if body != base + string(kind) + string(component):
+                    continue
+                text = (head[:match.end()] + f"u0a{owner-10000} for ".encode()
+                        + kind + b" " + component + b"\0")
+                if (mem[pos:pos+size] == body and HEADER.unpack_from(mem, pos-HEADER.size) == h):
+                    candidates.add((n, text))
+    if len(candidates) != 1:
+        raise ValueError("Missing or conflicting Camera2 process event at page boundary")
+    _, text = candidates.pop()
+    if len(text) != length or not text.startswith(head):
+        raise ValueError("Camera2 start conflicts with process event")
+    tail = text[cut:]
+    matches = [off for off in range(0, len(mem)-len(tail)+1, page)
+               if off != start//page*page and mem[off:off+len(tail)] == tail]
+    if (len(matches) != 1 or mem[start:start+cut] != head
+            or mem[matches[0]:matches[0]+len(tail)] != tail
+            or HEADER.unpack_from(mem, start-HEADER.size) != fields):
+        raise ValueError("Missing or ambiguous Camera2 log continuation")
+    return text
+
+
 def camera_sample(mem, server, after):
     # Keep only complete, attributable records from this guest. A camera
     # returning to the drawer alone does not prove the guard executed.
     starts = set()
-    for uid, pid, seq, _, msg in entries(mem, b"ActivityManager"):
+    for uid, pid, seq, _, msg in entries(mem, b"ActivityManager", continuation=camera_continuation):
         if uid != 1000 or pid != server or seq <= after:
             continue
         match = re.match(rb"Start proc ([1-9][0-9]{0,6}):com\.android\.camera2/", msg)

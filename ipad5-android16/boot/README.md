@@ -2958,6 +2958,40 @@ frame records. It cannot establish an average frame rate, the cause
 of a scheduling delay or physical input latency. Inspect the individual
 phase durations before choosing a performance change.
 
+### Rebuild the J72t display composer for the H4 guest
+
+Use the same private AOSP root and image pair as the allocator test.
+Choose new private directories with simple names and no spaces. The
+second build reuses the generated allocator headers, libraries and
+startup objects. It keeps the ADBE backend, BGRA client target and
+headless EDID guards. The candidate reports no display decoration and
+zero layer picture profiles for a valid display. It still rejects
+invalid displays. It leaves overlay, HDR conversion, metadata and
+identification queries alone.
+
+    bash "$BOOT/build-pvr-vendor.sh" "$AOSP" "$PAIR" "$ALLOC" --adbe-formats
+    bash "$BOOT/build-h4-composer.sh" "$AOSP" "$PAIR" "$ALLOC" "$OUT"
+    python3 -IB "$BOOT/test-h4-composer.py" "$OUT"
+
+The last check uses a host C++ compiler and simulated display handles.
+Test the resulting ARM64 service in a fresh guest using the volume
+groups, press feedback, format service and --decode-layers command.
+Prepend --composer "$OUT/composer" before --init-log. The runner verifies
+the original and replacement digests, label, ownership, permissions
+and readback in a disposable vendor copy. Check experimental_composer
+and egl_windows in report.json. Leave the shader and trace options
+off. Omit --composer to restore the packaged driver on the next run.
+
+For new display-cycle runs, home_commit_after_restore_us measures the
+guest VKMS commit relative to the guest brightness callback, using
+boottime for both. A frame from the same truncated millisecond cannot
+prove ordering. home_ms includes host observation and image validation
+from the wake pulse. Older reports without this evidence remain readable.
+The camera checkpoint requires a matching start and no-device event.
+If the Camera2 UID crosses a guest page boundary the reader requires
+corroboration from the binary process start and a unique exact tail
+page. A failed identity check still fails the run.
+
 ### Measure SystemUI startup on the H4 VM
 
 Use a fresh guest for each run. Start from the classic press feedback

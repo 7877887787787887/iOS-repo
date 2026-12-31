@@ -383,6 +383,7 @@ if power_probe:
     if cycle == "1":
         expected_power = "4649c5f0617bcf98d9be2be8c9f05b74e53917da8fd8c00027bd256a54d044ae"
         print("VM display cycle required")
+        print("VM wake frame after restore required")
     require(sha(power_module) == expected_power,
             "Unexpected QEMU power module")
     print("VM synthetic power required")
@@ -484,6 +485,7 @@ if package_home and os.getenv("J72T_VM_PACKAGE_DEVICES") == "1":
                        pcm_probe=os.getenv("J72T_VM_PCM"), video_probe=os.getenv("J72T_VM_VIDEO_PROBE"),
                        layer_probe=os.getenv("J72T_VM_LAYERS") == "1",
                        ui_sample=os.getenv("J72T_VM_UI_SAMPLE") == "1", ui_driver=os.getenv("J72T_VM_UI_DRIVER"),
+                       composer=os.getenv("J72T_VM_HWC_TEST"),
                        ui_control=os.getenv("J72T_VM_UI_CONTROL") == "1",
                        yv12=os.getenv("J72T_VM_YV12"), format_service=os.getenv("J72T_VM_FORMAT_SERVICE"),
                        wake_policy=wake_policy, input_policy=input_policy,

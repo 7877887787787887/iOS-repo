@@ -223,12 +223,18 @@ def pinch_input(stream, expand):
             send(button("left", False))
 
 
+def after_light(uptime, restore_ms):
+    # VKMS records boottime in ns. DWI truncates boottime to whole ms.
+    # A frame within the same millisecond has ambiguous ordering.
+    return restore_ms is None or uptime >= (restore_ms + 1) / 1000
+
+
 def check(work, output, origin=None, stream=None, ring=None, checkpoint=None):
-    def expect(name, match, previous=0):
+    def expect(name, match, previous=0, *, restore_ms=None):
         deadline = time.monotonic() + 10
         while time.monotonic() < deadline:
-            seq, _, fmt, _, rgb = vk["snapshot"](work)
-            if seq > previous and match(fmt, rgb):
+            seq, _, fmt, uptime, rgb = vk["snapshot"](work)
+            if seq > previous and after_light(uptime, restore_ms) and match(fmt, rgb):
                 if os.environ.get("J72T_VM_POWER") and waiting_for_status(name, rgb):
                     previous = seq
                     time.sleep(.04)
@@ -237,6 +243,9 @@ def check(work, output, origin=None, stream=None, ring=None, checkpoint=None):
                     out.write(vk["png"](rgb))
                 if os.environ.get("J72T_VM_POWER"):
                     check_power_icon(name, rgb)
+                if restore_ms is not None:
+                    print("VM wake frame after restore us", round(uptime * 1e6) - restore_ms * 1000,
+                          flush=True)
                 return seq
             time.sleep(.08)
         if seq > previous:

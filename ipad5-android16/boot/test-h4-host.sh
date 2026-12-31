@@ -2,7 +2,7 @@
 # Image-free checks for the H4 observer and the host-side driver fixtures.
 set -euo pipefail
 cd "$(dirname "$(realpath -e "$0")")"
-for script in build-h4-video-probe.sh build-h4-panel.sh build-h4-allocator.sh build-pvr-vendor.sh test-h4-pcm-position.sh test-staged-nvme.sh test-h4-kvm.sh run-h4-reduced-motion.sh build-vm-touch.sh sample-h4-power.sh sample-h4-ui.sh sample-h4-lights.sh; do
+for script in build-h4-composer.sh build-h4-video-probe.sh build-h4-panel.sh build-h4-allocator.sh build-pvr-vendor.sh test-h4-pcm-position.sh test-staged-nvme.sh test-h4-kvm.sh run-h4-reduced-motion.sh build-vm-touch.sh sample-h4-power.sh sample-h4-ui.sh sample-h4-lights.sh; do
     bash -n "$script"
 done
 for suite in test-audit-h4 test-h4-apps test-h4-cycle test-h4-dropbox test-h4-frequency test-h4-hid test-h4-lights test-h4-pcm test-h4-power test-h4-scheduling test-h4-systemui test-h4-tour test-h4-wakeup test-home-launch \

@@ -109,6 +109,14 @@ class DisplayCycle(unittest.TestCase):
             with self.assertRaises(ValueError):
                 check([off, on], server, start)
 
+    def test_wake_frame_must_postdate_light_in_guest_boottime(self):
+        check = runpy.run_path(str(here / "h4-input-check.py"))["after_light"]
+        self.assertFalse(check(156.0495, 156050))
+        self.assertFalse(check(156.050999, 156050))
+        self.assertTrue(check(156.051, 156050))
+        self.assertTrue(check(156.054, 156050))
+        self.assertTrue(check(1, None))
+
     def test_two_pulses_require_live_blank_then_fresh_home_and_touch(self):
         call = probe["cycle"]
         button = Mock()
@@ -126,6 +134,7 @@ class DisplayCycle(unittest.TestCase):
             data = call(None, None, cmd, lambda: next(states), lambda _: (6,),
                         frame, home, drawer, touch, {home: 1, drawer: 2}, 0)
         self.assertEqual(button.call_count, 2)
+        self.assertEqual([c.kwargs for c in frame.call_args_list], [{"restore_ms": 156050}, {}, {}])
         self.assertEqual([c.args for c in frame.call_args_list],
                          [("wakeHome", home, 6), ("wakeDrawer", drawer, 7), ("wakeReturn", home, 8)])
         self.assertEqual(touch.call_count, 2)
@@ -146,6 +155,18 @@ class DisplayCycle(unittest.TestCase):
                 "apple,j72t apple,s8003 apple,arm-platform linux,dummy-virt", "143"]):
             with self.assertRaises(ValueError):
                 probe["check_button"](Path("/invalid"))
+
+    def test_post_restore_frame_requires_ordered_pair_and_plausible_time(self):
+        required = "VM wake frame after restore required\n"
+        match = "VM wake frame after restore us 108443\n"
+        text = PREFIX.replace("VM display blank", required + "VM display blank").replace(
+            "VM battery icons", match + "VM battery icons") + json.dumps(TIMES)
+        self.assertEqual(report(text)["home_commit_after_restore_us"], 108443)
+        for bad in (text.replace(required, ""), text.replace(match, ""), match + text,
+                    text.replace(match, "") + "\n" + match, text.replace("108443", "999"),
+                    text.replace("108443", "990000"), required, match):
+            with self.assertRaises(ValueError):
+                report(bad)
 
     def test_camera_report_requires_both_observers_and_cycle(self):
         check = runpy.run_path(str(here / "report-j72t-vm.py"))["camera_guard"]

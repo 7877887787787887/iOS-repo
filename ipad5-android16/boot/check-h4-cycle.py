@@ -128,7 +128,7 @@ def cycle(work, stream, command, ring, snapshot, expect, home, drawer, measure, 
     wake = pulse()
     stamps, light = wait_level(wake, 2)
     print("VM display brightness restored", flush=True)
-    seq = expect("wakeHome", home, previous)
+    seq = expect("wakeHome", home, previous, restore_ms=stamps[1])
     visible = round((time.monotonic() - wake) * 1000, 1)
     result = dict(blank_ms=blank, off_interval_ms=stamps[1]-stamps[0],
                   restore_ms=light, home_ms=visible)

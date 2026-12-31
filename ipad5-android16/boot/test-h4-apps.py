@@ -158,6 +158,18 @@ class TestApps(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     read("\n".join(bad))
 
+    def test_experimental_composer_needs_its_own_complete_run(self):
+        lines = ["VM HEVC release probe staged", "VM H4 format service verified",
+                 "VM H4 composer replacement verified", "VM H4 YV12 allocator verified",
+                 "VM H4 FP16 client allocator verified", "VM H4 RGB10_A2 windows required",
+                 "VM HEVC pixels and looper exit verified", "VM H4 window pixels and queues verified"]
+        read = app["vm_options"]
+        self.assertTrue(read("\n".join(lines))["experimental_composer"])
+        for bad in (lines[2:], lines[:3], lines + [lines[2]], lines + ["VM SystemUI control verified"],
+                    lines[:1] + lines[1:3][::-1] + lines[3:]):
+            with self.assertRaises(ValueError):
+                read("\n".join(bad))
+
     def test_vm_options_keep_full_power_evidence(self):
         samples = {"primary": 4, "copy": 3, "uptime_s": [34.1, 60.6, 90.1, 120.4]}
         proof = ("VM software press feedback verified\nVM init kernel logging requested\n"

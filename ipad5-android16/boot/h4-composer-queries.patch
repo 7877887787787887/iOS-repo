@@ -1,0 +1,38 @@
+--- a/hwc3/ComposerClient.cpp
++++ b/hwc3/ComposerClient.cpp
+@@ -1215,10 +1215,14 @@
+ }
+
+ ndk::ScopedAStatus ComposerClient::getDisplayDecorationSupport(
+-    int64_t /*display_id*/,
+-    std::optional<common::DisplayDecorationSupport>* /*support_struct*/) {
+-  DEBUG_FUNC();
+-  return ToBinderStatus(hwc3::Error::kUnsupported);
++    int64_t display_id,
++    std::optional<common::DisplayDecorationSupport>* support) {
++  const std::unique_lock lock(hwc_->GetResMan().GetMainLock());
++  if (GetDisplay(display_id) == nullptr) {
++    return ToBinderStatus(hwc3::Error::kBadDisplay);
++  }
++  support->reset();
++  return ndk::ScopedAStatus::ok();
+ }
+
+ ndk::ScopedAStatus ComposerClient::registerCallback(
+@@ -1491,8 +1495,14 @@
+
+ #endif
+
+-ndk::ScopedAStatus ComposerClient::getMaxLayerPictureProfiles(int64_t, int32_t*) {
+-  return ToBinderStatus(hwc3::Error::kUnsupported);
++ndk::ScopedAStatus ComposerClient::getMaxLayerPictureProfiles(
++    int64_t display_id, int32_t* count) {
++  const std::unique_lock lock(hwc_->GetResMan().GetMainLock());
++  if (GetDisplay(display_id) == nullptr) {
++    return ToBinderStatus(hwc3::Error::kBadDisplay);
++  }
++  *count = 0;
++  return ndk::ScopedAStatus::ok();
+ }
+
+ ndk::ScopedAStatus ComposerClient::getLuts(int64_t, const std::vector<Buffer>&,

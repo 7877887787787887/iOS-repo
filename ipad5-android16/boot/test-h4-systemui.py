@@ -92,6 +92,46 @@ class UiDiagnostic(unittest.TestCase):
 
 
 class SystemUI(unittest.TestCase):
+    def split_camera(self, cut, *, kind=b"top-activity", owner=10061, tid=65,
+                     sequence=20, extra=b"", tail=True, component=None):
+        component = component or b"{com.android.camera2/com.android.camera.CameraLauncher}"
+        def string(s):
+            return struct.pack("<BI", 2, len(s)) + s
+        binary = (struct.pack("<IBBBiBiBi", 30014, 3, 6, 0, 0, 0, 2474, 0, owner) +
+                  string(b"com.android.camera2") + string(kind) + string(component))
+        evidence = header.pack(1000, 65, tid, sequence, 0, 0, len(binary)) + binary
+        text = record(b"ActivityManager", b"Start proc 2474:com.android.camera2/u0a61 for "
+                      + kind + b" " + component, 21)
+        pos = text.index(b"u0a61") + cut
+        data = bytearray(5 * 16384)
+        data[:len(evidence)] = evidence
+        data[16384-pos:16384] = text[:pos]
+        if tail:
+            data[32768:32768+len(text)-pos] = text[pos:]
+        if extra == b"duplicate":
+            data[49152:49152+len(text)-pos] = text[pos:]
+        elif extra == b"conflict":
+            data[49152:49152+len(evidence)] = header.pack(1000, 65, 65, 17, 0, 0, len(binary)) + binary
+        elif extra == b"adjacent":
+            data[16384:16384+len(text)-pos] = text[pos:]
+        return bytes(data) + record(b"J72Camera", b"no camera devices", 27, 2474, 10061)
+
+    def test_cross_page_camera_requires_real_uid_suffix(self):
+        for cut in range(6):
+            with self.subTest(cut=cut):
+                result = probe["camera_guard"](self.split_camera(cut), 65, 5)
+                self.assertEqual((result["uid"], result["pid"], result["start"], result["handled"]),
+                                 (10061, 2474, 21, 27))
+        adjacent = self.split_camera(2, extra=b"adjacent", tail=False, tid=66)
+        self.assertEqual(probe["camera_guard"](adjacent, 65, 5)["uid"], 10061)
+
+    def test_split_camera_rejects_ambiguous_or_unrelated_pages(self):
+        for args in (dict(extra=b"duplicate"), dict(extra=b"conflict"), dict(owner=10062),
+                     dict(owner=9000), dict(tid=66), dict(sequence=22), dict(tail=False),
+                     dict(kind=b"service"), dict(component=b"other")):
+            with self.subTest(args=args), self.assertRaises(ValueError):
+                probe["camera_guard"](self.split_camera(3, **args), 65, 5)
+
     def test_camera_identity_survives_eviction_but_conflicts_fail(self):
         start = record(b"ActivityManager", b"Start proc 171:com.android.camera2/u0a9 for activity", 21)
         event = record(b"J72Camera", b"no camera devices", 24, 171, 10009)

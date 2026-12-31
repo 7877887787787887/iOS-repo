@@ -162,7 +162,7 @@ def codec_continuation(mem, start, fields):
     return prefix + tail
 
 
-def text_entries(mem, tag):
+def text_entries(mem, tag, *, continuation=None):
     # logd/SerializedLogEntry.h in the paired AOSP tree. Records can disappear
     # or cross non-contiguous guest pages. Absence cannot rule out an event.
     key = tag + b"\0"
@@ -180,8 +180,9 @@ def text_entries(mem, tag):
                 and len(key) + 2 <= length <= 4068 and start + length <= len(mem)):
             continue
         payload = mem[start:start + length]
-        if tag == b"J72Codec" and start // 16384 != (start+length-1) // 16384:
-            recovered = codec_continuation(mem, start, fields)
+        repair = codec_continuation if tag == b"J72Codec" else continuation
+        if repair is not None and start // 16384 != (start+length-1) // 16384:
+            recovered = repair(mem, start, fields)
             if recovered is not None:
                 payload = recovered
         if (HEADER.unpack_from(mem, start - HEADER.size) != fields or

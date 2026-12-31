@@ -236,7 +236,8 @@ def clock_evidence(text):
 def vm_options(text):
     lines = text.splitlines()
     result = {}
-    for label, field in (("VM SystemUI timing diagnostic requested", "systemui_diagnostic"),
+    for label, field in (("VM H4 composer replacement verified", "experimental_composer"),
+                         ("VM SystemUI timing diagnostic requested", "systemui_diagnostic"),
                          ("VM SystemUI codegen verified", "systemui_fast_codegen"),
                          ("VM SystemUI control verified", "systemui_driver_control"),
                          ("VM software press feedback verified", "software_press_feedback"),
@@ -258,6 +259,12 @@ def vm_options(text):
             raise ValueError("Incomplete window test evidence")
         result["egl_windows"] = dict(renderer="SwiftShader", formats=["RGBA8", "RGB10_A2", "FP16"],
                                      size=[64, 32], pixels_read=6, frames_queued=3)
+    if "experimental_composer" in result:
+        chain = ["VM H4 format service verified", "VM H4 composer replacement verified",
+                 "VM H4 YV12 allocator verified"]
+        if ("egl_windows" not in result or [line for line in lines if line in chain] != chain
+                or any(key.startswith("systemui_") for key in result)):
+            raise ValueError("Inconsistent composer trial")
     prefix = "VM BatteryService samples "
     samples = [line[len(prefix):] for line in lines if line.startswith(prefix)]
     if samples:
@@ -339,9 +346,9 @@ def summarize(paths, *, require_drawer=False):
     failed = False
     for path in paths:
         text = path.read_text()
-        if any(s in text for s in ("VM SystemUI timing diagnostic requested", "VM SystemUI codegen required",
+        if any(s in text for s in ("VM H4 composer replacement verified", "VM SystemUI timing diagnostic requested", "VM SystemUI codegen required",
                                     "VM SystemUI control required")):
-            raise ValueError("Use the single-guest report for SystemUI experiments")
+            raise ValueError("Use the single-guest report for graphics experiments")
         guest, driver, home, row = read(text, phases=phases)
         opened = drawer_time(text, home, row)
         drawers.setdefault(driver, []).append(opened)

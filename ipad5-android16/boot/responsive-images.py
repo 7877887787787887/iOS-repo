@@ -29,6 +29,7 @@ def update(image, path, label, pin, transform, remove=(), *, mode="0644"):
           "Expected a private regular image")
     executable = (path, label) in (
         ("/system/bin/surfaceflinger", "surfaceflinger_exec"),
+        ("/bin/hw/android.hardware.composer.hwc3-service.drm", "hal_graphics_composer_default_exec"),
         ("/bin/hw/android.hardware.graphics.allocator-service.minigbm", "hal_graphics_allocator_default_exec"),
     )
     check(mode == "0755" if executable else mode in ("0644", "0600"), "Unexpected file mode")

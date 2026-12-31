@@ -107,7 +107,8 @@ def virtual_backlight(log):
 
 def display_cycle(log):
     lines = [line for line in log.splitlines() if line.startswith(("VM display cycle", "VM display blank", "VM display brightness"))]
-    if not lines:
+    frame = [line for line in log.splitlines() if line.startswith("VM wake frame")]
+    if not lines and not frame:
         return None
     prefix = "VM display cycle verified "
     if (len(lines) != 4 or not virtual_backlight(log)
@@ -127,6 +128,15 @@ def display_cycle(log):
             or data["active_ms"] < 300 or data["suspend_ms"] < 1000
             or data["active_ms"] + data["suspend_ms"] != data["off_interval_ms"]):
         raise ValueError("Invalid display timings")
+    if frame:
+        expected = "VM wake frame after restore required"
+        match = re.fullmatch(r"VM wake frame after restore us ([1-9][0-9]{3,7})", frame[-1])
+        if (len(frame) != 2 or frame[0] != expected or not match or
+                not log.index(lines[0]) < log.index(expected) < log.index(lines[1])
+                or not log.index(lines[2]) < log.index(frame[1]) < log.index(lines[3])
+                or int(match[1]) > 1000 * data["home_ms"] + 1000):
+            raise ValueError("Missing or inconsistent post-restore Home frame")
+        data["home_commit_after_restore_us"] = int(match[1])
     return data
 
 
