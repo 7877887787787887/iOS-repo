@@ -5304,6 +5304,29 @@ import branch remains untested on a real winsys or GPU. Buffer property
 and format validation, synchronization and the Android extension are
 still incomplete. Do not install the prototype.
 
+### AHB allocation size validation prototype 522
+
+The experimental PowerVR import obtains the backing descriptor's size
+with lseek, as the Mesa Android buffer-properties path does, and rejects
+a nonpositive size or a requested allocation size that differs before
+calling the winsys or retaining the buffer. This addresses the Vulkan
+import size requirement for the prototype's descriptor path. It does
+not implement or advertise the properties extension.
+
+The actual patched allocator passed simulated-winsys tests with
+sanitizers for an exact size, smaller and larger mismatches, an
+unseekable descriptor, duplicate inputs, overflow, cleanup and existing
+FD ownership cases. A separate overflow test still exercises the raw
+FD path after the added AHB check. The ARM64 ICD rebuilt with stripped
+SHA-256 51798963be908dfe3eb62f2a41d5fe6246d32bdb50d41b82d6d2b157eb76cfef
+and 16 KiB LOAD alignment. The private Android VM loaded it and passed
+the no-GPU HAL lifecycle and Binder tests.
+
+No actual AHB import was performed on a real PowerVR winsys. Android
+buffer format, usage, memory type, dedicated allocation, export and
+synchronization requirements remain incomplete or unverified. The
+extension remains disabled and the build is not suitable for installation.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.

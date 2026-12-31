@@ -68,7 +68,7 @@
        case VK_STRUCTURE_TYPE_WSI_MEMORY_ALLOCATE_INFO_MESA:
           if (device->ws->display_fd >= 0)
              type = PVR_WINSYS_BO_TYPE_DISPLAY;
-@@ -2180,7 +2204,29 @@
+@@ -2180,7 +2204,36 @@
        }
     }
  
@@ -80,6 +80,13 @@
 +      }
 +      const native_handle_t *handle = AHardwareBuffer_getNativeHandle(ahb_info->buffer);
 +      if (!handle || handle->numFds < 1 || handle->data[0] < 0) {
++         result = VK_ERROR_INVALID_EXTERNAL_HANDLE;
++         goto err_vk_object_free_mem;
++      }
++      /* Match the size reported by Mesa's Android buffer-properties path.
++       * Do not acquire a reference or import the fd on mismatch. */
++      off_t ahb_size = lseek(handle->data[0], 0, SEEK_END);
++      if (ahb_size <= 0 || (uint64_t)ahb_size != pAllocateInfo->allocationSize) {
 +         result = VK_ERROR_INVALID_EXTERNAL_HANDLE;
 +         goto err_vk_object_free_mem;
 +      }
@@ -98,7 +105,7 @@
        VkDeviceSize aligned_alloc_size =
           ALIGN_POT(pAllocateInfo->allocationSize, device->ws->page_size);
  
-@@ -2222,7 +2268,10 @@
+@@ -2222,7 +2275,10 @@
         *
         * If the import fails, we leave the file descriptor open.
         */
@@ -110,7 +117,7 @@
     } else {
        /* Align physical allocations to the page size of the heap that will be
         * used when binding device memory (see pvr_bind_memory()) to ensure the
-@@ -2247,6 +2296,12 @@
+@@ -2247,6 +2303,12 @@
           goto err_vk_object_free_mem;
     }
  
