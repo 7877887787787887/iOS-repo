@@ -288,6 +288,18 @@ write an entry, stage images, reboot or guarantee physical recovery. This
 tablet321 mode has only been tested with simulated device state and mocked
 SSH; the actual J72t preflight remains outstanding.
 
+For a separate allocator diagnostic, the `J72T_PRIME_DIAGNOSTIC=1` option
+adds the PRIME error-preservation patch to an `--adbe-local` build. The input
+is the original fixed pair expected by the build script; use a new private
+output directory. The default build remains unchanged.
+
+    bash test-prime-errno.sh "$PREPARED_MINIGBM_SOURCE"
+    J72T_PRIME_DIAGNOSTIC=1 bash build-pvr-vendor.sh "$AOSP" "$FIXED_PAIR" "$NEW_OUTPUT" --adbe-local
+
+The diagnostic logs a numeric import error and layout details if the ioctl
+fails. It has not been installed or tested on the iPad; building it does not
+alter the tablet321 image pair or establish that physical graphics works.
+
     python3 -IB h4-tablet-codec.py "$TABLET" "$CODEC"
     python3 -IB test-h4-dual.py --codec-tablet "$CODEC/trial"
 

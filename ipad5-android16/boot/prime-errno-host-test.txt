@@ -1,0 +1,3 @@
+PASS PRIME import errno survives logging and cleanup; success and missing errno checked
+PASS unchanged default allocator build matches tablet321 baseline
+PASS diagnostic mode rejected for incompatible allocator mode

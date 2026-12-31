@@ -9092,3 +9092,30 @@ that stdin-loaded remote code constructs the same entry and that the wrong
 local package is rejected before SSH. The tablet321 writer and rollback tests
 were rerun on disposable FAT after the changes. These are not observations of
 the physical iPad: this new live-preflight mode has not been run on it.
+
+## Diagnostic allocator PRIME error preservation
+
+Review of physical trial 82a606a8 found allocator PRIME import failures during
+both framebuffer and boot-animation allocations. The retained message did not
+include the kernel error number. In the pinned minigbm source, the failure
+path also returned `errno` after logging and, for later planes, GEM cleanup;
+either operation can change it. The opt-in diagnostic patch saves the error
+before those operations, logs its numeric value with the plane, format and
+dimensions, and returns the saved value. It uses EIO if a failing ioctl gives
+no errno. This is a diagnostic and error-propagation fix; the actual physical
+cause of the PRIME failures is still unknown.
+
+The [host test](boot/test-prime-errno.sh) compiled the actual patched function
+with address and undefined-behavior sanitizers. It covered failing first and
+later planes, cleanup that changes errno, different imported handles, a
+successful multi-plane import and a missing errno. The opt-in ARM64 allocator
+built with the expected library ABI. In a full Android VM boot with SELinux
+enforcing, real RGBA, RGBX and BGRA allocator/mapper queries passed and
+Launcher3 was reported displayed. [VM verification](boot/prime-errno-vm560.txt).
+
+Diagnostic allocator SHA-256:
+5ceea17f41015df616f62710046476d4402aa5af35383e3f3d12c4188cc6cff9.
+The test used an isolated VM vendor image, SHA-256:
+1d07bc4416da990768e8f6129a1c0e42705a690f6296c6de18dbda936f8811cc.
+The VM did not reproduce the physical PRIME failure. This allocator is not in
+the tablet321 release pair and has not been installed or tested on the iPad.

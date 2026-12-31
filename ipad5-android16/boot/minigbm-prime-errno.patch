@@ -1,0 +1,18 @@
+--- a/drv_helpers.c
++++ b/drv_helpers.c
+@@ -463,10 +463,13 @@
+ 		}
+ 
+ 		if (ret) {
+-			drv_loge("DRM_IOCTL_PRIME_FD_TO_HANDLE failed (fd=%u)\n", prime_handle.fd);
++			int saved_errno = errno ? errno : EIO;
++			drv_loge("DRM_IOCTL_PRIME_FD_TO_HANDLE failed (fd=%u errno=%d plane=%zu format=%08x width=%u height=%u)\n",
++				 prime_handle.fd, saved_errno, plane, data->format,
++				 data->width, data->height);
+ 			if (plane > 0)
+ 				drv_gem_close(bo->drv, bo->handle.u32);
+-			return -errno;
++			return -saved_errno;
+ 		}
+ 
+ 		bo->handle.u32 = prime_handle.handle;

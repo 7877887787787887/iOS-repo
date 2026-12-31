@@ -9,6 +9,11 @@ case "$opaque" in
     --opaque-scanout|--adbe-local) ;;
     *) [[ $# == 3 ]] || exit 2 ;;
 esac
+prime_diagnostic=${J72T_PRIME_DIAGNOSTIC:-0}
+[[ $prime_diagnostic == 0 || $prime_diagnostic == 1 ]] || exit 2
+[[ $prime_diagnostic == 0 || $opaque == --adbe-local ]] || {
+    echo 'PRIME diagnostic requires a separate --adbe-local build' >&2; exit 2;
+}
 export LC_ALL=C
 b=$(dirname "$(realpath "$0")")
 a=$(realpath -e "${1:?AOSP checkout}")
@@ -47,6 +52,9 @@ git -C external/minigbm archive 10d2dbeec1d248e7a040ecab225a075caa34b2bf |tar -x
     for i in layers master; do
         git apply --no-index "$b/../j72t-ui-product/android-stage/minigbm-adbe-$i.patch"
     done
+    if [[ $prime_diagnostic == 1 ]]; then
+        git apply --no-index "$b/minigbm-prime-errno.patch"
+    fi
     # Some cold boots leave the ADBE display DART in direct scanout mode.
     # Such sessions cannot import scattered PowerVR objects as framebuffers.
     if [[ $opaque != --adbe-local ]]; then

@@ -138,3 +138,8 @@ entry. [Results](TEST-RESULTS.md#tablet321-entry-writer-profile).
 The Pi-side read-only H4 preflight now supports tablet321; its tests simulated
 the device and SSH. The actual iPad preflight remains outstanding.
 [Results](TEST-RESULTS.md#tablet321-read-only-live-preflight-preparation).
+
+An opt-in allocator diagnostic preserves and reports the actual PRIME import
+error through logging and cleanup. It passed host failure-path tests and an
+Android VM boot; the physical failure still needs diagnosis on the iPad.
+[Results](TEST-RESULTS.md#diagnostic-allocator-prime-error-preservation).
