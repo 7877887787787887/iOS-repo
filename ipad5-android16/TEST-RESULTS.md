@@ -9119,3 +9119,24 @@ The test used an isolated VM vendor image, SHA-256:
 1d07bc4416da990768e8f6129a1c0e42705a690f6296c6de18dbda936f8811cc.
 The VM did not reproduce the physical PRIME failure. This allocator is not in
 the tablet321 release pair and has not been installed or tested on the iPad.
+
+## Controlled PRIME failure inside Android VM
+
+The VM-only boot probe can now intentionally call the diagnostic allocator's
+PRIME import against `/dev/null`. Android returned the expected ENOTTY error.
+The rebuilt allocator also emitted the corresponding numeric error, plane,
+format and dimensions to Android logd. The verifier matched both records to
+the same init-service PID and checked their order before the three-format
+allocator/mapper success message. SELinux remained enforcing, Android reached
+boot completion and Launcher3 was reported displayed.
+[Verification](boot/prime-errno-android-vm561.txt).
+
+Removing the controlled-success marker or changing the recorded errno in the
+disposable captured memory caused the verifier to reject the trial; restoring
+the bytes made it pass again. The optional probe SHA-256 is
+694ad515316de1cb357b40589424245017a95756c23503ac9e0f692a4c12578d.
+The modified VM vendor image SHA-256 is
+0d6488920e78d77e144c4c8ae3dbd99464fd0c252306e842e1f1731b2f444b5f.
+The normal probe build still matched its previous digest. The ENOTTY message is
+an intentional test failure, not the error observed on the physical iPad.
+Neither physical PRIME import nor PowerVR rendering was tested.

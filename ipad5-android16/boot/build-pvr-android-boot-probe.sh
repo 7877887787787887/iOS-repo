@@ -33,6 +33,9 @@ flags=(-target aarch64-linux-android36 -O2 -fPIC -ffunction-sections -fdata-sect
     -isystem bionic/libc/kernel/uapi
     -isystem bionic/libc/kernel/android/scsi
     -isystem bionic/libc/kernel/android/uapi)
+prime_probe=${J72T_PRIME_PROBE:-0}
+[[ $prime_probe == 0 || $prime_probe == 1 ]] || { echo 'Invalid PRIME probe setting' >&2; exit 2; }
+if [[ $prime_probe == 1 ]]; then flags+=(-DJ72T_PRIME_PROBE); fi
 if [[ $opaque == --opaque-scanout ]]; then flags+=(-DJ72_PVR_OPAQUE_SCANOUT); fi
 cxx=(-std=gnu++20 -fvisibility-inlines-hidden
     -isystem system/libbase/include -Wno-invalid-offsetof

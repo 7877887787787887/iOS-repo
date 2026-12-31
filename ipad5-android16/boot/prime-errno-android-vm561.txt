@@ -1,0 +1,9 @@
+PASS Android init reached boot-complete with SELinux enforcing
+PASS VM-only probe used surfaceflinger domain and declared allocator/mapper
+PASS probe pid=1498 exited 0 and emitted a matching logd record
+LOG J72Mapper BOOT PASS RGBA RGBX BGRA allocator and declared mapper
+PASS same process logged expected ENOTTY and numeric PRIME failure details
+PASS Launcher3 displayed event was recorded in the same VM boot
+LOG ActivityTaskManager Displayed com.android.launcher3/.uioverrides.QuickstepLauncher for user 0: +2s371ms
+LIMIT: virtual hardware; no physical GPU import or touch interaction tested
+PASS missing controlled marker and altered errno rejected

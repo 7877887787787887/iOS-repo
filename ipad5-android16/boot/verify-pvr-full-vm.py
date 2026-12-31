@@ -18,6 +18,12 @@ LAUNCHER = re.compile(
     rb"\x04ActivityTaskManager\0Displayed com\.android\.launcher3/"
     rb"[^\x00\r\n]{1,250} for user 0: \+[^\x00\r\n]{1,40}\0"
 )
+PRIME_MARKER = b"\x04J72Prime\0PASS controlled ioctl returned ENOTTY\0"
+PRIME_DIAGNOSTIC = re.compile(
+    rb"\x06\[minigbm:drv_prime_bo_import\([0-9]+\)\]\0"
+    rb"DRM_IOCTL_PRIME_FD_TO_HANDLE failed \(fd=[0-9]+ errno=25 plane=0 "
+    rb"format=34324241 width=128 height=128\)\n\0"
+)
 
 
 def log_record(ram, offset, size):
@@ -30,9 +36,10 @@ def log_record(ram, offset, size):
 
 
 def main():
-    if len(sys.argv) != 2:
-        raise SystemExit("Usage: verify-pvr-full-vm.py RAM")
-    path = Path(sys.argv[1]).resolve(strict=True)
+    prime = len(sys.argv) == 3 and sys.argv[1] == '--prime'
+    if len(sys.argv) != 2 and not prime:
+        raise SystemExit("Usage: verify-pvr-full-vm.py [--prime] RAM")
+    path = Path(sys.argv[-1]).resolve(strict=True)
     if not path.is_relative_to(Path("/dev/shm")) or path.name != "ram" or not path.is_file():
         raise SystemExit("Expected a VM RAM file under /dev/shm")
     info = path.stat()
@@ -77,6 +84,25 @@ def main():
                 offset += len(probe)
         if not probe_records:
             raise SystemExit("Missing matching Android logd probe result")
+        if prime:
+            controlled = []
+            offset = 0
+            while (offset := ram.find(PRIME_MARKER, offset)) >= 0:
+                record = log_record(ram, offset, len(PRIME_MARKER))
+                if record and record[0] == int(pid):
+                    controlled.append(record)
+                offset += len(PRIME_MARKER)
+            errors = []
+            for match in PRIME_DIAGNOSTIC.finditer(ram):
+                record = log_record(ram, match.start(), len(match.group()))
+                if record and record[0] == int(pid):
+                    errors.append(record)
+            if not controlled or not errors or not any(
+                error[1] < marker[1] < probe_records[0][0][1] and
+                abs(error[2] - marker[2]) < 5
+                for error in errors for marker in controlled
+            ):
+                raise SystemExit("Missing ordered PRIME diagnostic and controlled failure records")
         homes = []
         for match in LAUNCHER.finditer(ram):
             record = log_record(ram, match.start(), len(match.group()))
@@ -89,6 +115,8 @@ def main():
         print("PASS VM-only probe used surfaceflinger domain and declared allocator/mapper")
         print(f"PASS probe pid={pid.decode()} exited 0 and emitted a matching logd record")
         print("LOG " + probe_records[0][1][1:].replace(b"\0", b" ").decode().strip())
+        if prime:
+            print("PASS same process logged expected ENOTTY and numeric PRIME failure details")
         print("PASS Launcher3 displayed event was recorded in the same VM boot")
         print("LOG " + homes[0][1])
         print("LIMIT: virtual hardware; no physical GPU import or touch interaction tested")

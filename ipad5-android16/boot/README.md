@@ -300,6 +300,17 @@ The diagnostic logs a numeric import error and layout details if the ioctl
 fails. It has not been installed or tested on the iPad; building it does not
 alter the tablet321 image pair or establish that physical graphics works.
 
+For a VM-only controlled error test, build the Android boot probe against the
+diagnostic allocator output and set `J72T_PRIME_PROBE=1`. The optional path
+intentionally sends a DRM ioctl to `/dev/null`, expects ENOTTY, then continues
+the mapper checks. It must only be staged in a disposable VM image.
+
+    J72T_PRIME_PROBE=1 bash build-pvr-android-boot-probe.sh "$AOSP" "$DIAGNOSTIC_OUTPUT" "$NEW_PROBE_OUTPUT"
+    python3 -B verify-pvr-full-vm.py --prime "$VM_RAM_FILE"
+
+The verifier requires both ordered logd records from the probe PID and a
+Launcher3 displayed event. This does not exercise a physical GPU failure.
+
     python3 -IB h4-tablet-codec.py "$TABLET" "$CODEC"
     python3 -IB test-h4-dual.py --codec-tablet "$CODEC/trial"
 

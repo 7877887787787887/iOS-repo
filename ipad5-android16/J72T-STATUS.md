@@ -143,3 +143,5 @@ An opt-in allocator diagnostic preserves and reports the actual PRIME import
 error through logging and cleanup. It passed host failure-path tests and an
 Android VM boot; the physical failure still needs diagnosis on the iPad.
 [Results](TEST-RESULTS.md#diagnostic-allocator-prime-error-preservation).
+A VM-only controlled ioctl failure also confirmed the diagnostic error was
+logged and returned under enforcing Android. [Results](TEST-RESULTS.md#controlled-prime-failure-inside-android-vm).

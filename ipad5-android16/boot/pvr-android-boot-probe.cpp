@@ -5,10 +5,36 @@
 #include <dlfcn.h>
 #include <cstdio>
 #include <unistd.h>
+#ifdef J72T_PRIME_PROBE
+#include <errno.h>
+#include <fcntl.h>
+extern "C" {
+#include "drv_priv.h"
+#include "drv_helpers.h"
+}
+#endif
 
 int main() {
     setvbuf(stdout, nullptr, _IONBF, 0);
     setvbuf(stderr, nullptr, _IONBF, 0);
+#ifdef J72T_PRIME_PROBE
+    /* /dev/null deliberately rejects DRM ioctls. This is a VM-only failure
+     * test, not an attempt to access the physical display or GPU. */
+    int null_fd = open("/dev/null", O_RDWR | O_CLOEXEC);
+    if (null_fd < 0) { __android_log_write(ANDROID_LOG_ERROR, "J72Prime", "FAIL open"); return 4; }
+    struct driver test_driver{};
+    struct bo test_bo{};
+    struct drv_import_fd_data input{};
+    test_driver.fd = null_fd;
+    test_bo.drv = &test_driver;
+    test_bo.meta.num_planes = 1;
+    input.fds[0] = null_fd;
+    input.width = 128; input.height = 128; input.format = DRM_FORMAT_ABGR8888;
+    int status = drv_prime_bo_import(&test_bo, &input);
+    close(null_fd);
+    if (status != -ENOTTY) { __android_log_write(ANDROID_LOG_ERROR, "J72Prime", "FAIL errno"); return 4; }
+    __android_log_write(ANDROID_LOG_INFO, "J72Prime", "PASS controlled ioctl returned ENOTTY");
+#endif
     auto driver = cros_gralloc_driver::get_instance();
     if (!driver) { __android_log_write(ANDROID_LOG_ERROR, "J72Mapper", "BOOT FAIL driver"); return 1; }
     void *provider = dlopen("libj72t_mapper5.so", RTLD_NOW | RTLD_LOCAL | RTLD_NODELETE);
