@@ -4,7 +4,9 @@
 #include <android/hardware/graphics/mapper/IMapper.h>
 #include <aidl/android/hardware/graphics/allocator/IAllocator.h>
 #include <dlfcn.h>
+#include <cstring>
 #include <string>
+#include <sys/system_properties.h>
 #include <unistd.h>
 #include "pvr-mapper5-adapter.h"
 
@@ -33,7 +35,10 @@ int j72_pvr_mapper5_query(const native_handle_t *native, uint32_t format,
                           uint32_t width, uint32_t height, uint64_t pitch)
 {
     constexpr char service[] = "android.hardware.graphics.allocator.IAllocator/default";
-    if (!native || access("/dev/binder", F_OK) != 0 || !AServiceManager_isDeclared(service)) return 0;
+    char ready[PROP_VALUE_MAX] = {};
+    if (!native || access("/dev/binder", F_OK) != 0 ||
+        __system_property_get("servicemanager.ready", ready) <= 0 || std::strcmp(ready, "true") ||
+        !AServiceManager_isDeclared(service)) return 0;
     /* Do not hold the graphics thread indefinitely while a service starts. */
     ndk::SpAIBinder binder(AServiceManager_checkService(service));
     if (!binder.get()) return 0;

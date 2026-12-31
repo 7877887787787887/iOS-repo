@@ -4,7 +4,7 @@ set -euo pipefail
 umask 077
 [[ $# == 4 ]] || { echo "Usage: J72_MAPPER_CASE=CASE $0 FIXTURE IMAGE_PAIR IPC_PROBE MAPPER_PROBE" >&2; exit 64; }
 mapper_case=${J72_MAPPER_CASE:-success}
-case "$mapper_case" in success|bad-suffix|undeclared|missing-service|missing-mapper|suffix-error) ;; *) exit 64 ;; esac
+case "$mapper_case" in success|bad-suffix|undeclared|missing-service|missing-mapper|suffix-error|not-ready) ;; *) exit 64 ;; esac
 fixture=$(realpath "$1")
 pair=$(realpath "$2")
 probe=$(realpath "$3")
@@ -38,9 +38,9 @@ import zipfile
 with zipfile.ZipFile('runtime.apex') as z:
     z.extract('apex_payload.img')
 PY
-check 55cfa846c148f09efd3a3fac13416ccecea5157f8cf4752e2a76740016b7e10f "$here/libj72t_mapper5-declared.so"
+check c2ec7d13a47fbeb5b864615f077a7b1831124de3bdcd568c2a67b20f46632a44 "$here/libj72t_mapper5-declared.so"
 check b56f65797082458396428ee2b340a1771b1d9a023e1302b3789f0f45e0318c1c "$here/libvulkan_powervr_mesa.so"
-check 7870f8b4ca26520b0436d4965d8532d0fb1b120af2a3b2db56af98fabb048f42 "$here/libj72t_test_allocator.so"
+check 4af9ee5dd1f7234f8f6cecb0dd869521ad14277723bc11fbc0f4b76feebedce5 "$here/libj72t_test_allocator.so"
 mkdir extra
 printf "%s" "$mapper_case" > extra/j72-mapper-case
 install -m755 "$here/libj72t_test_allocator.so" extra/libj72t_test_allocator.so

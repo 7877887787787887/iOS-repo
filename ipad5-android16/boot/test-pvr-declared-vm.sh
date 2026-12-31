@@ -36,7 +36,7 @@ import zipfile
 with zipfile.ZipFile('runtime.apex') as z:
     z.extract('apex_payload.img')
 PY
-check 55cfa846c148f09efd3a3fac13416ccecea5157f8cf4752e2a76740016b7e10f "$here/libj72t_mapper5-declared.so"
+check c2ec7d13a47fbeb5b864615f077a7b1831124de3bdcd568c2a67b20f46632a44 "$here/libj72t_mapper5-declared.so"
 check b56f65797082458396428ee2b340a1771b1d9a023e1302b3789f0f45e0318c1c "$here/libvulkan_powervr_mesa.so"
 mkdir extra
 install -m755 "$here/libj72t_mapper5-declared.so" extra/libj72t_mapper5.so

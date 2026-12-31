@@ -5,12 +5,22 @@
 #include <cstdlib>
 #include <cstring>
 #include <memory>
+#include <sys/system_properties.h>
 #include <unistd.h>
 
 using namespace aidl::android::hardware::graphics::allocator;
 static bool test_mode(const char *value) {
     const char *mode = std::getenv("J72_FAKE_MAPPER_CASE");
     return mode && !std::strcmp(mode, value);
+}
+extern "C" __attribute__((visibility("default")))
+int __system_property_get(const char *name, char *value) {
+    if (name && !std::strcmp(name, "servicemanager.ready")) {
+        if (test_mode("not-ready")) { value[0] = '\0'; return 0; }
+        std::memcpy(value, "true", 5); return 4;
+    }
+    auto real = reinterpret_cast<int (*)(const char *, char *)>(dlsym(RTLD_NEXT, "__system_property_get"));
+    return real ? real(name, value) : 0;
 }
 class FakeAllocator final : public BnAllocator {
 public:

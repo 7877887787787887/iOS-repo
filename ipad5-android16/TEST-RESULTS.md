@@ -8719,7 +8719,7 @@ service, unavailable service, unavailable mapper and allocator suffix error.
 [Invalid-suffix log](boot/pvr-discovery-vm541-bad-suffix.txt). The
 [discovery VM runner](boot/test-pvr-discovery-vm.sh) accepts the matching
 J72_MAPPER_CASE and pins the driver, declared provider, fake service library,
-images and test probe. The fake allocator library built reproducibly with
+images and test probe. The fake allocator library in commit 23274a3 built with
 SHA-256 7870f8b4ca26520b0436d4965d8532d0fb1b120af2a3b2db56af98fabb048f42.
 
 This test intercepts Binder-device and service-manager functions in the
@@ -8728,3 +8728,33 @@ establish VINTF declaration or real linker namespaces, or establish that
 lookup is bounded during service startup. No Vulkan buffer import or iPad
 GPU display was exercised. The provider and test double are not installed on
 the iPad; the AHB extension remains unadvertised.
+
+## Binder-present startup readiness VM diagnostic 544
+
+The declared Mapper 5 provider now checks that the standard Android
+servicemanager.ready property equals true before it contacts Binder. Android's
+service-manager source sets that property after establishing the Binder
+context manager. If the property is missing or not true, the experimental
+provider rejects the import instead of initiating discovery. This is a
+fail-closed startup gate, not a general timeout.
+
+The private VM mounted BinderFS and exposed a real /dev/binder while leaving
+the service manager and its readiness property absent. Seven valid-buffer
+queries were rejected and the test completed; it also confirmed the Binder
+device existed. [Binder-present VM output](boot/pvr-binder-not-ready-vm544.txt).
+The separately simulated allocator tests passed both ready/success and
+not-ready/reject cases.
+[Not-ready output](boot/pvr-discovery-not-ready-vm544.txt).
+The [test runner](boot/test-pvr-binder-not-ready-vm.sh) remains VM-only.
+
+The provider SHA-256 is
+c2ec7d13a47fbeb5b864615f077a7b1831124de3bdcd568c2a67b20f46632a44;
+the VM test-double library is
+4af9ee5dd1f7234f8f6cecb0dd869521ad14277723bc11fbc0f4b76feebedce5.
+The actual Android service manager could be started in the diagnostic guest
+after creating BinderFS and loading the image's SELinux policy, but a service
+lookup stalled in that minimal environment. Actual declared service discovery,
+and behavior when the readiness property is stale after a manager failure,
+remain unverified. Android production SELinux enforcement was not tested by
+the permissive isolated diagnostic. The extension remains unadvertised and
+neither the provider nor the diagnostic is installed on the iPad.

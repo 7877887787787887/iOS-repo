@@ -64,11 +64,12 @@ decoder and imported-handle adapter passed malformed-input and cleanup
 tests. The experimental driver can now call a device-specific provider when
 Mesa reports an unknown layout. Host mock and Android VM diagnostics passed;
 end-to-end Vulkan import and physical J72t behavior remain unproven. A
-declared-HAL discovery provider passes positive and negative VM tests with
-a simulated allocator and the real vendor mapper. Android's actual service
-manager and physical GPU remain untested. The AHB extension remains
-unadvertised.
-[Diagnostic and evidence](TEST-RESULTS.md#simulated-android-service-discovery-vm-diagnostic-541).
+declared-HAL provider passes VM tests with a simulated allocator and the
+real vendor mapper. It rejects requests when Android has not marked the
+service manager ready, including with a real Binder device present. Real
+service discovery, stale readiness and the physical GPU remain unverified.
+The AHB extension remains unadvertised.
+[Diagnostic and evidence](TEST-RESULTS.md#binder-present-startup-readiness-vm-diagnostic-544).
 
 ## Performance and next acceptance test
 
