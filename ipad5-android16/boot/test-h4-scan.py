@@ -1,0 +1,70 @@
+"""Compare the optional VM marker scanner against the reference byte searches."""
+import mmap
+import os
+from pathlib import Path
+import random
+import re
+import runpy
+import tempfile
+import unittest
+
+decoder = runpy.run_path(str(Path(__file__).with_name("read-vm-logd.py")))
+offsets = decoder["literal_offsets"]
+native = decoder["native_find"]
+
+
+class MarkerSearch(unittest.TestCase):
+    def test_backend(self):
+        self.assertEqual(native is not None, os.environ.get("J72T_VM_NATIVE_SCAN") == "1")
+
+    def check(self, mem, key, start, end):
+        hits = []
+        pos = start
+        while (pos := mem.find(key, pos, end)) >= 0:
+            hits.append(pos)
+            pos += 1
+        self.assertEqual(list(offsets(mem, key, start, end)), hits)
+        pattern = re.compile(re.escape(key))
+        expected = [x.start() for x in pattern.finditer(mem, start, end)]
+        self.assertEqual(list(offsets(mem, key, start, end, pattern=pattern)), expected)
+
+    def test_offset_bounds(self):
+        for key, start in ((b"", 0), (b"x", -1)):
+            with self.assertRaises(ValueError):
+                list(offsets(b"xx", key, start, 3))
+        self.assertEqual(list(offsets(b"xx", b"x", 0, 3)), [0, 1])
+        self.assertEqual(list(offsets(b"xx", b"x", 3, 4)), [])
+
+    def test_edges(self):
+        rng = random.Random(343)
+        for key in (b"x", b"aaa", b"aba", b"\0A\0", b"libc\0Fatal signal ",
+                    decoder["WINDOW_TAG"], b"SystemUIBootTiming\0", bytes(range(66))):
+            for size in range(50):
+                for cut in range(size+1):
+                    raw = rng.randbytes(cut) + key + rng.randbytes(size-cut)
+                    self.check(raw, key, 0, len(raw))
+                    self.check(raw, key, 1, len(raw)-1)
+            self.check(key*9, key, 0, len(key)*9)
+            self.check(b"", key, 0, 0)
+            self.check(b"ababa", key, 0, 5)
+
+    def test_read_only_mapping(self):
+        key = b"SystemUIBootTiming\0"
+        blob = bytearray(65536)
+        for pos in (0, 16377, 32768, len(blob)-len(key)):
+            blob[pos:pos+len(key)] = key
+        with tempfile.TemporaryFile() as f:
+            f.write(blob)
+            f.flush()
+            with mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as mem:
+                for start, end in ((0, len(blob)), (1, len(blob)-1), (16377, 32768)):
+                    self.check(mem, key, start, end)
+                self.assertEqual(mem[:], blob)
+                if native:
+                    for args in ((key, -1, 1), (key, 0, len(blob)+1), (key, 20, 19), (b"", 0, 1)):
+                        with self.assertRaises(ValueError):
+                            native(mem, *args)
+
+
+if __name__ == "__main__":
+    unittest.main()

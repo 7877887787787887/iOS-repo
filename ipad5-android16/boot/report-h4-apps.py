@@ -274,6 +274,12 @@ def tap_evidence(lines):
 def vm_options(text):
     lines = text.splitlines()
     result = {}
+    scan = "VM native log marker search "
+    marks = [row for row in lines if row.startswith(scan)]
+    if marks:
+        if marks != [scan + suffix for suffix in ("required", "enabled", "exit scan")]:
+            raise ValueError("Incomplete native marker search evidence")
+        result["native_marker_search"] = True
     if any(line.startswith("VM H4 bound tablet ") for line in lines):
         order = ["VM H4 bound tablet required",
                  "PASS system.img 1409286144 bytes, clean header and matching bound digest",

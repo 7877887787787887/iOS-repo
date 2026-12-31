@@ -58,8 +58,7 @@ def split_grant(mem, pos, fields):
 
 
 def focus_events(mem, server, after):
-    for match in FOCUS.finditer(mem, HEADER.size):
-        pos = match.start()
+    for pos in decoder["literal_offsets"](mem, FOCUS_PREFIX, HEADER.size, pattern=FOCUS):
         fields = HEADER.unpack_from(mem, pos - HEADER.size)
         uid, pid, tid, seq, _, nsec, length = fields
         if (uid != 1000 or pid != server or not 0 < tid < 4194304

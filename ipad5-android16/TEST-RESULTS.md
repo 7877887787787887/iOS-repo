@@ -3402,6 +3402,51 @@ at the end of the finite stream. There were no retained ALSA warnings
 or errors in the six monitored DRM categories. No physical output was
 measured.
 
+### VM log search, playback timing and tablet navigation, 2026-12-31
+
+The optional native reader searches the same read-only guest mapping as
+the Python reader. It reports candidate offsets to the existing decoders.
+On one Pi CPU, both readers found all 102 inserted matches per key in a
+96 MiB synthetic mapping of alternating random and zero-filled blocks.
+Median times over six passes per reader were 95.14 and 32.91 ms for the
+focus key, and 64.03 and 32.99 ms for the native fault key, respectively.
+These numbers measure host searches. They exclude Android rendering.
+
+Trial 344 used the standard reader because the launcher clears inherited
+VM options. It reached the app drawer after 26.3813 s but failed the old
+audio overlap test. The playback head advanced 302 ms before final
+presentation. The original overlap was 31739 ms. The timestamped
+driver overlap was 32041 ms. The updated continuity check accepts the
+saved interval and still rejects a missing tail or a short driver run.
+The original combined run remains failed.
+
+Trial 345 explicitly required the native reader. The launcher frame
+appeared at 24.866 s, focus at 25.235 s and the drawer at 26.3605 s.
+Final presentation took 32092 ms. The head reached the end at 31767 ms,
+33 ms before the independent lower bound. The revised checker reports
+that failure separately. Neither audio trial qualifies as a full pass.
+
+Trial 346 stopped before launch. Recording requires the tablet308
+manifest while the streaming audio trial uses tablet321. The two
+packages pin the same system image, with different vendor and initrd
+digests. The manifest checks stayed enabled.
+
+Trial 347 used tablet308 and the native reader. Android reported boot
+complete at 21.581 s. The host saw Home at 25.742 s, input focus at
+26.119 s and the drawer at 27.3636 s. The time from the Home frame to
+the first swipe was 769.4 ms. For comparison, that interval in 342 and
+343 was 1786.2 and 1794.8 ms. The profiles differ in audio and power
+fixtures, so these times cannot isolate the effect of the reader.
+
+All 22 navigation targets passed. Settings took 2442.6 and 1320.4 ms.
+Files took 2281.5 and 1798.2 ms. A subsequent 36.62 s recording shows
+the apps reopening. It captured 248 preview updates and skipped nine.
+The audit found 12 distinct content samples in each scroll direction,
+the expected destination screens and zero black frames in the capture.
+The desktop reproduced the report byte for byte. The Pi and desktop
+each passed 333 host tests in 22 suites with each reader. This was a
+virtual display and input test. The physical iPad was untouched.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.

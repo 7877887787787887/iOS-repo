@@ -114,9 +114,17 @@ def continuity(previous, data):
         raise ValueError("Unexpected stream fields")
     request, complete = data["request_ms"], data["complete_ms"]
     start, stop = data["start_ms"], data["stop_ms"]
+    # AudioTrack's playback head can lead the virtual card by buffered
+    # frames. Use the card presentation timestamp for driver overlap.
+    presented_ms = data["drained_ms"] - data["age_ms"]
+    head_ms = complete - request
+    overlap_ms = min(presented_ms, stop) - max(request, start)
+    if not 31800 <= head_ms <= 32500:
+        raise ValueError(f"Streaming playback head {head_ms} ms outside 31800..32500 ms "
+                         f"(presentation {presented_ms - request} ms)")
+    if overlap_ms < 31750:
+        raise ValueError(f"Streaming driver overlap {overlap_ms} ms below 31750 ms")
     if (request < previous["complete_ms"] + 6000 or start <= previous["stop_ms"]
-            or not 31800 <= complete - request <= 32500
-            or min(complete, stop) - max(request, start) < 31750
             or data["frames"] != 1536000 or data["underruns"] != 0 or data["final"] not in (0, 1)
             or data["blocks"] != 128 or data["errors"] != 0
             or not 1536000 <= data["advanced"] <= data["queued"]
@@ -128,7 +136,7 @@ def continuity(previous, data):
     drained = data["drained_ms"]
     if (not complete <= drained <= request + 32500 or data["presented"] != data["frames"]
             or not -1 <= data["at_head"] <= data["frames"] or not 0 <= data["age_ms"] <= 500
-            or data["last"] + 6000 - 32 > (drained - data["age_ms"] - start + 2) * 48):
+            or data["last"] + 6000 - 32 > (presented_ms - start + 2) * 48):
         raise ValueError("Incomplete streaming presentation")
     return data
 

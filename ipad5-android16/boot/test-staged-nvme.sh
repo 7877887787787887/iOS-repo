@@ -432,6 +432,8 @@ if service_check == "1":
     require(no_anim == "1" and paired and os.getenv("J72T_VM_SHORTCUT_TEST") == "1"
             and os.getenv("J72T_VM_APP_CANVAS") and os.getenv("J72T_VM_CLASSIC_TOUCH"),
             "Service timing requires the reduced-motion Canvas and classic touch guest")
+    if os.getenv("J72T_VM_NATIVE_SCAN") == "1":
+        print("VM native log marker search required")
     print("VM startup services required")
     print("VM Launcher3 input focus required")
 if no_anim == "1":

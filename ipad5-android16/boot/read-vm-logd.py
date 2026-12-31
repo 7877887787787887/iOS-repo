@@ -1,10 +1,50 @@
 """Summarize selected Android logd messages in a disposable J72t VM."""
+import importlib.util
 import mmap
 import os
 from pathlib import Path
 import re
 import struct
 import sys
+
+
+def load_scanner():
+    if os.environ.get("J72T_VM_NATIVE_SCAN", "0") == "0":
+        return None
+    if os.environ["J72T_VM_NATIVE_SCAN"] != "1":
+        raise ValueError("Unknown VM scanner setting")
+    path = Path(__file__).resolve().with_name("_h4scan.so")
+    if path.is_symlink() or not path.is_file():
+        raise ValueError("Build the optional VM host scanner first")
+    spec = importlib.util.spec_from_file_location("_h4scan", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.find
+
+
+native_find = load_scanner()
+
+
+def literal_offsets(mem, key, start, end=None, *, pattern=None):
+    """Preserve overlapping find searches and nonoverlapping regex searches."""
+    if not key or start < 0:
+        raise ValueError("Expected a nonempty key and nonnegative offset")
+    end = len(mem) if end is None else min(end, len(mem))
+    if start >= end:
+        return
+    if native_find is None and pattern is not None:
+        for match in pattern.finditer(mem, start, end):
+            yield match.start()
+        return
+    step = 1 if pattern is None else len(key)
+    while start < end:
+        pos = (mem.find(key, start, end) if native_find is None else
+               native_find(mem, key, start, end))
+        if pos < 0:
+            return
+        yield pos
+        start = pos + step
+
 
 HEADER = struct.Struct("<IIIQIIH")
 TAGS = (b"DEBUG", b"RenderEngine", b"J72tHome", b"ArtService", b"SystemServer", b"AndroidRuntime", b"ActivityManager", b"ActivityTaskManager",
@@ -73,13 +113,13 @@ def window_timings(mem, begin=0, end=None):
                   b"com.android.launcher3/.uioverrides.QuickstepLauncher")
     if end is None:
         end = len(mem)
-    for match in WINDOW_RECORD.finditer(mem, max(HEADER.size, begin), end):
-        start = match.start() - HEADER.size
+    for pos in literal_offsets(mem, prefix, max(HEADER.size, begin), end, pattern=WINDOW_RECORD):
+        start = pos - HEADER.size
         fields = HEADER.unpack_from(mem, start)
         uid, pid, tid, seq, _, nsec, length = fields
         if not (uid == 1000 and 0 < pid < 4194304 and 0 < tid < 4194304
                 and 0 < seq < 1 << 48 and nsec < 10**9 and 26 < length <= 128):
-            yield from split_display(mem, match.start(), components)
+            yield from split_display(mem, pos, components)
             continue
         payload = mem[start + HEADER.size:start + HEADER.size + length]
         if (len(payload) != length or HEADER.unpack_from(mem, start) != fields
@@ -100,11 +140,7 @@ def native_faults(mem):
     # Bionic's fatal signal report identifies the crashed process. Match
     # complete logd entries only, never libc's format strings in guest RAM.
     key = b"libc\0Fatal signal "
-    pos = HEADER.size
-    while True:
-        pos = mem.find(key, pos + 1)
-        if pos == -1:
-            return
+    for pos in literal_offsets(mem, key, HEADER.size + 1):
         start = pos - 1
         if mem[start] != 7:
             continue
@@ -219,11 +255,7 @@ def text_entries(mem, tag, *, continuation=None):
     # logd/SerializedLogEntry.h in the paired AOSP tree. Records can disappear
     # or cross non-contiguous guest pages. Absence cannot rule out an event.
     key = tag + b"\0"
-    pos = HEADER.size
-    while True:
-        pos = mem.find(key, pos + 1)
-        if pos < 0:
-            return
+    for pos in literal_offsets(mem, key, HEADER.size + 1):
         start = pos - 1
         if not 2 <= mem[start] <= 7:
             continue
@@ -422,6 +454,8 @@ if __name__ == "__main__":
         sys.exit("Expected the current user's 2 GiB J72t VM memory file")
     with path.open("rb") as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as mem:
         if scan:
+            if native_find is not None:
+                print("VM native log marker search exit scan", flush=True)
             if sys.argv[1] == "--failed-boot":
                 if os.getenv("J72T_VM_DISPLAY_CYCLE") == "1":
                     for delay in camera_gesture_intervals(mem):

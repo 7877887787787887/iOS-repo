@@ -36,7 +36,9 @@ archive and Gen2 classic test inputs as the reduced-motion profile.
 The tablet system image passes through unchanged. The VM still adapts
 the vendor copy, device setup, recovery environment and volatile data.
 The Canvas directory supplies the virtual startup overlay. The Clock
-and launcher come from system.img. Insert --record after --bound-tablet to capture navigation.
+and launcher come from system.img. To record navigation with tablet308,
+use --record after --bound-tablet. The tablet321 audio profile uses a
+different vendor image and initrd and has its own manifest check.
 That mode stores the preview and test screenshots in a private RAM
 directory on the host. Copy the desired results before host shutdown.
 
@@ -91,6 +93,26 @@ focus, observed focus to input, and input to a matching drawer frame.
 The first two numbers include time spent inspecting guest memory.
 The deadline still includes all three intervals and starts at VM
 launch after staging.
+
+To reduce that observation time on an ARM64 Linux host, install a C
+compiler and the development headers matching python3. From this
+directory build the optional host extension and test both readers.
+
+    bash build-h4-scan.sh
+    bash test-h4-host.sh
+    J72T_VM_NATIVE_SCAN=1 bash test-h4-host.sh
+    bash run-h4-reduced-motion.sh --native-scan --bound-tablet --record "$TABLET" "$RESPONSIVE_VM" "$H4_FILES" "$CANVAS" "$CLASSIC" classic
+
+Omit --native-scan to use the standard Python search. The launcher
+clears inherited test settings. The explicit option runs the search
+tests before launch and requires ordered evidence from staging, the
+observer and the exit scan. Check native_marker_search in the report.
+The extension reads log marker offsets in the host mapping. ARM64
+uses NEON to filter candidates before comparing the whole marker.
+The same Python code verifies the records and their origin. Keep
+_h4scan.so local to the host and rebuild it after changing Python.
+Time saved here includes host inspection and does not measure touch
+latency or faster Android app execution.
 
 The tablet report separates the 22 measured actions into five swipes,
 nine Home taps, four app launches from the drawer and four shortcuts.
@@ -286,7 +308,9 @@ while feeding and at most one after draining. The VM report compares
 the playback head, driver counters and elapsed times independently.
 For this track complete_ms is the playback head time. drained_ms is
 the first observed final presentation. Both must fall within the time
-limit. The 32-second test includes navigation load. Its timing measures
+limit. The 31.75 second minimum overlap with the virtual driver uses
+the presentation timestamp (drained_ms minus age_ms) because the
+playback head can advance while data is still buffered. The 32-second test includes navigation load. Its timing measures
 a virtual route and cannot establish speaker latency.
 
 When a SystemUI total is missing, check-h4-systemui.py also checks

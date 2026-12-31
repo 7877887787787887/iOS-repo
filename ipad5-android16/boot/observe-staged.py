@@ -289,6 +289,8 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
     if entry:
         decoder = runpy.run_path(str(Path(__file__).with_name("read-vm-logd.py")))
         records = decoder["records"]
+        if decoder.get("native_find") is not None:
+            print("VM native log marker search enabled", flush=True)
     next_scan = 0
     start = launch_ns / 1e9 if launch_ns is not None else time.monotonic()
     cache = set()

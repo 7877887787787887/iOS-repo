@@ -47,6 +47,15 @@ def log(frame=29.8, driver="packaged", late=None):
 
 
 class TestApps(unittest.TestCase):
+    def test_native_marker_search(self):
+        lines = ["VM native log marker search " + s for s in ("required", "enabled", "exit scan")]
+        options = app["vm_options"]
+        self.assertTrue(options("\n".join(lines))["native_marker_search"])
+        self.assertNotIn("native_marker_search", options(""))
+        for bad in (lines[:2], lines[1:], lines[::2], lines[::-1], lines*2, [*lines, lines[0]+"?"]):
+            with self.assertRaises(ValueError):
+                options("\n".join(bad))
+
     def test_extra_recording_time_only_for_combined_display_cycle(self):
         import subprocess
         shell = Path(__file__).with_name("test-staged-nvme.sh").read_text()

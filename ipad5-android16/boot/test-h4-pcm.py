@@ -274,6 +274,25 @@ class SilentPcm(unittest.TestCase):
         with self.assertRaises(ValueError):
             check(samples)
 
+    def test_stream_buffered_tail_uses_card_timestamp(self):
+        # Run 344 reached the playback head 302 ms before presentation.
+        previous = dict(stop_ms=75000, complete_ms=74390)
+        data = dict(start_ms=80541, stop_ms=114077, request_ms=80458, complete_ms=112280,
+                    queued=1609728, advanced=1609728, blocks=128, errors=0, first=6032,
+                    last=1530032, frames=1536000, underruns=0, final=1, at_head=1521664,
+                    drained_ms=112582, presented=1536000, age_ms=0)
+        self.assertEqual(pcm["continuity"](previous, data), data)
+        # Run 345 presented every frame but still failed the independent head limit.
+        with self.assertRaisesRegex(ValueError, "playback head 31767 ms .*presentation 32092 ms"):
+            pcm["continuity"](previous, {**data, "request_ms": 80464, "complete_ms": 112231,
+                                         "drained_ms": 112556, "at_head": 1519616})
+        with self.assertRaisesRegex(ValueError, "driver overlap 31739 ms"):
+            pcm["continuity"](previous, {**data, "stop_ms": 112280})
+        for field, value in (("drained_ms", 112280), ("age_ms", 44), ("stop_ms", 112280),
+                             ("complete_ms", 112257), ("underruns", 1), ("presented", 1521664)):
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                pcm["continuity"](previous, {**data, field: value})
+
     def test_continuous_stream(self):
         kernel = b"\xff\xff?J72VM stream pid=688 start=80100 n=128 errors=0 first=6032 last=1530032 endnd\n"
         stamps = pcm["stream_evidence"](kernel)

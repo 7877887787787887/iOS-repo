@@ -2,6 +2,11 @@
 # Fresh ARM64 KVM guest from extracted private H4 and Canvas add-ons.
 set -euo pipefail
 umask 077
+native_scan=0
+if [[ ${1:-} == --native-scan ]]; then
+    native_scan=1
+    shift
+fi
 bound_tablet=0
 sf_overlap=0
 tap_mode=
@@ -197,6 +202,7 @@ fi
 if [[ $# -lt 6 || $# -gt 9 || ( $6 != classic && $6 != pinch ) ||
       ( $# -ge 8 && $8 != --lights && $8 != --display-cycle ) ||
       ( $# == 9 && ( $6 != classic || $8 != --display-cycle ) ) ]]; then
+    echo "Optionally prepend --native-scan after building the VM host marker scanner." >&2
     echo "Usage: $0 --bound-tablet [--record] TABLET_PACKAGE RESPONSIVE_VM H4_FILES CANVAS_APPS_DIR TOUCH_DIR classic [POWER_MODULE --display-cycle]" >&2
     echo "Usage: $0 --bound-tablet --tap stock|aidl|packaged DEX TABLET_PACKAGE RESPONSIVE_VM H4_FILES CANVAS_APPS_DIR TOUCH_DIR classic POWER_MODULE --display-cycle" >&2
     echo "Usage: $0 --bound-tablet --packaged-pcm|--bounded-pcm|--repeat-pcm|--pattern-pcm|--stream-pcm PCM_MODULE TABLET321 RESPONSIVE_VM H4_FILES CANVAS_APPS_DIR TOUCH_DIR classic POWER_MODULE --display-cycle" >&2
@@ -215,6 +221,13 @@ apps=$(realpath -e "$4")
 touch=$(realpath -e "$5")
 # Never inherit another experiment's options.
 for key in "${!J72T_VM_@}"; do unset "$key"; done
+if [[ $native_scan == 1 ]]; then
+    export J72T_VM_NATIVE_SCAN=1
+    if ! scan_check=$(python3 -IB "$boot/test-h4-scan.py" 2>&1); then
+        echo "$scan_check" >&2
+        exit 1
+    fi
+fi
 if [[ $bound_tablet == 1 ]]; then
     export J72T_VM_BOUND_TABLET=1 J72T_VM_CLOCK_CANVAS=bound
     if [[ -n $tap_mode ]]; then export J72T_VM_TAP="$tap_mode" J72T_VM_TAP_DEX="$tap_dex"; fi
@@ -411,6 +424,7 @@ python3 -IB "$boot/report-h4-apps.py" --classic-shortcuts "$result/guest.log" | 
 grep -Fq "\"profile\": \"${profile}-animator-zero-regions-shortcuts\"" "$result/report.json"
 grep -Eq '"input_focus_s": [0-9]' "$result/report.json"
 grep -Fq '"verified_startup_under_30_seconds": true' "$result/report.json"
+if [[ $native_scan == 1 ]]; then grep -Fq '"native_marker_search": true' "$result/report.json"; fi
 if [[ $sf_overlap == 1 ]]; then grep -Fq '"sf_gl_backpressure": false' "$result/report.json"; fi
 if [[ -n $tap_mode ]]; then grep -Fq '"original_audio_apex": {' "$result/report.json"; fi
 if [[ -n $clock ]]; then grep -Fq '"clock_activity": {' "$result/report.json"; fi
