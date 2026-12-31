@@ -65,11 +65,12 @@ tests. The experimental driver can now call a device-specific provider when
 Mesa reports an unknown layout. Host mock and Android VM diagnostics passed;
 end-to-end Vulkan import and physical J72t behavior remain unproven. A
 declared-HAL provider passed VM tests using Android's real Binder service
-manager, allocator and mapper. Experimental caching reduced repeated query
-time in a small VM sample and passed concurrent and simulated service-loss
-checks. Property startup, enforcing policy, service restart and physical GPU
-behavior remain unverified. The AHB extension remains unadvertised.
-[Diagnostic and evidence](TEST-RESULTS.md#cached-mapper-5-discovery-and-concurrency-vm-diagnostics-549550).
+manager, allocator and mapper. A real allocator restart exposed a stale
+cache bug, which a Binder liveness ping corrected in the VM. The ping is
+synchronous and can block on a hung service. Property startup, enforcing
+policy and physical GPU behavior remain unverified. The AHB extension remains
+unadvertised.
+[Diagnostic and evidence](TEST-RESULTS.md#real-allocator-restart-and-cache-correction-vm-diagnostic-551).
 
 ## Performance and next acceptance test
 

@@ -2,7 +2,7 @@
 # Build an isolated Android guest probe. These prepared trees are build inputs,
 # not device software to install. The probe is never linked into the driver.
 set -euo pipefail
-[[ $# == 4 || ( $# == 5 && $5 == --mapper5 ) || ( $# == 6 && $5 == --mapper5 && $6 == --provider ) || ( $# == 7 && $5 == --mapper5 && $6 == --provider && ( $7 == --no-service || $7 == --cache-stress || $7 == --cache-loss ) ) ]] || { echo "Usage: $0 AOSP PREPARED_MINIGBM MESA_PRIVATE_ROOT OUTPUT_DIR [--mapper5 [--provider [--no-service|--cache-stress|--cache-loss]]]" >&2; exit 64; }
+[[ $# == 4 || ( $# == 5 && $5 == --mapper5 ) || ( $# == 6 && $5 == --mapper5 && $6 == --provider ) || ( $# == 7 && $5 == --mapper5 && $6 == --provider && ( $7 == --no-service || $7 == --cache-stress || $7 == --cache-loss || $7 == --real-restart ) ) ]] || { echo "Usage: $0 AOSP PREPARED_MINIGBM MESA_PRIVATE_ROOT OUTPUT_DIR [--mapper5 [--provider [--no-service|--cache-stress|--cache-loss|--real-restart]]]" >&2; exit 64; }
 a=$(realpath "$1")
 d=$(realpath "$2")
 p=$(realpath "$3")
@@ -20,6 +20,7 @@ if [[ ${5:-} == --mapper5 ]]; then
             --no-service) patch -s "$out/probe.cpp" < "$b/pvr-declared-unavailable-probe.patch" ;;
             --cache-stress) patch -s "$out/probe.cpp" < "$b/pvr-cache-stress-probe.patch" ;;
             --cache-loss) patch -s "$out/probe.cpp" < "$b/pvr-cache-loss-probe.patch" ;;
+            --real-restart) patch -s "$out/probe.cpp" < "$b/pvr-real-restart-probe.patch" ;;
         esac
     fi
     mapper_flags=(-Ihardware/interfaces/graphics/mapper/stable-c/include)

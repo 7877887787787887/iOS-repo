@@ -55,7 +55,12 @@ int j72_pvr_mapper5_query(const native_handle_t *native, uint32_t format,
     std::shared_ptr<MapperState> state;
     {
         std::lock_guard<std::mutex> lock(mapper_mutex);
-        if (cached_mapper && !AIBinder_isAlive(cached_mapper->binder.get()))
+        /* isAlive alone can remain true after a remote process dies when the
+         * client has not registered a death recipient. Ping to observe death
+         * before using the cached mapper. This synchronous call can block if
+         * the remote process is hung; the path remains experimental. */
+        if (cached_mapper && (!AIBinder_isAlive(cached_mapper->binder.get()) ||
+                              AIBinder_ping(cached_mapper->binder.get()) != STATUS_OK))
             cached_mapper.reset();
         if (!cached_mapper) {
             if (!AServiceManager_isDeclared(service)) return 0;

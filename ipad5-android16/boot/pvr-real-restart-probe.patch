@@ -1,0 +1,80 @@
+--- a/probe.cpp
++++ b/probe.cpp
+@@ -13,6 +13,7 @@
+ #include <android/hardware/graphics/mapper/IMapper.h>
+ #include <dlfcn.h>
+ #include <cstring>
++#include <time.h>
+ #include "pvr-mapper5-adapter.h"
+ 
+ static int mapper_import(void *ctx, const void *native, void **out) {
+@@ -96,14 +97,34 @@
+         width, height, layout.fourcc, 0ULL,
+         static_cast<unsigned long long>(layout.stride), static_cast<unsigned long long>(layout.size));
+     dlclose(library);
+-    void *provider = dlopen("/data/libj72t_mapper5.so", RTLD_NOW | RTLD_LOCAL);
++    void *provider = dlopen("/data/libj72t_mapper5.so", RTLD_NOW | RTLD_LOCAL | RTLD_NODELETE);
+     if (!provider) { fprintf(stderr, "PROVIDER dlopen: %s\n", dlerror()); return false; }
+     auto query = reinterpret_cast<int (*)(const native_handle_t *, uint32_t, uint32_t, uint32_t, uint64_t)>(
+         dlsym(provider, "j72_pvr_mapper5_query"));
+-    if (!query || !query(buf.native, h->format, width, height, h->strides[0]) ||
+-        query(buf.native, h->format, width, height, h->strides[0] + 4)) return false;
++    if (!query) return false;
++    int phase = open("/data/j72t-cache-phase", O_RDWR | O_CLOEXEC);
++    if (phase < 0) return false;
++    auto mark = [&](char value) { return pwrite(phase, &value, 1, 0) == 1; };
++    auto wait_for = [&](char wanted) {
++        for (int i=0;i<500;i++) {
++            char value=0;
++            if (pread(phase,&value,1,0)!=1) return false;
++            if (value==wanted) return true;
++            timespec delay{0, 10000000};
++            nanosleep(&delay,nullptr);
++        }
++        return false;
++    };
++    int first=query(buf.native,h->format,width,height,h->strides[0]);
++    if (!mark('1') || !wait_for('2')) { close(phase); return false; }
++    int dead=query(buf.native,h->format,width,height,h->strides[0]);
++    if (!mark('3') || !wait_for('4')) { close(phase); return false; }
++    int restarted=query(buf.native,h->format,width,height,h->strides[0]);
++    close(phase);
++    printf("CACHE_REAL_SERVICE first=%d dead=%d restarted=%d\n",first,dead,restarted);
+     dlclose(provider);
+-    printf("PROVIDER verified %ux%u\n", width, height);
++    if (first!=1 || dead!=0 || restarted!=1) return false;
++    puts("PASS cached provider follows real allocator stop and restart");
+     if (ret) return false;
+     if (!h || h->num_planes != 1 || h->format != desc.drm_format ||
+         h->width != width || h->height != height || h->fds[0] < 0 ||
+@@ -159,14 +180,14 @@
+ 
+ #ifndef J72_VM_FLIP
+ int main() {
++    setvbuf(stdout, nullptr, _IONBF, 0);
+     auto drv = cros_gralloc_driver::get_instance();
+     if (!drv) return 2;
+     int display = open("/dev/dri/card1", O_RDWR | O_CLOEXEC);
+     if (display < 0) { perror("ADBE open display card"); return 3; }
+     struct Case { uint32_t width, height; bool target; };
+     constexpr Case cases[] = {
+-        {1536, 48, false}, {128, 128, false}, {1233, 48, false}, {1233, 128, false},
+-        {1536, 2048, true}, {1536, 2048, true}, {1536, 2048, true},
++        {1536, 48, false},
+     };
+     constexpr int count = sizeof(cases) / sizeof(cases[0]);
+     Buffer buffers[count]{};
+@@ -199,10 +220,8 @@
+     }
+     close(display);
+     if (!ok) return 4;
+-    if (accepted == 3) puts("ADBE native AR24 registered 3/3");
+-    else if (accepted == 0) puts("ADBE native AR24 rejected 3/3 EINVAL");
+-    else return 5;
+-    puts("PASS ADBE RGBA imports 128x128 1233x48 1233x128 released");
+-    puts("PASS SystemUI 1536x48 import and three simultaneous ADBE 1536x2048 framebuffers released");
++    (void)accepted;
++    puts("PASS allocator restart diagnostic released");
++
+ }
+ #endif

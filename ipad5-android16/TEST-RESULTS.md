@@ -8864,3 +8864,43 @@ The builders reproduce both stress and cache-loss probes; their SHA-256
 values are 8652669d468bd999ccd768b72ae7022f0c2fb0b20eeeceb319e71b9f006aa79f
 and 8002c78df3fe6c2d5c6e4693ddc842e3c9f39feab7f992d43d8badcb39c1e7d7,
 respectively.
+
+## Real allocator restart and cache correction VM diagnostic 551
+
+The cached provider from diagnostic 549 had a real lifecycle bug. After the
+actual VM allocator service was stopped, AIBinder_isAlive still reported the
+cached Binder as alive and a valid buffer was incorrectly accepted:
+first=1, dead=1, restarted=1.
+[Failing output](boot/pvr-real-restart-bug-vm551.txt). The earlier simulated
+death case did not expose this behavior.
+
+The experimental provider now sends a Binder ping before reusing cached
+mapper state. A failed ping invalidates the cache, followed by normal
+fail-closed rediscovery. In the repeat VM test, Android's service manager
+confirmed the actual minigbm allocator was absent after termination and
+registered again after restart. The same buffer returned first=1, dead=0,
+restarted=1, and cleanup completed.
+[Passing output](boot/pvr-real-restart-vm551.txt),
+[reproducible VM runner](boot/test-pvr-real-restart-vm.sh).
+
+The 672-query concurrent VM test and the fake-service loss tests still pass.
+With the liveness ping, the first valid query in one repeat run took 1,460
+microseconds and the median of the following six took 55.52 microseconds.
+The prior 8.72-microsecond warm result was for the flawed no-ping cache and
+must not be used as the current provider's performance.
+[Ping stress output](boot/pvr-cache-ping-stress-vm551.txt). These timings
+are small samples of provider calls on a VM, not physical iPad boot or frame
+measurements.
+
+Binder ping is synchronous and could itself block if an allocator process
+remains alive but becomes unresponsive. The readiness property can also be
+stale after service-manager failure. No bounded-time guarantee has been
+established. The test uses a VM-created property area, permissive SELinux and
+a manually extended library search path; it does not exercise a real PowerVR
+GPU or physical display. The extension remains unadvertised and the provider
+is not installed on the iPad.
+
+The corrected provider SHA-256 is
+b1879240ef86a60dd40934a78c75a423ff6b77a155160c47d08f41b235904d69.
+The restart-test probe SHA-256 is
+3c01281dbbb14b087754257dd4f31fd869a2f8fb04cac85c4b9e167629253a00.
