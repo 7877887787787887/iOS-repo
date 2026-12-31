@@ -14,6 +14,7 @@ struct Frame { uint32_t width, height; bool scanout; };
 constexpr Frame frames[] = {
     {1536, 2048, false}, {1536, 2048, true},
 #ifdef J72_ADBE_PADDED
+    {2048, 1536, false}, {2047, 1535, false}, {1535, 2047, false},
     {1536, 48, false}, {128, 128, false}, {1233, 48, false}, {1233, 128, false},
 #endif
 };
@@ -72,6 +73,11 @@ static binder_status_t receive(AIBinder *, transaction_code_t code, const AParce
     return ok ? AParcel_writeInt32(out, getpid()) : STATUS_BAD_VALUE;
 }
 
+#ifdef J72_ADBE_PADDED
+// Keep the portrait texture live until all replacement imports finish.
+static native_handle_t *portrait;
+#endif
+
 static int sendFrame(AIBinder *peer, unsigned index) {
     const auto &frame = frames[index];
     const auto [width, height, scanout] = frame;
@@ -102,9 +108,29 @@ static int sendFrame(AIBinder *peer, unsigned index) {
     int32_t remote = 0;
     if (AParcel_readInt32(reply, &remote) || remote != getppid() || remote == getpid()) return 17;
     AParcel_delete(reply);
+#ifdef J72_ADBE_PADDED
+    if (!pixels(*driver, h, 2, frame)) return 18;
+    if (!index) {
+        portrait = h;
+    } else {
+        if (!pixels(*driver, portrait, 2, frames[0])) return 22;
+        if (driver->release(h)) return 18;
+        native_handle_close(h);
+        native_handle_delete(h);
+        if (index + 1 == frame_count) {
+            if (!pixels(*driver, portrait, 2, frames[0]) || driver->release(portrait)) return 23;
+            native_handle_close(portrait);
+            native_handle_delete(portrait);
+            portrait = nullptr;
+            fprintf(stderr, "PASS portrait retained through 8 replacements and final release\n");
+        }
+    }
+    fprintf(stderr, "PASS texture %ux%u %s\n", width, height, scanout ? "BGRA" : "RGBA");
+#else
     if (!pixels(*driver, h, 2, frame) || driver->release(h)) return 18;
     native_handle_close(h);
     native_handle_delete(h);
+#endif
     fprintf(stderr, "PASS %s shared across PIDs %d and %d\n", scanout ? "BGRA" : "RGBA",
             getpid(), remote);
     return 0;

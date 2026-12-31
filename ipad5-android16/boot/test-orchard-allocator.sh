@@ -154,7 +154,7 @@ if [[ $2 == adbe ]]; then
     pin=26abcd64cc0ea85de27e02074857ab805e4e11450d63541ee04dd0bee62536ff
 elif [[ $2 == ipc ]]; then
     if [[ $3 == staged-adbe ]]; then
-        pin=359a98c1018b643c7040faa2cd98819a10360d0762c86e4a5e4b7e46f54203a2
+        pin=ca2bddf528e77f6c47d43089b3a4cb115d5eaa7256d2e457b8edec5e5069c057
     else
         pin=74cf386e9fc240b7685203333c26ebe13e43731595d9c0d1e4e51c3204f03544
     fi
@@ -292,6 +292,7 @@ elif [[ $2 == adbe ]]; then
     grep -Fx 'PASS SystemUI 1536x48 import and three simultaneous ADBE 1536x2048 framebuffers released' "$dir/result"
 elif [[ $2 == ipc ]]; then
     if [[ $3 == staged-adbe ]]; then
+        grep -Fx 'PASS portrait retained through 8 replacements and final release' "$dir/result"
         grep -Fx 'PASS Binder RPC 1536x48 128x128 1233x48 1233x128 RGBA row guards' "$dir/result"
     fi
     grep -Fx 'PASS two-process Android Binder RPC RGBA BGRA 3145728 pixels each' "$dir/result"

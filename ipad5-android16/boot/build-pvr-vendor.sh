@@ -154,7 +154,7 @@ if [[ $opaque == --adbe-local ]]; then
     sha256sum "$so" adbe-buffers |tee SHA256SUMS
     if [[ $4 == --adbe-local ]]; then
         (cd "$a"; build_ipc -DJ72_ADBE_PADDED)
-        echo "359a98c1018b643c7040faa2cd98819a10360d0762c86e4a5e4b7e46f54203a2  gralloc-ipc" |sha256sum -c -
+        echo "ca2bddf528e77f6c47d43089b3a4cb115d5eaa7256d2e457b8edec5e5069c057  gralloc-ipc" |sha256sum -c -
         sha256sum gralloc-ipc >> SHA256SUMS
     fi
     if [[ $4 == --adbe-formats ]]; then

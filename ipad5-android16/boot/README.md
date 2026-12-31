@@ -958,12 +958,17 @@ AOSP root for a host test with simulated DRM allocation and release.
 
 The staged-adbe IPC check requires the gralloc-ipc binary from this
 same --adbe-local build. It transfers the two original full-screen
-formats and four RGBA textures over private Android Binder RPC. For
+formats and seven more RGBA textures over private Android Binder RPC.
+The sender keeps the first 1536x2048 texture live while transferring
+the BGRA target, 2048x1536 landscape, 2047x1535 and 1535x2047 resized
+textures and four smaller UI surfaces. It checks the original inverted
+pixels after each transfer and again after releasing the last replacement.
+This tests concurrent buffer lifetime and stride changes. It does not
+rotate the panel or issue a hardware plane rotation request. For
 each texture the sender writes row-specific guards after the last
 visible pixel. The receiver checks those guards and inverts visible
 pixels only. The sender checks both on return. Standard PowerVR builds
-still use a separate full-screen-only IPC probe. Both IPC binaries
-changed, so use the matching test-orchard-allocator.sh and freshly
+still use a separate full-screen-only IPC probe. Use the matching test-orchard-allocator.sh and freshly
 built binaries together.
 
 The host layout test also runs six two-process imports. It transfers
@@ -5045,7 +5050,7 @@ On an ARM64 KVM host with the staged NVMe test dependencies, run
     bash test-android-ipc.sh FIXTURE IMAGE_PAIR PROBE
 
 Use the prepared H4 Image and guest.gz directory, tablet321/pair and
-the padded Android gralloc-ipc binary from build 388. The runner checks
+the padded Android gralloc-ipc binary from the current --adbe-local build. The runner checks
 all four input files and the probe by SHA-256. Allow 3 GiB free in
 /dev/shm. Keep ipc-init.sh and ipc-user.c beside the runner. Use an ARM64
 C compiler with static libc on the KVM host. The init script runs as

@@ -19,7 +19,7 @@ check() {
 }
 check 2500add55a5435b21d9aa7e7836fc10707ed200087bc2f1e296360a28016cc5f "$fixture/Image"
 check 05e48d2ac9eae2ccb0179a3f616e10633f8ff02c0861dbc3ce12440415f1aec7 "$fixture/guest.gz"
-check 359a98c1018b643c7040faa2cd98819a10360d0762c86e4a5e4b7e46f54203a2 "$probe"
+check ca2bddf528e77f6c47d43089b3a4cb115d5eaa7256d2e457b8edec5e5069c057 "$probe"
 check 7158b7019d01b9c8684a20b19664f1162bb77652cc158324b492270d4560a774 "$pair/system.img"
 check 2e13bba179650c3f809623f92626dacf99a08cb11f9061a05b541cde79e2d1ae "$pair/vendor.img"
 debugfs -R 'dump /system/apex/com.android.runtime.apex runtime.apex' "$pair/system.img"
@@ -70,13 +70,18 @@ timeout -k 3 30 qemu-system-aarch64 -machine "$machine",memory-backend=ram \
 python3 - "$#" <<'PY'
 import mmap,re,sys
 with open('ram','rb') as f, mmap.mmap(f.fileno(),0,access=mmap.ACCESS_READ) as ram:
-    reports=set(re.findall(rb'J72IPC_BEGIN\n([\x20-\x7e\n\t\r]{1,3050}\nRC=\d+\n)J72IPC_END\n',ram))
+    reports=set(re.findall(rb'J72IPC_BEGIN\n([\x20-\x7e\n\t\r]{1,5050}\nRC=\d+\n)J72IPC_END\n',ram))
     if len(reports)!=1:
         raise SystemExit("Missing or conflicting guest reports")
     report=reports.pop().decode('ascii')
     print(report,flush=True)
     rows=re.findall(r'^PASS (BGRA|RGBA) shared across PIDs (\d+) and (\d+)$',report,re.M)
-    if (len(rows)!=6 or sum(r[0]=='BGRA' for r in rows)!=1 or
+    expected=['1536x2048 RGBA','1536x2048 BGRA','2048x1536 RGBA','2047x1535 RGBA',
+              '1535x2047 RGBA','1536x48 RGBA','128x128 RGBA','1233x48 RGBA','1233x128 RGBA']
+    if ([s for s in report.splitlines() if s.startswith('PASS texture ')]!=
+        ['PASS texture '+s for s in expected] or
+        report.splitlines().count('PASS portrait retained through 8 replacements and final release')!=1 or
+        [r[0] for r in rows]!=[s.split()[1] for s in expected] or
         len({r[1:] for r in rows})!=1 or rows[0][1]==rows[0][2] or '0' in rows[0][1:] or
         'PASS Binder RPC 1536x48 128x128 1233x48 1233x128 RGBA row guards' not in report or
         'PASS two-process Android Binder RPC RGBA BGRA 3145728 pixels each' not in report or

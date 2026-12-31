@@ -4246,6 +4246,24 @@ or lacking independent service evidence were rejected. The failed
 24 suites. After improving an error message the 46 app tests passed
 again and the 434 report was byte-identical on replay.
 
+### Retained portrait buffer during Android Binder resize, trial 435
+
+The isolated ARM64 KVM guest passed nine ordered transfers between
+PIDs 115 and 114 as UID 1000. The initial 1536x2048 RGBA texture
+survived a BGRA target, landscape, odd widths in both orientations
+and four UI transfers. Both processes verified padding guards. All
+three simultaneous AR24 targets registered on virtual DRM. Guest exit
+was zero. In a separate private probe, resetting the retained pixels
+to their initial values immediately after the 2048x1536 transfer
+triggered exit 22 and the host rejected the report.
+
+Rebuilding the padded binary twice with the cached build 388 libraries
+produced ca2bddf528e77f6c47d43089b3a4cb115d5eaa7256d2e457b8edec5e5069c057.
+The standard PowerVR probe retained its prior hash. The test uses
+the tablet321 image pair under a private init with no generated linker
+configuration. This is a buffer lifetime test, with no measurement of
+framework boot latency, physical rotation or native GPU acceleration.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.
