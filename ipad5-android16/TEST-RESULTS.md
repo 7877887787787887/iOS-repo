@@ -2115,6 +2115,65 @@ initialization of all 11 stream ranges. None recurred in the retained
 sample after setup. The PCM test is silent. Synthetic power and virtual
 display tests cannot validate physical charging, GPU or touch support.
 
+### H4 virtual USB input and Android reporting, 2026-12-31
+
+The same J72t profile ran in fresh ARM64 guests on the Pi with two virtual
+CPUs, 2 GiB of RAM and enforcing SELinux. Times are relative to VM boot.
+Host image staging and verification precede the measurements.
+
+| Trial | Boot complete | Home frame | Launcher input focus |
+| --- | ---: | ---: | ---: |
+| 272 | 20.841 s | 23.628 s | 24.669 s |
+| 273 | 21.094 s | 25.103 s | 26.156 s |
+| 274 | 20.774 s | 24.655 s | 25.696 s |
+
+Trial 272 stopped at the first Home battery check. The retained frame
+had the wallpaper where the status bar should have been. The observer now
+waits for a newer frame on an exact match for those 14 rows within the
+original deadline. It still requires the battery check before navigation.
+
+The input kernel and matching ARM64 policy were each reproduced twice.
+Both 273 and 274 traced two QEMU USB HID country registrations and both
+reads returning 00 in the same system_server that started SystemUI.
+The guest policy grants read access to only those two labeled files.
+These tests cover virtual input and the synthetic Z2 gesture path.
+
+In 273, 384 retained SystemServiceRegistry entries reported the missing
+DropBox service. The stack showed ActivityManager looking up DropBox to
+report an error before service publication, causing a further error.
+The optional guard in 274 kept the CPU monitor error visible at log
+sequence 3435, skipped one early report and observed startup at 3499
+through 3501. A live sample showed 56 enabled submissions after startup.
+The rebuilt services kept all 4491 profile entries and reproduced all
+five compiled files. Disassembly confirmed the ready branch enters
+the original method. No system services were disabled.
+
+In the retained log for 274 no SystemServiceRegistry DropBox failure
+was found. Other errors remain, including CPU monitor and country detector
+initialization. Log retention is incomplete. The latter error is distinct
+from USB HID property access.
+
+Trial 273 passed the full navigation and exit checks. Trial 274 passed
+the separate tour audit, sleep and return to Home. The final observer
+then failed to confirm a unique Camera2 start and no-device log pair.
+The retained camera process message alone cannot prove the pair. Keep
+this as an unresolved failure. Subsequent observer checks did not run.
+For the next trial, capture camera start and no-device records during
+the camera action, checking process identity and sequence before exit.
+
+Both 36.63 second video exports for 274 decoded through all 1099 frames.
+The tour recorded 282 preview updates and missed eight updates. It
+contained 13 distinct Settings views going down and 11 going up, with
+zero black frames in the audited recording. Captures of Files and Clock
+and the final Home frame passed. Screen content was sampled in real time.
+
+The desktop and Pi each passed 254 checks in 20 suites. GitHub run
+52907786967 passed on efec94a. The observed boot timing difference
+between 273 and 274 is too small to establish a speed improvement.
+The source preview is 384 by 512 pixels. Playback follows the original
+timing with repeated frames at 30 fps. A physical J72t boot, its touch
+latency, GPU acceleration, charging and audible output remain unverified.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.
