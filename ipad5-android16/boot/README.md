@@ -2450,6 +2450,46 @@ the actual branch and guard in isolation with a service lookup counter.
 It writes original.cpp and patched.cpp for independent C++17 execution.
 This test does not build or replace libstagefright in the VM.
 
+### Try the audio picture-profile change in the H4 ARM64 VM
+
+Use the original system image and the paired Linux x86-64 AOSP checkout
+with Clang r547379, LLD and debugfs. Choose new output paths.
+
+    python3 -IB "$BOOT/h4-media-profile.py" "$H4_SYSTEM_IMG" "$AOSP" "$OUTPUT/media256.so"
+    python3 -IB "$BOOT/test-h4-media-profile.py" "$AOSP" "$OUTPUT/media256.so" "$OUTPUT/replay256"
+
+On the ARM64 Linux host, run ./replay256 and require exit status zero.
+This fixture executes the exact linked call and 16-byte C++ helper for
+four domains and four combinations of explicit profile fields. A counting
+function stands in for the profile handler. The fixture checks arguments
+and the default flag. It cannot validate the actual service.
+
+For the guest run, prepend --media-profile /absolute/path/to/media256.so
+to the combined Clock canvas, audio wake, PCM and display-cycle command.
+Keep --record between --clock-canvas APK and --audio-wake DIR to capture
+the nine post-wake gestures. For example, from the prepared VM workspace:
+
+    bash "$BOOT/run-h4-reduced-motion.sh" --media-profile "$OUTPUT/media256.so" \
+        --clock-canvas "$CLOCK_APK" --record --audio-wake "$WAKE" --pcm "$PCM" \
+        "$PACKAGE" "$RESPONSIVE_VM" "$H4_FILES" "$CANVAS_APPS" "$TOUCH" classic \
+        "$POWER_MODULE" --display-cycle "$CAMERA_DIR"
+
+This optional experiment compiles one configure helper and links it
+into the exact H4 libstagefright layout. It retains the existing picture
+profile handler and skips the default only for audio. It checks the
+original library, call, domain field references, available alignment
+space, linked instructions, output library and staged image hashes.
+The build ID changes. The 16 KiB page layout, permissions and library
+label stay intact. Only the disposable system copy receives the library.
+Use the source patch for a full AOSP rebuild. Other layouts are rejected.
+
+The guest observer requires ordered Vorbis creation and buffer binding
+in the same UID and PID between the PCM probe and the SoundPool result.
+A missing picture service fails the check unless a separate process has
+a matching HEVC creation followed by the warning immediately before
+its HEVC buffer binding. The JSON report counts those video warnings
+separately. These checks cover only the retained log entries.
+
 ### Audit retained H4 volume setup
 
 During the combined run, after the audio probe has completed, use the

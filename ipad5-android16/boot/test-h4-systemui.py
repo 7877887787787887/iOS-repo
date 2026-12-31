@@ -69,6 +69,32 @@ class SystemUI(unittest.TestCase):
             self.assertFalse(check(invalid, 65, 1))
         self.assertFalse(check(request + grant, 65, 2))
 
+    def test_split_grant_requires_unique_tail_and_next_log_header(self):
+        page = 16384
+        channel = b"4449572 com.android.launcher3/com.android.launcher3.uioverrides.QuickstepLauncher"
+
+        def record(seq, action):
+            msg = b"Focus " + action + b" " + channel
+            body = (probe["FOCUS_PREFIX"] + struct.pack("<I", len(msg)) + msg
+                    + struct.pack("<BI", 2, 8) + b"reason=x")
+            return header.pack(1000, 65, 86, seq, 12, 42, len(body)) + body
+
+        def split(tail_seq=9, seconds=12, ns=45):
+            request = record(4, b"request")
+            grant = record(8, b"entering")
+            a = header.size + 30
+            tail = grant[a:] + header.pack(10073, 82, 84, tail_seq, seconds, ns, 4) + b"next"
+            return request.ljust(page - a, b"\0") + grant[:a] + bytes(page) + tail
+
+        check = probe["launcher_focused"]
+        good = split()
+        self.assertTrue(check(good, 65, 1))
+        extra = good.ljust(3 * page, b"\0") + good[2 * page:]
+        for bad in (extra, split(10), split(seconds=16), split(ns=11), good[:-1],
+                    good[:2 * page], good[:2 * page] + b"x" + good[2 * page + 1:],
+                    good[:2 * page] + good[2 * page:].replace(b"reason=x", b"unknown!")):
+            self.assertFalse(check(bad, 65, 1))
+
     def test_reject_unrelated_directory(self):
         for name in ("/dev/shm", "/tmp/j72t-staged-aaaaaaaa", "/dev/shm/j72t-staged-"):
             with self.assertRaises(ValueError):

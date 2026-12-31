@@ -253,6 +253,9 @@ def classic_shortcuts(text):
     pcm = suite["vm"]["silent_pcm"](text)
     wake = suite["vm"]["startup_wake"](text)
     clock = clock_evidence(text)
+    media = suite["vm"]["media_profile"](text)
+    if media and not clock:
+        raise ValueError("Missing Clock on combined media guest")
     return {**({"startup_services": service} if service else {}),
             **({"synthetic_power": power} if power else {}),
             **({"virtual_backlight": lights} if lights else {}),
@@ -261,6 +264,7 @@ def classic_shortcuts(text):
             **({"silent_pcm": pcm} if pcm else {}),
             **({"startup_wake": wake} if wake else {}),
             **({"clock_activity": clock} if clock else {}),
+            **({"media_profile": media} if media else {}),
             "profile": profile_name, "boot_completed_s": startup(text)[0],
             "home_s": home, "drawer_open_s": round(opened, 4), "actions_ms": actions,
             "under_30_seconds": max(home, opened, focus or 0) < 30}

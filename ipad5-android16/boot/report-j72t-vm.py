@@ -168,7 +168,21 @@ def startup_wake(log):
     return "CPU-only audio event lock, no invalid display in retained power records"
 
 
+def media_profile(log):
+    rows = [line for line in log.splitlines() if line.startswith("VM MediaCodec")]
+    if not rows:
+        return None
+    if (len(rows) != 3 or rows[0] != "VM MediaCodec audio profile library verified"
+            or not re.fullmatch(r"VM MediaCodec HEVC missing picture service (0|[1-9][0-9]*)", rows[1])
+            or rows[2] != "VM MediaCodec Vorbis profile check passed" or not startup_wake(log)
+            or silent_pcm(log).get("decoded_effect") != "Effect_Tick.ogg"):
+        raise ValueError("Missing or inconsistent media profile evidence")
+    return {"Vorbis": "configured and decoded", "audio_missing_picture_service": 0,
+            "hevc_missing_picture_service": int(rows[1].split()[-1])}
+
+
 def service_timing(log):
+    media_profile(log)
     startup_wake(log)
     silent_pcm(log)
     camera_guard(log)

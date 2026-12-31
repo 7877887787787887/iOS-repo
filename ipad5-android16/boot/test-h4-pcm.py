@@ -36,6 +36,58 @@ class VolumeStartup(unittest.TestCase):
 
 
 class SilentPcm(unittest.TestCase):
+    def test_vorbis_profile_requires_matching_config_and_no_service_error(self):
+        check = pcm["picture_profile"]
+        tap = (2000, 2049, 12090, 4, b"SoundPool decoded Effect_Tick.ogg")
+        allocation = (2000, 2049, 12003, 4,
+                      b"Created component [c2.android.vorbis.decoder] for [c2.android.vorbis.decoder]")
+        bound = (2000, 2049, 12014, 3,
+                 b"[c2.android.vorbis.decoder] buffers are bound to CCodec for this session")
+        self.assertEqual(check([app], [tap], [bound, allocation, bound], []), 0)
+        issue = (1000, 921, 8000, 6, b"Media Quality Service not found.")
+        video = (1000, 921, 7980, 4, allocation[4].replace(b"vorbis", b"hevc"))
+        ready = (1000, 921, 8001, 3, bound[4].replace(b"vorbis", b"hevc"))
+        def verify_video(*rows):
+            return check([app], [tap], [allocation, bound, *rows], [issue])
+        self.assertEqual(verify_video(video, ready), 1)
+        for bad in ([video], [ready], [video, (1000, 920, *ready[2:])],
+                    [video, (1000, 921, 8002, *ready[3:])],
+                    [video, (1000, 921, 7999, *allocation[3:]), ready]):
+            with self.assertRaisesRegex(ValueError, "lookup error"):
+                verify_video(*bad)
+        for invalid in ([bound], [allocation], [allocation, (2000, 2048, *bound[2:])],
+                        [allocation, (2000, 2049, 12002, *bound[3:])],
+                        [allocation, (2000, 2049, 12093, *bound[3:])]):
+            with self.assertRaises(ValueError):
+                check([app], [tap], invalid, [])
+        with self.assertRaisesRegex(ValueError, "lookup error"):
+            check([app], [tap], [allocation, bound], [(1000, 921, 8000, 6, b"Media Quality Service not found.")])
+        with self.assertRaises(ValueError):
+            check([app], [(2000, 2050, *tap[2:])], [allocation, bound], [])
+
+    def test_media_profile_report_needs_both_markers_and_playback(self):
+        from unittest.mock import patch
+        check = runpy.run_path(str(Path(__file__).with_name("report-j72t-vm.py")))["media_profile"]
+        stage = "VM MediaCodec audio profile library verified\n"
+        count = "VM MediaCodec HEVC missing picture service 1\n"
+        ok = count + "VM MediaCodec Vorbis profile check passed\n"
+        self.assertIsNone(check(""))
+        with self.assertRaises(ValueError):
+            check(stage + ok)
+        with patch.dict(check.__globals__, startup_wake=lambda text: True,
+                        silent_pcm=lambda text: {"decoded_effect": "Effect_Tick.ogg"}):
+            self.assertIn("Vorbis", check(stage + ok))
+            self.assertEqual(check(stage + ok)["hevc_missing_picture_service"], 1)
+            for bad in (ok, stage, stage + ok + ok, ok + stage, stage + ok.replace(count, ""),
+                        stage + ok.replace("1", "-1")):
+                with self.assertRaises(ValueError):
+                    check(bad)
+
+    def test_media_library_rejects_other_images(self):
+        media = runpy.run_path(str(Path(__file__).with_name("h4-media-profile.py")))
+        with self.assertRaisesRegex(ValueError, "original H4"):
+            media["link"](bytes(1024), bytes(8), bytes(16))
+
     def test_mixer_evidence(self):
         route = pcm["route"]
         self.assertEqual(route(ready + b"".join(setup)), 690)

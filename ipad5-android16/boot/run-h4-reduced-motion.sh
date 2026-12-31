@@ -3,6 +3,13 @@
 set -euo pipefail
 umask 077
 record=0
+media=
+if [[ ${1:-} == --media-profile ]]; then
+    [[ $# -ge 5 && -f $2 && ! -L $2 && $3 == --clock-canvas &&
+       ( $5 == --audio-wake || ( $5 == --record && ${6:-} == --audio-wake ) ) ]] || exit 2
+    media=$(realpath -e "$2")
+    shift 2
+fi
 clock=
 if [[ ${1:-} == --clock-canvas ]]; then
     [[ $# -ge 3 && -f $2 && ! -L $2 && ( $3 == --record || $3 == --audio-wake ) ]] || exit 2
@@ -33,7 +40,7 @@ fi
 if [[ $# -lt 6 || $# -gt 9 || ( $6 != classic && $6 != pinch ) ||
       ( $# -ge 8 && $8 != --lights && $8 != --display-cycle ) ||
       ( $# == 9 && ( $6 != classic || $8 != --display-cycle ) ) ]]; then
-    echo "Usage: $0 [--clock-canvas APK] [--record | [--audio-wake DIR] --pcm PCM_MODULE] PACKAGE RESPONSIVE_VM H4_FILES CANVAS_APPS_DIR TOUCH_DIR classic|pinch [POWER_MODULE [--lights|--display-cycle [CAMERA_DIR]]]" >&2
+    echo "Usage: $0 [--media-profile LIB] [--clock-canvas APK] [--record | [--audio-wake DIR] --pcm PCM_MODULE] PACKAGE RESPONSIVE_VM H4_FILES CANVAS_APPS_DIR TOUCH_DIR classic|pinch [POWER_MODULE [--lights|--display-cycle [CAMERA_DIR]]]" >&2
     echo "For a combined recording use --clock-canvas APK --record --audio-wake DIR --pcm PCM_MODULE" >&2
     exit 2
 fi
@@ -46,6 +53,7 @@ apps=$(realpath -e "$4")
 touch=$(realpath -e "$5")
 # Never inherit another experiment's options.
 for key in "${!J72T_VM_@}"; do unset "$key"; done
+if [[ -n $media ]]; then export J72T_VM_MEDIA_PROFILE="$media"; fi
 if [[ -n $clock ]]; then export J72T_VM_CLOCK_CANVAS="$clock"; fi
 if [[ -n $wake ]]; then export J72T_VM_AUDIO_WAKE="$wake"; fi
 if [[ -n $pcm ]]; then export J72T_VM_PCM="$pcm"; fi
@@ -83,6 +91,10 @@ echo "Guest log $result/guest.log"
 status=0
 bash "$boot/test-h4-kvm.sh" "$vm" "$files" > "$result/guest.log" 2>&1 || status=$?
 tail -5 "$result/guest.log"
+if [[ -n $media ]]; then
+    grep -Fxq 'VM MediaCodec audio profile library verified' "$result/guest.log"
+    grep -Fxq 'VM MediaCodec Vorbis profile check passed' "$result/guest.log"
+fi
 if [[ -n $clock ]]; then
     grep -Fxq "VM DeskClock main activity software Canvas verified" "$result/guest.log"
 fi

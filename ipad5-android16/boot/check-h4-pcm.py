@@ -46,6 +46,43 @@ def decoded(probe, tap, effects, sound, codecs):
         raise ValueError("Missing or conflicting software codec service")
 
 
+def picture_profile(probe, tap, codecs, media):
+    # Check the positive decoder evidence between the verified playback
+    # and the successful callback in the same probe process.
+    first, second = set(probe), set(tap)
+    if len(first) != 1 or len(second) != 1:
+        raise ValueError("Missing or conflicting profile boundaries")
+    start, end = first.pop(), second.pop()
+    if (start[:2] != end[:2] or start[0] != 2000 or not start[2] < end[2]
+            or start[3:] != (4, b"speaker frames=24000 rate=48000 channels=2")
+            or end[3:] != (4, b"SoundPool decoded Effect_Tick.ogg")):
+        raise ValueError("Unexpected profile probe")
+    # Video still uses the default profile. Attribute its warning only with
+    # an unambiguous HEVC configuration in another process. Fail closed on
+    # incomplete log retention, concurrent configurations or probe errors.
+    codecs = set(codecs)
+    video = 0
+    hevc = b"Created component [c2.android.hevc.decoder] for [c2.android.hevc.decoder]"
+    ready = b"[c2.android.hevc.decoder] buffers are bound to CCodec for this session"
+    for uid, pid, seq, level, message in set(media):
+        if level < 5 or b"Media Quality Service not found" not in message:
+            continue
+        history = sorted((n, p, m) for u, i, n, p, m in codecs
+                         if (u, i) == (uid, pid) and n < seq and
+                         (m.startswith(b"Created component") or b"buffers are bound" in m))
+        if (pid == start[1] or not history or history[-1][1:] != (4, hevc)
+                or (uid, pid, seq + 1, 3, ready) not in codecs):
+            raise ValueError("Retained picture service lookup error")
+        video += 1
+    created = b"Created component [c2.android.vorbis.decoder] for [c2.android.vorbis.decoder]"
+    bound = b"[c2.android.vorbis.decoder] buffers are bound to CCodec for this session"
+    rows = sorted({(seq, level, msg) for uid, pid, seq, level, msg in codecs
+                   if (uid, pid) == start[:2] and start[2] < seq < end[2] and msg in (created, bound)})
+    if [row[1:] for row in rows] != [(4, created), (3, bound)] or rows[0][0] >= rows[1][0]:
+        raise ValueError("Missing Vorbis decoder configuration")
+    return video
+
+
 def verify(playback, probe, system, alsa, audio_pid, server, after):
     if not playback:
         raise ValueError("Missing kernel PCM start")

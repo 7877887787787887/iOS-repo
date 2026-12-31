@@ -18,6 +18,45 @@ LAUNCHER = re.compile(rb"[0-9a-f]+ com\.android\.launcher3/com\.android\.launche
                       rb"\.uioverrides\.QuickstepLauncher")
 
 
+def split_grant(mem, pos, fields):
+    # SerializedLogEntry spans virtual pages. Physical pages in the guest
+    # RAM file need not be adjacent. Only recover a unique Quickstep grant
+    # with the entire action on page one and an adjacent log entry on two.
+    page = 16384
+    _, _, _, seq, sec, ns, length = fields
+    cut = page - pos % page
+    if not 26 <= cut < length or length > 512:
+        return None
+    head = mem[pos:pos + cut]
+    if head[11:26] != b"Focus entering ":
+        return None
+    end = 11 + struct.unpack_from("<I", head, 7)[0]
+    if not cut < end or end + 12 > length:
+        return None
+    tail = length - cut
+    candidates = []
+    for base in range(0, len(mem) - tail - HEADER.size + 1, page):
+        # The sequence number follows uid, pid and tid.
+        if struct.unpack_from("<Q", mem, base + tail + 12)[0] != seq + 1:
+            continue
+        next_header = HEADER.unpack_from(mem, base + tail)
+        _, pid, tid, _, s, n, size = next_header
+        if not (0 < pid < 4194304 and 0 < tid < 4194304 and n < 10**9
+                and 0 <= (s - sec) * 10**9 + n - ns <= 10**9 and 1 <= size <= 4068
+                and base + tail + HEADER.size + size <= len(mem)):
+            continue
+        record = head + mem[base:base + tail]
+        if (LAUNCHER.fullmatch(record[26:end]) and record[end] == 2
+                and struct.unpack_from("<I", record, end + 1)[0] == length - end - 5
+                and record[end + 5:].startswith(b"reason=")
+                and HEADER.unpack_from(mem, base + tail) == next_header
+                and record[cut:] == mem[base:base + tail]):
+            candidates.append(record)
+    if (len(candidates) == 1 and mem[pos:pos + cut] == head
+            and HEADER.unpack_from(mem, pos - HEADER.size) == fields):
+        return candidates[0]
+
+
 def focus_events(mem, server, after):
     for match in FOCUS.finditer(mem, HEADER.size):
         pos = match.start()
@@ -33,7 +72,9 @@ def focus_events(mem, server, after):
         end = 11 + struct.unpack_from("<I", data, 7)[0]
         if (end + 5 > length or data[end] != 2
                 or end + 5 + struct.unpack_from("<I", data, end + 1)[0] != length):
-            continue
+            data = split_grant(mem, pos, fields)
+            if data is None:
+                continue
         msg = data[11:end]
         for prefix in (b"Focus entering ", b"Focus leaving ", b"Focus request "):
             if msg.startswith(prefix):

@@ -468,6 +468,13 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                                                 decoder["text_entries"](ram, b"AHAL_StreamAlsa"),
                                                 audio_pid, *start_record[:2])
                                 print("VM silent PCM playback verified", flush=True)
+                                if os.getenv("J72T_VM_MEDIA_PROFILE"):
+                                    video = audio["picture_profile"](
+                                        probe, decoder["text_entries"](ram, b"J72SFX"),
+                                        decoder["text_entries"](ram, b"CCodec"),
+                                        decoder["text_entries"](ram, b"MediaCodec"))
+                                    print("VM MediaCodec HEVC missing picture service", video, flush=True)
+                                    print("VM MediaCodec Vorbis profile check passed", flush=True)
                             if trace:
                                 events = timeline["wake_report"](ram, marks, samples)
                                 for line in events or ["VM Launcher trace unavailable or incomplete"]:
