@@ -50,11 +50,14 @@ def profile(lines):
                 "VM only: Launcher3 tablet software shadows with matched ART": "tablet-cpu-icons",
                 "VM only: Launcher3 tablet style with matched ART": "tablet-style"}
     shadow = [s for s in lines if s.startswith("VM only: Launcher3 ")]
-    control = any(line.startswith("VM SystemUI control ") for line in lines)
-    ui = "VM SystemUI control required" if control else "VM SystemUI codegen required"
-    verified = "VM SystemUI control verified" if control else "VM SystemUI codegen verified"
-    if control and any(line.startswith("VM SystemUI codegen ") for line in lines):
+    modes = [m for m in ("control", "codegen", "spans", "geometry")
+             if any(line.startswith("VM SystemUI " + m + " ") for line in lines)]
+    if len(modes) > 1:
         raise ValueError("Mixed SystemUI experiment evidence")
+    mode = modes[0] if modes else "codegen"
+    ui, verified = f"VM SystemUI {mode} required", f"VM SystemUI {mode} verified"
+    if modes and ui not in lines and verified not in lines:
+        raise ValueError("Unknown SystemUI driver evidence")
     if ui in lines or verified in lines:
         if (lines.count(ui) == lines.count(verified) == 1 and lines.index(ui) < lines.index(verified)
                 and len(shadow) == 1 and variants.get(shadow[0]) == "tablet-canvas"
@@ -239,6 +242,7 @@ def vm_options(text):
     for label, field in (("VM taskbar show delay removed", "immediate_taskbar"),
                          ("VM H4 composer replacement verified", "experimental_composer"),
                          ("VM SystemUI timing diagnostic requested", "systemui_diagnostic"),
+                         ("VM SystemUI geometry verified", "systemui_geometry_codegen"),
                          ("VM SystemUI codegen verified", "systemui_fast_codegen"),
                          ("VM SystemUI control verified", "systemui_driver_control"),
                          ("VM software press feedback verified", "software_press_feedback"),
@@ -247,6 +251,16 @@ def vm_options(text):
             if lines.count(label) != 1:
                 raise ValueError("Duplicate VM option")
             result[field] = True
+    payloads = [line for line in lines if line.startswith("VM SystemUI driver calls ")]
+    if payloads or "VM SystemUI spans required" in lines or "VM SystemUI spans verified" in lines:
+        if (len(payloads) != 1 or lines.count("VM SystemUI spans required") != 1
+                or lines.count("VM SystemUI spans verified") != 1
+                or not lines.index("VM SystemUI spans required") < lines.index(payloads[0])
+                < lines.index("VM SystemUI spans verified")
+                or any(k.startswith("systemui_") for k in result)):
+            raise ValueError("Missing or mixed SystemUI timing evidence")
+        gpu = runpy.run_path(str(Path(__file__).with_name("audit-h4-ui-driver.py")))
+        result["systemui_driver_calls"] = gpu["validate"](json.loads(payloads[0].split(" ", 4)[4]))
     if lines.count("VM expanded init log verified") != int("init_kernel_logging_requested" in result):
         raise ValueError("Missing or duplicate expanded log proof")
     required = "VM H4 RGB10_A2 windows required"
@@ -260,6 +274,9 @@ def vm_options(text):
             raise ValueError("Incomplete window test evidence")
         result["egl_windows"] = dict(renderer="SwiftShader", formats=["RGBA8", "RGB10_A2", "FP16"],
                                      size=[64, 32], pixels_read=6, frames_queued=3)
+    if "systemui_geometry_codegen" in result and any(
+            k.startswith("systemui_") and k != "systemui_geometry_codegen" for k in result):
+        raise ValueError("Mixed SystemUI geometry evidence")
     if "experimental_composer" in result:
         chain = ["VM H4 format service verified", "VM H4 composer replacement verified",
                  "VM H4 YV12 allocator verified"]
@@ -372,7 +389,8 @@ def summarize(paths, *, require_drawer=False):
     for path in paths:
         text = path.read_text()
         if any(s in text for s in ("VM H4 composer replacement verified", "VM SystemUI timing diagnostic requested", "VM SystemUI codegen required",
-                                    "VM SystemUI control required")):
+                                    "VM SystemUI control required", "VM SystemUI geometry required",
+                                    "VM SystemUI spans required", "VM SystemUI driver calls ")):
             raise ValueError("Use the single-guest report for graphics experiments")
         guest, driver, home, row = read(text, phases=phases)
         opened = drawer_time(text, home, row)

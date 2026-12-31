@@ -2675,6 +2675,74 @@ are last-call measurements. They do not identify all work or stalls
 inside ANGLE and SwiftShader. Profile synchronization and compiler work
 overlapping the slow swaps before changing queue depth.
 
+### SystemUI compiler and driver timings, 2026-12-31
+
+Trial 304 used a diagnostic ARM64 SwiftShader build in the H4 VM.
+The first read and the post-navigation audit matched. Replaying the
+125 retained SystemUI driver records with three retained frame records
+on the desktop gave the same result. The longest complete startup swap
+ran from 20.775629 to 25.069622 seconds on the guest monotonic clock.
+No malformed spans or incomplete startup frames were counted.
+
+| Within the 4293.993 ms swap | Observed overlap |
+|---|---:|
+| Union of all measured calls | 4293.327 ms |
+| Union of JIT and optimization calls | 4069.811 ms |
+| Queue idle wait | 4292.895 ms |
+| Setup routines | 1811.076 ms |
+| Vertex routines | 1298.553 ms |
+| Pixel routines | 1005.153 ms |
+
+Intervals overlap. The idle call used only 22 microseconds of thread
+CPU time. Five contained setup calls and five vertex calls used
+421.901 ms of thread CPU combined. One setup call took 882.6 ms with
+41.0 ms of thread CPU. This identifies compilation during the wait
+but cannot apportion the rest between scheduling, synchronization and
+other work. The diagnostic is excluded from the performance table.
+
+Trial 305 tested a variant without timing probes that changes LLVM target
+optimization only for SystemUI vertex and setup routines. The early
+probe observed both markers from SystemUI. Other clients and pixel
+shaders keep their previous settings. The reference runs used the same
+classic launcher, packaged composer and standard swizzle settings.
+Times start at guest launch after staging.
+
+| Trial | Input focus | Drawer | Longest retained startup swap | First Settings | First Files |
+|---|---:|---:|---:|---:|---:|
+| 294 control | 25.965 s | 27.944 s | 4475 ms | 2362 ms | 2532 ms |
+| 296 control | 24.712 s | 26.738 s | 3723 ms | 2443 ms | 2365 ms |
+| 305 geometry | 25.920 s | 28.401 s | 2319 ms | 3235 ms | 2327 ms |
+
+
+Both VMs passed the full guest checks, including the 22 timed actions,
+display cycle, audio and HEVC tests. Trial 304 reached boot completion
+at 21.250 s, Home at 25.769 s, focus at 26.836 s and the open drawer at
+28.829 s. Trial 305 reached boot completion at 21.189 s and the checked
+Home frame at 24.880 s. The final report code reproduced both results
+byte for byte on the Pi and desktop.
+
+Against trial 296, 23 of 29 saved previews from 304 and 22 of 29 from
+305 matched exactly. The seven changed previews in 305 differed by
+5 to 157 pixels per 384 by 512 image. The Home preview matched exactly
+in 305. Both runs retained the three navigation glyphs on Home and
+after Search. The fault logs had no retained AVC denials but included
+12 and 10 skipped-frame messages respectively.
+
+The shorter observed swap in 305 did not improve drawer time. First
+Settings launch was slower than both controls. The average across
+the 22 actions was 1566 ms, versus 1527 and 1523 ms in the controls.
+Keep the variant optional. A single trial cannot establish a speedup.
+A follow-up should compare thread scheduling and blocked time with
+compiler time in the same startup window.
+
+Each ARM64 variant had identical digests across two links using cached
+unchanged objects. Both passed independent queue, fill, reverse blit,
+odd-size and viewport tests. There were zero pixel mismatches in the
+128 by 128 viewport with backing images up to 1536 by 2048. The separate
+offscreen checks exercise the ordinary driver path. The Android VM
+checked the SystemUI-specific branches. All 295 host tests in 21 suites
+passed on both the Pi and desktop. Physical iPad timings remain unknown.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.

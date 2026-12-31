@@ -21,6 +21,8 @@ def digest(data):
 
 
 ALL_QUEUES = "9311d42cd74281044178eef0b6493d75712691c1a1a8439c9f4e24a8b982a1eb"
+UI_GEOMETRY = "21bee070f999c6f778346d118bd5c01441e860569289319fbd29bde6e166586d"
+UI_TIMING = "d7bfc9b5d2661a8d6d03ddad505c13ad04f409354dbf09da51a7af5e7d154ffa"
 UI_CODEGEN = "f4e04148ac7d13a3d247dd52de3fa388084ac2a081f05385db3610254e3a8abc"
 SWIZZLE = "c4f54e61f9872e75077c55c58b8604dff581ddf1b55aec8e2032f15888f850fe"
 TIMING = "2124f3875043654de46dbf7c9092aa4837ec724a720d510f927409346acea79d"
@@ -35,6 +37,8 @@ SF_WORKERS = {
 VM_DRIVER_LEVELS = {
     TIMING: 1,
     UI_CODEGEN: 1,
+    UI_TIMING: 1,
+    UI_GEOMETRY: 1,
     GEOMETRY: 1,
     SMALL: 1,
     **dict.fromkeys(SF_WORKERS, 1),
@@ -67,7 +71,7 @@ def load_dual_driver(path):
         print("VM only: LLVM fast geometry and small single-sample targets")
     if key == GEOMETRY:
         print("VM only: LLVM fast vertex and setup code generation")
-    if key in (UI_CODEGEN, SWIZZLE, FAIR, TWO_CLUSTERS, TIMING, GEOMETRY, SMALL) or key in SF_WORKERS:
+    if key in (UI_GEOMETRY, UI_TIMING, UI_CODEGEN, SWIZZLE, FAIR, TWO_CLUSTERS, TIMING, GEOMETRY, SMALL) or key in SF_WORKERS:
         print("VM only: full image RGBA/BGRA conversion enabled")
     return data
 
@@ -87,7 +91,8 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
             settings_probe=False, cpu_trace=False, fallback=None, retain_system=False, packaged=False,
             pacing="off", app_art=None, sf_trace=None, server_probe=None, tablet_style=False,
             static_progress=None, service_check=False, power_probe=False, lights_probe=False, pcm_probe=None,
-            video_probe=None, layer_probe=False, ui_sample=False, ui_driver=None, ui_control=False, composer=None, yv12=None, format_service=None, wake_policy=None, input_policy=False,
+            video_probe=None, layer_probe=False, ui_sample=False, ui_driver=None, ui_control=False, ui_timing=False,
+            ui_geometry=False, composer=None, yv12=None, format_service=None, wake_policy=None, input_policy=False,
             volume_groups=False):
     def check(ok, detail):
         if not ok:
@@ -135,6 +140,9 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
     if composer is not None:
         check(composer and layer_probe and volume_groups and packaged and pcm_probe and format_service
               and not (dual_driver or ui_driver or ui_sample), "Unexpected composer test profile")
+    if ui_timing or ui_geometry:
+        check(ui_driver and not ui_control and not ui_sample and service_check and not (ui_timing and ui_geometry),
+              "Expected one dedicated SystemUI driver")
     if ui_control:
         check(ui_driver, "Missing control driver")
     if ui_driver is not None:
@@ -216,16 +224,25 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
             candidate = load_dual_driver(Path(ui_driver or dual_driver))
             key = digest(candidate)
             if ui_driver:
-                check(key == (SWIZZLE if ui_control else UI_CODEGEN), "Unexpected SystemUI driver")
+                if ui_geometry:
+                    label, expected = "geometry", UI_GEOMETRY
+                elif ui_timing:
+                    label, expected = "spans", UI_TIMING
+                elif ui_control:
+                    label, expected = "control", SWIZZLE
+                else:
+                    label, expected = "codegen", UI_CODEGEN
+                check(key == expected, "Unexpected SystemUI driver")
                 print("VM only: testing the CPU driver with two-queue support")
-                print("VM SystemUI control required" if ui_control else "VM SystemUI codegen required")
+                print(f"VM SystemUI {label} required")
             elif tablet_style:
                 check((key == GEOMETRY and pacing == "check") or (key == TIMING and pacing == "trace"),
                       "Unexpected driver for styled Home")
                 if key == GEOMETRY:
                     print("VM only: verified tablet style geometry pairing")
             worker_count = SF_WORKERS.get(key)
-            check((ui_driver and key == UI_CODEGEN) or (key == TIMING and pacing == "trace") or (key == SWIZZLE and pacing != "trace") or
+            check((ui_driver and key in (UI_CODEGEN, UI_TIMING, UI_GEOMETRY)) or
+                  (key == TIMING and pacing == "trace") or (key == SWIZZLE and pacing != "trace") or
                   ((key in (TWO_CLUSTERS, GEOMETRY, SMALL) or worker_count) and pacing == "check"),
                   "Require the reviewed H4 conversion driver")
             original[target] = key
@@ -242,7 +259,7 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
         if dual_driver:
             check(panel_props and adbe, "Two queues require the VM H4 panel")
             driver = load_dual_driver(Path(dual_driver))
-            check(digest(driver) not in (TIMING, GEOMETRY, SMALL), "Driver experiment requires the bound H4 VM")
+            check(digest(driver) not in (UI_GEOMETRY, UI_TIMING, TIMING, GEOMETRY, SMALL), "Driver experiment requires the bound H4 VM")
             check(digest(driver) != TWO_CLUSTERS, "Two raster clusters require the bound H4 test")
             check(digest(driver) not in SF_WORKERS, "Worker comparison requires the bound H4 test")
         props = read("/build.prop")

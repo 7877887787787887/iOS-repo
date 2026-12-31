@@ -121,7 +121,7 @@ def sf_config(cfg, workers):
     return includes + cfg.replace(count, select).replace(init, identify)
 
 
-def time_sources(out):
+def time_sources(out, *, ui=False):
     prefix = verified(Path(__file__).with_name("h4-driver-time.inc"),
                       "da66467f70637e9aea0c4fe0331448bf179de504c919817429c8be2f6a5aa4b0")
     probes = {
@@ -136,6 +136,19 @@ def time_sources(out):
         "Device/Renderer.cpp": ("4a9cef99d283ad4763b4bf1bbf530b57d8d2b39609098d2ddcf32b2276ab8183",
                                {"Renderer::synchronize": "sync", "Renderer::draw": "draw"}),
     }
+    if ui:
+        prefix = verified(Path(__file__).with_name("h4-systemui-time.inc"),
+                          "08a06409466e0d38409d5f5beec5010cc3d84872391eb827081c6b6b94ef0a04")
+        probes["Vulkan/libVulkan.cpp"][1].update({
+            "VKAPI_CALL vkAcquireImageANDROID": "acquire", "VKAPI_CALL vkQueueSubmit": "submit"})
+        probes.update({
+            "Device/PixelProcessor.cpp": ("31d2c1e9ecce0062edf1922ca21be5b5c42fb375d4cefbf9463de0e6f1119330",
+                                          {"PixelProcessor::routine": "pixel"}),
+            "Device/VertexProcessor.cpp": ("9937675cdb55b3067afdb2855c0fa7eb35f01dc54cf1c052a8240c0c745d054a",
+                                           {"VertexProcessor::routine": "vertex"}),
+            "Device/SetupProcessor.cpp": ("c631af4ef99542cca0561582d022298d1f2684bffb8a28cebe661f94105a7ae5",
+                                          {"SetupProcessor::routine": "setup"}),
+        })
     files = set()
     for rel, (pin, methods) in probes.items():
         path = Path("external/swiftshader/src") / rel
@@ -202,7 +215,8 @@ def ui_codegen_source():
             + llvm.replace(old, policy))
 
 
-def geometry_source(small=False):
+def geometry_source(small=False, *, system_ui=False):
+    check(not (small and system_ui), "Expected geometry only for SystemUI")
     llvm = verified(Path("external/swiftshader/src/Reactor/LLVMJIT.cpp"),
                     "e0b7f58cc4a9b387bcc34bef7d9f1dd457b4505d7b8a0e37cd097934fabe1691")
     call = "llvm::orc::IRCompileLayer compileLayer(session, objectLayer, "
@@ -221,12 +235,44 @@ def geometry_source(small=False):
     if small:
         new = new.replace('std::strcmp(name, "SetupRoutine") == 0',
                           'std::strcmp(name, "SetupRoutine") == 0 || std::strncmp(name, "SmallPixel_", 11) == 0')
+    if system_ui:
+        # Keep the existing shader optimizations outside these two generators.
+        new = """auto target = JITGlobals::get()->getTargetMachineBuilder();
+        static const bool systemUI = []() {
+            constexpr char expected[] = "com.android.systemui";
+            char process[sizeof(expected)] = {};
+            int fd = open("/proc/self/cmdline", O_RDONLY | O_CLOEXEC);
+            if(fd < 0) return false;
+            auto n = read(fd, process, sizeof(process));
+            close(fd);
+            return n == sizeof(process) && std::memcmp(expected, process, sizeof(process)) == 0;
+        }();
+        if(systemUI && name)
+        {
+            const bool vertex = std::strncmp(name, "VertexRoutine_", 14) == 0;
+            const bool setup = std::strcmp(name, "SetupRoutine") == 0;
+            if(vertex || setup)
+            {
+                target.setCodeGenOptLevel(llvm::CodeGenOpt::None);
+                static std::atomic<unsigned> logged{0};
+                const unsigned bit = vertex ? 1 : 2;
+                if(!(logged.fetch_or(bit, std::memory_order_relaxed) & bit))
+                    __android_log_print(4, "J72UiGeom", "%s", vertex ? "vertex" : "setup");
+            }
+        }
+        """ + call + "std::make_unique<llvm::orc::ConcurrentIRCompiler>(std::move(target)));"
+        llvm = ('#include <atomic>\n#include <fcntl.h>\n#include <unistd.h>\n'
+                'extern "C" int __android_log_print(int, const char *, const char *, ...);\n' + llvm)
     return "#include <cstring>\n" + llvm.replace(old, new)
 
 
 def generate(commands, out, jit=2, short_spin=False, all_queues=False, swizzle=False, fair_workers=False,
              fast_codegen=False, two_clusters=False, sf_workers=None, timing=False, geometry=False, small=False,
-             ui_codegen=False):
+             ui_codegen=False, ui_timing=False, ui_geometry=False):
+    check(not ui_geometry or not (ui_codegen or geometry or small), "Select only one compiler policy")
+    geometry = geometry or ui_geometry
+    check(not (timing and ui_timing), "Select one diagnostic clock")
+    timing = timing or ui_timing
     check(not (geometry and small), "Select only one geometry profile")
     geometry = geometry or small
     if timing or geometry:
@@ -244,14 +290,14 @@ def generate(commands, out, jit=2, short_spin=False, all_queues=False, swizzle=F
     out.mkdir(mode=0o700, exist_ok=True)
     check(out.stat().st_uid == os.getuid() and not out.stat().st_mode & 0o077, "Private build required")
     driver_sources(out, all_queues)
-    measured = time_sources(out) if timing else set()
+    measured = time_sources(out, ui=ui_timing) if timing else set()
     if ui_codegen:
         check(jit == 1 and swizzle and sf_workers is None and not
               (short_spin or all_queues or fair_workers or fast_codegen or two_clusters or timing or geometry or small),
               "SystemUI test requires the standard swizzle driver")
         write(out / "LLVMJIT.cpp", ui_codegen_source())
     if geometry:
-        write(out / "LLVMJIT.cpp", geometry_source(small))
+        write(out / "LLVMJIT.cpp", geometry_source(small, system_ui=ui_geometry))
     if small:
         write(out / "PixelProcessor.cpp", small_pixel_source())
         measured.add(Path("external/swiftshader/src/Device/PixelProcessor.cpp"))
@@ -382,7 +428,9 @@ if __name__ == "__main__":
     parser.add_argument("--timing", action="store_true")
     parser.add_argument("--geometry", action="store_true")
     parser.add_argument("--ui-codegen", action="store_true")
+    parser.add_argument("--ui-timing", action="store_true")
+    parser.add_argument("--ui-geometry", action="store_true")
     parser.add_argument("--small", action="store_true")
     args = parser.parse_args()
     generate(args.commands, args.build, args.jit, args.short_spin, args.all_queues, args.swizzle,
-             args.fair_workers, args.fast_codegen, args.two_clusters, args.sf_workers, args.timing, args.geometry, args.small, args.ui_codegen)
+             args.fair_workers, args.fast_codegen, args.two_clusters, args.sf_workers, args.timing, args.geometry, args.small, args.ui_codegen, args.ui_timing, args.ui_geometry)

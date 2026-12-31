@@ -52,7 +52,8 @@ class TestApps(unittest.TestCase):
                  "VM only: Launcher3 tablet Canvas with matched ART",
                  "PASS VM-only system.img 1409286144 bytes, clean header and matching bound digest",
                  "VM H4 window pixels and queues verified"]
-        for label, field in (("control", "systemui_driver_control"), ("codegen", "systemui_fast_codegen")):
+        for label, field in (("control", "systemui_driver_control"), ("codegen", "systemui_fast_codegen"),
+                             ("geometry", "systemui_geometry_codegen")):
             marks = [f"VM SystemUI {label} required", f"VM SystemUI {label} verified"]
             self.assertEqual(app["profile"](lines + marks), "tablet-canvas")
             self.assertTrue(app["vm_options"]("\n".join(marks))[field])

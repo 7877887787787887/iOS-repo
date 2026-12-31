@@ -234,6 +234,16 @@ def service_record(mem):
     return (server, start, ui, *finishes.pop())
 
 
+def geometry(identity, rows):
+    records = set(rows)
+    if (len(records) != 2 or {r[4] for r in records} != {b"vertex", b"setup"}
+            or len({r[2] for r in records}) != 2 or len({r[0] for r in records}) != 1):
+        raise ValueError("Expected both geometry compiler markers")
+    for uid, pid, seq, level, _ in records:
+        if not 10000 <= uid < 20000 or pid != identity[2] or seq <= identity[1] or level != 4:
+            raise ValueError("Unexpected geometry compiler process")
+
+
 def codegen(identity, rows):
     records = set(rows)
     if len(records) != 1:

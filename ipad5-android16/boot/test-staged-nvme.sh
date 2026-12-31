@@ -487,6 +487,8 @@ if package_home and os.getenv("J72T_VM_PACKAGE_DEVICES") == "1":
                        ui_sample=os.getenv("J72T_VM_UI_SAMPLE") == "1", ui_driver=os.getenv("J72T_VM_UI_DRIVER"),
                        composer=os.getenv("J72T_VM_HWC_TEST"),
                        ui_control=os.getenv("J72T_VM_UI_CONTROL") == "1",
+                       ui_timing=os.getenv("J72T_VM_UI_TIMING") == "1",
+                       ui_geometry=os.getenv("J72T_VM_UI_GEOMETRY") == "1",
                        yv12=os.getenv("J72T_VM_YV12"), format_service=os.getenv("J72T_VM_FORMAT_SERVICE"),
                        wake_policy=wake_policy, input_policy=input_policy,
                        volume_groups=os.getenv("J72T_VM_VOLUME_GROUPS") == "1")

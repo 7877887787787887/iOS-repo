@@ -503,7 +503,20 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                                 print("VM SystemUI startup record rechecked after navigation", flush=True)
                                 if os.getenv("J72T_VM_UI_DRIVER"):
                                     jit_rows = decoder["text_entries"](ram, b"J72UiJit")
-                                    if os.getenv("J72T_VM_UI_CONTROL") == "1":
+                                    if os.getenv("J72T_VM_UI_TIMING") == "1":
+                                        if any(jit_rows):
+                                            raise ValueError("Unexpected JIT change during driver timing")
+                                        spans = runpy.run_path(str(Path(__file__).with_name("audit-h4-ui-driver.py")))
+                                        result_gpu = spans["audit"](ram, start_record)
+                                        print("VM SystemUI driver calls", json.dumps(result_gpu, sort_keys=True),
+                                              flush=True)
+                                        print("VM SystemUI spans verified", flush=True)
+                                    elif os.getenv("J72T_VM_UI_GEOMETRY") == "1":
+                                        if any(jit_rows):
+                                            raise ValueError("Unexpected full SystemUI compiler override")
+                                        check["geometry"](start_record, decoder["text_entries"](ram, b"J72UiGeom"))
+                                        print("VM SystemUI geometry verified", flush=True)
+                                    elif os.getenv("J72T_VM_UI_CONTROL") == "1":
                                         if any(jit_rows):
                                             raise ValueError("Unexpected JIT marker on control driver")
                                         print("VM SystemUI control verified", flush=True)

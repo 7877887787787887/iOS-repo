@@ -3105,6 +3105,47 @@ systemui_driver_control or systemui_fast_codegen in report.json.
 Omit both flags for the original software driver. These experiments
 do not select a native PowerVR driver or change the tablet image.
 
+### Match SystemUI startup frames to software driver calls
+
+Use the private CPU Vulkan build instructions with a fresh build
+directory per variant and the classic press-feedback combined run.
+Keep the packaged composer. Choose one row and put its runner option
+before --init-log. Use the corresponding vulkan.pastel.so as DRIVER.
+
+| Purpose | Build flags | Runner option |
+|---|---|---|
+| SystemUI driver timings | --jit 1 --swizzle --ui-timing | --ui-timing DRIVER |
+| SystemUI vertex and setup code generation | --jit 1 --swizzle --ui-geometry | --ui-geometry DRIVER |
+| Uninstrumented reference | --jit 1 --swizzle | --ui-control DRIVER |
+
+The timing variant uses CLOCK_MONOTONIC for direct comparison with
+HWUI. It retains calls taking at least 8 ms in the exact SystemUI
+process. It records a fixed label and three times in microseconds.
+The runner checks the process, writer UID and ordering, then reports
+systemui_driver_calls for the longest complete SystemUI swap in
+retained slow frames starting before 30 seconds of guest uptime.
+
+To repeat the read-only analysis before the guest exits, run this on
+the KVM host after the initial drawer round trip.
+
+    python3 -IB "$BOOT/audit-h4-ui-driver.py" "$GUEST"
+
+The interval union clips calls to the swap window. It counts nested
+and concurrent intervals once. compiler_us covers the optimizer and
+JIT entry points. Per-label CPU time includes only calls completely
+inside that window. Avoid summing CPU time across nested scopes.
+Incomplete records and the threshold can leave work unobserved.
+Elapsed time includes scheduling delays and waits. This diagnostic
+is excluded from performance comparisons.
+
+The separate geometry build selects LLVM CodeGenOpt::None for local
+copies of the target builder for VertexRoutine_ and SetupRoutine only
+in SystemUI. It keeps the original IR passes and pixel policy. Both
+geometry markers must come from the same SystemUI process. Verify
+systemui_geometry_codegen and verified_startup_under_30_seconds in
+the resulting report. Remove the driver option to restore the packaged
+driver. Neither variant is for a physical device.
+
 ### Check press feedback and retain early VM diagnostics
 
 The optional H4 Canvas build replaces the patterned taskbar button

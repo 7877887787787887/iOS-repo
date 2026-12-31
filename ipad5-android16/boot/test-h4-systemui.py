@@ -59,6 +59,54 @@ class FrameTiming(unittest.TestCase):
             analyze(self.identity, [ok, self.frame(40, range(2, 12))])
 
 
+    driver = runpy.run_path(str(Path(__file__).with_name("audit-h4-ui-driver.py")))
+
+    def test_driver_calls_clip_and_count_nested_work_once(self):
+        frames = [self.frame(80, (1, 2, 3, 4, 5, 6, 7, 10, 55, 60)),
+                  self.frame(121, range(40000, 41000, 100))]
+        spans = [(10042, 171, 40+i, 4, text) for i, text in enumerate((
+            b"draw 1000 50000 3000", b"jit 15000 40000 4000", b"opt 16000 33000 2000",
+            b"jit 30000 46000 4000", b"setup 45000 56000 1000", b"draw 60000 77000 100",
+            b"jit 60000"))]
+        result = self.driver["analyze"](self.identity, frames, spans + spans)
+        self.assertEqual(result["frame_seq"], 80)
+        self.assertEqual(result["compiler_us"], 31000)
+        self.assertEqual(result["observed_us"], 45000)
+        self.assertEqual(result["damaged_records"], 1)
+        self.assertEqual(result["calls"]["jit"]["contained_thread_cpu_us"], 8000)
+        self.assertEqual(result["calls"]["setup"]["contained_thread_cpu_us"], 0)
+        validate = self.driver["validate"]
+        self.assertEqual(validate(result), result)
+        for changes in (dict(swap_us=1), dict(start_us=0), dict(observed_us=2000),
+                        dict(compiler_us=50000), dict(calls={}), dict(frame_seq=True),
+                        dict(damaged_records=-1), dict(last_window_ms={"queue": 0.2}),
+                        dict(last_window_ms={"queue": float("nan"), "dequeue": 0.5})):
+            with self.assertRaises(ValueError):
+                validate(dict(result, **changes))
+        import json
+        options = runpy.run_path(str(Path(__file__).with_name("report-h4-apps.py")))["vm_options"]
+        labels = ["VM SystemUI spans required", "VM SystemUI driver calls " + json.dumps(result),
+                  "VM SystemUI spans verified"]
+        self.assertEqual(options("\n".join(labels))["systemui_driver_calls"], result)
+        for bad in (labels[::-1], labels[1:], labels[:2], labels[::2], labels * 2,
+                    labels + ["VM SystemUI codegen verified"]):
+            with self.assertRaises(ValueError):
+                options("\n".join(bad))
+
+    def test_driver_timing_requires_one_ui_writer_and_valid_intervals(self):
+        frame = self.frame(80, (1, 2, 3, 4, 5, 6, 7, 10, 55, 60))
+        ok = (10042, 171, 40, 4, b"jit 14000 37000 1000")
+        for bad in ((10000, *ok[1:]), (10042, 172, *ok[2:]), (10042, 171, 19, 4, ok[4]),
+                    (*ok[:3], 3, ok[4]), (*ok[:4], b"draw 13000 25000 7000"),
+                    (10042, 171, 41, 4, b"jit 15000 42000 40000"),
+                    (10042, 171, 41, 4, b"jit 42000 15000 3000")):
+            with self.assertRaises(ValueError):
+                self.driver["analyze"](self.identity, [frame], [ok, bad])
+        for data in ([], [(*ok[:4], b"jit 60000 80000 3000")], [(*ok[:4], b"jit 60000")]):
+            with self.assertRaises(ValueError):
+                self.driver["analyze"](self.identity, [frame], data)
+
+
 class UiDiagnostic(unittest.TestCase):
     def test_sampler_hash_matches_the_guest_builder(self):
         import hashlib
@@ -91,6 +139,32 @@ class UiDiagnostic(unittest.TestCase):
                 analyze(123, invalid, spans)
         with self.assertRaises(ValueError):
             analyze(122, cpu, spans)
+
+    def test_geometry_requires_both_local_routine_types(self):
+        check = probe["geometry"]
+        identity = (65, 20, 171, 32, 500)
+        vertex = (10042, 171, 22, 4, b"vertex")
+        setup = (10042, 171, 23, 4, b"setup")
+        check(identity, [setup, vertex, vertex])
+        for rows in ([setup], [vertex, (*setup[:4], b"pixel")], [vertex, (10043, *setup[1:])],
+                     [vertex, (10042, 170, *setup[2:])], [vertex, (*vertex[:4], b"setup")],
+                     [vertex, (*setup[:2], 19, *setup[3:])], [vertex, setup, (*setup[:2], 30, *setup[3:])]):
+            with self.assertRaises(ValueError):
+                check(identity, rows)
+
+    def test_timing_header_and_compatibility_guards(self):
+        import hashlib
+        here = Path(__file__).parent
+        header = (here / "h4-systemui-time.inc").read_bytes().replace(b"\\r\\n", b"\\n")
+        self.assertIn(b"CLOCK_MONOTONIC", header)
+        self.assertNotIn(b"CLOCK_BOOTTIME", header)
+        script = here / "build-h4-swiftshader.py"
+        self.assertIn(hashlib.sha256(header).hexdigest(), script.read_text())
+        generate = runpy.run_path(str(script))["generate"]
+        for opts in (dict(ui_geometry=True, ui_codegen=True), dict(ui_geometry=True, ui_timing=True),
+                     dict(ui_geometry=True, small=True), dict(ui_timing=True, timing=True)):
+            with self.assertRaises(ValueError):
+                generate(None, None, jit=1, swizzle=True, **opts)
 
     def test_codegen_needs_exact_systemui_process(self):
         identity = (65, 20, 171, 32, 500)
