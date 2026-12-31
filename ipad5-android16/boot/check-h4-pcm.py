@@ -288,11 +288,16 @@ def series(first, extra):
         sample = interval(**{key: row[key] for key in first})
         request, complete = sample["request_ms"], sample["complete_ms"]
         duration = frames // 48
-        if (request < previous["complete_ms"] + pause or sample["start_ms"] <= previous["stop_ms"]
-                or not duration - 100 <= complete - request <= duration + 500
-                or min(sample["stop_ms"], complete) - max(sample["start_ms"], request) < duration - 150
-                or sample["advanced"] < frames):
-            raise ValueError("Repeated playback timing or frame mismatch")
+        elapsed = complete - request
+        overlap = min(sample["stop_ms"], complete) - max(sample["start_ms"], request)
+        if request < previous["complete_ms"] + pause or sample["start_ms"] <= previous["stop_ms"]:
+            raise ValueError(f"Repeated playback intervals too close for {frames} frames")
+        if not duration - 100 <= elapsed <= duration + 500:
+            raise ValueError(f"Repeated playback {frames} frames took {elapsed} ms, "
+                             f"expected {duration - 100}..{duration + 500} ms")
+        if overlap < duration - 150 or sample["advanced"] < frames:
+            raise ValueError(f"Repeated playback {frames} frames had {overlap} ms overlap "
+                             f"and advanced {sample['advanced']} frames")
         previous = sample
     return extra
 

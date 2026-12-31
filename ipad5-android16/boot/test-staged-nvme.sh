@@ -222,6 +222,9 @@ require(resume_pcm == "0" or (resume_pcm == "1" and timing_pcm == "1"),
         "Resume test requires refill timing")
 require(timing_pcm == "0" or (timing_pcm == "1" and clock_pcm == "1"),
         "Refill timing requires clocked DMA")
+submitted_pcm = os.getenv("J72T_VM_SUBMITTED_PCM", "0")
+require(submitted_pcm == "0" or (submitted_pcm == "1" and dma_pcm == "reserve"),
+        "Submission tracking requires reserved DMA")
 require(dma_pcm != "reserve" or resume_pcm == "1", "Reserved DMA requires timed resume")
 require(clock_pcm == "0" or (clock_pcm == "1" and dma_pcm in ("fine", "reserve")),
         "Clock pacing requires fine DMA observation")
@@ -538,6 +541,7 @@ if package_home and os.getenv("J72T_VM_PACKAGE_DEVICES") == "1":
                        bounded_pcm=bounded_pcm != "0", repeat_pcm=bounded_pcm in ("repeat", "pattern", "stream"),
                        pattern_pcm=bounded_pcm in ("pattern", "stream"), stream_pcm=bounded_pcm == "stream",
                        dma_pcm=None if dma_pcm == "0" else dma_pcm, clock_pcm=clock_pcm == "1",
+                       submitted_pcm=submitted_pcm == "1",
                        timing_pcm=timing_pcm == "1", resume_pcm=resume_pcm == "1",
                        pcm_probe=os.getenv("J72T_VM_PCM"), video_probe=os.getenv("J72T_VM_VIDEO_PROBE"),
                        layer_probe=os.getenv("J72T_VM_LAYERS") == "1",

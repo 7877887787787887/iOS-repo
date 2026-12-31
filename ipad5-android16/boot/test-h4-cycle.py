@@ -551,7 +551,12 @@ log() { printf '%s\\n' "$*"; }
             "period count verified 16", "period count verified 20").replace(
             "multiplier verified 4", "multiplier verified 5")
         self.assertEqual(check(reserve)["dma"]["primed"], 12288)
-        for broken in (reserve.replace(reserve_dma, fine_dma), reserve.replace(resume_pin, clock),
+        audio = runpy.run_path(str(here / "build-h4-pcm-apex.py"))
+        submitted = check(reserve.replace(resume_pin, audio["SUBMITTED"]))
+        self.assertTrue(submitted["submitted_frames"])
+        self.assertEqual(submitted["output_library_sha256"], audio["OUTPUT_LIB"])
+        for broken in (resumed.replace(resume_pin, audio["SUBMITTED"]),
+                       reserve.replace(reserve_dma, fine_dma), reserve.replace(resume_pin, clock),
                        reserve.replace("multiplier verified 5", "multiplier verified 4"),
                        reserve.replace("period count verified 20", "period count verified 16"),
                        reserve.replace("12288", "8192"), clocked.replace(clock, resume_pin), timed.replace(record, ""), timed + "\n" + record, timed.replace(clock, apex),

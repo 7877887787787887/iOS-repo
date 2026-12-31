@@ -128,7 +128,7 @@ class TestApps(unittest.TestCase):
     def test_runner_requires_the_selected_driver_marker(self):
         import subprocess
         shell = Path(__file__).with_name("run-h4-reduced-motion.sh").read_text()
-        parse = shell[shell.index("ui_driver="):shell.index("record=0")]
+        parse = shell[shell.index("ui_driver="):shell.index("\nfi\n", shell.index("ui_driver=")) + 4]
         verify = shell[shell.rindex('if [[ -n $ui_driver ]]'):].split("\nfi\n", 1)[0] + "\nfi\n"
         script = "set -eu\nresult=.\n" + parse + verify
         with tempfile.TemporaryDirectory() as work:

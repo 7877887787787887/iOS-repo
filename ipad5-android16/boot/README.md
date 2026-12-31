@@ -410,6 +410,30 @@ are offsets from DMA start. stop_gap_us is the time from the last
 refill to stop. These figures describe the silent virtual device.
 A restart still fails the single-interval check.
 
+To test playback position using only frames accepted by tinyalsa,
+use the same 20-period setup with a second private library. Build
+against the original payload and the same resume MonoPipe.
+
+    bash build-h4-output.sh "$AOSP" "$WORK/apex_payload.img" "$ALLOCATOR_BUILD" "$SWIFTSHADER_BUILD" "$WORK/output"
+    mkdir -m 700 "$WORK/submitted"
+    cp "$WORK/resume/j72t-vm-pcm.ko" "$WORK/resume/h4-pcm.dex" "$WORK/submitted/"
+    python3 -IB build-h4-pcm-apex.py "$AOSP" "$BASE_VENDOR" "$WORK/submitted/h4-audio.apex" "$WORK/resume-mono/libnbaio_mono.so" "$WORK/output/libalsautilsv2.so"
+
+Copy submitted to the VM host. Set SUBMITTED to the copied directory.
+Use --record only when there is space in /dev/shm for the capture.
+Omit it to run just the driver and navigation checks.
+
+    bash run-h4-reduced-motion.sh --native-scan --bound-tablet --submitted-pcm --record "$SUBMITTED/j72t-vm-pcm.ko" "$CODEC" "$RESPONSIVE_VM" "$H4_FILES" "$CANVAS" "$CLASSIC" classic "$CYCLE_MODULE" --display-cycle
+
+This library assumes one virtual playback stream. The initial status
+call anchors the framework frame count on each open. The writer counts
+completed writes, including partial ones, without updating the framework
+counter. A lock serializes each write with the queue depth measurement.
+A full ring may delay a query. Check silent_pcm.submitted_frames and
+output_library_sha256 along with the playback results. This option is
+specific to the disposable VM vendor copy. It leaves the tablet package
+unchanged. The host tests use a C compiler and pthreads for the mock PCM.
+
 The power reader also checks for a split PowerManagerService tag
 at 16 KiB page boundaries. It accepts a reconstructed transition
 only with an intact header, a complete event, stable bytes and a

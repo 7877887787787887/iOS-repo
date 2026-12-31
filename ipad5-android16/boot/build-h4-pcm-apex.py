@@ -16,6 +16,8 @@ HAL = "/bin/hw/android.hardware.audio.service-aidl.example"
 OLD = "e0dc43889c3b3b7057a5241dd7fb87213ae6f3de76c96c6dc883b189755b69f9"
 NEW = "5c105855f72ea440b385ba3fc07965bf77fbca54e4946f813764b792dbe05356"
 BOUNDED = "5a3d4018926e68dd1081eec871692eef01d8c5ad3248ed82e72ad323fff44855"
+SUBMITTED = "a9a4010327013aa28b721d21e90c98711904b13d0bb9c4c5abe21c1db8aee127"
+OUTPUT_LIB = "a58de22d6a42fedb40f58a48cbebb5350450f1ffbf8f4abecb14a9c1c15dda5d"
 RESUMED = "f2e4ec529a2437d4eb2ba37dec55ef03309e15b0705577fffe2da6b77cbdab01"
 RESUME_MONO = "2172acc8decc95ae15a8d94c9ccf020055f00764b2505dc9627d04b9a450930a"
 CLOCKED = "b4d8debcdb51c507ae4542744e85aa9150d83f841ca8e98b6216bc6c3d871c91"
@@ -65,14 +67,11 @@ def call(*args):
     return subprocess.check_output(args, stderr=subprocess.PIPE)
 
 
-def replace_pipe(payload, library):
-    path = "/lib64/libnbaio_mono.so"
-    check(library.is_file() and not library.is_symlink() and digest(library) in (MONO, CLOCK_MONO, RESUME_MONO),
-          "Expected the bounded ARM64 MonoPipe library")
+def replace_library(payload, library, path, old, allowed):
+    check(library.is_file() and not library.is_symlink() and digest(library) in allowed,
+          "Unexpected ARM64 library for " + path)
     original = call("debugfs", "-R", "cat " + path, payload)
-    check(hashlib.sha256(original).hexdigest() ==
-          "9b7be1f7c2df2f5cb21c94a9de728ed4f6b48f680f579fc64ec25ff86da942cf",
-          "Unexpected original MonoPipe library")
+    check(hashlib.sha256(original).hexdigest() == old, "Unexpected original library " + path)
     def attrs():
         info = call("debugfs", "-R", "stat " + path, payload)
         check(b"Type: regular    Mode:  0644" in info and b"User:  1000   Group:  1000" in info
@@ -89,10 +88,10 @@ def replace_pipe(payload, library):
     subprocess.run(["debugfs", "-w", "-f", "-", payload], check=True, capture_output=True,
                    input=("\n".join(commands) + "\n").encode(), cwd=payload.parent)
     attrs()
-    check(call("debugfs", "-R", "cat " + path, payload) == data, "Pipe readback failed")
+    check(call("debugfs", "-R", "cat " + path, payload) == data, "Audio library readback failed")
 
 
-def build(aosp, vendor, dest, bounded=None):
+def build(aosp, vendor, dest, bounded=None, output=None):
     check(digest(vendor) == VENDOR and not dest.exists() and not dest.is_symlink(),
           "Expected the unmodified H4 vendor image and a new destination")
     avb = aosp / "external/avb/avbtool.py"
@@ -129,7 +128,14 @@ def build(aosp, vendor, dest, bounded=None):
                     stream.seek(43 * 4096 + offset)
                     stream.write(expected[offset:offset+size])
             if bounded is not None:
-                replace_pipe(payload, bounded)
+                replace_library(payload, bounded, "/lib64/libnbaio_mono.so",
+                                "9b7be1f7c2df2f5cb21c94a9de728ed4f6b48f680f579fc64ec25ff86da942cf",
+                                (MONO, CLOCK_MONO, RESUME_MONO))
+            if output is not None:
+                check(bounded is not None and digest(bounded) == RESUME_MONO, "Expected timed resume")
+                replace_library(payload, output, "/lib64/libalsautilsv2.so",
+                                "53cea10cfa8db596862161c2da12beae701b762dd1302cd7589ca79c2fcf51f1",
+                                (OUTPUT_LIB,))
             check(call("debugfs", "-R", "cat " + HAL, payload) == expected, "Audio readback failed")
             call("e2fsck", "-fn", payload)
             call(avb, "add_hashtree_footer", "--image", payload, "--algorithm", "SHA256_RSA4096",
@@ -154,13 +160,13 @@ def build(aosp, vendor, dest, bounded=None):
                           "Unexpected APEX member " + name)
         print("Verified signed APEX", digest(new), flush=True)
         archives = {MONO: BOUNDED, CLOCK_MONO: CLOCKED, RESUME_MONO: RESUMED}
-        expected = NEW if bounded is None else archives[digest(bounded)]
+        expected = SUBMITTED if output is not None else NEW if bounded is None else archives[digest(bounded)]
         check(digest(new) == expected, "Unexpected paced audio archive")
         new.rename(dest)
 
 
 if __name__ == "__main__":
     os.umask(0o077)
-    if len(sys.argv) not in (4, 5):
-        sys.exit("Expected AOSP ORIGINAL_H4_VENDOR NEW_APEX [BOUNDED_LIBRARY]")
+    if len(sys.argv) not in (4, 5, 6):
+        sys.exit("Expected AOSP ORIGINAL_H4_VENDOR NEW_APEX [BOUNDED_LIBRARY [OUTPUT_LIBRARY]]")
     build(*(Path(p).absolute() for p in sys.argv[1:]))

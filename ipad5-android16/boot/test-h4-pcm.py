@@ -447,6 +447,8 @@ class SilentPcm(unittest.TestCase):
         rows = [(690, 67510, 68534, 49152, 49152), (690, 75525, 77573, 98304, 98304)]
         records = read(rows, 690, [app], [third, second, second], [tap], first)
         self.assertEqual([r["frames"] for r in records], [48000, 96000])
+        with self.assertRaisesRegex(ValueError, "48000 frames took 1630 ms, expected 900..1500 ms"):
+            pcm["series"](first, [dict(records[0], complete_ms=69130), records[1]])
         for bad in ([], [second], [third], [(2000, 2050, *second[2:]), third],
                     [second, (*third[:2], 12401, *third[3:])],
                     [second, (*third[:4], third[4].replace(b"48000", b"44100"))],

@@ -213,9 +213,10 @@ def silent_pcm(log):
         if bounded:
             audio = runpy.run_path(str(Path(__file__).with_name("build-h4-pcm-apex.py")))
             prefix = "VM silent PCM bounded APEX verified "
-            resumed = prefix + audio["RESUMED"] in lines
+            submitted = prefix + audio["SUBMITTED"] in lines
+            resumed = submitted or prefix + audio["RESUMED"] in lines
             clocked = resumed or prefix + audio["CLOCKED"] in lines
-            archive = audio["RESUMED" if resumed else "CLOCKED" if clocked else "BOUNDED"]
+            archive = audio["SUBMITTED" if submitted else "RESUMED" if resumed else "CLOCKED" if clocked else "BOUNDED"]
             marker = prefix + archive
         chain = ["VM H4 bound tablet required",
                  "VM bound Codec2 initrd verified " + spec["INITRD"],
@@ -250,6 +251,11 @@ def silent_pcm(log):
                     raise ValueError("Unrecognized virtual DMA module")
                 extra["dma_module"] = pin
             reserve = "VM silent PCM period count verified 20" in lines
+            if submitted:
+                if not reserve:
+                    raise ValueError("Submission tracking requires reserved DMA")
+                extra["submitted_frames"] = True
+                extra["output_library_sha256"] = audio["OUTPUT_LIB"]
             if reserve and not resumed:
                 raise ValueError("Reserved DMA requires timed resume")
             fine = bool(dma) and (reserve or "VM silent PCM period count verified 16" in lines)

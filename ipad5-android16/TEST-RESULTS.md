@@ -3673,6 +3673,52 @@ checks also passed. All measurements above are from a disposable
 2 GiB, two-vCPU ARM64 guest or offline checks. No iPad boot, physical
 audio, native GPU or charging result follows from them.
 
+### VM playback counters and navigation recording, December 31
+
+The AIDL worker resets the proxy frame counter on a position query.
+The output thread also incremented it on writes. The experimental
+--submitted-pcm library separates the count of actual writes from
+the count reported by the framework. This removes a shared write
+path. It does not establish what caused the early result in 361.
+The library built twice with identical bytes. Exported symbols,
+dynamic library dependencies and 16 KiB segment alignment passed.
+The original resume APEX also rebuilt with its previous digest.
+
+Trial 362 used tablet321 with this option and --record. From guest
+launch, boot completion took 20.555 s, Home 24.500 s, launcher input
+focus 24.872 s and the drawer 26.4021 s. All 22 navigation targets
+matched. Home returned 977.541 ms after backlight restore. A separate
+36.62 s tour then recorded nine gestures with 252 preview updates
+and two missed updates. The audit found 14 distinct Settings samples
+down, ten up and zero black frames. The three silent MP4 exports
+decoded through all 1099 frames each. These are held preview frames
+on a 30 fps timeline. They do not measure the physical panel.
+
+Trial 362 failed the combined check. The one-second track took
+1630 ms against the unchanged 900 to 1500 ms range. The driver
+was already running when the probe requested playback. The head
+reached the end at 1031 ms with 25600 frames presented. Both
+the probe and its deadline preceded the recording. Separate replay
+of the stream counters verified 128 ordered blocks, 32.219 s until
+presentation and 407 refills. That replay lacks tap ordering and
+does not count as a full pass.
+
+Trial 363 repeated the same setup without capture. Boot completion
+took 20.402 s, Home 24.665 s, focus 25.036 s and drawer 26.4521 s.
+Display wake passed. The one-second presentation again failed, at
+1589 ms. The driver had been active for 2819 ms before the request.
+At the end of mixer consumption, 27648 of 48000 frames had been
+presented. The long stream again passed partial replay with 128
+markers and zero underruns while feeding. The capture is unnecessary
+to reproduce the short-track delay. Keep this mode experimental.
+
+The updated checker reports the failed measurement and its limits.
+Both host readers passed 337 tests in 22 suites on the desktop and
+on the Pi. The C mock checked partial writes, errors, serialization
+and reopening. The desktop also passed the mock with undefined
+behavior sanitization. These tests cover a silent virtual device.
+Neither trial verified sound or startup on the physical iPad.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.

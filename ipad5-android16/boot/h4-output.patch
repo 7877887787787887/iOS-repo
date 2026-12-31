@@ -1,0 +1,70 @@
+--- a/alsa_device_proxy.c
++++ b/alsa_device_proxy.c
+@@ -166,2 +166,4 @@
+
++#include "h4-output.inc"
++
+ int proxy_open(alsa_device_proxy * proxy)
+@@ -192,2 +194,10 @@
+
++    if (profile->direction == PCM_OUT) {
++        int ret = register_output(proxy);
++        if (ret) {
++            pcm_close(proxy->pcm);
++            proxy->pcm = NULL;
++            return ret;
++        }
++    }
+     return 0;
+@@ -197,2 +207,3 @@
+ {
++    release_output(proxy);
+     ALOGD("proxy_close() [pcm:%p]", proxy->pcm);
+@@ -256,29 +267,5 @@
+ {
+-    int ret = -EPERM; // -1
+-    unsigned int avail;
+-    struct timespec alsaTs;
+-    if (proxy->pcm != NULL
+-            && pcm_get_htimestamp(proxy->pcm, &avail, &alsaTs) == 0) {
+-        const size_t kernel_buffer_size = pcm_get_buffer_size(proxy->pcm);
+-        if (avail > kernel_buffer_size) {
+-            // pcm_get_htimestamp() computes the available frames by comparing the ALSA driver
+-            // hw_ptr and the appl_ptr levels. In underrun, the hw_ptr may keep running and report
+-            // an excessively large number available number.
+-            ALOGW("available frames(%u) > buffer size(%zu), clamped", avail, kernel_buffer_size);
+-            avail = kernel_buffer_size;
+-        }
+-        if (alsaTs.tv_sec != 0 || alsaTs.tv_nsec != 0) {
+-            *timestamp = alsaTs;
+-        } else {  // If ALSA returned a zero timestamp, do not use it.
+-            clock_gettime(SYSTEM_CLOCK_TYPE, timestamp);
+-        }
+-        int64_t signed_frames = proxy->transferred - kernel_buffer_size + avail;
+-        // It is possible to compensate for additional driver and device delay
+-        // by changing signed_frames.  Example:
+-        // signed_frames -= 20 /* ms */ * proxy->alsa_config.rate / 1000;
+-        if (signed_frames >= 0) {
+-            *frames = signed_frames;
+-            ret = 0;
+-        }
+-    }
++    pthread_mutex_lock(&output_lock);
++    int ret = output_position(proxy, frames, timestamp);
++    pthread_mutex_unlock(&output_lock);
+     return ret;
+@@ -327,13 +314,3 @@
+ {
+-    while (true) {
+-        --tries;
+-        const int ret = pcm_write(proxy->pcm, data, count);
+-        if (ret == 0) {
+-            proxy->transferred += count / proxy->frame_size;
+-            return 0;
+-        } else if (tries > 0 && (ret == -EIO || ret == -EAGAIN)) {
+-            continue;
+-        }
+-        return ret;
+-    }
++    return submit_output(proxy, data, count, tries);
+ }
