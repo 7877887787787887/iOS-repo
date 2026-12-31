@@ -4855,6 +4855,35 @@ visible list changes. With only one completed recording per setting
 and different capture losses, keep the default. This comparison
 has no physical device measurements.
 
+### VM driver timing during Settings scroll 495
+
+Two builds of the optional VKMS timing module produced SHA-256
+86e86c34e6b9a4f76a0b401fa1ff9d8dca2f3806facba2d85ecdac1a0f83af02.
+The prepared runner passed in 28.9289 seconds including 1.56 seconds
+of per-launch setup. Guest boot completion took 20.928 seconds,
+the Home frame 25.545 seconds and focus 25.773 seconds. All 22
+navigation checks passed and the final scan retained no errors across
+the six DRM categories. 399 host tests passed across 25 suites.
+
+The guest supplied 1111 completed display updates. The tour captured
+249 preview updates and missed three outside the two scroll intervals.
+The desktop matched all 29 swipe commits by timestamp and sequence
+against the guest history. The eight-second export decoded 480 frames
+and retained all 15 and 14 visible changes.
+
+| Median duration in ms | Down | Up |
+| --- | ---: | ---: |
+| Between DRM submissions | 49.240 | 49.348 |
+| Submission through flip wait | 16.041 | 16.096 |
+| Preview copy within that interval | 0.969 | 0.825 |
+| Flip wait return to next submission | 33.555 | 33.300 |
+
+Observed rates were 21.56 and 21.68 changes per guest second.
+The largest gap occurs before the next submission. This includes
+Android rendering, composition, scheduling and any remaining driver
+cleanup. The probe cannot identify the exact source within that gap.
+These are guest measurements. Physical display timing remains unknown.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.
