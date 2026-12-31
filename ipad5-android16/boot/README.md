@@ -914,7 +914,7 @@ harness with the pinned ARM64 probes. Each invocation uses a private
 mount namespace, read-only images and a short-lived low-privilege process.
 
     J72T_TEST_VENDOR=staged-adbe bash test-orchard-allocator.sh --gralloc-roundtrip GRALLOC_ROUNDTRIP
-    J72T_TEST_VENDOR=staged-adbe bash test-orchard-allocator.sh --gralloc-ipc GRALLOC_IPC
+    J72T_TEST_VENDOR=staged-adbe bash test-orchard-allocator.sh --gralloc-ipc LOCAL_GRAPHICS/gralloc-ipc
     J72T_TEST_VENDOR=staged-adbe bash test-orchard-allocator.sh --adbe-buffers LOCAL_GRAPHICS/adbe-buffers
 
 Rebuild LOCAL_GRAPHICS with build-pvr-vendor.sh --adbe-local before
@@ -924,6 +924,21 @@ last two heights are test cases for a previously observed width. The
 test checks visible dimensions, byte pitch, pixel stride, plane size
 and backing storage separately. Run ../test-adbe-layers.sh with the
 AOSP root for a host test with simulated DRM allocation and release.
+
+The staged-adbe IPC check requires the gralloc-ipc binary from this
+same --adbe-local build. It transfers the two original full-screen
+formats and four RGBA textures over private Android Binder RPC. For
+each texture the sender writes row-specific guards after the last
+visible pixel. The receiver checks those guards and inverts visible
+pixels only. The sender checks both on return. Standard PowerVR builds
+still use a separate full-screen-only IPC probe. Both IPC binaries
+changed, so use the matching test-orchard-allocator.sh and freshly
+built binaries together.
+
+The host layout test also runs six two-process imports. It transfers
+an actual file descriptor over a private Unix socket and uses shared
+memory through minigbm. The DRM ioctls are simulated. The host test
+does not exercise Android Binder or allocate physical display buffers.
 
 The last test compares XR24 and the allocator's native AR24 on the same
 three private buffers. It fails if any native registration is rejected.

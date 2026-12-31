@@ -100,6 +100,18 @@ cxx=(-std=gnu++20 -fvisibility-inlines-hidden
     -isystem system/memory/libion/kernel-headers -fno-exceptions -fno-rtti -nostdinc++
     -isystem "$tc/android_libc++/platform/aarch64/include/c++/v1"
     -isystem "$tc/include/c++/v1")
+build_ipc() {
+    local f
+    for f in libbinder_ndk libbinder_rpc_unstable; do
+        dump "$pair/system.img" "/system/lib64/$f.so" "$d/lib/$f.so"
+    done
+    "$cc" "${cxx[@]}" "${flags[@]}" -mno-outline-atomics "$@" -Iframeworks/native/libs/binder/include_rpc_unstable \
+        -Wall -Werror -c "$b/gralloc-ipc.cpp" -o "$d/ipc.o"
+    "$cc" -target aarch64-linux-android36 -fuse-ld=lld -nostdlib -pie \
+        -Wl,-z,max-page-size=16384,-z,now,-z,relro,--no-undefined,--dynamic-linker=/system/bin/linker64 \
+        "$d"/{probe-crt.o,ipc.o,libminigbm_gralloc.so,lib/libbinder_ndk.so,lib/libbinder_rpc_unstable.so,lib/libcutils.so,lib/libc++.so,lib/libc.so} -o "$d/gralloc-ipc"
+    sha256sum "$d/gralloc-ipc"
+}
 for f in "$d"/src/{amdgpu,backend_mock,drv,drv_array_helpers,drv_helpers,dumb_driver,i915,mediatek,msm,rockchip,vc4,virtgpu,virtgpu_cross_domain,virtgpu_virgl,xe}.c; do
     "$cc" -std=gnu23 "${flags[@]}" -c "$f" -o "$d/obj/$(basename "$f" .c).o"
 done
@@ -140,6 +152,11 @@ if [[ $opaque == --adbe-local ]]; then
         "$d"/{probe-crt.o,adbe.o,libminigbm_gralloc.so,lib/libcutils.so,lib/libc++.so,lib/libc.so} -o "$d/adbe-buffers"
     cd "$d"
     sha256sum "$so" adbe-buffers |tee SHA256SUMS
+    if [[ $4 == --adbe-local ]]; then
+        (cd "$a"; build_ipc -DJ72_ADBE_PADDED)
+        echo "359a98c1018b643c7040faa2cd98819a10360d0762c86e4a5e4b7e46f54203a2  gralloc-ipc" |sha256sum -c -
+        sha256sum gralloc-ipc >> SHA256SUMS
+    fi
     if [[ $4 == --adbe-formats ]]; then
         source "$b/build-h4-allocator.sh"
     elif [[ $4 == --adbe-fp16 || $4 == --adbe-layers ]]; then
@@ -197,13 +214,5 @@ c75dfbd5b8a3a3b6d98f61b3e7326127b8038e0fd4bd7ac8ef51060f79c260fc  gralloc-roundt
 SUMS
 )
 fi
-for f in libbinder_ndk libbinder_rpc_unstable; do
-    dump "$pair/system.img" "/system/lib64/$f.so" "$d/lib/$f.so"
-done
-"$cc" "${cxx[@]}" "${flags[@]}" -mno-outline-atomics -Iframeworks/native/libs/binder/include_rpc_unstable \
-    -Wall -Werror -c "$b/gralloc-ipc.cpp" -o "$d/ipc.o"
-"$cc" -target aarch64-linux-android36 -fuse-ld=lld -nostdlib -pie \
-    -Wl,-z,max-page-size=16384,-z,now,-z,relro,--no-undefined,--dynamic-linker=/system/bin/linker64 \
-    "$d"/{probe-crt.o,ipc.o,libminigbm_gralloc.so,lib/libbinder_ndk.so,lib/libbinder_rpc_unstable.so,lib/libcutils.so,lib/libc++.so,lib/libc.so} -o "$d/gralloc-ipc"
-sha256sum "$d/gralloc-ipc"
-echo "c50b31244347105f6d6018e9815704e38ae59e087aaf63ed8eba76d0f47bce78  $d/gralloc-ipc" |sha256sum -c -
+build_ipc
+echo "74cf386e9fc240b7685203333c26ebe13e43731595d9c0d1e4e51c3204f03544  $d/gralloc-ipc" |sha256sum -c -

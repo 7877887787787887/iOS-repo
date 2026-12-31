@@ -3912,6 +3912,26 @@ libraries. The expanded probe has not run on the physical device.
 A successful host test does not establish PRIME import, SurfaceFlinger
 stability, hardware acceleration or presentation on the tablet.
 
+### J72t cross-process buffer imports on x86-64 and ARM64
+
+Both the desktop under Linux and the Raspberry Pi passed six separate
+cross-process imports with the pinned ADBE minigbm backend. Each case
+created storage after fork, passed its descriptor through a private
+Unix socket and used drv_bo_import and drv_bo_map in the child. The
+DRM ioctls were simulated. Cases covered 1536 by 48, 128 by 128 and
+1233 by 48 and 128 at both 5120 and 5376 byte pitches. The sender
+verified inverted pixels and unchanged padding. The test also rejected
+a one-byte-short plane and a modified row guard. The existing 269
+simulated buffer lifetimes passed on both machines.
+
+Two builds of the expanded Android Binder RPC executable produced
+SHA256 359a98c1018b643c7040faa2cd98819a10360d0762c86e4a5e4b7e46f54203a2.
+All 48 required symbols matched exports from six paired libraries.
+The four load segments have 16 KiB alignment. The local gralloc
+library matched the tablet321 vendor copy byte for byte. The separate
+PowerVR probe also built reproducibly. Physical ADBE imports and
+Android Binder execution of the new cases are still unverified.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.

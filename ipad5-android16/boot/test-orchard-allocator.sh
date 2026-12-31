@@ -153,7 +153,11 @@ pin=697884b56951755b9fb5ff7047b43392a1d979369a3f926b2e79a0130624e78c
 if [[ $2 == adbe ]]; then
     pin=26abcd64cc0ea85de27e02074857ab805e4e11450d63541ee04dd0bee62536ff
 elif [[ $2 == ipc ]]; then
-    pin=c50b31244347105f6d6018e9815704e38ae59e087aaf63ed8eba76d0f47bce78
+    if [[ $3 == staged-adbe ]]; then
+        pin=359a98c1018b643c7040faa2cd98819a10360d0762c86e4a5e4b7e46f54203a2
+    else
+        pin=74cf386e9fc240b7685203333c26ebe13e43731595d9c0d1e4e51c3204f03544
+    fi
     lib=/apex/com.android.runtime/lib64/bionic:/system/lib64:/vendor/lib64
 elif [[ $2 == roundtrip ]]; then
     pin=c75dfbd5b8a3a3b6d98f61b3e7326127b8038e0fd4bd7ac8ef51060f79c260fc
@@ -287,6 +291,9 @@ elif [[ $2 == adbe ]]; then
     grep -Fx 'PASS ADBE RGBA imports 128x128 1233x48 1233x128 released' "$dir/result"
     grep -Fx 'PASS SystemUI 1536x48 import and three simultaneous ADBE 1536x2048 framebuffers released' "$dir/result"
 elif [[ $2 == ipc ]]; then
+    if [[ $3 == staged-adbe ]]; then
+        grep -Fx 'PASS Binder RPC 1536x48 128x128 1233x48 1233x128 RGBA row guards' "$dir/result"
+    fi
     grep -Fx 'PASS two-process Android Binder RPC RGBA BGRA 3145728 pixels each' "$dir/result"
 elif [[ $2 == roundtrip ]]; then
     grep -Fx 'PASS gralloc RGBA and BGRA metadata clone release reimport 3145728 pixels each' "$dir/result"
