@@ -5160,6 +5160,24 @@ binary. The prior physical finding of absent Android hardware-buffer
 support remains the relevant runtime evidence. No extension was enabled
 and no device was modified.
 
+### Isolated older Mesa PowerVR build feasibility
+
+Built the PowerVR Vulkan driver from the local AOSP Mesa 25.0.0-devel
+checkout 1ab807486dbc8cd2a1bb6c10d2ebebc5e545faca. Meson 1.3.2 and
+development headers were extracted from Ubuntu packages into a private
+workspace without installation. The configuration selected
+imagination-experimental and disabled Gallium, window-system platforms,
+OpenGL, EGL and LLVM. Ninja completed all 556 build steps after the
+isolated include and library paths were supplied.
+
+The output is an x86-64 Linux shared object, SHA-256
+3f83187991a1925a462a5b7ccaef340d9189199a43511ed7db44907ed84fb4cb.
+The build tree is /home/j72build/android16/private-0e82d1c5/mesa-linux-experiment2.
+No GPU runtime test was performed. This proves the older source can
+build in an isolated host environment. It is not an ARM64 Android driver,
+does not reproduce the packaged Mesa 27 development binary, and cannot
+be installed on the iPad. The source checkout remained unchanged.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.
