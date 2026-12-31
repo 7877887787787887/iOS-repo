@@ -59,9 +59,10 @@ VM diagnostic 535 found that Mesa selected its generic fallback for seven
 real Android guest allocations. The allocator reported linear buffers, while
 Mesa reported an unknown modifier, so the experimental import correctly
 rejects them. VM diagnostic 536 retrieved matching layout metadata through
-the vendor Mapper 5 library for all seven buffers. This diagnostic does not
-integrate Mapper 5 into the driver or prove physical J72t behavior.
-[Diagnostic and evidence](TEST-RESULTS.md#mapper-5-metadata-vm-diagnostic-536).
+the vendor Mapper 5 library for all seven buffers. A bounds-checked layout
+decoder passed malformed-input host tests and a fresh VM test. It is not yet
+integrated into the driver and physical J72t behavior remains unproven.
+[Diagnostic and evidence](TEST-RESULTS.md#mapper-5-layout-decoder-vm-diagnostic-537).
 
 ## Performance and next acceptance test
 

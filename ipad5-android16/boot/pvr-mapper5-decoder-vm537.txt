@@ -1,0 +1,112 @@
+debugfs 1.47.0 (5-Feb-2023)
+qemu-system-aarch64: info: dtb dumped to virt.dtb. Exiting.
++ /bin/busybox mount -t devtmpfs devtmpfs /dev
++ /bin/busybox mount -t sysfs sysfs /sys
++ /bin/busybox insmod /pci-host-generic.ko
++ /bin/busybox insmod /vkms.ko
++ /bin/busybox insmod /storage/nvme-core.ko
++ /bin/busybox insmod /storage/nvme.ko
++ /bin/busybox seq 1 100
++ '[' -b /dev/nvme0n1 ]
++ '[' -b /dev/nvme0n2 ]
++ '[' -b /dev/nvme0n3 ]
++ '[' -c /dev/dri/card0 ]
++ break
++ dev=nvme0n1
++ '[' -b /dev/nvme0n1 ]
++ /bin/busybox cat /sys/class/block/nvme0n1/nsid
++ id=1
++ /bin/busybox ln -s /dev/nvme0n1 /ipc-ns1
++ dev=nvme0n2
++ '[' -b /dev/nvme0n2 ]
++ /bin/busybox cat /sys/class/block/nvme0n2/nsid
++ id=2
++ /bin/busybox ln -s /dev/nvme0n2 /ipc-ns2
++ dev=nvme0n3
++ '[' -b /dev/nvme0n3 ]
++ /bin/busybox cat /sys/class/block/nvme0n3/nsid
++ id=3
++ /bin/busybox ln -s /dev/nvme0n3 /ipc-ns3
++ /bin/busybox cat /sys/class/nvme/nvme0/serial
++ /bin/busybox sed 's/ *$//'
++ '[' J72VMIPCTEST '=' J72VMIPCTEST ]
++ '[' -c /dev/dri/card0 ]
++ r=/ipc-root
++ /bin/busybox mkdir -p /ipc-root
++ ro 1 /ipc-root
++ /bin/busybox mount -t ext4 -o ro,noload /ipc-ns1 /ipc-root
++ ro 2 /ipc-root/vendor
++ /bin/busybox mount -t ext4 -o ro,noload /ipc-ns2 /ipc-root/vendor
++ /bin/busybox mount -t tmpfs tmpfs /ipc-root/apex
++ /bin/busybox mount -t tmpfs tmpfs /ipc-root/data
++ /bin/busybox mkdir /ipc-root/apex/com.android.runtime
++ ro 3 /ipc-root/apex/com.android.runtime
++ /bin/busybox mount -t ext4 -o ro,noload /ipc-ns3 /ipc-root/apex/com.android.runtime
++ /bin/busybox mount --bind /dev /ipc-root/dev
++ /bin/busybox mount --bind /proc /ipc-root/proc
++ /bin/busybox mount --bind /sys /ipc-root/sys
++ set +x
+PASS image allocator composer system graphics drmrpc DRM 0666
+PASS graphics denied EACCES 0600
+PASS uid=1000 gid=1003 groups=1026 caps=0 nnp=1 /data/gralloc-ipc
+linker: Warning: failed to find generated linker configuration from "/linkerconfig/ld.config.txt"
+WARNING: linker: Warning: failed to find generated linker configuration from "/linkerconfig/ld.config.txt"
+PASS texture 1536x2048 RGBA
+PASS RGBA shared across PIDs 115 and 114
+PASS texture 1536x2048 BGRA
+PASS BGRA shared across PIDs 115 and 114
+PASS texture 2048x1536 RGBA
+PASS RGBA shared across PIDs 115 and 114
+PASS texture 2047x1535 RGBA
+PASS RGBA shared across PIDs 115 and 114
+PASS texture 1535x2047 RGBA
+PASS RGBA shared across PIDs 115 and 114
+PASS texture 1536x48 RGBA
+PASS RGBA shared across PIDs 115 and 114
+PASS texture 128x128 RGBA
+PASS RGBA shared across PIDs 115 and 114
+PASS texture 1233x48 RGBA
+PASS RGBA shared across PIDs 115 and 114
+PASS portrait retained through 8 replacements and final release
+PASS texture 1233x128 RGBA
+PASS RGBA shared across PIDs 115 and 114
+PASS Binder RPC 1536x48 128x128 1233x48 1233x128 RGBA row guards
+PASS two-process Android Binder RPC RGBA BGRA 3145728 pixels each
+PASS uid=1000 gid=1003 groups=1026 caps=0 nnp=1 /data/pvr-hal-smoke
+linker: Warning: failed to find generated linker configuration from "/linkerconfig/ld.config.txt"
+WARNING: linker: Warning: failed to find generated linker configuration from "/linkerconfig/ld.config.txt"
+PASS experimental HAL opened and enumerated 6 instance extensions
+PASS experimental HAL created instance and found no physical GPU
+PASS ADBE missing display card diagnostic
+PASS uid=1000 gid=1003 groups=1026 caps=0 nnp=1 /data/adbe-buffers
+linker: Warning: failed to find generated linker configuration from "/linkerconfig/ld.config.txt"
+WARNING: linker: Warning: failed to find generated linker configuration from "/linkerconfig/ld.config.txt"
+UGRALLOC type=5 result=0 fourcc=34324241 modifier=00ffffffffffffff planes=1 fd_match=1 offset=0 stride=6144 actual_fourcc=34324241 actual_stride=6144 actual_modifier=0000000000000000
+MAPPER verified 1536x48 fourcc=34324241 modifier=0000000000000000 planes=1 offset=0 stride=6144 size=294912
+ADBE 1536x48 pitch=6144 pixels=1536 plane=294912
+UGRALLOC type=5 result=0 fourcc=34324241 modifier=00ffffffffffffff planes=1 fd_match=1 offset=0 stride=512 actual_fourcc=34324241 actual_stride=512 actual_modifier=0000000000000000
+MAPPER verified 128x128 fourcc=34324241 modifier=0000000000000000 planes=1 offset=0 stride=512 size=65536
+ADBE 128x128 pitch=512 pixels=128 plane=65536
+UGRALLOC type=5 result=0 fourcc=34324241 modifier=00ffffffffffffff planes=1 fd_match=1 offset=0 stride=5120 actual_fourcc=34324241 actual_stride=5120 actual_modifier=0000000000000000
+MAPPER verified 1233x48 fourcc=34324241 modifier=0000000000000000 planes=1 offset=0 stride=5120 size=245760
+ADBE 1233x48 pitch=5120 pixels=1280 plane=245760
+UGRALLOC type=5 result=0 fourcc=34324241 modifier=00ffffffffffffff planes=1 fd_match=1 offset=0 stride=5120 actual_fourcc=34324241 actual_stride=5120 actual_modifier=0000000000000000
+MAPPER verified 1233x128 fourcc=34324241 modifier=0000000000000000 planes=1 offset=0 stride=5120 size=655360
+ADBE 1233x128 pitch=5120 pixels=1280 plane=655360
+UGRALLOC type=5 result=0 fourcc=34325241 modifier=00ffffffffffffff planes=1 fd_match=1 offset=0 stride=6144 actual_fourcc=34325241 actual_stride=6144 actual_modifier=0000000000000000
+MAPPER verified 1536x2048 fourcc=34325241 modifier=0000000000000000 planes=1 offset=0 stride=6144 size=12582912
+ADBE 1536x2048 pitch=6144 pixels=1536 plane=12582912
+UGRALLOC type=5 result=0 fourcc=34325241 modifier=00ffffffffffffff planes=1 fd_match=1 offset=0 stride=6144 actual_fourcc=34325241 actual_stride=6144 actual_modifier=0000000000000000
+MAPPER verified 1536x2048 fourcc=34325241 modifier=0000000000000000 planes=1 offset=0 stride=6144 size=12582912
+ADBE 1536x2048 pitch=6144 pixels=1536 plane=12582912
+UGRALLOC type=5 result=0 fourcc=34325241 modifier=00ffffffffffffff planes=1 fd_match=1 offset=0 stride=6144 actual_fourcc=34325241 actual_stride=6144 actual_modifier=0000000000000000
+MAPPER verified 1536x2048 fourcc=34325241 modifier=0000000000000000 planes=1 offset=0 stride=6144 size=12582912
+ADBE 1536x2048 pitch=6144 pixels=1536 plane=12582912
+ADBE native AR24 registered 3/3
+PASS ADBE RGBA imports 128x128 1233x48 1233x128 released
+PASS SystemUI 1536x48 import and three simultaneous ADBE 1536x2048 framebuffers released
+
+RC=0
+
+PASS allocator fallback reports unknown modifier for 7 observed linear buffers
+PASS Mapper 5 metadata matches all seven allocator records

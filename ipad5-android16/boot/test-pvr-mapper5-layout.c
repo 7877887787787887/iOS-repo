@@ -1,0 +1,41 @@
+#include "pvr-mapper5-layout.h"
+#include "pvr-mapper5-fixture.h"
+#include <assert.h>
+#include <stdio.h>
+
+static uint8_t f[sizeof(fixture_7)], m[sizeof(fixture_8)], p[sizeof(fixture_15)];
+static struct j72_m5_layout out;
+static void reset(void) { memcpy(f, fixture_7, sizeof f); memcpy(m, fixture_8, sizeof m); memcpy(p, fixture_15, sizeof p); }
+static bool check(size_t fs, size_t ms, size_t ps) {
+    return j72_m5_decode(f, fs, m, ms, p, ps, 0x34324241, 1536, 48, 6144, &out);
+}
+static void set64(size_t at, uint64_t x) { for (unsigned i=0;i<8;i++) p[at+i]=(uint8_t)(x>>(i*8)); }
+int main(void) {
+    reset(); assert(check(sizeof f, sizeof m, sizeof p));
+    assert(out.fourcc==0x34324241 && out.stride==6144 && out.size==294912);
+    for(size_t n=0;n<sizeof f;n++) assert(!check(n,sizeof m,sizeof p));
+    for(size_t n=0;n<sizeof m;n++) assert(!check(sizeof f,n,sizeof p));
+    for(size_t n=0;n<sizeof p;n++) assert(!check(sizeof f,sizeof m,n));
+    reset(); f[69]^=1; assert(!check(sizeof f,sizeof m,sizeof p));
+    reset(); memset(f+69, 0, 4); assert(!j72_m5_decode(f,sizeof f,m,sizeof m,p,sizeof p,0,1536,48,6144,&out));
+    reset(); m[69]=1; assert(!check(sizeof f,sizeof m,sizeof p));
+    reset(); p[0]=255; assert(!check(sizeof f,sizeof m,sizeof p));
+    reset(); p[61]^=1; assert(!check(sizeof f,sizeof m,sizeof p));
+    reset(); set64(69,2); assert(!check(sizeof f,sizeof m,sizeof p));
+    reset(); set64(77,5); assert(!check(sizeof f,sizeof m,sizeof p));
+    reset(); set64(85,UINT64_MAX); assert(!check(sizeof f,sizeof m,sizeof p));
+    /* Four component entries, each with an eight-byte length, 57-byte name,
+       and three eight-byte fields, precede the plane fields. */
+    const size_t plane=69+16+4*(8+57+24);
+    reset(); set64(plane,1); assert(!check(sizeof f,sizeof m,sizeof p));
+    reset(); set64(plane+8,16); assert(!check(sizeof f,sizeof m,sizeof p));
+    reset(); set64(plane+16,1); assert(!check(sizeof f,sizeof m,sizeof p));
+    reset(); set64(plane+24,1535); assert(!check(sizeof f,sizeof m,sizeof p));
+    reset(); set64(plane+32,49); assert(!check(sizeof f,sizeof m,sizeof p));
+    reset(); set64(plane+40,1); assert(!check(sizeof f,sizeof m,sizeof p));
+    reset(); set64(plane+48,2); assert(!check(sizeof f,sizeof m,sizeof p));
+    reset(); set64(plane+56,2); assert(!check(sizeof f,sizeof m,sizeof p));
+    reset(); assert(!j72_m5_decode(NULL,sizeof f,m,sizeof m,p,sizeof p,0x34324241,1536,48,6144,&out));
+    assert(!j72_m5_decode(f,sizeof f,m,sizeof m,p,sizeof p,0x34324241,1536,48,6144,NULL));
+    puts("PASS Mapper 5 captured metadata and malformed inputs");
+}

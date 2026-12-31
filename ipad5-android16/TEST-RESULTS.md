@@ -8566,8 +8566,7 @@ where Mesa's fallback reported INVALID. The final runner separately checks all
 seven result lines and the earlier IPC, credentials and HAL smoke results.
 [Guest output](boot/pvr-mapper5-metadata-vm536.txt).
 
-The [mapper probe patch](boot/pvr-mapper5-metadata-probe.patch) is applied by
-the existing build script with --mapper5. Its rebuilt binary SHA-256 is
+The mapper probe in commit 29a8283 was built with --mapper5. Its binary SHA-256 is
 ac7b5c3ac29e12b8d01ffb4a2856d91a35ab9b7f1e8036834764e1022b0b445a.
 The mapper API requires an imported handle; the probe imports and frees it
 without giving ownership of the original buffer to the mapper. The diagnostic
@@ -8579,3 +8578,32 @@ Next: integrate a supported mapper-discovery/metadata path into the
 experimental driver, account for imported-buffer lifetime and library
 dependencies, test rejection and ownership paths, then repeat on physical
 J72t. Keep the hardware-buffer extension disabled until this is validated.
+
+## Mapper 5 layout decoder VM diagnostic 537
+
+The diagnostic now uses the shared
+[pvr-mapper5-layout.h](boot/pvr-mapper5-layout.h) decoder. It validates
+standard metadata headers and exact record lengths, bounds-checks every read,
+accepts only ABGR8888, XBGR8888 or ARGB8888, requires a single linear plane
+with zero offset, 32-bit samples, matching pitch and dimensions, 1:1
+subsampling, and enough plane bytes for the image without integer overflow.
+Output is written only after every check passes. This code does not validate a
+native handle or replace the driver's fd size checks.
+
+A captured 1536x48 VM metadata fixture passed a host test compiled with
+AddressSanitizer and UndefinedBehaviorSanitizer. The test checks every
+truncation point and rejects corrupted headers, formats, modifiers, plane and
+component counts, lengths, offset, pitch, dimensions, size and subsampling.
+The same decoder then passed with seven fresh allocations from the Android
+guest's real Mapper 5 library; all seven format, stride and size values
+matched the minigbm allocator. [VM output](boot/pvr-mapper5-decoder-vm537.txt).
+The --mapper5 probe built from the current patch has SHA-256
+b7c40d19b05357c452bde998afb593d069fe48352392030224b8c5b0b2ab3760.
+The host test source is [test-pvr-mapper5-layout.c](boot/test-pvr-mapper5-layout.c);
+compile it with cc, -std=c11 and -fsanitize=address,undefined.
+
+The decoder is tested in the diagnostic probe, not yet integrated into the
+Vulkan driver. A production-quality adapter still needs Android's declared
+mapper discovery, imported-handle lifetime and cleanup, fd ownership, and
+end-to-end Vulkan and physical GPU verification. The test does not prove the
+Android Home screen works or meets the physical 30-second target.
