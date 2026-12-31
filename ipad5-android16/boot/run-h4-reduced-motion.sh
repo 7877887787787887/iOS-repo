@@ -29,6 +29,12 @@ if [[ ${1:-} == --native-scan ]]; then
     native_scan=1
     shift
 fi
+timed_touch=0
+if [[ ${1:-} == --timed-touch ]]; then
+    [[ ${2:-} == --bound-tablet && ${3:-} == --six-burst-pcm && ${4:-} != --record ]] || exit 2
+    timed_touch=1
+    shift
+fi
 bound_tablet=0
 sf_overlap=0
 tap_mode=
@@ -326,6 +332,7 @@ if [[ $bound_tablet == 1 ]]; then
     if [[ -n $tap_mode ]]; then export J72T_VM_TAP="$tap_mode" J72T_VM_TAP_DEX="$tap_dex"; fi
     if [[ $packaged_pcm == 1 ]]; then export J72T_VM_TAP=packaged-pcm; fi
     if [[ $bounded_pcm != 0 ]]; then export J72T_VM_BOUNDED_PCM="$bounded_pcm"; fi
+    if [[ $timed_touch == 1 ]]; then export J72T_VM_TIMED_TOUCH=1; fi
     if [[ $six_burst == 1 ]]; then export J72T_VM_SIX_BURST=1; fi
     if [[ $reprime == 1 ]]; then export J72T_VM_REPRIME=1; fi
     if [[ $submitted != 0 ]]; then export J72T_VM_SUBMITTED_PCM="$submitted"; fi
@@ -593,6 +600,7 @@ if [[ $# == 9 ]]; then grep -Fq '"camera_guard": "' "$result/report.json"; fi
 if [[ $# -ge 8 ]]; then grep -Fq '"virtual_backlight": {' "$result/report.json"; fi
 if [[ ${J72T_VM_DISPLAY_CYCLE:-0} == 1 ]]; then
     grep -Fq '"display_cycle": {' "$result/report.json"
+    if [[ $timed_touch == 1 ]]; then grep -Fq '"z2_timing": {' "$result/report.json"; fi
     if [[ $bound_tablet == 1 ]]; then
         grep -Fq '"compositor_running": true' "$result/report.json"
     fi

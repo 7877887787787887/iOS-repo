@@ -4635,6 +4635,41 @@ tests also passed on the Pi, including a sparse 120 GiB logical disk with
 a partial last page, an allocated zero page, empty and threshold-sized
 archive files and changes to each payload. These are disposable VM tests.
 
+### Classic Z2 touch timing in the prepared VM, run 483
+
+The optional --classic-timing module built twice with identical SHA-256
+4dc26e2d2eace36b7fac32016ae7009b73ea57bf2524fd36b4f41edd3ac0da93.
+A control --classic build matched the original pinned module. Use the
+--timed-touch option before --bound-tablet --six-burst-pcm for this
+diagnostic only. The kernel logged four boottime timestamps for each
+contact with no touch coordinates.
+
+The VM attached Z2 at 1.824 s, completed boot at 20.361 s and drew
+Home at 24.409 s. The drawer matched at 26.9941 s or 28.5541 s
+including verification and setup. The guest reported 24 complete
+contacts in order, 22 navigation actions and two wake gestures.
+The first 22 gave median press processing 6.158 microseconds and
+release processing 4.417 microseconds. The maxima were 7.944 and
+11.315 microseconds respectively.
+
+| Group | Count | Median press processing, us | Press sent to first content, ms | Press sent to destination, ms |
+| --- | ---: | ---: | ---: | ---: |
+| Drawer launch | 4 | 6.463 | 621.269 | 2047.906 |
+| Shortcut | 4 | 6.370 | 566.603 | 1560.684 |
+| Swipe | 5 | 5.797 | 144.949 | 711.608 |
+| Home | 9 | 6.518 | 686.703 | 1693.930 |
+
+The two display intervals use the guest timestamp of the sampled
+primary update. They include time awaiting release where relevant.
+The decoder does not account for the much longer delay to the sampled
+update. These observations cannot distinguish Android input dispatch,
+application scheduling and rendering. They exclude the physical sensor,
+SPI, display scanout and pixel response.
+
+All 128 audio markers were ordered with zero feeding underruns.
+Sleep, wake, both compositor checks and exit passed. The Linux host
+passed 389 tests in 25 suites. Replay matched the complete JSON report.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.

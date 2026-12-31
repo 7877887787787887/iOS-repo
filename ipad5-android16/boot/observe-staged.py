@@ -551,6 +551,10 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                                     live_audit = probe["wait_for_audit"](
                                         lambda: decoder["text_entries"](ram, b"J72VMPmAudit"), *start_record[:2],
                                         sf_pid=live_ids["surfaceflinger"] if verify_graphics else None)
+                                    if os.getenv("J72T_VM_TIMED_TOUCH") == "1":
+                                        pattern = rb"\xff\xff\?J72VM Z2 time (\d+) (\d+) (\d+) (\d+) (\d+) end"
+                                        samples = sorted(tuple(map(int, row)) for row in re.findall(pattern, ring()))
+                                        print("VM timed Z2 samples", json.dumps(samples), flush=True)
                                     print("VM live sleep audit observed", live_audit, flush=True)
                                     print("VM Android compositor audit running", live_audit, flush=True)
                                     return

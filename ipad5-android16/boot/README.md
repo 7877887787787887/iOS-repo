@@ -2637,6 +2637,32 @@ one type or a single failure to clean up active composition fail the
 run. The counters describe records still readable at exit. They cannot
 rule out earlier events lost from the log buffer.
 
+### Measure the classic Z2 decoder in the disposable guest
+
+Build with the same input paths as the classic module below. Choose a
+new empty output path that does not exist yet.
+
+    bash build-vm-touch.sh "$CANDIDATE" "$SAVED_BUILD" "$AOSP" "$NEW_OUTPUT" --classic-timing "$TOUCH_BUILD"
+
+Use the module directory containing j72t-vm-touch.ko as TOUCH_DIR.
+For the six-burst prepared panel cycle place --timed-touch immediately
+before --bound-tablet --six-burst-pcm, after --native-scan if used.
+Repeat these flags for all preparation and boot commands. Prepare a
+fresh fixture. This diagnostic profile excludes pinch, camera and
+recording to keep the event sequence unambiguous.
+
+The module measures SYN_REPORT processing through the synthetic
+Gen2 packet generator, validator, contact parser and input reporting.
+It writes one timing record after release with no coordinates. The
+offline report requires 22 navigation contacts followed by two wake
+gestures. It compares the first 22 to the captured body updates and
+destination matches on the guest boottime clock. Press and release
+durations in z2_timing are in microseconds. The remaining intervals
+are in milliseconds. sent_to_content_ms starts when press processing
+returns. It can include the hold period for actions triggered on
+release. These measurements exclude host input delivery before the
+guest callback, physical SPI, panel scanout and pixel response.
+
 ### Run the H4 classic multitouch decoder in the VM
 
 The H4 J72t device tree selects apple,j71t-touchscreen. This uses the

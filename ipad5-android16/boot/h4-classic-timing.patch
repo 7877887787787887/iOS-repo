@@ -1,0 +1,24 @@
+--- a/j72t-vm-touch.c
++++ b/j72t-vm-touch.c
+@@ -43,4 +43,20 @@
+ #endif
+-    else if (type == EV_SYN && code == SYN_REPORT)
++    else if (type == EV_SYN && code == SYN_REPORT) {
++        static u64 down, sent;
++        static unsigned int serial;
++        bool previous = reported_tip;
++        u64 start = ktime_get_boottime_ns();
++
+         submit_classic(physical_tip);
++        if (reported_tip && !previous) {
++            down = start;
++            sent = ktime_get_boottime_ns();
++        } else if (!reported_tip && previous) {
++            u64 end = ktime_get_boottime_ns();
++
++            /* No coordinates or input content. Log after release only. */
++            pr_info("J72VM Z2 time %u %llu %llu %llu %llu end\n",
++                    ++serial, down, sent, start, end);
++        }
++    }
+ #else

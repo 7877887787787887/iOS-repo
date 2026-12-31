@@ -432,6 +432,29 @@ python3() {
         self.assertIsNone(timing(data)["longest_gap_ms"])
         self.assertIsNone(timing(data)["commits_per_second"])
 
+    def test_z2_contact_timing(self):
+        read = app["z2_timings"]
+        rows, gestures = [], []
+        for i in range(1, 25):
+            start = i * 1_000_000_000
+            rows.append([i, start, start + 10_000, start + 65_000_000, start + 65_005_000])
+            if i <= 22:
+                gestures.append((str(i), dict(first_ms=110, hold_ms=65, duration_s=3,
+                    body_commits=dict(rows=[[110, start + 100_000_000, 2, True],
+                                            [260, start + 250_000_000, 4, True]]))))
+        result = read(rows, gestures)
+        self.assertEqual(result["contacts"], 24)
+        self.assertEqual(result["medians"], dict(press_us=10, release_us=5,
+            hold_ms=65, sent_to_content_ms=99.99, sent_to_target_ms=249.99))
+        for bad in (rows[:-1], rows[1:], rows[::-1], rows + rows[-1:]):
+            with self.assertRaises(ValueError):
+                read(bad, gestures)
+        for col, bad in ((0, True), (1, 0), (2, 999999999), (3, 1300000000), (4, 2100000000)):
+            with self.assertRaises(ValueError):
+                read([[*rows[0][:col], bad, *rows[0][col+1:]], *rows[1:]], gestures)
+        with self.assertRaises(ValueError):
+            read(rows, gestures[::-1])
+
     def test_response_regions_keep_early_nav_separate(self):
         make = lambda x, y, dest=None: dict(
             first_commit_ms=60, nav_ms=68, first_ms=604, major_ms=925, match_ms=1026,

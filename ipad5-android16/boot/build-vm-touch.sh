@@ -36,7 +36,7 @@ if [[ $# == 5 && ( $5 == --pcm-counters || $5 == --pcm-repeat || $5 == --pcm-pat
     counters=1
     set -- "$1" "$2" "$3" "$4" --pcm
 fi
-[[ $# == 4 || ($# == 5 && ( $5 == --power || $5 == --power-lights || $5 == --display-cycle || $5 == --freq || $5 == --event || $5 == --pcm )) || ($# == 6 && ( $5 == --classic || $5 == --pinch )) ]] || { echo "Usage: $0 CANDIDATE SAVED_BUILD AOSP NEW_OUTPUT [--power | --power-lights | --display-cycle | --freq | --event | --pcm | --pcm-counters | --pcm-repeat | --pcm-pattern | --pcm-stream | --pcm-dma | --pcm-timing | --pcm-active | --pcm-sync | --classic|--pinch TOUCH_BUILD]" >&2; exit 2; }
+[[ $# == 4 || ($# == 5 && ( $5 == --power || $5 == --power-lights || $5 == --display-cycle || $5 == --freq || $5 == --event || $5 == --pcm )) || ($# == 6 && ( $5 == --classic || $5 == --classic-timing || $5 == --pinch )) ]] || { echo "Usage: $0 CANDIDATE SAVED_BUILD AOSP NEW_OUTPUT [--power | --power-lights | --display-cycle | --freq | --event | --pcm | --pcm-counters | --pcm-repeat | --pcm-pattern | --pcm-stream | --pcm-dma | --pcm-timing | --pcm-active | --pcm-sync | --classic|--classic-timing|--pinch TOUCH_BUILD]" >&2; exit 2; }
 candidate=$(realpath -e "$1")
 old=$(realpath -e "$2")
 clang=$(realpath -e "$3/prebuilts/clang/host/linux-x86/clang-r547379/bin")
@@ -98,6 +98,9 @@ if [[ $# == 6 ]]; then
     cp "$here/j72t-vm-classic.inc" "$d/module/"
     python3 -IB "$here/extract-vm-classic.py" "$6/module/apple_z2.c" "$d/module/classic-decoder.inc"
     echo 'ccflags-y += -DJ72T_VM_CLASSIC' >>"$d/module/Makefile"
+    if [[ $5 == --classic-timing ]]; then
+        patch -d "$d/module" -p1 --batch --fuzz=0 < "$here/h4-classic-timing.patch"
+    fi
     if [[ $5 == --pinch ]]; then
         echo 'ccflags-y += -DJ72T_VM_PINCH' >>"$d/module/Makefile"
     fi

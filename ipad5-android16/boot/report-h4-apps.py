@@ -546,6 +546,40 @@ def response_times(rows, *, intervals=False):
     return result
 
 
+def z2_timings(samples, responses):
+    """Match guest Z2 callbacks to sampled display updates on CLOCK_BOOTTIME."""
+    if (not isinstance(samples, list) or len(samples) != 24 or len(responses) != 22
+            or len(dict(responses)) != 22):
+        raise ValueError("Expected 22 gestures and two wake contacts")
+    previous = 0
+    events = {}
+    for index, row in enumerate(samples, 1):
+        if (not isinstance(row, list) or len(row) != 5 or any(type(v) is not int for v in row)
+                or row[0] != index or not previous < row[1] <= row[2] < row[3] <= row[4] < 220_000_000_000):
+            raise ValueError("Invalid Z2 sample sequence")
+        _, down, sent, up, released = row
+        previous = released
+        if index > 22:
+            continue
+        name, data = responses[index - 1]
+        commits = data["body_commits"]["rows"]
+        first, = [c[1] for c in commits if c[0] == data["first_ms"]]
+        target = commits[-1][1]
+        hold = (up - down) / 1e6
+        if (not sent <= first <= target or target - down > (data["duration_s"] + .01) * 1e9
+                or abs(hold - data["hold_ms"]) > 100):
+            raise ValueError("Z2 contact outside gesture " + name)
+        events[name] = dict(press_us=round((sent - down) / 1000, 3),
+                            release_us=round((released - up) / 1000, 3),
+                            hold_ms=round(hold, 3),
+                            sent_to_content_ms=round((first - sent) / 1e6, 3),
+                            sent_to_target_ms=round((target - sent) / 1e6, 3))
+        previous = max(previous, target)
+    return dict(contacts=len(samples), actions=events,
+                medians={k: round(median(e[k] for e in events.values()), 3)
+                         for k in next(iter(events.values()))})
+
+
 def preparation(text, ready):
     fixture = {}
     lines = text.splitlines()
@@ -681,6 +715,13 @@ def classic_shortcuts(text):
             if len(dict(responses)) != 22 or not all("body_commits" in data for _, data in responses):
                 raise ValueError("Partial primary trace set")
             options["primary_through_match"] = {name: body_timing(data) for name, data in responses}
+    timed = [s for s in text.splitlines() if s.startswith("VM timed Z2")]
+    if timed:
+        prefix = "VM timed Z2 samples "
+        if (len(timed) != 2 or timed[0] != "VM timed Z2 required" or not timed[1].startswith(prefix)
+                or not cycle or "primary_through_match" not in options):
+            raise ValueError("Incomplete timed Z2 evidence")
+        options["z2_timing"] = z2_timings(json.loads(timed[1][len(prefix):]), responses)
     return {**options,
             **({"initial_home": initial} if initial else {}),
             **({"first_swipe_intervals_ms": intervals} if intervals else {}),
@@ -772,6 +813,7 @@ def prepared_series(logs):
     panel = None
     layer_cache = None
     audited = None
+    touch_timing = []
     for text in logs:
         result = classic_shortcuts(text)
         guest, = re.findall(r"^Private guest: (/dev/shm/j72t-staged-[A-Za-z0-9]{8})$", text, re.M)
@@ -792,6 +834,8 @@ def prepared_series(logs):
         if times and audited != verified:
             raise ValueError("Inconsistent compositor audit coverage")
         audited = verified
+        if "z2_timing" in result:
+            touch_timing.append(result["z2_timing"]["medians"])
         fixtures.add(result["prepared_fixture_sha256"])
         if times and layer_cache != result.get("sf_layer_cache"):
             raise ValueError("Inconsistent SurfaceFlinger cache selection")
@@ -811,11 +855,14 @@ def prepared_series(logs):
             playback.append(pcm_metrics(pcm))
         setup.append(result["host_preparation_s"])
         times.append(result["runner_to_ready_s"])
+    if touch_timing and len(touch_timing) != len(times):
+        raise ValueError("Inconsistent classic touch timing coverage")
     if len(times) < 2 or len(fixtures) != 1:
         raise ValueError("Need at least two launches from the same fixture")
     return {"prepared_fixture_sha256": fixtures.pop(), "runner_to_ready_s": times,
             **({"virtual_panel": panel} if panel else {}),
             **({"compositor_audited_each_boot": True} if audited else {}),
+            **({"z2_medians_by_boot": touch_timing} if touch_timing else {}),
             **({"sf_layer_cache": layer_cache} if layer_cache is not None else {}),
             **({"audio_components": identity, "playback": playback} if playback else {}),
             "host_preparation_s": setup,

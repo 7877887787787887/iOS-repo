@@ -917,6 +917,12 @@ if sys.argv[12] == "1":
                     "Classic Z2 input requires a complete H4 tablet app guest")
             expected_touch = ("1de4977d251e1fe20a10eaa0910a93000683f64b5e0abebbe97163f066cd85a9"
                               if pinch == "1" else "34e614274d39466d726b9185af044d256608a8690331cac8162323fc4378fc0f")
+            if os.getenv("J72T_VM_TIMED_TOUCH") == "1":
+                require(pinch == "0" and tablet_package == "1" and cycle == "1" and not camera
+                        and os.getenv("J72T_VM_SIX_BURST") == "1" and not os.getenv("J72T_VM_RECORD_TOUR"),
+                        "Expected timed Z2 tablet display cycle")
+                expected_touch = "4dc26e2d2eace36b7fac32016ae7009b73ea57bf2524fd36b4f41edd3ac0da93"
+                print("VM timed Z2 required")
             require(sha(touch) == expected_touch,
                     "Unexpected classic decoder module")
             print("VM classic Z2 touch required")
