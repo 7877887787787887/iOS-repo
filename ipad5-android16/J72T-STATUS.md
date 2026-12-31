@@ -55,11 +55,28 @@ this iPad remains unconfirmed.
 
 ## Performance and next acceptance test
 
-The prepared runner reached the app drawer in **27.8409 seconds**, including
-1.60 seconds of per-launch setup. Creating its reusable disk was separate.
-The VM measured 21.57 visible changes/s scrolling down and 19.46 returning.
-The return swipe missed one capture. The 60 FPS video encoding cannot establish
-a 60 FPS interface.
+VM trial 496 passed all 22 actions. Android reported completion at 20.802 s,
+Home appeared at 24.761 s, and Launcher3 gained focus at 24.983 s.
+The prepared runner reached the drawer in **28.0794 s**, including launch
+setup but excluding reusable disk creation. The experimental setting
+improved nine actions and slowed thirteen. Trial 496 missed two captures
+in each swipe. Keep the default setting. Neither trial establishes 60 FPS.
+
+Physical trial 82a606a8 reported framework completion at about 53 s.
+The captured stream included 479 PRIME import failures and 34 GL abort
+messages. The completion property stayed set through compositor restarts.
+This was an earlier build. The physical sub-30-second goal remains open.
+
+### Offline archive recheck
+
+Both decompressed images in J72t-Android16-Tablet321-OFFLINE.zip matched
+the included trial/images.sha256 on December 31. These hashes identify
+the archived files for comparison with future physical trial logs.
+
+| Image | SHA-256 |
+| --- | --- |
+| system.img | `7158b7019d01b9c8684a20b19664f1162bb77652cc158324b492270d4560a774` |
+| vendor.img | `2e13bba179650c3f809623f92626dacf99a08cb11f9061a05b541cde79e2d1ae` |
 
 The next physical milestone requires a visible launcher with input focus,
 a successful touch gesture opening the drawer, and a return Home without
@@ -73,4 +90,5 @@ and recovery outcome for that trial.
 - [Offline package audit](TEST-RESULTS.md#offline-j72t-package-audit-486)
 - [Graphics import audit](TEST-RESULTS.md#offline-graphics-import-audit-487)
 - [Prepared VM trial 491](TEST-RESULTS.md#prepared-panel-recording-491)
+- [VM comparison 495 and 496](TEST-RESULTS.md#vm-compositor-phase-comparison-496)
 - [J72Check source](ipad-app/J72Check.swift)
