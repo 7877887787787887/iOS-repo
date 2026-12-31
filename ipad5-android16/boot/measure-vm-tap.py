@@ -15,7 +15,7 @@ vk = runpy.run_path(str(here / "read-vkms-preview.py"))
 command = runpy.run_path(str(here / "capture-vm-frame.py"))["command"]
 
 
-def screen(window, *, include_nav=False):
+def screen(window, *, include_nav=False, with_time=False):
     # Avoid PNG compression and format conversion while timing. Ignore
     # clock and navigation areas. Sample the green channel every 4 pixels.
     header = vk["HEADER"]
@@ -29,7 +29,8 @@ def screen(window, *, include_nav=False):
     if include_nav:
         nav = window[header.size+484*1536+1:header.size+512*1536:4]
     if before == window[:header.size]:
-        return (seq, data, nav) if include_nav else (seq, data)
+        sample = (seq, data, nav) if include_nav else (seq, data)
+        return sample + (uptime,) if with_time else sample
     return None
 
 
@@ -60,6 +61,23 @@ def dark_grid_count(changes):
     return count
 
 
+def swipe_trace(changes, stamps, initial, matched):
+    # Compare intervals, never absolute times from different clocks.
+    if len(stamps) != len(changes):
+        raise ValueError("Missing VKMS timestamps")
+    target = next((data for t, data in changes if round(t * 1000, 1) == matched), None)
+    rows = []
+    for (t, data), (seq, ns) in zip(changes, stamps):
+        previous = rows[-1] if rows else None
+        rows.append(dict(host_ms=round(t * 1000, 1), guest_ns=ns, seq=seq,
+                         skipped=((seq - initial) & 0xffffffff) // 2 - 1,
+                         guest_gap_ms=round((ns - previous["guest_ns"]) / 1e6, 2) if previous else None,
+                         host_gap_ms=round((t - changes[len(rows)-1][0]) * 1000, 2) if previous else None,
+                         different_samples=sum(a != b for a, b in zip(data, target)) if target else None))
+        initial = seq
+    return rows
+
+
 def measure(stream, window, x, y, hold, duration, swipe_to=None, *, match=None, origin=None):
     if not (0 <= x < 384 and 0 <= y < 512 and 20 <= hold <= 160 and 1 <= duration <= 15):
         raise ValueError("Invalid point, duration or hold time")
@@ -67,6 +85,7 @@ def measure(stream, window, x, y, hold, duration, swipe_to=None, *, match=None, 
         raise ValueError("Use a different end row and hold >=100 ms for swipes")
     seq, original, nav = baseline(window)
     nav_changes = []
+    initial, stamps = seq, []
     move = [dict(type="abs", data=dict(axis=a, value=round(v * 32767 / n)))
             for a, v, n in (("x", x, 383), ("y", y, 511))]
     down, up = [dict(type="btn", data=dict(button="left", down=state)) for state in (True, False)]
@@ -89,9 +108,10 @@ def measure(stream, window, x, y, hold, duration, swipe_to=None, *, match=None, 
                 held = False
                 release = time.monotonic()-start
             if int.from_bytes(window[:4], "little") != seq:
-                current = screen(window, include_nav=True)
+                current = screen(window, include_nav=True, with_time=True)
                 if current and current[0] != seq:
-                    seq, data, strip = current
+                    seq, data, strip, ns = current
+                    stamps.append((seq, ns))
                     elapsed = time.monotonic() - start
                     changes.append((elapsed, data))
                     nav_changes.append((elapsed, strip))
@@ -106,6 +126,8 @@ def measure(stream, window, x, y, hold, duration, swipe_to=None, *, match=None, 
     report["nav_ms"] = summarize(x, y, release, duration, nav, nav_changes, swipe_to)["first_ms"]
     if match is not None:
         report["match_ms"] = next((round(t * 1000, 1) for t, frame in changes if match(frame)), None)
+    if swipe_to is not None:
+        report["swipe_trace"] = swipe_trace(changes, stamps, initial, report.get("match_ms"))
     if os.getenv("J72T_VM_CLOCK_CANVAS") and (x, y, swipe_to) == (57, 44, None):
         report["clock_updates"] = len(changes)
         report["clock_dark_grids"] = dark_grid_count(changes)

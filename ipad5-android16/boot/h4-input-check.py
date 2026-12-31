@@ -275,7 +275,11 @@ def check(work, output, origin=None, stream=None, ring=None, checkpoint=None, *,
                 print("VM runtime failure: repeated horizontal stripes on " + name, flush=True)
         raise RuntimeError("No new matching frame for " + name)
 
+    check_start = time.monotonic()
     seq = expect("home", vk["launcher_sample"])
+    if origin is not None and focus_delivered:
+        print(f"VM home check start ms {(check_start-origin)*1000:.1f} "
+              f"duration ms {(time.monotonic()-check_start)*1000:.1f}", flush=True)
     # The tablet run has both an InputDispatcher grant and a fresh Home
     # sample. Keep the legacy settling time on controls without this proof.
     if focus_delivered and os.getenv("J72T_VM_BOUND_TABLET") == "1":

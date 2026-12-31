@@ -48,6 +48,16 @@ class MarkerSearch(unittest.TestCase):
             self.check(b"", key, 0, 0)
             self.check(b"ababa", key, 0, 5)
 
+    def test_batch_boundaries(self):
+        for key in (b"x", b"aba", b"libc\0Fatal signal ", bytes(range(66))):
+            for length in (63, 64, 65, 127, 128, 129, 201):
+                for offset in range(length):
+                    raw = bytearray(b"!" * (length + len(key) - 1))
+                    raw[offset:offset+len(key)] = key
+                    self.check(bytes(raw), key, 0, len(raw))
+        self.check(b"a"*200, b"aaa", 3, 200)
+        self.check(b"a"*200 + b"aba", b"aba", 0, 203)
+
     def test_read_only_mapping(self):
         key = b"SystemUIBootTiming\0"
         blob = bytearray(65536)

@@ -16,6 +16,25 @@ static Py_ssize_t locate(const unsigned char *data, Py_ssize_t start, Py_ssize_t
 #ifdef __aarch64__
     const uint8x16_t first = vdupq_n_u8(key[0]);
     const uint8x16_t last = vdupq_n_u8(key[count - 1]);
+    // Amortize the horizontal reduction and branch over four vectors.
+    // Only skip a group if every lane fails the endpoint test.
+    while (candidates >= 64) {
+        const unsigned char *p = data + start;
+        const unsigned char *q = p + count - 1;
+        uint8x16_t any = vdupq_n_u8(0);
+        for (int i = 0; i < 64; i += 16) {
+            uint8x16_t a = vceqq_u8(vld1q_u8(p + i), first);
+            uint8x16_t b = vceqq_u8(vld1q_u8(q + i), last);
+            any = vorrq_u8(any, vandq_u8(a, b));
+        }
+        if (vmaxvq_u8(any)) {
+            for (int i = 0; i < 64; ++i)
+                if (p[i] == key[0] && q[i] == key[count - 1] && !memcmp(p + i, key, count))
+                    return start + i;
+        }
+        start += 64;
+        candidates -= 64;
+    }
     while (candidates >= 16) {
         const unsigned char *p = data + start;
         uint8x16_t mask = vandq_u8(vceqq_u8(vld1q_u8(p), first),

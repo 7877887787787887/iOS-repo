@@ -466,9 +466,11 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                         focus_delivered = True
                         print(f"{time.monotonic()-start:.3f}s observed Launcher3 input focus", flush=True)
                     if portrait:
+                        scan_start = time.monotonic()
                         for event in sorted(set(decoder["native_faults"](ram))):
                             print(f"{time.monotonic()-start:.3f}s observed {event} via logd", flush=True)
                         print("VM native signal scan finished", flush=True)
+                        print(f"VM native scan duration ms {(time.monotonic()-scan_start)*1000:.1f}", flush=True)
                         if (path.parent / "h4-selftest").is_file():
                             if os.environ.get("J72T_VM_CPU_TRACE") == "1":
                                 samples = list(decoder["worker_samples"](ram))

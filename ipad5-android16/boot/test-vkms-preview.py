@@ -171,6 +171,22 @@ class TestFrame(unittest.TestCase):
         with self.assertRaises(ValueError):
             timing["measure"](None, None, 1, 2, 60, 2.2, 67)
 
+    def test_swipe_trace_uses_two_clocks_and_wraps_sequence(self):
+        timing = runpy.run_path(str(Path(__file__).with_name("measure-vm-tap.py")))
+        sample = timing["screen"](frame(), include_nav=True, with_time=True)
+        self.assertEqual(sample[-1], 1250000000)
+        trace = timing["swipe_trace"]
+        changes = [(.100, b"abc"), (.401, b"adc"), (.651, b"adc")]
+        stamps = [(0xfffffffe, 9000000000), (2, 9300000000), (4, 9400000000)]
+        rows = trace(changes, stamps, 0xfffffffc, 401)
+        self.assertEqual([r["skipped"] for r in rows], [0, 1, 0])
+        self.assertEqual([r["guest_gap_ms"] for r in rows], [None, 300, 100])
+        self.assertEqual([r["host_gap_ms"] for r in rows], [None, 301, 250])
+        self.assertEqual([r["different_samples"] for r in rows], [1, 0, 0])
+        self.assertIsNone(trace(changes, stamps, 0xfffffffc, None)[0]["different_samples"])
+        with self.assertRaises(ValueError):
+            trace(changes, stamps[:1], 0xfffffffc, None)
+
     def test_stripe_detection(self):
         detect = code["striped_frame"]
         rgb = bytearray(384 * 512 * 3)

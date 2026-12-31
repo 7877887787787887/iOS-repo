@@ -3962,6 +3962,29 @@ rejected four modified copies with AR24 EINVAL, bad pitch, nonzero exit
 or a failed BGRA transfer. The original physical Omarchy kernel previously
 rejected AR24. The new tests cover the H4 virtual card only.
 
+### Swipe frame intervals and ARM64 host marker scan, trials 407-409
+
+All three fresh KVM guests used the same verified prepared fixture.
+Host time includes launch checks, excluding one-time fixture creation.
+Each passed 22 actions and wake with zero audio underruns and zero
+retained DRM error counts. The first swipe had no missing preview
+sequence numbers through the matching frame. Host and VKMS frame
+intervals differed by at most 0.84 ms up to that point.
+
+| Trial | Host s | Android boot s | Drawer s | Host plus drawer s | Swipe first content ms | Swipe match ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 407 | 2.09 | 20.662 | 25.8686 | 27.9586 | 153.9 | 720.3 |
+| 408 | 2.15 | 20.147 | 26.7400 | 28.8900 | 148.8 | 997.9 |
+| 409 | 2.15 | 20.928 | 26.7863 | 28.9363 | 256.3 | 921.5 |
+
+407 used the original host scan. 408 and 409 batched four NEON
+vectors per reduction. On the Pi a 128 MiB zero buffer search for
+the fatal signal marker took median 20.94 ms before and 9.90 ms
+after over eight samples per version. The additional timers in 409
+measured 227.9 ms scanning for native faults and 18.3 ms checking
+Home. End-to-end gains are unproven. The 2867.8 ms swipe in 406
+and the 1382 ms focus-to-input gap in 408 remain unexplained.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.

@@ -114,6 +114,15 @@ _h4scan.so local to the host and rebuild it after changing Python.
 Time saved here includes host inspection and does not measure touch
 latency or faster Android app execution.
 
+For swipes the guest log includes a swipe_trace array. Each stable
+preview has its VKMS sequence, guest timestamp, elapsed host time
+and number of updates skipped since the last sample. Compare the
+two gap fields within each clock. Subtracting absolute guest time
+from host time is invalid. different_samples counts unequal bytes
+in the green-channel grid against the first matching frame. It is
+null if the target was never observed. This diagnostic runs after
+the gesture and does not replace the drawer or Home image checks.
+
 The tablet report separates the 22 measured actions into five swipes,
 nine Home taps, four app launches from the drawer and four shortcuts.
 `median_response_ms` measures each interval from input injection.
