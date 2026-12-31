@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Compile the input or power module for the disposable virt guest only.
+# Compile the input, power or PCM module for the disposable virt guest only.
 set -euo pipefail
 umask 077
-[[ $# == 4 || ($# == 5 && ( $5 == --power || $5 == --power-lights || $5 == --display-cycle )) || ($# == 6 && ( $5 == --classic || $5 == --pinch )) ]] || { echo "Usage: $0 CANDIDATE SAVED_BUILD AOSP NEW_OUTPUT [--power | --power-lights | --display-cycle | --classic|--pinch TOUCH_BUILD]" >&2; exit 2; }
+[[ $# == 4 || ($# == 5 && ( $5 == --power || $5 == --power-lights || $5 == --display-cycle || $5 == --pcm )) || ($# == 6 && ( $5 == --classic || $5 == --pinch )) ]] || { echo "Usage: $0 CANDIDATE SAVED_BUILD AOSP NEW_OUTPUT [--power | --power-lights | --display-cycle | --pcm | --classic|--pinch TOUCH_BUILD]" >&2; exit 2; }
 candidate=$(realpath -e "$1")
 old=$(realpath -e "$2")
 clang=$(realpath -e "$3/prebuilts/clang/host/linux-x86/clang-r547379/bin")
@@ -23,9 +23,10 @@ make -s -C "$src" -j6 O="$d/build" modules_prepare
 cmp "$old/.config" "$d/build/.config"
 module=j72t-vm-touch
 if [[ $# == 5 ]]; then module=j72t-vm-power; fi
+if [[ $# == 5 && $5 == --pcm ]]; then module=j72t-vm-pcm; fi
 cp "$(dirname "$0")/$module.c" "$d/module/"
 echo "obj-m := $module.o" >"$d/module/Makefile"
-if [[ $# == 5 && $5 != --power ]]; then
+if [[ $module == j72t-vm-power && $5 != --power ]]; then
     cp "$(dirname "$0")/j72t-vm-lights.inc" "$d/module/"
     echo 'ccflags-y += -DJ72T_VM_LIGHTS' >>"$d/module/Makefile"
 fi
@@ -43,3 +44,15 @@ if [[ $# == 6 ]]; then
 fi
 make -s -C "$src" -j6 O="$d/build" M="$d/module" modules
 sha256sum "$d/module/$module.ko"
+if [[ $module == j72t-vm-pcm ]]; then
+    pre=$(realpath -e "$3/prebuilts")
+    jdk=$pre/jdk/jdk21/linux-x86/bin
+    sdk=$pre/sdk/36/public/android.jar
+    mkdir "$d/probe"
+    "$jdk/javac" -Xlint:-options -g:none -source 8 -target 8 -bootclasspath "$sdk" \
+        -d "$d/probe" "$(dirname "$0")/H4PcmProbe.java"
+    "$jdk/java" -cp "$pre/r8/r8.jar" com.android.tools.r8.D8 --release --min-api 36 \
+        --lib "$sdk" --output "$d/probe" "$d/probe/H4PcmProbe.class"
+    cp "$d/probe/classes.dex" "$d/module/h4-pcm.dex"
+    sha256sum "$d/module/h4-pcm.dex"
+fi

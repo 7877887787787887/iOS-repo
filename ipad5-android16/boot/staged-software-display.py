@@ -84,7 +84,7 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
             interactive=False, motion=False, adbe=None, panel_props=False, dual_driver=None, reduced_motion=False,
             settings_probe=False, cpu_trace=False, fallback=None, retain_system=False, packaged=False,
             pacing="off", app_art=None, sf_trace=None, server_probe=None, tablet_style=False,
-            static_progress=None, service_check=False, power_probe=False, lights_probe=False):
+            static_progress=None, service_check=False, power_probe=False, lights_probe=False, pcm_probe=None):
     def check(ok, detail):
         if not ok:
             raise ValueError(detail)
@@ -354,6 +354,18 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
                        b'    write /dev/kmsg J72VM-sf-trace-' + expected + b'\n\n'
                        b'on property:debug.j72vm.sftrace=failed\n'
                        b'    write /dev/kmsg J72VM-sf-trace-error\n')
+        if pcm_probe:
+            probe = Path(pcm_probe).with_name("h4-pcm.dex")
+            check(lights_probe and probe.is_absolute() and probe.is_file() and not probe.is_symlink()
+                  and probe.stat().st_size < 65536, "Expected the H4 silent PCM probe")
+            data = probe.read_bytes()
+            check(digest(data) == "907057e6aa6e6c022d37a3cc709963a36abaa53b44c6710d1b38c4ae7a32cb54",
+                  "Unexpected H4 PCM probe DEX")
+            files.append(("/etc/j72vm-pcm.dex", data, "vendor_configs_file"))
+            marker += (b'\non property:sys.boot_completed=1\n'
+                       b'    exec_background u:r:shell:s0 shell shell log -- /system/bin/sh -c "'
+                       b'sleep 37; CLASSPATH=/vendor/etc/j72vm-pcm.dex /system/bin/app_process64 '
+                       b'/system/bin H4PcmProbe j72t-vm-pcm || log -p e -t J72PCM launch-failed"\n')
         if lights_probe:
             sample = Path(__file__).with_name("sample-h4-lights.sh").read_bytes().replace(b"\r\n", b"\n")
             check(digest(sample) == "216d79d6b40a366af45da75f4a230471f39d33d29ee10142c96a48a61aef328b",
@@ -482,6 +494,16 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
     run("debugfs", "-w", "-f", "display.commands", image)
     image.chmod(0o400)
     run("e2fsck", "-fn", image)
+    if pcm_probe:
+        package = Path(pcm_probe).with_name("h4-audio.apex")
+        audio = runpy.run_path(str(Path(__file__).with_name("build-h4-pcm-apex.py")))
+        check(package.is_file() and not package.is_symlink() and package.stat().st_size < 24 << 20,
+              "Expected private H4 VM audio archive")
+        replacement = package.read_bytes()
+        check(digest(replacement) == audio["NEW"], "Unrecognized paced audio archive")
+        audio["images"]["update"](image, audio["APEX"], "vendor_apex_file", audio["OLD"],
+                                    lambda _: replacement)
+        print("VM silent PCM paced APEX verified")
     compiled = b"/precompiled_sepolicy/" in run("debugfs", "-R", "ls -p /etc/selinux", image)
     check(compiled == packaged, "Unexpected compiled VM policy state")
     if packaged:

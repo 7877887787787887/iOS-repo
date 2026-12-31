@@ -403,7 +403,16 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                             runner = runpy.run_path(str(Path(__file__).with_name("h4-input-check.py")))
                             def ring():
                                 return ram[max(0, offset-131072):offset+131072]
+                            audio = None
+                            playing = False
+                            if os.environ.get("J72T_VM_PCM"):
+                                audio = runpy.run_path(str(Path(__file__).with_name("check-h4-pcm.py")))
+                                audio_pid = audio["route"](ring())
+                                print("VM silent PCM speaker route verified", flush=True)
                             def checkpoint():
+                                nonlocal playing
+                                if audio:
+                                    playing |= audio["started"](ring(), audio_pid)
                                 if os.environ.get("J72T_VM_PACING", "off") != "off":
                                     current = ram[offset:end if end >= 0 else offset + 524288]
                                     navigation_evidence(current, seen, time.monotonic()-start,
@@ -431,6 +440,13 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                             if os.getenv("J72T_VM_CAMERA"):
                                 check["camera_guard"](ram, *start_record[:2])
                                 print("VM Camera2 zero devices handled", flush=True)
+                            if audio:
+                                playing |= audio["started"](ring(), audio_pid)
+                                audio["verify"](playing, decoder["text_entries"](ram, b"J72PCM"),
+                                                decoder["text_entries"](ram, b"AudioSystem"),
+                                                decoder["text_entries"](ram, b"AHAL_StreamAlsa"),
+                                                audio_pid, *start_record[:2])
+                                print("VM silent PCM playback verified", flush=True)
                             if trace:
                                 events = timeline["wake_report"](ram, marks, samples)
                                 for line in events or ["VM Launcher trace unavailable or incomplete"]:

@@ -431,7 +431,8 @@ if package_home and os.getenv("J72T_VM_PACKAGE_DEVICES") == "1":
                        app_art=app_art, sf_trace=sf_trace,
                        server_probe=server_filter if server_trace == "1" else None, tablet_style=style is not None,
                        static_progress=static_progress, reduced_motion=no_anim == "1", service_check=service_check == "1",
-                       power_probe=bool(power_probe), lights_probe=lights == "1")
+                       power_probe=bool(power_probe), lights_probe=lights == "1",
+                       pcm_probe=os.getenv("J72T_VM_PCM"))
     if shadow is not None:
         experiment = runpy.run_path(str(src / ("h4-tablet-style.py" if style else "h4-launcher-shadow.py")))
         require(hashes["system.img"] == experiment["art"]["SYSTEM"], "Wrong launcher baseline")
@@ -651,6 +652,23 @@ if sys.argv[8] in ("2", "6") and not packaged:
     require(script.count(cpu_guard) == 1, "Unexpected CPU guard")
     script = script.replace(cpu_guard, cpu_guard.replace(b"= 0 ]", b"= 0-1 ]" if sys.argv[8] == "2" else b"= 0-5 ]"))
 if sys.argv[12] == "1":
+    if os.environ.get("J72T_VM_PCM"):
+        import subprocess
+        pcm = Path(os.environ["J72T_VM_PCM"])
+        require(paired and cycle == "1" and camera and service_check == "1" and
+                pcm.is_absolute() and pcm.is_file() and not pcm.is_symlink() and pcm.stat().st_size < 1048576,
+                "PCM requires a private combined H4 guest")
+        for name, pin in (
+                ("snd-timer.ko", "259a49077d2f81a3bbd8840117fa472ce4bd31217e74d9d9ecde768474c60e98"),
+                ("snd-pcm.ko", "c4316c2d00fd9ea40365e4045b4c553e6b673936a09e79399e233f070714b4fb"),
+                ("j72t-vm-pcm.ko", "23429561d7346b9f75aad9a6c7e658850d435c3ccb53257d458150deee537972")):
+            data = pcm.read_bytes() if name == "j72t-vm-pcm.ko" else subprocess.check_output(
+                ["debugfs", "-R", "cat /lib/modules/" + name, pair / "vendor.img"])
+            require(sha(data) == pin and b"vermagic=7.3.0-rc1-j72t-android-dev16k " in data,
+                    "Unexpected audio module " + name)
+            (Path("extra") / name).write_bytes(data)
+            script = script.replace(hook, b'    "$bb" insmod /' + name.encode() + b'\n' + hook)
+        print("VM silent PCM required")
     if power_probe:
         Path("extra/j72t-vm-power.ko").write_bytes(power_module)
         script = script.replace(hook, b'    "$bb" insmod /j72t-vm-power.ko\n'+hook)
@@ -808,6 +826,7 @@ if [[ ${J72T_VM_INPUT:-0} == 1 ]]; then
         fdtput virt.dtb / j72t-vm-touch
         if [[ -n ${J72T_VM_POWER:-} ]]; then fdtput virt.dtb / j72t-vm-power; fi
         if [[ ${J72T_VM_LIGHTS:-0} == 1 ]]; then fdtput virt.dtb / j72t-vm-lights; fi
+        if [[ -n ${J72T_VM_PCM:-} ]]; then fdtput virt.dtb / j72t-vm-pcm; fi
         touch touch-enabled
     fi
     touch input-enabled

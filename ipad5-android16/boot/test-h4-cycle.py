@@ -131,6 +131,24 @@ class DisplayCycle(unittest.TestCase):
             with self.assertRaises(ValueError):
                 check(bad)
 
+    def test_audio_requires_paced_package_and_complete_cycle(self):
+        check = runpy.run_path(str(here / "report-j72t-vm.py"))["silent_pcm"]
+        lines = ["VM silent PCM paced APEX verified", "VM silent PCM required",
+                 "VM silent PCM speaker route verified", "VM silent PCM playback verified"]
+        camera = ("VM Camera2 required\nVM Camera2 launcher restored\n"
+                  "VM Camera2 zero devices handled\n")
+        setup = PREFIX + json.dumps(TIMES) + "\n" + camera
+        ok = "\n".join(lines)
+        self.assertEqual(check(setup + ok), dict(rate_hz=48000, channels=2,
+                                                frames=24000, route="virtual speaker"))
+        self.assertIsNone(check(setup))
+        for row in lines:
+            with self.assertRaises(ValueError):
+                check(setup + ok.replace(row, ""))
+        for bad in (camera + ok, ok, setup + ok + "\n" + lines[3], setup + "\n".join(reversed(lines))):
+            with self.assertRaises(ValueError):
+                check(bad)
+
     def test_require_each_observation(self):
         self.assertIsNone(report("VM display pacing check required"))
         self.assertEqual(report(PREFIX + json.dumps(TIMES)), TIMES)

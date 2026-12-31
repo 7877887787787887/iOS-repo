@@ -2339,6 +2339,47 @@ same drawer layout, a working return to Home and a zero-device event from the Ca
 the verified system server. The report records camera_guard. Omit the last
 directory to use the original Camera2. All staging is on disposable H4 copies.
 
+### Silent ALSA playback on the combined guest
+
+This optional VM fixture adds a stereo sink and zero-filled capture source
+to the virtual board. The original iPad primary route looks for the
+exact ALSA short name and mixer controls. No data goes to a host speaker
+or microphone. The module requires the J72t and dummy-virt compatible
+strings and a dedicated j72t-vm-pcm property. The loader takes the
+original snd-timer and snd-pcm from the validated H4 vendor, checks their
+hashes, then loads the fixture before Android starts.
+
+Build in the same x86-64 Linux environment as the display cycle. Use
+fresh private output paths and the original H4 vendor image. The DEX,
+kernel module and APEX must be in the same directory on the Pi.
+
+    bash "$BOOT/build-vm-touch.sh" "$CANDIDATE" "$SAVED_BUILD" "$AOSP" "$PCM_BUILD" --pcm
+    python3 -IB "$BOOT/build-h4-pcm-apex.py" "$AOSP" "$PACKAGE/pair/vendor.img" "$PCM_BUILD/module/h4-audio.apex"
+    patch --dry-run --fuzz=0 -p1 -d "$AOSP" < "$BOOT/h4-pcm-paced.patch"
+
+The equivalent source change enables the existing blocking MonoPipe
+writer in StreamAlsa. This affects ALSA outputs in this test service.
+The VM builder changes the corresponding ARM64 argument in the pinned
+H4 service, verifies the readback, regenerates the signed hashtree and
+signs the outer archive with the original AOSP development keys. It
+checks both signatures, alignment, and all other archive members. Use
+only with the matched test service. Keep this experiment off physical
+hardware. An unresponsive downstream device could stall the writer.
+
+Run on the KVM host using the same variables as the Camera2 test and
+the new private module directory as PCM_DIR.
+
+    bash "$BOOT/run-h4-reduced-motion.sh" --pcm "$PCM_DIR/j72t-vm-pcm.ko" "$PACKAGE" "$RESPONSIVE_VM" "$H4_FILES" "$REDUCED/canvas" "$REDUCED/classic" classic "$CYCLE_MODULE" --display-cycle "$CAMERA_DIR"
+
+The probe sends 24,000 silent stereo frames through AudioTrack after
+startup. The observer checks mixer selection and PCM start from the
+same audio process, a full playback position on the built-in speaker
+route, an ALSA close record, and retained AudioSystem errors and ALSA
+transfer warnings. Omitting the --pcm option and module path restores
+the normal Camera2 test. A pass does not establish audible sound,
+microphone performance, sample fidelity, codec loading or glitch-free
+long playback.
+
 ### Compare taskbar shadow drawing on the packaged launcher
 
 On the x86-64 build host, use the pinned Android 16 tree and a fresh

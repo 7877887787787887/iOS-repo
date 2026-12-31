@@ -1,0 +1,10 @@
+--- a/hardware/interfaces/audio/aidl/default/alsa/StreamAlsa.cpp
++++ b/hardware/interfaces/audio/aidl/default/alsa/StreamAlsa.cpp
+@@ -129,5 +129,6 @@
+         }
+         alsaDeviceProxies.push_back(std::move(proxy));
+-        auto sink = makeSink(mIsInput);  // Do not block the writer when it is on our thread.
++        // H4 VM experiment. Pace the writer when the output pipe fills.
++        auto sink = makeSink(true);
+         if (sink != nullptr) {
+             sinks.push_back(sink);

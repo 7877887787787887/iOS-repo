@@ -140,7 +140,19 @@ def camera_guard(log):
     return "zero devices handled, launcher restored"
 
 
+def silent_pcm(log):
+    rows = [line for line in log.splitlines() if line.startswith("VM silent PCM")]
+    if not rows:
+        return None
+    if rows != ["VM silent PCM paced APEX verified", "VM silent PCM required",
+                "VM silent PCM speaker route verified",
+                "VM silent PCM playback verified"] or not camera_guard(log):
+        raise ValueError("Missing or inconsistent PCM observations")
+    return dict(rate_hz=48000, channels=2, frames=24000, route="virtual speaker")
+
+
 def service_timing(log):
+    silent_pcm(log)
     camera_guard(log)
     display_cycle(log)
     virtual_backlight(log)

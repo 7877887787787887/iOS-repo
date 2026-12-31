@@ -3,6 +3,12 @@
 set -euo pipefail
 umask 077
 record=0
+pcm=
+if [[ ${1:-} == --pcm ]]; then
+    [[ $# == 11 && -f $2 && ! -L $2 ]] || exit 2
+    pcm=$(realpath -e "$2")
+    shift 2
+fi
 if [[ ${1:-} == --record ]]; then
     shift
     [[ $# == 6 && $6 == classic ]] || exit 2
@@ -11,7 +17,7 @@ fi
 if [[ $# -lt 6 || $# -gt 9 || ( $6 != classic && $6 != pinch ) ||
       ( $# -ge 8 && $8 != --lights && $8 != --display-cycle ) ||
       ( $# == 9 && ( $6 != classic || $8 != --display-cycle ) ) ]]; then
-    echo "Usage: $0 [--record] PACKAGE RESPONSIVE_VM H4_FILES CANVAS_APPS_DIR TOUCH_DIR classic|pinch [POWER_MODULE [--lights|--display-cycle [CAMERA_DIR]]]" >&2
+    echo "Usage: $0 [--record | --pcm PCM_MODULE] PACKAGE RESPONSIVE_VM H4_FILES CANVAS_APPS_DIR TOUCH_DIR classic|pinch [POWER_MODULE [--lights|--display-cycle [CAMERA_DIR]]]" >&2
     exit 2
 fi
 [[ $(uname -m) == aarch64 && -r /dev/kvm && -w /dev/kvm ]] || exit 2
@@ -23,6 +29,7 @@ apps=$(realpath -e "$4")
 touch=$(realpath -e "$5")
 # Never inherit another experiment's options.
 for key in "${!J72T_VM_@}"; do unset "$key"; done
+if [[ -n $pcm ]]; then export J72T_VM_PCM="$pcm"; fi
 if [[ $record == 1 ]]; then export J72T_VM_RECORD_TOUR=1; fi
 if [[ $# == 9 ]]; then
     [[ -d $9 && ! -L $9 ]] || exit 2
@@ -65,6 +72,7 @@ python3 -IB "$boot/report-h4-apps.py" --classic-shortcuts "$result/guest.log" | 
 grep -Fq "\"profile\": \"${profile}-animator-zero-regions-shortcuts\"" "$result/report.json"
 grep -Eq '"input_focus_s": [0-9]' "$result/report.json"
 if [[ $# -ge 7 ]]; then grep -Fq '"synthetic_power": [' "$result/report.json"; fi
+if [[ -n $pcm ]]; then grep -Fq '"silent_pcm": {' "$result/report.json"; fi
 if [[ $# == 9 ]]; then grep -Fq '"camera_guard": "' "$result/report.json"; fi
 if [[ $# -ge 8 ]]; then grep -Fq '"virtual_backlight": {' "$result/report.json"; fi
 if [[ ${J72T_VM_DISPLAY_CYCLE:-0} == 1 ]]; then grep -Fq '"display_cycle": {' "$result/report.json"; fi
