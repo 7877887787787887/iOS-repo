@@ -26,6 +26,29 @@ class Package(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
 
+    def test_graphics_import_versions(self):
+        parse, provides = audit["graphics_symbols"], audit["provides"]
+        imports, exports = parse("""
+  1: 0000 0 FUNC GLOBAL DEFAULT UND sync_wait@LIBSYNC (3)
+  2: 0000 0 FUNC WEAK DEFAULT UND optional
+  3: 1000 92 <OS specific>: 10 GLOBAL DEFAULT 15 memcpy@@LIBC
+  4: 2000 8 FUNC GLOBAL DEFAULT 14 sync_wait
+  5: 3000 8 FUNC GLOBAL HIDDEN 14 hidden
+  000000: Version: 1  File: libsync.so  Cnt: 1
+  0x0050: Name: LIBSYNC  Flags: none  Version: 3
+""")
+        self.assertEqual(imports, {("libsync.so", "sync_wait@LIBSYNC")})
+        self.assertNotIn("hidden", exports)
+        libs = {"libsync.so": (exports, {"LIBC"})}
+        self.assertTrue(provides(libs, "libsync.so", "sync_wait@LIBSYNC"))
+        self.assertTrue(provides(libs, None, "memcpy"))
+        self.assertTrue(provides(libs, "libsync.so", "memcpy@LIBC"))
+        self.assertFalse(provides(libs, "libsync.so", "memcpy@OTHER"))
+        self.assertFalse(provides(libs, "other.so", "sync_wait@LIBSYNC"))
+        self.assertFalse(provides(libs, "libsync.so", "sync_wait@LIBC"))
+        with self.assertRaisesRegex(ValueError, "version provider"):
+            parse("1: 0000 0 FUNC GLOBAL DEFAULT UND sync_wait@LIBSYNC (3)")
+
     def test_unknown_firmware_layout(self):
         with self.assertRaisesRegex(ValueError, "kernel firmware layout"):
             audit["check_firmware_pair"](b"other kernel", self.root)

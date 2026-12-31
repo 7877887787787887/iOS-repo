@@ -204,6 +204,78 @@ def hardware_services(vendor, packages):
           "vendor APEX service paths", len(services))
 
 
+def graphics_symbols(report):
+    versions = {}
+    provider = None
+    for line in report.splitlines():
+        if " File: " in line:
+            provider = line.split(" File: ")[1].split()[0]
+        elif " Name: " in line and " Version: " in line:
+            versions[line.split()[-1]] = provider
+    imports, exports = set(), set()
+    for line in report.splitlines():
+        # GNU readelf prints Bionic indirect functions with a multi-word type.
+        row = re.sub(r"<OS specific>:\s*10\b", "IFUNC", line).split()
+        if len(row) < 8 or row[4] not in ("GLOBAL", "WEAK") or row[5] not in ("DEFAULT", "PROTECTED"):
+            continue
+        name = row[7]
+        if row[6] == "UND":
+            if row[4] == "WEAK":
+                continue
+            source = None
+            if "@" in name:
+                source = versions.get(row[-1].strip("()"))
+                require(source, "Missing symbol version provider " + name)
+            imports.add((source, name))
+        else:
+            exports.add(name.replace("@@", "@"))
+            if "@" not in name:
+                exports.add(name + "@")  # Unversioned global, distinct from a default version.
+            if "@@" in name:
+                exports.add(name.split("@")[0])
+    return imports, exports
+
+
+def provides(libraries, source, name):
+    if not source:
+        return any(name in symbols for symbols, _ in libraries.values())
+    # Bionic find_verdef_version_index uses kVersymGlobal if the requested
+    # node is absent. A different default version cannot fill this role.
+    symbols, definitions = libraries.get(source, (set(), set()))
+    base, version = name.split("@", 1)
+    return name in symbols or (version not in definitions and base + "@" in symbols)
+
+
+def graphics_imports(root):
+    system = root / "system/system/lib64"
+    vendor = root / "vendor/lib64"
+    runtime = root / "apex/com.android.runtime/lib64/bionic"
+    cache = {}
+    for path in (vendor / "hw/vulkan.j72s.so", vendor / "hw/vulkan.pastel.so",
+                 system / "libvulkan.so", system / "libEGL_angle.so",
+                 system / "libGLESv2_angle.so", system / "libGLESv1_CM_angle.so"):
+        report = cmd("readelf", "-WdV", "--dyn-syms", path)
+        imports, exports = graphics_symbols(report)
+        require(imports and exports, "Missing graphics symbols " + path.name)
+        if path.parent == vendor / "hw":
+            require("HMI" in exports and re.search(r"\b248\s+OBJECT\s+GLOBAL\s+DEFAULT\s+\d+\s+HMI$", report, re.M),
+                    "Missing Vulkan HAL module " + path.name)
+        libraries = {}
+        for dep in re.findall(r"\(NEEDED\).*?\[(.*?)\]", report):
+            require(Path(dep).name == dep, "Invalid graphics dependency")
+            dirs = (vendor, system, runtime) if path.is_relative_to(vendor) else (system, runtime)
+            lib = next((p for folder in dirs if not (p := folder / dep).is_symlink() and p.is_file()), None)
+            require(lib, "Missing graphics provider " + dep)
+            if lib not in cache:
+                details = cmd("readelf", "-WV", "--dyn-syms", lib)
+                definitions = set(re.findall(r"Index:\s+\d+\s+Cnt:\s+\d+\s+Name:\s+(\S+)", details))
+                cache[lib] = graphics_symbols(details)[1], definitions
+            libraries[dep] = cache[lib]
+        missing = sorted(name for source, name in imports if not provides(libraries, source, name))
+        require(not missing, f"{path.name} unresolved graphics imports {missing[:5]}")
+        print("PASS direct graphics imports", path.name, len(imports))
+
+
 def dependencies(root, paths, embedded):
     providers = {p.name for p in paths if p.name.endswith(".so")}
     missing = collections.defaultdict(list)
@@ -405,6 +477,7 @@ def inspect(root, initrd, prebuilts):
     print("PASS APEX payload signatures, keys and hash trees", len(list(apex.iterdir())))
     for name in ("framework-wifi.jar", "service-wifi.jar"):
         require((apex / "com.android.wifi/javalib" / name).is_file(), "Missing " + name)
+    graphics_imports(root)
     hardware_services(vendor, hardware)
     links(root)
     require(elf(apex / "com.android.runtime/bin/linker64"), "No ARM64 linker")

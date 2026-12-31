@@ -4729,6 +4729,20 @@ and a changed j72s.xml library path were each rejected. No device
 was booted for this audit. Radio initialization and association
 remain unverified on the physical iPad.
 
+### Offline graphics import audit 487
+
+Checked strong dynamic imports of the tablet321 PowerVR HAL (233),
+SwiftShader HAL (331), Vulkan loader (96), ANGLE EGL (117), GLES2
+(206) and GLES1 (159). All matched direct providers. Both HALs
+export a 248-byte HMI object. The image selects pastel with ANGLE.
+
+The parser recognizes indirect functions printed by GNU readelf as
+an OS-specific type. The packaged sync_wait is a global in libsync.so.
+Bionic linker.cpp find_verdef_version_index and linker_soinfo.cpp
+check_symbol_version explain why it can satisfy the LIBSYNC request.
+A differently versioned default export is rejected by the host test.
+This static check cannot establish on-device acceleration or scanout.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.
