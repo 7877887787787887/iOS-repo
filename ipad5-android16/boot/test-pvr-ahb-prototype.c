@@ -35,7 +35,7 @@ struct pvr_winsys { int display_fd; uint64_t page_size; struct ops *ops; };
 struct pvr_device_memory { int base; struct pvr_winsys_bo *bo; AHardwareBuffer *ahb; };
 struct pvr_device { int vk; struct pvr_winsys *ws; struct { struct { uint64_t page_size; } *general_heap; } heaps;
                     struct { uint64_t heap_used; struct { struct { uint64_t size; } memoryHeaps[1]; } memory; } *pdevice; };
-static int fail_import, destroy_count, close_count;
+static int fail_import, destroy_count, close_count, import_count;
 static uint64_t mock_size = 16384;
 static native_handle_t handle;
 static const native_handle_t *AHardwareBuffer_getNativeHandle(AHardwareBuffer *a) {
@@ -44,7 +44,7 @@ static const native_handle_t *AHardwareBuffer_getNativeHandle(AHardwareBuffer *a
 static void AHardwareBuffer_acquire(AHardwareBuffer *a) { a->refs++; }
 static void AHardwareBuffer_release(AHardwareBuffer *a) { a->refs--; }
 static VkResult import_bo(struct pvr_winsys *ws, int fd, struct pvr_winsys_bo **out) {
-    (void)ws; assert(fd>=0); if (fail_import) return VK_ERROR_INVALID_EXTERNAL_HANDLE;
+    (void)ws; assert(fd>=0); import_count++; if (fail_import) return VK_ERROR_INVALID_EXTERNAL_HANDLE;
     *out=calloc(1,sizeof(**out)); assert(*out); (*out)->size=mock_size; return VK_SUCCESS;
 }
 static VkResult create_bo(struct pvr_winsys *w,uint64_t s,uint64_t a,int t,int f,struct pvr_winsys_bo **o) {
@@ -93,7 +93,15 @@ int main(void) {
     assert(pvr_AllocateMemory(&d,&info,NULL,&out)==VK_ERROR_INVALID_EXTERNAL_HANDLE);
     ahb.fds=1; ai.buffer=NULL;
     assert(pvr_AllocateMemory(&d,&info,NULL,&out)==VK_ERROR_INVALID_EXTERNAL_HANDLE);
-    ai.buffer=&ahb; VkImportMemoryFdInfoKHR fi={3,NULL,2,fds[0]}; ai.pNext=&fi;
+    ai.buffer=&ahb;
+    int before=import_count; info.allocationSize=UINT64_MAX;
+    assert(pvr_AllocateMemory(&d,&info,NULL,&out)==VK_ERROR_INVALID_EXTERNAL_HANDLE);
+    assert(import_count==before && ahb.refs==0 && close_count==0);
+    info.allocationSize=4096;
+    VkImportAndroidHardwareBufferInfoANDROID second={5,NULL,&ahb}; ai.pNext=&second;
+    assert(pvr_AllocateMemory(&d,&info,NULL,&out)==VK_ERROR_INVALID_EXTERNAL_HANDLE);
+    assert(import_count==before && ahb.refs==0 && close_count==0);
+    VkImportMemoryFdInfoKHR fi={3,NULL,2,fds[0]}; ai.pNext=&fi;
     assert(pvr_AllocateMemory(&d,&info,NULL,&out)==VK_ERROR_INVALID_EXTERNAL_HANDLE);
     assert(close_count==0 && fcntl(fds[0],F_GETFD)>=0);
     ai.pNext=NULL; info.pNext=&fi; out=NULL;

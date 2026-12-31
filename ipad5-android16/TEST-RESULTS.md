@@ -5285,6 +5285,25 @@ checkout remains unchanged. This test does not run the real DRM winsys,
 Android framework, format negotiation, synchronization or a GPU, and
 the extension remains disabled.
 
+### AHB prototype overflow and duplicate-input handling 521
+
+The simulated winsys test identified that aligning a near-UINT64_MAX
+import size could wrap before the backing-store size comparison. The
+experimental allocator now rejects a size that cannot be aligned
+without overflow, before calling the winsys. It also rejects repeated
+Android hardware-buffer import structures. Tests exercise the actual
+patched functions and verify that these failures do not call the
+winsys, close the borrowed descriptor or retain the buffer. The
+address and undefined-behavior sanitizer fixture passed.
+
+The modified Android ARM64 ICD rebuilt and has stripped SHA-256
+0ee4ae28341b6a7aaac710bffd7d360b8a0202d7f5c1e07da7e9aba3ab117aa3.
+It loaded in the no-PowerVR Android VM, completed the HAL instance
+lifecycle and passed the retained Binder checks. The actual AHB
+import branch remains untested on a real winsys or GPU. Buffer property
+and format validation, synchronization and the Android extension are
+still incomplete. Do not install the prototype.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.
