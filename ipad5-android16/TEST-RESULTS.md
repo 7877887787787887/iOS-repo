@@ -4337,6 +4337,33 @@ duplicate sequence, incorrect match time, reversed guest clock
 and no body change. The guest used bench425 with the new observer.
 The per-action report was generated on the desktop after collection.
 
+### Android motion settings and application timing, trials 455-456
+
+455 was a temporary experiment explicitly writing window and transition
+animation scales in addition to animator duration. The experiment
+changed the kernel confirmation string without changing its reader.
+The strict report rejected the missing readback. Even using the raw
+drawer time of 28.2031 seconds and setup of 1.92 seconds gives
+30.1231 seconds. The additional writes were discarded.
+
+456 used --bound-tablet --check-motion --reprime-pcm. It kept the
+usual animator duration write and only read the other two scales.
+At 21.414 s the observer confirmed zero for all three. Boot completion
+was 20.467 s, Home 25.617 s, input focus 25.836 s and first drawer
+27.0606 s. Including host setup took 29.0406 s. All 22 actions and
+the power cycle checks for virtual sleep and wake passed. Exit retained
+zero errors across the six monitored DRM categories.
+
+Median destinations were 645.4 ms for five swipes, 1780.6 ms for nine
+Home taps, 2249.8 ms for four drawer app launches and 1625.65 ms for
+four shortcuts. The extra writes have no demonstrated advantage.
+The checks establish the global settings, not the source of delays
+in app rendering or activity launch. No hardware image changed.
+
+379 tests passed in 25 host suites. The 454 replay matched its
+previous JSON values. Copies of 456 with missing, duplicate, late
+or unsolicited scale evidence and a conflicting failure were rejected.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.

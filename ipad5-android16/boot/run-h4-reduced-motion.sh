@@ -42,8 +42,13 @@ reserve=0
 submitted=0
 reprime=0
 record=0
+check_motion=0
 if [[ ${1:-} == --bound-tablet ]]; then
     shift
+    if [[ ${1:-} == --check-motion ]]; then
+        check_motion=1
+        shift
+    fi
     if [[ ${1:-} == --reprime-pcm ]]; then
         reprime=1
         shift
@@ -314,6 +319,7 @@ if [[ $bound_tablet == 1 ]]; then
     if [[ $timing_pcm == 1 ]]; then export J72T_VM_TIMING_PCM=1; fi
     if [[ $clock_pcm == 1 ]]; then export J72T_VM_CLOCK_PCM=1; fi
     if [[ $dma != 0 ]]; then export J72T_VM_DMA_PCM="$dma"; fi
+    if [[ $check_motion == 1 ]]; then export J72T_VM_CHECK_MOTION=1; fi
     if [[ $sf_overlap == 1 ]]; then export J72T_VM_SF_OVERLAP=1; fi
 fi
 if [[ -n $media ]]; then export J72T_VM_MEDIA_PROFILE="$media"; fi

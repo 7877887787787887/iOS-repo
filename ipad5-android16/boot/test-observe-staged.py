@@ -78,6 +78,17 @@ class StartupTests(unittest.TestCase):
             "22.000s observed animator duration scale verified zero",
             "38.000s observed animator setting failed"])
 
+    def test_separate_scale_evidence(self):
+        mark = b"\xff\xff?J72VM-scales-zero\0"
+        observe = observer["motion_evidence"]
+        seen = set()
+        with redirect_stdout(io.StringIO()):
+            observe(mark[:-1], seen, 20)
+            observe(mark[3:], seen, 21)
+            self.assertEqual(seen, set())
+            observe(mark, seen, 22)
+            self.assertEqual(seen, {"animator window and transition verified zero"})
+
     def test_runtime_trigger_after_boot_snapshot(self):
         observe = observer["recheck_runtime"]
         seen = {"boot completed"}

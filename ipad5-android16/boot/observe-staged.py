@@ -76,6 +76,7 @@ def property_events(log):
                           ("tap decoded", b"J72VM-tap-decoded"),
                           ("tap failed", b"J72VM-tap-error"),
                           ("Zygote and SurfaceFlinger running", b"J72VM-runtime-running"),
+                          ("animator window and transition verified zero", b"J72VM-scales-zero"),
                           ("animator duration scale verified zero", b"J72VM-animator-zero"),
                           ("fallback overlay enabled", b"J72VM-fallback-enabled"),
                           ("fallback overlay failed", b"J72VM-fallback-error"),

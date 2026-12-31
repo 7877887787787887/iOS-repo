@@ -97,7 +97,7 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
             static_progress=None, service_check=False, power_probe=False, lights_probe=False, pcm_probe=None,
             video_probe=None, layer_probe=False, ui_sample=False, ui_driver=None, ui_control=False, ui_timing=False,
             ui_geometry=False, ui_spin=False, composer=None, yv12=None, format_service=None, wake_policy=None, input_policy=False,
-            volume_groups=False, sf_overlap=False, sleep_audit=False, tap=None, tap_dex=None,
+            volume_groups=False, check_motion=False, sf_overlap=False, sleep_audit=False, tap=None, tap_dex=None,
             bounded_pcm=False, repeat_pcm=False, pattern_pcm=False, stream_pcm=False, dma_pcm=None,
             clock_pcm=False, timing_pcm=False, resume_pcm=False, submitted_pcm=False, steady_pcm=False, active_pcm=False,
             reprime_pcm=False):
@@ -167,6 +167,7 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
         check(yv12 and video_probe and format_service, "Layer test requires paired H4 components")
     if yv12:
         check(packaged and video_probe and pcm_probe, "YV12 requires the H4 VM pixel test")
+    check(not check_motion or (reduced_motion and packaged and tablet), "Unexpected scale audit")
     if reduced_motion:
         check(panel_props and adbe, "Motion test requires H4")
     if adbe:
@@ -396,13 +397,17 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
                        b'    write /dev/kmsg J72VM-sf-no-gl-backpressure\n\n'
                        b'on property:sys.boot_completed=1\n')
         if reduced_motion:
-            # Only this disposable VM. Read back the actual global setting.
+            # Read the SettingsProvider defaults without rewriting either scale.
+            verify = (b"cmd settings get global window_animation_scale | grep -Exq '0([.]0+)?' && "
+                      b"cmd settings get global transition_animation_scale | grep -Exq '0([.]0+)?' && "
+                      if check_motion else b"")
+            extra = b'    write /dev/kmsg J72VM-scales-zero\n' if check_motion else b''
             marker += (b'    exec_background u:r:shell:s0 shell shell -- /system/bin/sh -c "'
                        b'cmd settings put global animator_duration_scale 0 && '
-                       b'cmd settings get global animator_duration_scale | grep -qx 0 && '
+                       b'cmd settings get global animator_duration_scale | grep -qx 0 && ' + verify +
                        b'setprop debug.j72vm.motion confirmed || setprop debug.j72vm.motion failed"\n\n'
                        b'on property:debug.j72vm.motion=confirmed\n'
-                       b'    write /dev/kmsg J72VM-animator-zero\n\n'
+                       b'    write /dev/kmsg J72VM-animator-zero\n' + extra + b'\n'
                        b'on property:debug.j72vm.motion=failed\n'
                        b'    write /dev/kmsg J72VM-animator-error\n')
         if service_check:

@@ -2705,6 +2705,17 @@ before the Home frame. The Android boot animation stays enabled.
 The setting is local to disposable guest data. It does not set
 window or transition scale and cannot eliminate all motion.
 
+To verify the two additional SettingsProvider values, place
+`--check-motion` immediately after `--bound-tablet` before the audio
+option. Use the same flags for each preparation step and boot.
+The optional check reads window_animation_scale and
+transition_animation_scale in the guest without changing either.
+It requires numeric zero from both, in addition to the existing
+animator_duration_scale write and readback. The report requires
+separate confirmation between boot completion and Home and records
+`window_and_transition_zero`. This measures saved Android settings.
+An app may still draw its own transitions or spend time loading data.
+
 Use the ARM64 KVM host and exported QEMU environment described above.
 Use absolute paths for the boot scripts and the three H4 base inputs.
 Extract the private J72t-Canvas-Apps-H4-VM.zip into CANVAS_APPS_DIR

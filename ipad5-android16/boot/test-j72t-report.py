@@ -96,6 +96,12 @@ class ExitScan(unittest.TestCase):
             self.assertEqual(evaluate(log + invalid)[1], 2)
         self.assertEqual(evaluate(log + rows)[1], 0)
         self.assertEqual(evaluate(log + rows + "30.2s observed animator setting failed\n")[1], 1)
+        request = "VM window and transition readback required\n"
+        proof = "30.2s observed animator window and transition verified zero\n"
+        self.assertEqual(evaluate(log + rows + request + proof)[1], 0)
+        for suffix in (proof, request, request + proof * 2, request * 2 + proof):
+            self.assertEqual(evaluate(log + rows + suffix)[1], 2)
+        self.assertEqual(evaluate(log.replace(marker, "") + rows + request + proof)[1], 2)
 
     def test_cpu_trace_excluded_from_timing(self):
         text = self.run_log + "VM exit scan finished\nVM diagnostic CPU trace requested\n"

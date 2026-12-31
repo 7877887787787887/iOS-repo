@@ -185,6 +185,10 @@ def read(text, *, phases=None, shortcuts=False):
         verified, = re.findall(r"^(\d+\.\d+)s observed animator duration scale verified zero$", text, re.M)
         if not boot <= float(verified) <= home:
             raise ValueError("Animator change outside startup")
+        if "VM window and transition readback required" in lines:
+            check, = re.findall(r"^(\d+\.\d+)s observed animator window and transition verified zero$", text, re.M)
+            if not boot <= float(check) <= home:
+                raise ValueError("Window and transition check outside startup")
         driver += "-animator-zero"
     regions = lines.count("VM reduced motion Home field, row and dock required")
     if regions:
@@ -642,6 +646,8 @@ def classic_shortcuts(text):
     ready = max(home, focus, opened) if focus is not None else None
     options = vm_options(text)
     options.update(preparation(text, ready))
+    if "VM window and transition readback required" in text.splitlines():
+        options["window_and_transition_zero"] = True
     if options.get("bound_tablet_system"):
         responses = [(line.split()[2], json.loads(line.split(" ", 3)[3]))
                      for line in text.splitlines()

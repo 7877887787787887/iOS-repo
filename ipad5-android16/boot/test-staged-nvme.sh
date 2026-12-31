@@ -472,6 +472,12 @@ if no_anim == "1":
     require(((not package_home and sys.argv[7]) or (paired and os.getenv("J72T_VM_PACKAGE_DEVICES") == "1"))
             and os.environ.get("J72T_VM_H4_CHECK"), "Expected automated H4 motion trial")
     print("VM animator setting check required")
+check_motion = os.getenv("J72T_VM_CHECK_MOTION", "0")
+require(check_motion in ("0","1") and (check_motion == "0" or
+        (no_anim == "1" and os.getenv("J72T_VM_BOUND_TABLET") == "1")),
+        "Expected a reduced-motion tablet VM")
+if check_motion == "1":
+    print("VM window and transition readback required")
 package_overlay = os.environ.get("J72T_VM_FALLBACK_APK") if package_home else None
 pacing = os.getenv("J72T_VM_PACING", "off")
 app_art = os.getenv("J72T_VM_APP_ART")
@@ -551,7 +557,7 @@ if package_home and os.getenv("J72T_VM_PACKAGE_DEVICES") == "1":
                        server_probe=server_filter if server_trace == "1" else None, tablet_style=style is not None,
                        static_progress=static_progress, reduced_motion=no_anim == "1", service_check=service_check == "1",
                        power_probe=bool(power_probe), lights_probe=lights == "1",
-                       sf_overlap=sf_overlap == "1",
+                       sf_overlap=sf_overlap == "1", check_motion=check_motion == "1",
                        sleep_audit=tablet_package == "1" and cycle == "1",
                        tap=tap, tap_dex=os.getenv("J72T_VM_TAP_DEX"),
                        bounded_pcm=bounded_pcm != "0", repeat_pcm=bounded_pcm in ("repeat", "pattern", "stream"),

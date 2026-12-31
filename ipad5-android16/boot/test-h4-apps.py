@@ -774,6 +774,14 @@ echo "$reprime"
                              "VM H4 app drawer and Home verified\nVM SystemUI startup record rechecked after navigation"))
         services = services.replace("All milestones observed by 24.100s", "All milestones observed by 24.600s")
         full = app["classic_shortcuts"](services)
+        request = "VM window and transition readback required\n"
+        observed = "24.0s observed animator window and transition verified zero\n"
+        measured = request + services.replace("24.0s observed animator duration",
+                                              observed + "24.0s observed animator duration")
+        self.assertTrue(app["classic_shortcuts"](measured)["window_and_transition_zero"])
+        for stamp in ("7.0", "24.2"):
+            with self.assertRaises(ValueError):
+                app["classic_shortcuts"](measured.replace(observed, observed.replace("24.0", stamp)))
         self.assertTrue(full["startup_evidence_complete"])
         self.assertTrue(full["under_30_seconds"])
         self.assertTrue(full["verified_startup_under_30_seconds"])
