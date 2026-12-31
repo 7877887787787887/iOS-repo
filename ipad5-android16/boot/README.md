@@ -2992,6 +2992,38 @@ If the Camera2 UID crosses a guest page boundary the reader requires
 corroboration from the binary process start and a unique exact tail
 page. A failed identity check still fails the run.
 
+### Test taskbar visibility after wake
+
+The optional launcher experiment targets the existing classic Canvas
+VM with the HWC3 candidate. It changes the 250 ms wait in Launcher3
+TaskbarLauncherStateController's show branch to zero. It keeps the
+existing visibility checks, animation duration and touch feedback.
+Build from the original H4 system image with the same AOSP checkout
+as the other press feedback tests. Choose a new private output path.
+
+    python3 -IB "$BOOT/h4-press.py" --immediate-taskbar "$SYSTEM" "$AOSP" "$OUT"
+
+Use --composer as above. Replace --press DIR with --immediate-taskbar
+"$OUT" in the full classic display-cycle run. Check immediate_taskbar
+in report.json. Use --press with the original bundle to revert.
+Leave this change out of standard timing series.
+
+For either launcher, start the following optional read-only observer
+on the Pi after the guest has entered Android and before the power
+button test. Pass the private guest.log printed by the runner.
+
+    taskset -c 0 nice -n 17 python3 -IB "$BOOT/audit-h4-taskbar.py" "$LOG"
+
+The observer samples a five-second window starting at display blank.
+It checks the suspend interval, then compares each of the three white
+button glyphs with its reference count and verifies the full launcher.
+It reports the first matching sampled frame after the brightness
+callback. A skipped sequence means some updates were unobserved.
+Absent samples are counts of observed frames without bright glyphs.
+They cannot establish reachability, continuous absence, or a display
+refresh rate. Use the subsequent drawer and Home gestures to test
+navigation independently.
+
 ### Measure SystemUI startup on the H4 VM
 
 Use a fresh guest for each run. Start from the classic press feedback

@@ -33,6 +33,60 @@ ENTER = b"\xff\xff?PM: suspend entry (s2idle)\0"
 EXIT = b"\xff\xff?PM: suspend exit\0"
 
 
+class Taskbar(unittest.TestCase):
+    audit = runpy.run_path(str(here / "audit-h4-taskbar.py"))
+
+    def test_glyph_regions_are_independent(self):
+        rgb = bytearray(384 * 512 * 3)
+        for i, x in enumerate((260, 295, 329)):
+            pos = 3 * (384 * 452 + x)
+            rgb[pos:pos + (i+1)*3] = b"\xff\xff\xff" * (i+1)
+        self.assertEqual(self.audit["buttons"](rgb), [1, 2, 3])
+        with self.assertRaises(ValueError):
+            self.audit["buttons"](rgb[:-1])
+
+    def test_require_every_button_and_a_fresh_launcher_frame(self):
+        summarize = self.audit["summarize"]
+        ref = dict(seq=1, time_us=153000100, buttons=[40, 51, 55], launcher=True)
+        same_ms = dict(ref, seq=2, time_us=156000925)
+        partial = dict(ref, seq=4, time_us=156010000, buttons=[40, 0, 55])
+        wrong = dict(ref, seq=5, time_us=156020000, launcher=False)
+        ok = dict(ref, seq=6, time_us=156030000)
+        out = summarize([ref, same_ms, partial, wrong, ok], 153000, 156000)
+        self.assertEqual(out["first_verified_home_us"], 30000)
+        self.assertEqual(out["absent_samples"], dict(back=0, home=1, recents=0))
+        self.assertEqual(out["skipped_updates"], 1)
+        for frames in ([], [ref], [ref, same_ms], [ref, partial], [ref, wrong],
+                       [ref, wrong, partial, ok], [same_ms, ok], [ref, ref, ok]):
+            with self.assertRaises(ValueError):
+                summarize(frames, 153000, 156000)
+
+    def test_immediate_taskbar_requires_press_composer_and_display_cycle(self):
+        options = runpy.run_path(str(here / "report-h4-apps.py"))["vm_options"]
+        lines = ["VM HEVC release probe staged", "VM H4 format service verified",
+                 "VM H4 composer replacement verified", "VM H4 YV12 allocator verified",
+                 "VM H4 FP16 client allocator verified", "VM H4 RGB10_A2 windows required",
+                 "VM taskbar show delay removed", "VM software press feedback verified",
+                 "VM HEVC pixels and looper exit verified", "VM H4 window pixels and queues verified"]
+        text = "\n".join(lines) + "\n" + PREFIX.replace(
+            "VM display blank", "VM wake frame after restore required\nVM display blank").replace(
+            "VM battery icons", "VM wake frame after restore us 108443\nVM battery icons") + json.dumps(TIMES)
+        self.assertTrue(options(text)["immediate_taskbar"])
+        for bad in (text.replace(lines[2], ""), text.replace(lines[7], ""),
+                    text.replace(lines[6], lines[6] + "\n" + lines[6]), "\n".join(lines)):
+            with self.assertRaises(ValueError):
+                options(bad)
+
+    def test_dock_and_stock_inventory_pins_are_disjoint(self):
+        press = runpy.run_path(str(here / "h4-press.py"))
+        self.assertEqual(set(press["IMMEDIATE"]), {".apk", ".odex", ".vdex"})
+        for kind, (old, new) in press["IMMEDIATE"].items():
+            self.assertEqual(press["PINS"][kind][0], old)
+            self.assertNotEqual(press["PINS"][kind][1], new)
+        with self.assertRaises(ValueError):
+            press["immediate_taskbar"](bytes(32))
+
+
 class AudioStartup(unittest.TestCase):
     def test_startup_boundaries_and_display_warning(self):
         check = probe["check_startup_power"]

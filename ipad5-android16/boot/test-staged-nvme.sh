@@ -533,7 +533,12 @@ if package_home and os.getenv("J72T_VM_PACKAGE_DEVICES") == "1":
             require(canvas == "1" and pinch != "1" and os.getenv("J72T_VM_DROPBOX")
                     and os.getenv("J72T_VM_VOLUME_GROUPS") == "1", "Unexpected press feedback profile")
             feedback = runpy.run_path(str(src / "h4-press.py"))
-            updated = feedback["stage"](root / "system.img", Path(os.environ["J72T_VM_PRESS"]))
+            immediate = os.getenv("J72T_VM_IMMEDIATE") == "1"
+            if immediate:
+                require(os.getenv("J72T_VM_HWC_TEST") and os.getenv("J72T_VM_DISPLAY_CYCLE") == "1",
+                        "Immediate taskbar requires the display-cycle composer trial")
+            updated = feedback["stage"](root / "system.img", Path(os.environ["J72T_VM_PRESS"]),
+                                        immediate=immediate)
         manifest = manifest.replace(hashes["system.img"].encode(), updated.encode())
         require(c["manifest"](manifest)["system.img"] == updated, "Missing launcher image pin")
         with (root / "system.img").open("rb") as stream:

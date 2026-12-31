@@ -26,12 +26,14 @@ usage=
 video=
 init_log=0
 if [[ ${1:-} == --init-log ]]; then
-    [[ ${2:-} == --press || ${2:-} == --volume-groups ]] || exit 2
+    [[ ${2:-} == --press || ${2:-} == --immediate-taskbar || ${2:-} == --volume-groups ]] || exit 2
     init_log=1
     shift
 fi
 feedback=
-if [[ ${1:-} == --press ]]; then
+immediate=0
+if [[ ${1:-} == --press || ${1:-} == --immediate-taskbar ]]; then
+    if [[ $1 == --immediate-taskbar ]]; then immediate=1; fi
     [[ -d ${2:-} && ! -L $2 && ${3:-} == --volume-groups ]] || exit 2
     feedback=$(realpath -e "$2")
     shift 2
@@ -141,7 +143,7 @@ if [[ $# -lt 6 || $# -gt 9 || ( $6 != classic && $6 != pinch ) ||
       ( $# -ge 8 && $8 != --lights && $8 != --display-cycle ) ||
       ( $# == 9 && ( $6 != classic || $8 != --display-cycle ) ) ]]; then
     echo "Usage: $0 [--composer EXE] [--ui-sample] [--ui-driver SO | --ui-control SO] [--format-service EXE] [--yv12 SO] [--decode-hevc DEX | --decode-layers DEX] [--video-codecs DIR | --codec-trace | --codec-guard LIB] [--media-profile LIB] [--clock-canvas APK] [--record | [--audio-wake DIR] --pcm PCM_MODULE] PACKAGE RESPONSIVE_VM H4_FILES CANVAS_APPS_DIR TOUCH_DIR classic|pinch [POWER_MODULE [--lights|--display-cycle [CAMERA_DIR]]]" >&2
-    echo "Combined H4 options in order include [--init-log] [--press DIR] --volume-groups --frequency MODULE --dropbox DIR --wake-policy FILE --scheduler KERNEL" >&2
+    echo "Combined H4 options in order include [--init-log] [--press DIR | --immediate-taskbar DIR] --volume-groups --frequency MODULE --dropbox DIR --wake-policy FILE --scheduler KERNEL" >&2
     echo "For a combined recording use --clock-canvas APK --record --audio-wake DIR --pcm PCM_MODULE" >&2
     exit 2
 fi
@@ -157,6 +159,10 @@ for key in "${!J72T_VM_@}"; do unset "$key"; done
 if [[ -n $media ]]; then export J72T_VM_MEDIA_PROFILE="$media"; fi
 if [[ $init_log == 1 ]]; then export J72T_VM_INIT_LOG=1; fi
 if [[ -n $feedback ]]; then export J72T_VM_PRESS="$feedback"; fi
+if [[ $immediate == 1 ]]; then
+    [[ ${8:-} == --display-cycle && -n $composer ]] || exit 2
+    export J72T_VM_IMMEDIATE=1
+fi
 if [[ $groups == 1 ]]; then export J72T_VM_VOLUME_GROUPS=1; fi
 if [[ -n $frequency ]]; then export J72T_VM_FREQ="$frequency"; fi
 if [[ -n $dropbox ]]; then export J72T_VM_DROPBOX="$dropbox"; fi
@@ -223,6 +229,7 @@ if [[ $init_log == 1 ]]; then
 fi
 if [[ -n $feedback ]]; then
     grep -Fxq 'VM software press feedback verified' "$result/guest.log"
+    if [[ $immediate == 1 ]]; then grep -Fxq 'VM taskbar show delay removed' "$result/guest.log"; fi
 fi
 if [[ $groups == 1 ]]; then
     grep -Fxq 'VM explicit engine volume groups staged' "$result/guest.log"

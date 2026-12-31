@@ -236,7 +236,8 @@ def clock_evidence(text):
 def vm_options(text):
     lines = text.splitlines()
     result = {}
-    for label, field in (("VM H4 composer replacement verified", "experimental_composer"),
+    for label, field in (("VM taskbar show delay removed", "immediate_taskbar"),
+                         ("VM H4 composer replacement verified", "experimental_composer"),
                          ("VM SystemUI timing diagnostic requested", "systemui_diagnostic"),
                          ("VM SystemUI codegen verified", "systemui_fast_codegen"),
                          ("VM SystemUI control verified", "systemui_driver_control"),
@@ -265,6 +266,10 @@ def vm_options(text):
         if ("egl_windows" not in result or [line for line in lines if line in chain] != chain
                 or any(key.startswith("systemui_") for key in result)):
             raise ValueError("Inconsistent composer trial")
+    if "immediate_taskbar" in result:
+        if ("experimental_composer" not in result or "software_press_feedback" not in result
+                or "home_commit_after_restore_us" not in (suite["vm"]["display_cycle"](text) or {})):
+            raise ValueError("Incomplete taskbar experiment")
     prefix = "VM BatteryService samples "
     samples = [line[len(prefix):] for line in lines if line.startswith(prefix)]
     if samples:
