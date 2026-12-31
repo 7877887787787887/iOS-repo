@@ -173,6 +173,40 @@ class StartupTests(unittest.TestCase):
         self.assertEqual(list(parse(b"\xff\xff?J72VM-settings-prebuilt\0")), ["Settings ART verified"])
         self.assertEqual(list(parse(b"\xff\xff?J72VM-settings-art-error\0")), ["Settings ART failed"])
 
+    @unittest.skipUnless(Path("/dev/shm").is_dir(), "Linux shared RAM")
+    def test_sparse_boot_banner(self):
+        import mmap
+        import os
+        find = observer["find_boot_log"]
+        start = observer["START"]
+        with tempfile.TemporaryFile(dir="/dev/shm") as f:
+            fd = f.fileno()
+            f.truncate(16 << 20)
+            os.pwrite(fd, b"kernel", 0)
+            with mmap.mmap(fd, 0, access=mmap.ACCESS_READ) as ram:
+                blocks = os.fstat(fd).st_blocks
+                self.assertEqual(find(ram, False, fd=fd), -1)
+                self.assertEqual(os.fstat(fd).st_blocks, blocks)
+                os.pwrite(fd, start + b" old boot", 1 << 20)
+                self.assertEqual(find(ram, False, fd=fd), -1)
+                pos = (14 << 20) - 3
+                os.pwrite(fd, start + b" rdinit=/j72t-preinit", pos)
+                self.assertEqual(find(ram, False, fd=fd), pos)
+                self.assertLess(os.fstat(fd).st_blocks * 512, 2 << 20)
+                self.assertEqual(find(ram, False), pos)
+
+    def test_boot_banner_seek_fallback(self):
+        import errno
+        import os
+        banner = observer["START"] + b" rdinit=/j72t-preinit"
+        find = observer["find_boot_log"]
+        with patch.object(os, "lseek", side_effect=OSError(errno.EINVAL, "unsupported")):
+            self.assertEqual(find(banner, False, fd=7), 0)
+        if hasattr(os, "SEEK_DATA"):
+            with patch.object(os, "lseek", side_effect=OSError(errno.EIO, "I/O error")):
+                with self.assertRaises(OSError):
+                    find(banner, False, fd=7)
+
     def test_expanded_init_log_skips_bootstrap_ring(self):
         start = observer["START"]
         find = observer["find_boot_log"]

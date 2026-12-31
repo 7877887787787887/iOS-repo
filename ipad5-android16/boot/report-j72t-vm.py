@@ -286,7 +286,7 @@ def silent_pcm(log):
                 if streaming:
                     chain.insert(5, f"VM silent PCM period count verified {multiplier * (4 if fine else 2)}")
                     probe_tag = "VM silent PCM continuous stream required "
-                    active_pins = [check["ACTIVE_PROBE"], check["LEGACY_ACTIVE_PROBE"]]
+                    active_pins = [check["ACTIVE_PROBE"], check["STANDBY_PROBE"], check["LEGACY_ACTIVE_PROBE"]]
                     matched = [pin for pin in active_pins if probe_tag + pin in lines]
                     if sum(line.startswith(probe_tag) for line in lines) != 1:
                         raise ValueError("Missing or repeated PCM probe identity")
@@ -451,6 +451,10 @@ def codec_capabilities(log):
     return {"mode": "guard", "unadvertised": values}
 
 
+class MissingServiceRecord(ValueError):
+    """Only report the names and counts of known startup records."""
+
+
 def service_timing(log):
     media_profile(log)
     codec_capabilities(log)
@@ -475,9 +479,12 @@ def service_timing(log):
         raise ValueError("Missing or duplicated input focus")
     if not requested and not rechecked and not values and not animations and not any(stamps) and not focus:
         return None
-    if (requested != 1 or rechecked != 1 or len(values) != 1 or len(animations) != 1
-            or any(len(row) != 1 for row in stamps)):
-        raise ValueError("Missing or duplicated startup service check")
+    counts = {"startup request": requested, "SystemUI recheck": rechecked,
+              "SystemUI duration": len(values), "bootanim normal exit": len(animations),
+              **{name: len(row) for name, row in zip(names, stamps, strict=True)}}
+    invalid = [f"{name} ({n} records)" for name, n in counts.items() if n != 1]
+    if invalid:
+        raise MissingServiceRecord("Expected one record each for " + ", ".join(invalid))
     runtime, finished, ui = (float(row[0]) for row in stamps)
     boot, = re.findall(r"^(\d+\.\d+)s observed boot completed$", log, re.M)
     if not (0 < float(boot) <= min(runtime, ui) and finished > 0 and float(animations[0]) > 0
@@ -523,6 +530,8 @@ def evaluate(log):
         seen.setdefault(name, elapsed)
     try:
         service = service_timing(log)
+    except MissingServiceRecord as exc:
+        return str(exc), 2
     except ValueError:
         return "Missing or inconsistent startup service evidence", 2
     if service is not None:

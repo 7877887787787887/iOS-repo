@@ -3857,6 +3857,40 @@ presented 1,536,000 frames per run without underruns. The combined timing
 report correctly failed the pair because run 377 exceeded the deadline.
 Both hosts passed 347 tests across 22 suites in each scan mode.
 
+### Sparse boot observation and audio markers, trials 379?383
+
+The Pi previously read the whole guest memory mapping when looking
+for a kernel banner before it existed. On an isolated sparse 2 GiB
+tmpfs file containing one 16 KiB page, that search allocated the full
+file and took 590 ms. The new search took 0.035 ms and left allocation
+at 16 KiB. It also found a later banner near the end of the file.
+These are monitor timings. Boot time still starts before QEMU.
+
+Trial 379 reached the drawer in 28.8773 seconds including setup, but
+the silent virtual driver saw 127 of 128 stream markers and reported
+21 sequence or spacing errors. The cause is unconfirmed. Mixing a
+half-level marker with the packaged 48 kHz tap in a synthetic overlap
+test produced 76 corrupt alignments for ID 106. The stronger marker
+survived all tested alignments. No period, ordering or count threshold
+changed. Trial 381 captured 128 markers correctly and reached the
+drawer in 29.5544 seconds, but lacked proof of a normal boot animation
+exit. The verifier reports missing or duplicated startup records by name.
+
+Trials 382 and 383 used the revised silent probe and the same prepared
+disk with fresh memory and temporary writes. Initial setup took 20.824
+seconds once. The runs include both archive and disk checks on each
+launch. Timing in seconds for the ARM64 KVM guest follows.
+
+| Trial | Host | Android boot complete | Home | Focus | Drawer | Host plus drawer |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 382 | 2.10 | 20.543 | 24.761 | 25.171 | 26.2919 | 28.3919 |
+| 383 | 2.12 | 21.297 | 25.577 | 25.942 | 27.3294 | 29.4494 |
+
+Both passed all 22 actions, screen wake and the silent stream with
+128 markers and zero underruns. The prepared files verified after
+both exits. Both scan modes passed 350 tests across 22 suites on
+the desktop and Pi. Physical iPad performance remains unmeasured.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.

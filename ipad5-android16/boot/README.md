@@ -486,6 +486,11 @@ it reflects subsequent edits. Omit both options for fresh staging.
 
 Prepared launches check the pinned archive and the saved disk concurrently.
 The launcher waits for both checks to succeed before starting QEMU.
+The early boot observer searches allocated ranges of the tmpfs memory
+file for the kernel banner. This avoids allocating every unwritten
+page just to look for a message. It checks newly populated regions on
+the next pass and falls back to the full search if the file system
+does not support sparse extent queries. The time origin is unchanged.
 The host_phases_s field archive_and_fixture measures their combined wall
 time. To check repeatability, pass at least two complete guest logs in
 launch order from the same preparation and host session.
@@ -507,6 +512,10 @@ The new probe waits six seconds after the first clip before playing
 the background track. It then waits 2.8 seconds before the marked
 one-second clip. This leaves time for the previous driver interval
 to close while still testing a clip played over an active background.
+The silent virtual stream uses signed samples of magnitude 24576 for
+its 32-frame numbered markers. This gives the sign decoder more room
+for concurrent UI sounds. The number, spacing, IDs and acceptance
+thresholds are unchanged. Keep this test on the silent VM sink.
 Rebuild the probe and disk together. Older active probe logs remain
 readable for comparisons.
 Its head must advance both before and during the one-second probe.

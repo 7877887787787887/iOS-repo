@@ -1,4 +1,5 @@
 """Report fixed milestones from the isolated guest's kernel and Android logs."""
+import errno
 import hashlib
 import json
 import mmap
@@ -257,10 +258,36 @@ def service_expired(ram, anchor):
     return ram.find(marker, max(0, anchor - 131072), anchor + 131072) >= 0
 
 
-def find_boot_log(ram, orchard, expanded=False):
+def next_boot_banner(ram, start, fd):
+    # Reading a tmpfs hole through mmap allocates its pages. Before the
+    # kernel writes printk, avoid faulting in 2 GiB on the observer CPU.
+    # START contains no NUL, so it cannot span a hole. Concurrent writes
+    # behind the cursor will be picked up on the next observation pass.
+    if fd is None or not hasattr(os, "SEEK_DATA"):
+        return ram.find(START, start)
+    while start < len(ram):
+        try:
+            begin = os.lseek(fd, start, os.SEEK_DATA)
+            end = os.lseek(fd, begin, os.SEEK_HOLE)
+        except OSError as exc:
+            if exc.errno == errno.ENXIO:
+                return -1
+            if exc.errno in (errno.EINVAL, errno.ENOTSUP):
+                return ram.find(START, start)
+            raise
+        if not start <= begin < end <= len(ram):
+            return ram.find(START, start)
+        hit = ram.find(START, begin, end)
+        if hit >= 0:
+            return hit
+        start = end
+    return -1
+
+
+def find_boot_log(ram, orchard, expanded=False, fd=None):
     # kexec can leave the previous printk ring intact at a different address.
     # Bound each search at the next ring so two kernels never share evidence.
-    pos = ram.find(START)
+    pos = next_boot_banner(ram, 0, fd)
     while pos >= 0:
         end = ram.find(START, pos + 1, pos + 524288)
         log = ram[pos:end if end >= 0 else pos + 524288]
@@ -271,7 +298,7 @@ def find_boot_log(ram, orchard, expanded=False):
                        and b"early log buf free:" in log)
         if matches:
             return pos
-        pos = end if end >= 0 else ram.find(START, pos + 524288)
+        pos = end if end >= 0 else next_boot_banner(ram, pos + 524288, fd)
     return -1
 
 
@@ -331,7 +358,9 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                 (recovery != "--vm-dual-service-timed" and "second stage" in seen and offset >= 0 and
                  b"kexec_core: Starting new kernel" in ram[offset:offset+524288]))
             if returning or offset < 0 or (not entry and ram[offset:offset+len(START)] != START):
-                offset = find_boot_log(ram, returning or (not entry and "second stage" in seen), expanded)
+                cold_fd = f.fileno() if entry and timed_home and not returning else None
+                offset = find_boot_log(ram, returning or (not entry and "second stage" in seen),
+                                       expanded, cold_fd)
             if offset >= 0:
                 end = ram.find(START, offset + 1, offset + 524288)
                 log = ram[offset:end if end >= 0 else offset + 524288]

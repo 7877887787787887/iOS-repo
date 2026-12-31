@@ -40,6 +40,15 @@
 +        }
          SystemClock.sleep(7000);
          play(96000);
+@@ -68,6 +97,6 @@
+             int bit = 1 << (31 - j);
+             int index = (6000 + j) * 4;
+-            data[index + 1] = (byte) ((0x27db91ae & bit) == 0 ? -32 : 32);
+-            data[index + 3] = (byte) ((right & bit) == 0 ? -32 : 32);
++            data[index + 1] = (byte) ((0x27db91ae & bit) == 0 ? -96 : 96);
++            data[index + 3] = (byte) ((right & bit) == 0 ? -96 : 96);
+         }
+     }
 @@ -189,7 +218,9 @@
              }
              final long complete = SystemClock.elapsedRealtime();

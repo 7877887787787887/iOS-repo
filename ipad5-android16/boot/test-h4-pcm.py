@@ -287,6 +287,25 @@ class SilentPcm(unittest.TestCase):
         with self.assertRaises(ValueError):
             check(samples)
 
+    def test_active_marker_noise_margin(self):
+        # The paired 48 kHz tap decoded at a peak of 5866 in signed 16-bit
+        # samples. Exercise both extremes against a half-level marker.
+        import re
+        patch = Path(__file__).with_name("h4-pcm-active.patch").read_text()
+        levels = re.findall(r"^\+ +data\[index \+ [13]\] = .*? \? (-?\d+) : (\d+)\);$", patch, re.M)
+        self.assertEqual(len(levels), 2)
+        for block in range(128):
+            for word, pair in zip((0x27db91ae, 0x6b43af00 | block), levels):
+                for noise in (-5866, 5866):
+                    decoded = 0
+                    for bit in reversed(range(32)):
+                        high = int(pair[(word >> bit) & 1])
+                        self.assertTrue(-128 <= high <= 127)
+                        sample = high * 128 + noise
+                        self.assertGreaterEqual(abs(sample), 8)
+                        decoded = decoded*2 + (sample > 0)
+                    self.assertEqual(decoded, word)
+
     def test_paired_presentation_records(self):
         pair = pcm["paired_presentations"]
         primary = [(2000, 2152, 10 * i, 4, bytes([i])) for i in (1, 2, 3)]

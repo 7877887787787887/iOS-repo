@@ -71,6 +71,10 @@ class ExitScan(unittest.TestCase):
         self.assertEqual(evaluate(normal)[1], 0)
         self.assertEqual(module["service_timing"](normal)["systemui_start_services_ms"], 540)
         self.assertIsNone(module["service_timing"](self.run_log))
+        missing = normal.replace(probe[0], "").replace(probe[2], "")
+        self.assertIn("bootanim normal exit (0 records)", evaluate(missing)[0])
+        self.assertIn("boot animation finished (0 records)", evaluate(missing)[0])
+        self.assertIn("bootanim normal exit (2 records)", evaluate(normal + probe[0])[0])
         for proof in [request, recheck] + probe:
             for replacement in ("", proof * 2):
                 self.assertEqual(evaluate(normal.replace(proof, replacement))[1], 2)
