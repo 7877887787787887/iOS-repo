@@ -5347,6 +5347,25 @@ The memory-type guard reflects the common Mesa 25 properties behavior.
 The AHB properties extension is not exposed, and no physical GPU import,
 format, usage or synchronization support is demonstrated.
 
+### AHB non-image import guard 524
+
+The experimental import now checks Android buffer format and usage
+when the allocation has no dedicated image. It requires a BLOB with
+GPU_DATA_BUFFER usage and rejects repeated dedicated-allocation
+structures. The simulated-winsys sanitizer test rejected a non-BLOB,
+missing usage and duplicate dedicated structures before importing.
+It also exercised the distinct dedicated-image path and retained all
+earlier size, ownership and cleanup checks.
+
+The ARM64 ICD rebuilt with stripped SHA-256
+6eee3ff6056175ae484510659d94f49464ea18d9eb71980cff9a7af16fe202a4.
+The no-GPU Android VM loaded it and passed the HAL instance and Binder
+checks. This adds only the non-image format and usage gate. Dedicated
+image dimensions, format and usage compatibility, image layouts,
+synchronization, export, AHB properties and actual PowerVR imports
+remain incomplete or unverified. The extension stays disabled and the
+prototype must not be installed.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.
