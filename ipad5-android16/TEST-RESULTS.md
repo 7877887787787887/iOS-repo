@@ -5201,6 +5201,32 @@ the packaged driver. Android HAL loading, Android hardware-buffer
 support, kernel compatibility, runtime behavior and the iPad display
 remain unverified. No image or device was modified.
 
+### Experimental PowerVR Android HAL bridge 516
+
+The separately built Mesa 25 PowerVR ICD had no Android HMI object.
+A private experimental bridge now exports the 248-byte HMI module and
+delegates Vulkan instance entry points to the ICD. It does not add
+Android hardware-buffer support or change the packaged driver. A host
+unit test covered invalid device names, missing ICD entry points, open,
+module fields and close.
+
+The bridge and smoke executable were cross-built twice with identical
+digests. The ARM64 bridge has 16 KiB LOAD alignment and SHA-256
+363230325bdc9c183430d5293ba447ba4088d016cc63b528a5e49d0828814e70.
+An isolated ARM64 Android VM loaded the bridge with the two experimental
+Mesa libraries under Android graphics credentials. It opened the HAL,
+enumerated six instance extensions, closed successfully and returned
+zero. The existing Binder graphics tests in that guest also passed.
+The first host parser rejected the extra credential record despite a
+zero guest status. A separate private test runner then explicitly
+validated that record and the HAL result.
+
+The guest has virtual DRM and no PowerVR GPU. No Vulkan device or
+frame was created. The bridge uses Mesa 25 with Android API 35 stubs,
+while Tablet321 uses Mesa 27 development and Android 16. HAL linkage,
+hardware-buffer import, kernel compatibility and graphics rendering on
+the iPad remain unverified. Do not install this experimental build.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.

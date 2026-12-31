@@ -5043,6 +5043,25 @@ The probe is isolated and its output is not proof of Android display
 composition or boot. This Tablet321 runner path has not yet been run
 on the physical iPad.
 
+### Experimental PowerVR Android HAL bridge
+
+pvr-icd-hal.c exposes the Android HMI object and delegates instance
+entry points to a separately built Mesa 25 PowerVR ICD. It deliberately
+does not advertise or add Android hardware-buffer support. It is
+experimental and has not been installed in an Android image.
+
+Build in a new private directory with:
+
+    bash build-pvr-icd-hal.sh AOSP NDK_SYSROOT ICD_DIRECTORY NEW_OUTPUT
+
+The supplied ICD directory must contain libvulkan_powervr_mesa.so.
+The script checks the ARM64 architecture, HMI object size and 16 KiB
+segment alignment. The resulting bridge needs that ICD and its
+libpowervr_rogue.so dependency at runtime. The private guest smoke test
+in result 516 loaded and opened it and enumerated instance extensions.
+It did not create a Vulkan device or render a frame. The physical J72t
+kernel and display have not been tested with this experimental build.
+
 ### H4 virtual panel metadata
 
 The optional J72t VM panel uses Orchard's 148 by 197 mm dimensions,
