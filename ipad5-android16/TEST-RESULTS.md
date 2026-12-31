@@ -1292,6 +1292,58 @@ were rejected. The combined private ZIP SHA256 is
 `1dd850ad64ea4cd5918a38ef0115e169ba6ff9dd88506f0a040c9712bc1758fe`.
 See the [VM instructions](boot/README.md#run-a-reduced-motion-tablet-vm).
 
+### Timed Android services and launcher input focus, 2026-12-30
+
+The private ARM64 H4 guest now verifies SystemUI service startup
+during boot, samples the actual launcher pixels and checks Android
+InputDispatcher event 62001 for a matching focus request and delivery.
+The first drawer action uses the original automated touch path. Times
+in seconds start at guest launch and include observation cost. The
+first drawer result includes test setup and gesture time. Host image
+preparation precedes launch.
+
+| Guest | Animation exited | Boot complete | SystemUI confirmed | Runtime confirmed | Visible Home | Input focus | Open drawer |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 226 with pinch | 20.517 | 20.904 | 22.530 | 23.642 | 25.295 | 26.338 | 28.6625 |
+| 227 regular | 20.244 | 20.519 | 22.151 | 20.519 | 24.834 | 25.878 | 28.1939 |
+
+Runtime confirmation requires both Zygote and SurfaceFlinger running
+while sys.boot_completed is set. SystemUI's own StartServices calls
+took 505 and 500 ms respectively. These durations overlap boot.
+Confirmation times are upper bounds from the host, including the
+time to scan the guest's retained Android logs.
+
+Guest 224 reached Home but failed service verification. Two reads
+of the private init.svc.bootanim property by the experimental vendor
+init probes were denied. The final implementation avoids these
+triggers. It reads the normal Android init exit record with a zero
+status and positive elapsed time. SELinux remained enforcing.
+Guest 225 completed the actions but lacked the retained original
+SystemUI process record at the final check. That does not prove
+a restart. Neither 224 nor 225 is counted as a pass.
+
+The new test increases and verifies the main and system log buffer
+limits at 16 MiB apiece. Both guests matched all 22 timed actions, the same
+SystemUI startup record before and after navigation and zero retained
+errors across the six DRM categories. The two earlier incomplete
+runs failed replay with the final reporting code. Guest 227 matched
+first opens of Settings in 2430.5 ms and Files in 2149.9 ms. The
+second opens took 1385.8 and 1758.0 ms. These are screen match times.
+The checks use retained records, so they cannot rule out every
+transient fault. Guest 226 included the extra spread and pinch checks.
+Simulated USB input, virtual display and CPU graphics do not establish
+any performance or boot time for physical hardware.
+
+The desktop rechecked the bound H4 system and vendor image hashes,
+read-only filesystem status, archive signatures, 41 kernel modules,
+38 APEX payloads, 11,854 dependency names and 16 KiB alignment.
+The same 16 expected runtime or optional links were absent offline.
+The classic touch parser matched the shipped module and passed
+the host sanitizer fixture. The clean checkout host tests passed
+178 checks across 11 suites. [GitHub validation](https://github.com/7877887787787887/iOS-repo/actions/runs/52870562955) also passed the independent checks. Run `bash boot/test-h4-host.sh` from
+the project directory for the image-free checks. See the
+[VM instructions](boot/README.md#run-a-reduced-motion-tablet-vm).
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.
