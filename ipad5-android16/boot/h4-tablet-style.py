@@ -54,7 +54,7 @@ def icon_layouts(original):
         yield path, data.replace(old, new)
 
 
-def resources(aosp, original, temp, *, pinch=False):
+def resources(aosp, original, temp, *, pinch=False, press=None):
     src = here / "tablet-style"
     jdk = aosp / "prebuilts/jdk/jdk21/linux-x86/bin"
     sdk = aosp / "prebuilts/sdk/36/public/android.jar"
@@ -70,6 +70,15 @@ def resources(aosp, original, temp, *, pinch=False):
                     "-bootclasspath", str(sdk) + ":" + str(tools / "core-lambda-stubs.jar")]
     run(*compile_java, "-d", stubs, *launcher_types(temp))
     sources = sorted(src.glob("*.java"))
+    extra = {}
+    if press:
+        check(not pinch, "Cannot combine press and pinch variants")
+        header = src / "TabletHeader.java"
+        (temp / header.name).write_text(press(header.read_text()))
+        sources[sources.index(header)] = temp / header.name
+        nav = "res/drawable/taskbar_icon_click_feedback_roundrect.xml"
+        (temp / nav).parent.mkdir(parents=True)
+        (temp / nav).write_bytes((src / "feedback" / Path(nav).name).read_bytes())
     if pinch:
         sources.append(src / "diagnostic/PinchHeader.java")
     run(*compile_java, "-cp", stubs, "-d", classes, *sources)
@@ -103,7 +112,9 @@ def resources(aosp, original, temp, *, pinch=False):
     check(hashlib.sha256(data).hexdigest() == "db4857784d1c3d28a9f74770b13a55bd7a5793fe4a99280792d085a80a64cfb0"
           and data.count(old) == 1, "Unexpected H4 tablet grid")
     with zipfile.ZipFile(temp / "layouts.apk") as linked:
-        return {**dict(icon_layouts(original)), "classes2.dex": (temp / "classes.dex").read_bytes(),
+        if press:
+            extra[nav] = linked.read(nav)
+        return {**extra, **dict(icon_layouts(original)), "classes2.dex": (temp / "classes.dex").read_bytes(),
                 workspace: linked.read(workspace), layout: linked.read(layout),
                 profile: data.replace(old, old[:-4] + bytes([6, 0, 0, 0]))}
 

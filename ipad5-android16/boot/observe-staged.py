@@ -109,9 +109,19 @@ def motion_evidence(log, seen, elapsed):
             seen.add(event)
 
 
+def animation_evidence(log, seen, elapsed):
+    animation = boot_animation(log)
+    if animation and "boot animation finished" not in seen:
+        print(f"Android bootanim exited normally after {animation} s", flush=True)
+        print(f"{elapsed:.3f}s observed boot animation finished", flush=True)
+        seen.add("boot animation finished")
+
+
 def recheck_runtime(log, seen, elapsed):
     # Boot completion can be observed just before init handles the compound
     # runtime trigger. Read a fresh snapshot after the launcher frame scan.
+    # The oneshot may also exit during the SystemUI or launcher scan.
+    animation_evidence(log, seen, elapsed)
     runtime = "Zygote and SurfaceFlinger running"
     if runtime not in seen and runtime in property_events(log):
         print(f"{elapsed:.3f}s observed {runtime}", flush=True)
@@ -243,7 +253,7 @@ def service_expired(ram, anchor):
     return ram.find(marker, max(0, anchor - 131072), anchor + 131072) >= 0
 
 
-def find_boot_log(ram, orchard):
+def find_boot_log(ram, orchard, expanded=False):
     # kexec can leave the previous printk ring intact at a different address.
     # Bound each search at the next ring so two kernels never share evidence.
     pos = ram.find(START)
@@ -251,6 +261,10 @@ def find_boot_log(ram, orchard):
         end = ram.find(START, pos + 1, pos + 524288)
         log = ram[pos:end if end >= 0 else pos + 524288]
         matches = orchard_log(log) if orchard else b"rdinit=/j72t-preinit" in log
+        # A resized ring leaves a stale copy of the early boot banner.
+        if expanded and not orchard:
+            matches = (matches and b"log_buf_len=512K printk.devkmsg=on" in log
+                       and b"early log buf free:" in log)
         if matches:
             return pos
         pos = end if end >= 0 else ram.find(START, pos + 524288)
@@ -277,6 +291,7 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
     cache = set()
     durations = {}
     offset = -1
+    expanded = os.getenv("J72T_VM_INIT_LOG") == "1"
     service_anchor = -1
     frequency = None
     if os.getenv("J72T_VM_FREQ"):
@@ -306,11 +321,14 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                 (recovery != "--vm-dual-service-timed" and "second stage" in seen and offset >= 0 and
                  b"kexec_core: Starting new kernel" in ram[offset:offset+524288]))
             if returning or offset < 0 or (not entry and ram[offset:offset+len(START)] != START):
-                offset = find_boot_log(ram, returning or (not entry and "second stage" in seen))
+                offset = find_boot_log(ram, returning or (not entry and "second stage" in seen), expanded)
             if offset >= 0:
                 end = ram.find(START, offset + 1, offset + 524288)
                 log = ram[offset:end if end >= 0 else offset + 524288]
                 orchard = not entry and orchard_log(log)
+                if expanded and not orchard and "expanded log" not in seen:
+                    print("VM expanded init log verified", flush=True)
+                    seen.add("expanded log")
                 if frequency and "policy registered" not in seen and frequency["registered"](log, policy_khz):
                     print(f"VM guest policy registered {policy_khz} kHz", flush=True)
                     seen.add("policy registered")
@@ -326,11 +344,7 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                         print(f"{time.monotonic()-start:.3f}s observed {name}", flush=True)
                         seen.add(name)
                 if timed_home and os.getenv("J72T_VM_SERVICE_CHECK") == "1":
-                    animation = boot_animation(log)
-                    if animation and "boot animation finished" not in seen:
-                        print(f"Android bootanim exited normally after {animation} s", flush=True)
-                        print(f"{time.monotonic()-start:.3f}s observed boot animation finished", flush=True)
-                        seen.add("boot animation finished")
+                    animation_evidence(log, seen, time.monotonic() - start)
                 if (timed_home and os.getenv("J72T_VM_SERVICE_CHECK") == "1" and
                         "boot completed" in seen and "SystemUI services ready" not in seen):
                     check = runpy.run_path(str(Path(__file__).with_name("check-h4-systemui.py")))
@@ -384,9 +398,13 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                     if preview:
                         deadline = min(start + timeout - 3, time.monotonic() + 10)
                         while time.monotonic() < deadline:
+                            # Read after the RAM scan and before timestamping the frame.
+                            # The service evidence must predate Home in the final report.
+                            latest = ram[offset:end if end >= 0 else offset + 524288]
+                            if timed_home and os.getenv("J72T_VM_SERVICE_CHECK") == "1":
+                                recheck_runtime(latest, seen, time.monotonic() - start)
                             if os.getenv("J72T_VM_NO_ANIM") == "1":
-                                motion_evidence(ram[offset:end if end >= 0 else offset + 524288],
-                                                seen, time.monotonic() - start)
+                                motion_evidence(latest, seen, time.monotonic() - start)
                             _, _, fmt, _, rgb = preview["snapshot"](path.parent)
                             if preview["launcher_sample"](fmt, rgb):
                                 print(f"{time.monotonic()-start:.3f}s observed AR24 launcher frame", flush=True)
@@ -435,6 +453,8 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                                         print(line, flush=True)
                             runner = runpy.run_path(str(Path(__file__).with_name("h4-input-check.py")))
                             def ring():
+                                if expanded:
+                                    return ram[offset:end if end >= 0 else offset+524288]
                                 return ram[max(0, offset-131072):offset+131072]
                             volume = early_volume = None
                             if os.getenv("J72T_VM_VOLUME_GROUPS") == "1":
@@ -475,7 +495,9 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                                 print("VM SystemUI startup record rechecked after navigation", flush=True)
                             if os.environ.get("J72T_VM_POWER"):
                                 power = runpy.run_path(str(Path(__file__).with_name("check-h4-power.py")))
-                                power["verify"](decoder["text_entries"](ram, b"J72VMPower"))
+                                power_samples = power["paired"](decoder["text_entries"](ram, b"J72VMPower"),
+                                                                decoder["text_entries"](ram, b"J72VMPowerCopy"))
+                                print("VM BatteryService samples", json.dumps(power_samples, sort_keys=True), flush=True)
                                 print("VM synthetic power verified offline USB AC unplugged", flush=True)
                             if os.getenv("J72T_VM_LIGHTS") == "1":
                                 lights = runpy.run_path(str(Path(__file__).with_name("check-h4-lights.py")))

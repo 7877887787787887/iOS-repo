@@ -130,6 +130,20 @@ class StartupTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 parse(bad)
 
+    def test_animation_exit_during_home_scan(self):
+        record = (b"\xff\xff?init: Service 'bootanim' (pid 815) exited with status 0 "
+                  b"oneshot service took 12.475000 seconds in background\n")
+        seen = {"boot completed", "Zygote and SurfaceFlinger running"}
+        with redirect_stdout(io.StringIO()) as out:
+            observer["animation_evidence"](b"", seen, 20.5)
+            self.assertNotIn("boot animation finished", seen)
+            observer["recheck_runtime"](record, seen, 24.1)
+            observer["recheck_runtime"](record, seen, 24.4)
+        self.assertEqual(out.getvalue(), "Android bootanim exited normally after 12.475000 s\n"
+                         "24.100s observed boot animation finished\n")
+        with self.assertRaises(ValueError):
+            observer["recheck_runtime"](record.replace(b"status 0", b"status 1"), seen, 24.5)
+
     def test_retention_markers(self):
         parse = observer["property_events"]
         self.assertEqual(list(parse(b"failed write J72VM-retention-4m\0")), [])
@@ -147,6 +161,16 @@ class StartupTests(unittest.TestCase):
         self.assertEqual(list(parse(b"failed write J72VM-settings-prebuilt\0")), [])
         self.assertEqual(list(parse(b"\xff\xff?J72VM-settings-prebuilt\0")), ["Settings ART verified"])
         self.assertEqual(list(parse(b"\xff\xff?J72VM-settings-art-error\0")), ["Settings ART failed"])
+
+    def test_expanded_init_log_skips_bootstrap_ring(self):
+        start = observer["START"]
+        find = observer["find_boot_log"]
+        first = start + b"Kernel command line: rdinit=/j72t-preinit log_buf_len=512K printk.devkmsg=on\0"
+        live = first + b"printk: early log buf free: 124200(95%)\0"
+        self.assertEqual(find(first, False, True), -1)
+        self.assertEqual(find(first + live, False, True), len(first))
+        self.assertEqual(find(live.replace(b"512K", b"128K"), False, True), -1)
+        self.assertEqual(find(first + live, False), 0)
 
     def test_distinct_kernel_rings_after_switch(self):
         start = observer["START"]

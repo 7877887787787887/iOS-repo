@@ -435,7 +435,7 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
                        b'/vendor/etc/j72vm-lights.sh j72t-kvm-lights\n')
         if power_probe:
             sample = Path(__file__).with_name("sample-h4-power.sh").read_bytes().replace(b"\r\n", b"\n")
-            check(digest(sample) == "96adbfbc227a91ea336e3a392fec709565863fec46379d3533ff05708c0981ce",
+            check(digest(sample) == "0a8cce961a21545b7232155447c73d64545d06c675c2394b9ef362128785fe19",
                   "Unexpected VM power sampler")
             # The 128 MiB vendor has only 12 spare inodes. Share script storage
             # while retaining separate processes, groups and sampling schedules.

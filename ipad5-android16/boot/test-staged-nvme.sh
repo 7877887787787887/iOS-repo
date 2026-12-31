@@ -524,6 +524,11 @@ if package_home and os.getenv("J72T_VM_PACKAGE_DEVICES") == "1":
             require(input_policy and os.getenv("J72T_VM_VIDEO_CODECS") and os.getenv("J72T_VM_CLOCK_CANVAS")
                     and os.getenv("J72T_VM_AUDIO_WAKE") and camera, "Missing H4 readiness prerequisites")
             updated = wake["stage_ready"](root / "system.img", Path(os.environ["J72T_VM_DROPBOX"]))
+        if os.getenv("J72T_VM_PRESS"):
+            require(canvas == "1" and pinch != "1" and os.getenv("J72T_VM_DROPBOX")
+                    and os.getenv("J72T_VM_VOLUME_GROUPS") == "1", "Unexpected press feedback profile")
+            feedback = runpy.run_path(str(src / "h4-press.py"))
+            updated = feedback["stage"](root / "system.img", Path(os.environ["J72T_VM_PRESS"]))
         manifest = manifest.replace(hashes["system.img"].encode(), updated.encode())
         require(c["manifest"](manifest)["system.img"] == updated, "Missing launcher image pin")
         with (root / "system.img").open("rb") as stream:
@@ -830,6 +835,11 @@ if (( ${#extended[@]} || timed_entry )); then
         line=${line/ j72t.usbtrace=1/}
         if [[ -n ${J72T_VM_PACKAGE:-} ]]; then
             [[ $line == *"nr_cpus=2 j72t_return=420-dual console=null"* ]]
+            if [[ ${J72T_VM_INIT_LOG:-0} == 1 ]]; then
+                [[ ${J72T_VM_VOLUME_GROUPS:-0} == 1 && $line != *printk.devkmsg=* && $line != *log_buf_len=* ]]
+                line+=" log_buf_len=512K printk.devkmsg=on"
+                echo "VM init kernel logging requested"
+            fi
             echo "VM H4 service timer required"
         elif [[ ${J72T_VM_PANEL_PROPS:-0} == 1 ]]; then
             [[ $line == *" console=tty0 fbcon=nodefer loglevel=7"* ]]

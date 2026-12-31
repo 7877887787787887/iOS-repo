@@ -26,6 +26,10 @@ for deadline in 34 60 90 120; do
                 '  temperature') t=$value ;;
             esac
         done
-        /system/bin/log -p i -t J72VMPower "$now $a $u $w $d $i $v $c $s $h $p $l $b $t"
+        # Keep a second log entry in case the first straddles guest pages.
+        # Both carry exactly the same time and single dumpsys measurement.
+        reading="$now $a $u $w $d $i $v $c $s $h $p $l $b $t"
+        /system/bin/log -p i -t J72VMPower "$reading"
+        /system/bin/log -p i -t J72VMPowerCopy "$reading"
     )
 done

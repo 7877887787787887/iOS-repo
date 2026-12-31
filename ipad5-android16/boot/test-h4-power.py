@@ -38,6 +38,26 @@ class Power(unittest.TestCase):
             with self.assertRaises(ValueError):
                 check(sample(0) + row + sample(2) + sample(3))
 
+    def test_paired_power_requires_an_intact_stream(self):
+        read = probe["paired"]
+        first = [next(decode["text_entries"](sample(i, seq=i*4+1), b"J72VMPower")) for i in range(4)]
+        second = [(uid, pid+1, seq+1, level, msg) for uid, pid, seq, level, msg in first]
+        result = read(first + first, second[::-1])
+        self.assertEqual(result, dict(primary=4, copy=4, uptime_s=[34.7, 60.7, 90.7, 120.7]))
+        for i in range(4):
+            a, b = first[:i] + first[i+1:], second[:i] + second[i+1:]
+            self.assertEqual(read(a, second)["primary"], 3)
+            self.assertEqual(read(first, b)["copy"], 3)
+            with self.assertRaises(ValueError):
+                read(a, second[:3])
+        for bad in (second[:2], first, second + first[:1],
+                    [(*second[0][:4], second[0][4].replace(b"34.70", b"34.71")), *second[1:]],
+                    [(0, *second[0][1:]), *second[1:]],
+                    [(*second[0][:2], 3, *second[0][3:]), second[0], *second[2:]],
+                    [(*second[0][:2], 15, *second[0][3:]), *second[1:]]):
+            with self.assertRaises(ValueError):
+                read(first, bad)
+
     def test_only_service_checked_profiles(self):
         with self.assertRaisesRegex(ValueError, "requires service checks"):
             prepare(None, None, None, power_probe=True)
@@ -68,7 +88,8 @@ class Power(unittest.TestCase):
         script = (script.replace("34 60 90 120", "34")
                   .replace("read -r now rest < /proc/uptime", "now=34.10")
                   .replace("/system/bin/dumpsys battery", 'printf "%s\\n" "$1"')
-                  .replace("/system/bin/log -p i -t J72VMPower", "echo"))
+                  .replace("/system/bin/log -p i -t J72VMPower ", "echo primary ")
+                  .replace("/system/bin/log -p i -t J72VMPowerCopy ", "echo copy "))
         names = ("AC powered", "USB powered", "Wireless powered", "Dock powered",
                  "Max charging current", "Max charging voltage", "Charge counter",
                  "status", "health", "present", "level", "voltage", "temperature")
@@ -77,7 +98,8 @@ class Power(unittest.TestCase):
         def run(data):
             return subprocess.run(["sh", "-c", script, "probe", data],
                                   capture_output=True, text=True, timeout=3)
-        self.assertEqual(run(dump).stdout.split(), ["34.10", *fields])
+        self.assertEqual([s.split() for s in run(dump).stdout.splitlines()],
+                         [[tag, "34.10", *fields] for tag in ("primary", "copy")])
         frozen = run("  (UPDATES STOPPED -- use 'reset' to restart)\n" + dump)
         self.assertNotEqual(frozen.returncode, 0)
         self.assertFalse(frozen.stdout)

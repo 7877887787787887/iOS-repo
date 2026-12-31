@@ -2880,6 +2880,40 @@ The root path is shown as /. Generic follow-up messages and incomplete
 records have separate counters. A low count alone cannot verify successful
 process placement. The logs omit the controller and may lose records.
 
+### Check press feedback and retain early VM diagnostics
+
+The optional H4 Canvas build replaces the patterned taskbar button
+ripple with a rounded selector and the search pill ripple with a
+stateful fill. Both include pressed, keyboard focus, mouse hover and
+resting states. AOSP Launcher3 still handles the clicks. Only the
+disposable guest uses this build. The original launcher bundle remains
+required for verifying the exact base image before the final update.
+
+On the x86-64 AOSP build host, give the output an unused path.
+
+    python3 -IB "$BOOT/h4-press.py" "$PACKAGE/pair/system.img" "$AOSP" "$PRESS"
+
+Transfer the three private files in PRESS together. On the KVM host
+prepend the following options to the combined command, immediately before
+`--volume-groups --frequency`. Set PRESS to the guest test bundle directory
+on this host.
+
+    --init-log --press "$PRESS"
+
+Either option can be omitted independently. The first option adds
+`log_buf_len=512K printk.devkmsg=on` to the ephemeral QEMU command line.
+The observer checks the active log after buffer expansion. This prevents
+selecting the stale copy of the early boot banner. The combined check
+continues to require init's normal animation exit record before Home.
+The unmodified tablet boot arguments and host kernel settings stay intact.
+
+The synthetic BatteryService sampler emits the same timestamped reading
+under two log tags. One entire stream must contain all four states.
+The other must confirm at least three. Both must agree byte for byte on
+overlapping readings, in sequence order. The observer cannot reconstruct
+a missing measurement from two incomplete streams. The timing report
+includes both retained counts and the four guest uptimes.
+
 ### Preload the H4 VM audio curves
 
 For the combined frequency, DropBox, HID and silent PCM trial, put

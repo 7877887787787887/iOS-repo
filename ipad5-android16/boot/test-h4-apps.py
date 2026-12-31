@@ -129,6 +129,43 @@ class TestApps(unittest.TestCase):
             with self.assertRaises(ValueError):
                 read(bad)
 
+    def test_vm_options_keep_full_power_evidence(self):
+        samples = {"primary": 4, "copy": 3, "uptime_s": [34.1, 60.6, 90.1, 120.4]}
+        proof = ("VM software press feedback verified\nVM init kernel logging requested\n"
+                 "VM expanded init log verified\n"
+                 "VM synthetic power required\nVM battery icons verified offline charging unplugged\n"
+                 "VM BatteryService samples " + json.dumps(samples) + "\n"
+                 "VM synthetic power verified offline USB AC unplugged\n")
+        read = app["vm_options"]
+        self.assertEqual(read(""), {})
+        self.assertEqual(read(proof), dict(battery_samples=samples, software_press_feedback=True,
+                                          init_kernel_logging_requested=True))
+        for bad in (proof * 2, proof.replace("VM expanded init log verified", ""),
+                    proof.replace('"primary": 4', '"primary": 3'),
+                    proof.replace("34.1", "39.0"), proof.replace("90.1, ", ""),
+                    proof.replace("VM synthetic power required", "")):
+            with self.assertRaises(ValueError):
+                read(bad)
+
+    def test_canvas_press_resources(self):
+        from xml.etree import ElementTree as ET
+        root = Path(__file__).resolve().parent
+        press = runpy.run_path(str(root / "h4-press.py"))
+        source = (root / "tablet-style/TabletHeader.java").read_text()
+        replacement = press["press_header"](source)
+        self.assertNotIn("RippleDrawable", replacement)
+        with self.assertRaises(ValueError):
+            press["press_header"](replacement)
+        tree = ET.parse(root / "tablet-style/feedback" / Path(press["NAV"]).name).getroot()
+        self.assertEqual(tree.tag, "selector")
+        android = "{http://schemas.android.com/apk/res/android}"
+        self.assertEqual(len(tree), 4)
+        for item, state in zip(tree, ["pressed", "focused", "hovered"]):
+            self.assertEqual(item.attrib, {android + "state_" + state: "true"})
+            self.assertEqual(item.find("shape/corners").get(android + "radius"), "8dp")
+            self.assertIn("state_" + state, replacement)
+        self.assertEqual(tree[-1].get(android + "drawable"), "@android:color/transparent")
+
     def test_tablet_canvas(self):
         style = ("PASS VM-only system.img 1409286144 bytes, clean header and matching bound digest\n"
                  "VM only: Launcher3 tablet Canvas with matched ART\n")

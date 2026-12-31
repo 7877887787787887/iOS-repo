@@ -219,6 +219,36 @@ def clock_evidence(text):
     return dict(renderer="software Canvas", updates=updates, dark_grids=dark)
 
 
+def vm_options(text):
+    lines = text.splitlines()
+    result = {}
+    for label, field in (("VM software press feedback verified", "software_press_feedback"),
+                         ("VM init kernel logging requested", "init_kernel_logging_requested")):
+        if label in lines:
+            if lines.count(label) != 1:
+                raise ValueError("Duplicate VM option")
+            result[field] = True
+    if lines.count("VM expanded init log verified") != int("init_kernel_logging_requested" in result):
+        raise ValueError("Missing or duplicate expanded log proof")
+    prefix = "VM BatteryService samples "
+    samples = [line[len(prefix):] for line in lines if line.startswith(prefix)]
+    if samples:
+        if len(samples) != 1 or not suite["vm"]["synthetic_power"](text):
+            raise ValueError("Unpaired battery evidence")
+        data = json.loads(samples[0])
+        if not isinstance(data, dict) or set(data) != {"copy", "primary", "uptime_s"}:
+            raise ValueError("Bad battery fields")
+        counts = data["copy"], data["primary"]
+        times = data["uptime_s"]
+        if (any(type(n) is not int for n in counts) or sorted(counts) not in ([3, 4], [4, 4])
+                or not isinstance(times, list) or len(times) != 4
+                or any(type(t) not in (float, int) or not low <= t < low + 5
+                       for t, low in zip(times, (34, 60, 90, 120)))):
+            raise ValueError("Incomplete or late power evidence")
+        result["battery_samples"] = data
+    return result
+
+
 def classic_shortcuts(text):
     _, profile_name, home, actions = read(text, shortcuts=True)
     if profile_name not in ("tablet-canvas-static-z2-gen2-shortcuts",
@@ -257,7 +287,8 @@ def classic_shortcuts(text):
     codec = suite["vm"]["codec_capabilities"](text)
     if media and not clock:
         raise ValueError("Missing Clock on combined media guest")
-    return {**({"startup_services": service} if service else {}),
+    return {**vm_options(text),
+            **({"startup_services": service} if service else {}),
             **({"synthetic_power": power} if power else {}),
             **({"virtual_backlight": lights} if lights else {}),
             **({"display_cycle": cycle} if cycle else {}),

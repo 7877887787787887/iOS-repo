@@ -5,6 +5,18 @@ umask 077
 record=0
 usage=
 video=
+init_log=0
+if [[ ${1:-} == --init-log ]]; then
+    [[ ${2:-} == --press || ${2:-} == --volume-groups ]] || exit 2
+    init_log=1
+    shift
+fi
+feedback=
+if [[ ${1:-} == --press ]]; then
+    [[ -d ${2:-} && ! -L $2 && ${3:-} == --volume-groups ]] || exit 2
+    feedback=$(realpath -e "$2")
+    shift 2
+fi
 groups=0
 if [[ ${1:-} == --volume-groups ]]; then
     [[ ${2:-} == --frequency ]] || exit 2
@@ -105,6 +117,7 @@ if [[ $# -lt 6 || $# -gt 9 || ( $6 != classic && $6 != pinch ) ||
       ( $# -ge 8 && $8 != --lights && $8 != --display-cycle ) ||
       ( $# == 9 && ( $6 != classic || $8 != --display-cycle ) ) ]]; then
     echo "Usage: $0 [--format-service EXE] [--yv12 SO] [--decode-hevc DEX] [--video-codecs DIR | --codec-trace | --codec-guard LIB] [--media-profile LIB] [--clock-canvas APK] [--record | [--audio-wake DIR] --pcm PCM_MODULE] PACKAGE RESPONSIVE_VM H4_FILES CANVAS_APPS_DIR TOUCH_DIR classic|pinch [POWER_MODULE [--lights|--display-cycle [CAMERA_DIR]]]" >&2
+    echo "Combined H4 options in order include [--init-log] [--press DIR] --volume-groups --frequency MODULE --dropbox DIR --wake-policy FILE --scheduler KERNEL" >&2
     echo "For a combined recording use --clock-canvas APK --record --audio-wake DIR --pcm PCM_MODULE" >&2
     exit 2
 fi
@@ -118,6 +131,8 @@ touch=$(realpath -e "$5")
 # Never inherit another experiment's options.
 for key in "${!J72T_VM_@}"; do unset "$key"; done
 if [[ -n $media ]]; then export J72T_VM_MEDIA_PROFILE="$media"; fi
+if [[ $init_log == 1 ]]; then export J72T_VM_INIT_LOG=1; fi
+if [[ -n $feedback ]]; then export J72T_VM_PRESS="$feedback"; fi
 if [[ $groups == 1 ]]; then export J72T_VM_VOLUME_GROUPS=1; fi
 if [[ -n $frequency ]]; then export J72T_VM_FREQ="$frequency"; fi
 if [[ -n $dropbox ]]; then export J72T_VM_DROPBOX="$dropbox"; fi
@@ -165,6 +180,13 @@ echo "Guest log $result/guest.log"
 status=0
 bash "$boot/test-h4-kvm.sh" "$vm" "$files" > "$result/guest.log" 2>&1 || status=$?
 tail -5 "$result/guest.log"
+if [[ $init_log == 1 ]]; then
+    grep -Fxq 'VM init kernel logging requested' "$result/guest.log"
+    grep -Fxq 'VM expanded init log verified' "$result/guest.log"
+fi
+if [[ -n $feedback ]]; then
+    grep -Fxq 'VM software press feedback verified' "$result/guest.log"
+fi
 if [[ $groups == 1 ]]; then
     grep -Fxq 'VM explicit engine volume groups staged' "$result/guest.log"
     grep -Fq 'VM explicit volume policy verified ' "$result/guest.log"
