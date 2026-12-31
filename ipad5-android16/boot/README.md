@@ -4848,6 +4848,27 @@ The direct VM init script and its kernel arguments are for emulation only.
 Use the private QEMU monitor socket android.sock in the output directory for
 diagnostics and issue quit to stop the VM. Treat memory dumps as sensitive.
 
+### Graphics service identity and policy
+
+    bash check-graphics-transitions.sh TABLET321_PAIR
+    J72T_VM_NATIVE_SCAN=1 python3 -IB audit-graphics-services.py /dev/shm/j72t-staged-XXXXXXXX
+
+The first command reads the pinned images with debugfs. Use a Linux
+compiler and the libsepol development package with libsepol.a. It
+checks the policy mapping metadata and executable xattrs, computes
+init transitions and verifies Binder and file descriptor permissions
+in the packaged policy. It never loads a policy into the host kernel.
+
+The second command is optional during a private H4 run after Home.
+Pass its actual staging directory and build the native scanner first.
+The scan reads the RAM file and adds host load, so keep diagnostic
+runs separate from uninstrumented timing comparisons. Output is
+a map from service name to PID and init boot timestamp in nanoseconds.
+It requires consistent first-write Bionic properties and matching
+UID 1000 logd records. Missing records are inconclusive because the
+guest can discard logs. Neither command reads a live SELinux task
+label. A policy transition is a prediction about a particular image.
+
 ### Isolated Android Binder graphics check
 
 On an ARM64 KVM host with the staged NVMe test dependencies, run

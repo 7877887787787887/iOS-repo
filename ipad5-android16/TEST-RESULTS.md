@@ -4003,6 +4003,34 @@ failed BGRA transfer or nonzero exit. This is discretionary access
 testing under a private init. It does not verify service SELinux domains,
 physical display scanout or PowerVR acceleration. No image was edited.
 
+### Packaged graphics policy and live process checks, trials 415-416
+
+The tablet321 system, system_ext and product policy identifiers matched
+the vendor precompiled policy metadata. libsepol computed the expected
+init transitions from the actual SELinux executable attributes. The
+checks passed for process transition, execute, entrypoint, SurfaceFlinger
+Binder calls, buffer and fence descriptor use and basic GPU access.
+Raw block writes were denied. Reversing the HAL labels failed. The
+allocator cannot use files opened by SurfaceFlinger. The allocator
+AIDL takes a descriptor and returns handles, so the reverse direction
+is checked as a denial. The composer has both directions.
+
+415 passed with 20.611 s boot complete, 25.247 s input focus and
+26.8964 s drawer plus 2.14 s host setup. A live diagnostic found a
+servicemanager caller message for SurfaceFlinger UID 1000 PID 702 in
+u:r:surfaceflinger:s0. The allocator logged negative 0x3b and 0x3c
+queries. The equal PID and UID checks do not prove HAL SELinux labels.
+
+416 ran extra boot diagnostics. Three live property/logd comparisons
+agreed on UID 1000 for allocator 665, composer 677 and SurfaceFlinger
+690, with stable start times. The compositor reported missing display
+bounds and panel orientation. Its source falls back to config width
+and unknown height on missing EDID bounds. The H4 guest reached an
+AR24 launcher frame at 26.423 s, logged 22 navigation actions and
+restored the wake frame. It FAILED the overall check because the
+normal boot animation exit was not observed. No valid full startup
+time is claimed for 416. The VM does not exercise physical PowerVR.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.
