@@ -1516,6 +1516,58 @@ observer checks after navigation actions as well as on exit. It retains
 evidence of pacing errors even when a success is also present. The
 original report remains unchanged.
 
+### Combined driver checks and silent stereo output, 2026-12-30
+
+The Pi ran fresh J72t-profile H4 guests with synthetic Gen2 input, two
+virtual CPUs, 2 GiB RAM, reduced motion, software Canvas and the guarded
+Camera2. All times are host seconds from guest launch, excluding setup.
+
+| Trial | Boot completed | Visible Home | Input focus | Drawer | Outcome |
+| --- | ---: | ---: | ---: | ---: | --- |
+| 241 recording control | 20.755 | 24.429 | 25.489 | 28.0249 | 22 actions, tour and final checks passed |
+| 242 combined | 20.352 | 24.475 | 25.564 | 27.8306 | 22 actions, display cycle, battery, lights and Camera2 passed |
+| 243 added ALSA mixer | 19.645 | 23.330 | 24.372 | 26.5229 | Missing or conflicting framework power transitions |
+| 244 added AudioTrack | 20.537 | 23.791 | 24.844 | 27.1498 | Navigation passed, PCM frame drops observed |
+| 245 paced PCM | 19.565 | 23.030 | 24.073 | 26.0552 | 22 actions, wake, Camera2 and silent stereo passed |
+
+Trial 241 saved the swipe and display-period events before the kernel
+log wrapped. Trial 242 included 2028 ms of suspend and matched the Home
+frame 173.1 ms after wake. Its retained AudioSystem records showed
+repeated strategy, volume and device lookup failures. These were outside
+the navigation checks. The vendor image expects a specific ALSA sound
+card. Trial 243 provided a VM-only implementation of those controls.
+Android selected Speakers, Speaker Playback Switch and Speakers Switch.
+The retained AudioSystem errors disappeared. The screen and Camera2
+returned, but the power-button assertion failed and this is not a pass.
+
+In trial 244 AudioTrack advanced by all 24,000 stereo frames while
+AHAL_StreamAlsa logged repeated 4096-frame drops. The output writer
+can receive a short write from MonoPipe and still acknowledge the
+requested count to Android. The new VM experiment enables the existing
+blocking writer in the test audio service. The guest uses the original
+H4 policy, endpoint names and test signers. The revised test rejects
+retained ALSA transfer warnings and requires evidence from the kernel,
+the audio process and the Android application API.
+
+Trial 245 passed the combined checks. The virtual speaker route played
+24,000 frames of digital silence at 48 kHz in two channels. The retained
+log showed PCM teardown without transfer warnings or AudioSystem errors.
+The virtual display returned to Home 199.4 ms after wake following
+2030 ms suspended. The virtual backlight returned to 789 after testing
+402 and 1578. Camera2 handled zero devices and returned to the launcher.
+The retained DRM scan found zero errors in the six monitored categories.
+
+The guest still logged a failure loading Effect_Tick.ogg, invalid volume
+index ranges, AudioFlinger moveEffects warnings and an invalid display
+wake-lock request. The separate PCM probe does not test UI sounds.
+Keep the blocking writer confined to this VM. Real speaker output,
+hardware wake and the physical J72t boot time remain unverified.
+
+The local checks covered 209 tests across 15 suites.
+[Independent host checks](https://github.com/7877887787787887/iOS-repo/actions/runs/52882332821)
+passed for the audio test code. The VM logs, video and guest binaries
+remain private.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.
