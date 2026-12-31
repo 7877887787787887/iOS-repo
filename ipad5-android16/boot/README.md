@@ -561,6 +561,14 @@ fails verification. The regular prepared boot retains its original
 log settings. Neither profile changes the tablet images.
 
 Prepared launches check the pinned archive and the saved disk concurrently.
+The disk reader maps only allocated ranges, hashing each extent in order
+with its starting and ending byte offsets. The archive reader schedules
+the largest file first and checks up to two entries at a time. It maps
+files of at least 1 MiB read-only and streams smaller files. All checks
+still use SHA-256 over every populated byte. Keep the archive unchanged
+while verifying it. Replacing or truncating a mapped file invalidates
+the run. Recreate earlier fixtures because prepared-h4.py is itself
+covered by the fixture digest.
 The launcher waits for both checks to succeed before starting QEMU.
 The early boot observer searches allocated ranges of the tmpfs memory
 file for the kernel banner. This avoids allocating every unwritten

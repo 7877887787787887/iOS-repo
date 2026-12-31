@@ -316,6 +316,54 @@ python3() {
             with self.assertRaisesRegex(ValueError, "read-only"):
                 check(5)
 
+    @unittest.skipUnless(Path("/dev/shm").is_dir(), "Linux tmpfs")
+    def test_mapped_disk_matches_sparse_format(self):
+        import mmap
+        from hashlib import sha256
+        digest = runpy.run_path(str(Path(__file__).with_name("prepared-h4.py")))["digest"]
+        with tempfile.TemporaryDirectory(dir="/dev/shm") as temp:
+            disk = Path(temp) / "disk1"
+            page = mmap.PAGESIZE
+            end = (120 << 30) + 7
+            with disk.open("wb") as f:
+                f.write(b"A" * page)
+                f.seek(end - 7)
+                f.write(b"trailer")
+            disk.chmod(0o400)
+            h = sha256(end.to_bytes(8, "big"))
+            for start, payload in ((0, b"A" * page), (end - 7, b"trailer")):
+                h.update(start.to_bytes(8, "big"))
+                h.update((start + len(payload)).to_bytes(8, "big"))
+                h.update(payload)
+            self.assertEqual(digest(disk), h.hexdigest())
+            # Explicit zero pages are part of the sparse layout.
+            disk.chmod(0o600)
+            with disk.open("r+b") as f:
+                f.seek(page * 3)
+                f.write(bytes(page))
+            disk.chmod(0o400)
+            self.assertNotEqual(digest(disk), h.hexdigest())
+
+    def test_archive_parallel_checks_every_size(self):
+        from hashlib import sha256
+        verify = runpy.run_path(str(Path(__file__).with_name("verify-h4-archive.py")))["verify"]
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            contents = {"empty": b"", "small": b"a", "large": b"b" * (1 << 20),
+                        "largest": b"c" * ((1 << 20) + 1)}
+            listing = b""
+            for name, data in contents.items():
+                (root / name).write_bytes(data)
+                listing += f"{sha256(data).hexdigest()}  {name}\n".encode()
+            pin = sha256(listing).hexdigest()
+            (root / "SHA256SUMS").write_bytes(listing)
+            self.assertEqual(verify(root, pin), len(contents))
+            for name, data in contents.items():
+                (root / name).write_bytes(data[:-1] + b"!")
+                with self.assertRaisesRegex(ValueError, "archive digest"):
+                    verify(root, pin)
+                (root / name).write_bytes(data)
+
     def test_archive_hashes(self):
         from hashlib import sha256
         verify = runpy.run_path(str(Path(__file__).with_name("verify-h4-archive.py")))["verify"]

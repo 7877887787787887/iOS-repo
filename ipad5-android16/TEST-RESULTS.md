@@ -4595,6 +4595,46 @@ marker, the blank sample and the final property checkpoint. The
 additional runner check for compositor_running was added after the
 pair started and verified against both saved results.
 
+### Faster prepared image checks on the Pi, run 482
+
+The disk reader feeds each allocated extent directly into SHA-256
+through a read-only mapping. The saved byte count, ordered sparse
+boundaries and payload stay in the same digest format. The archive
+reader maps files of at least 1 MiB and checks the largest file in
+parallel with the remaining entries. The independent disk and archive
+checks must both finish before the guest starts.
+
+In a private tmpfs namespace, bench435 and bench436 verified the
+same prepared disk and pinned responsive archive in order A B B A A B.
+Each timed pair started one archive task and hashed disk1 in the
+calling thread, waiting for both. These are warm verification times.
+The pair measurements exclude setup, small boot files, scripts and
+the outer fixture digest. All six returned 23 verified archive entries
+and disk digest fe4a2dd70c3f48c6e1a9a9a697182d7f4911f8a38affd94a27103c9301143dd9.
+
+| Reader | Three combined checks in seconds | Median |
+| --- | --- | ---: |
+| Original | 1.39873, 1.38291, 1.38136 | 1.38291 |
+| Mapped | 0.97484, 0.97424, 0.98148 | 0.97484 |
+
+This saved 408 ms at the median, about 29.5% of the verification
+workload. On the actual launch, archive_and_fixture took 1.08 s
+and total host preparation took 1.63 s. Runs 480 and 481 used 1.94
+and 2.01 s for preparation. Run 482 reached boot complete at 20.865 s,
+Home at 24.958 s and drawer at 27.2071 s, or 28.8371 s with setup.
+The guest timings vary independently of the host optimization.
+
+Run 482 passed all 22 actions and the final scan. Both compositor checks
+passed, six DRM error counts were zero and Home returned 927.347 ms after
+backlight restoration. All 128 silent stream markers arrived in order,
+with zero feeding underruns and no XRUN at synchronization. Replay matched
+the JSON report and rejected five missing evidence cases.
+
+The Linux host passed 388 tests in 25 suites. Five archive and disk
+tests also passed on the Pi, including a sparse 120 GiB logical disk with
+a partial last page, an allocated zero page, empty and threshold-sized
+archive files and changes to each payload. These are disposable VM tests.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.

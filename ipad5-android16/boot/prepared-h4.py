@@ -5,6 +5,7 @@ import runpy
 import sys
 import hashlib
 import json
+import mmap
 import os
 from pathlib import Path
 import re
@@ -38,14 +39,12 @@ def digest(path):
             if not offset <= start < end <= info.st_size:
                 raise ValueError("Invalid sparse extent")
             h.update(start.to_bytes(8, "big") + end.to_bytes(8, "big"))
-            stream.seek(start)
-            left = end - start
-            while left:
-                block = stream.read(min(left, 1 << 20))
-                if not block:
-                    raise ValueError("Short disk read")
-                h.update(block)
-                left -= len(block)
+            # Map only this allocated extent. Padding before a non-aligned
+            # start must never become part of the sparse format.
+            base = start - start % mmap.ALLOCATIONGRANULARITY
+            with mmap.mmap(stream.fileno(), end - base, access=mmap.ACCESS_READ, offset=base) as area:
+                with memoryview(area)[start - base:] as payload:
+                    h.update(payload)
             offset = end
         return h.hexdigest()
 
