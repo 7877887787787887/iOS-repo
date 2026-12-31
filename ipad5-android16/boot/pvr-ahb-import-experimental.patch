@@ -75,7 +75,7 @@
        case VK_STRUCTURE_TYPE_WSI_MEMORY_ALLOCATE_INFO_MESA:
           if (device->ws->display_fd >= 0)
              type = PVR_WINSYS_BO_TYPE_DISPLAY;
-@@ -2180,7 +2211,45 @@
+@@ -2180,7 +2211,57 @@
        }
     }
  
@@ -88,11 +88,23 @@
 +      }
 +      AHardwareBuffer_Desc desc = { 0 };
 +      AHardwareBuffer_describe(ahb_info->buffer, &desc);
-+      if ((!dedicated_info || dedicated_info->image == VK_NULL_HANDLE) &&
-+          (desc.format != AHARDWAREBUFFER_FORMAT_BLOB ||
-+           !(desc.usage & AHARDWAREBUFFER_USAGE_GPU_DATA_BUFFER))) {
-+         result = VK_ERROR_INVALID_EXTERNAL_HANDLE;
-+         goto err_vk_object_free_mem;
++      if (!dedicated_info || dedicated_info->image == VK_NULL_HANDLE) {
++         if (desc.format != AHARDWAREBUFFER_FORMAT_BLOB ||
++             !(desc.usage & AHARDWAREBUFFER_USAGE_GPU_DATA_BUFFER)) {
++            result = VK_ERROR_INVALID_EXTERNAL_HANDLE;
++            goto err_vk_object_free_mem;
++         }
++      } else {
++         PVR_FROM_HANDLE(pvr_image, image, dedicated_info->image);
++         if (!(desc.usage & (AHARDWAREBUFFER_USAGE_GPU_FRAMEBUFFER |
++                             AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE |
++                             AHARDWAREBUFFER_USAGE_GPU_DATA_BUFFER)) ||
++             desc.width != image->vk.extent.width ||
++             desc.height != image->vk.extent.height ||
++             desc.layers != image->vk.array_layers) {
++            result = VK_ERROR_INVALID_EXTERNAL_HANDLE;
++            goto err_vk_object_free_mem;
++         }
 +      }
 +      const native_handle_t *handle = AHardwareBuffer_getNativeHandle(ahb_info->buffer);
 +      if (!handle || handle->numFds < 1 || handle->data[0] < 0) {
@@ -121,7 +133,7 @@
        VkDeviceSize aligned_alloc_size =
           ALIGN_POT(pAllocateInfo->allocationSize, device->ws->page_size);
  
-@@ -2222,7 +2291,10 @@
+@@ -2222,7 +2303,10 @@
         *
         * If the import fails, we leave the file descriptor open.
         */
@@ -133,7 +145,7 @@
     } else {
        /* Align physical allocations to the page size of the heap that will be
         * used when binding device memory (see pvr_bind_memory()) to ensure the
-@@ -2247,6 +2319,12 @@
+@@ -2247,6 +2331,12 @@
           goto err_vk_object_free_mem;
     }
  

@@ -5366,6 +5366,25 @@ synchronization, export, AHB properties and actual PowerVR imports
 remain incomplete or unverified. The extension stays disabled and the
 prototype must not be installed.
 
+### AHB dedicated-image dimension and usage checks 525
+
+The experimental PowerVR import now checks a dedicated image's width,
+height and array-layer count against the Android buffer description.
+It also requires at least one of the GPU framebuffer, sampled-image or
+data-buffer usage bits. The existing non-image BLOB rule remains.
+Simulated-winsys sanitizer tests rejected mismatched dimensions and
+layers and absent GPU usage before importing. A matching image-shaped
+fixture passed. These tests use a synthetic image object, not a real
+Vulkan image or GPU.
+
+The modified ARM64 ICD rebuilt with stripped SHA-256
+9bedaca22cb6a6bec0dde590b6da3bd63f92670236449df7aa5e637705998106.
+The private no-PowerVR Android VM loaded it and passed the existing
+HAL instance and Binder checks. Image format equivalence, detailed
+usage equivalence, layout, synchronization, export and hardware
+execution remain incomplete or unverified. The Android hardware-buffer
+extension is still disabled. Do not install this prototype.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.
