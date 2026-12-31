@@ -127,6 +127,41 @@ def native_faults(mem):
                 yield "native process fatal signal"
 
 
+def codec_continuation(mem, start, fields):
+    # Consecutive Codec2 decisions can span nonadjacent guest pages.
+    # Match the next complete entry before reading any continuation bytes.
+    uid, pid, tid, seq, seconds, ns, length = fields
+    edge = (start // 16384 + 1) * 16384
+    remaining = start + length - edge
+    if remaining <= 0 or edge - start < 10 or length > 160:
+        return None
+    prefix = mem[start:edge]
+    if not prefix.startswith(b"\x03J72Codec\0"):
+        return None
+    matches = []
+    for page in range(0, len(mem)-remaining-HEADER.size, 16384):
+        pos = page + remaining
+        following = HEADER.unpack_from(mem, pos)
+        if following[:4] != (uid, pid, tid, seq+1):
+            continue
+        _, _, _, _, s, n, size = following
+        body = pos + HEADER.size
+        if not (n < 10**9 and 0 <= (s-seconds)*10**9+n-ns <= 200000000
+                and 11 <= size <= 160 and body+size <= len(mem)):
+            continue
+        other = mem[body:body+size]
+        if other.startswith(b"\x03J72Codec\0") and other.endswith(b"\0"):
+            matches.append((pos, following, other, mem[page:pos]))
+    if len(matches) != 1:
+        return None
+    pos, following, other, tail = matches[0]
+    if (mem[start:edge] != prefix or mem[pos-remaining:pos] != tail
+            or HEADER.unpack_from(mem, pos) != following
+            or mem[pos+HEADER.size:pos+HEADER.size+len(other)] != other):
+        return None
+    return prefix + tail
+
+
 def text_entries(mem, tag):
     # logd/SerializedLogEntry.h in the paired AOSP tree. Records can disappear
     # or cross non-contiguous guest pages. Absence cannot rule out an event.
@@ -145,6 +180,10 @@ def text_entries(mem, tag):
                 and len(key) + 2 <= length <= 4068 and start + length <= len(mem)):
             continue
         payload = mem[start:start + length]
+        if tag == b"J72Codec" and start // 16384 != (start+length-1) // 16384:
+            recovered = codec_continuation(mem, start, fields)
+            if recovered is not None:
+                payload = recovered
         if (HEADER.unpack_from(mem, start - HEADER.size) != fields or
                 payload[1:1 + len(key)] != key or not payload.endswith(b"\0")):
             continue

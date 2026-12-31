@@ -318,6 +318,29 @@ class StartupTests(unittest.TestCase):
         raw[-len(event):] = event
         self.assertEqual(list(parse(raw)), [])
 
+    def test_codec_page_tail_requires_unique_next_entry(self):
+        tag = b"J72Codec"
+        first = b"[c2.android.vorbis.decoder#12] absent index=0x60010821 descriptors=30"
+        second = first.replace(b"60010821", b"5200081c")
+        record = event(tag, first, 8456).replace(b"\x04J72", b"\x03J72")
+        after = event(tag, second, 8457).replace(b"\x04J72", b"\x03J72")
+        cut = record.index(b"r#12")
+        raw = bytearray(65536)
+        raw[16384-cut:16384] = record[:cut]
+        raw[16384:16390] = b"h_\x04\xbc\x92\xe1"
+        continuation = record[cut:]+after
+        raw[32768:32768+len(continuation)] = continuation
+        def reads(data):
+            return [r[-1] for r in decoder["text_entries"](data, tag) if r[2] == 8456]
+        self.assertEqual(reads(raw), [first])
+        self.assertEqual(reads(record+after), [first])
+        for delta in (0, 4, 8, 12, 20, 30):
+            bad = bytearray(raw)
+            bad[32768+len(record)-cut+delta] ^= 1
+            self.assertNotIn(first, reads(bad))
+        raw[49152:49152+len(continuation)] = continuation
+        self.assertNotIn(first, reads(raw))
+
     def test_binary_display_record(self):
         name = b"com.android.launcher3/.uioverrides.QuickstepLauncher"
         payload = (struct.pack("<IBBBiBiBI", 30009, 3, 4, 0, 0, 0, 124, 2, len(name))
