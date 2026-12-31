@@ -1,0 +1,5 @@
+PASS rollback across four writes and post-publication validation
+PASS tablet321 payload bytes, entry, collision rejection and synthetic Omarchy default
+LIMIT: disposable FAT only; live iPad storage and recovery remain untested
+PASS unsafe workspace rejected
+PASS disposable FAT unmounted

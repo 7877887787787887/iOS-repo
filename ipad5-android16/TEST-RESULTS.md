@@ -9040,3 +9040,19 @@ default, free space, recovery path, image staging or physical boot was checked
 or changed. No live installer or registered entry was created. The timeout
 tests do not establish successful recovery from every physical hang. The actual
 iPad and its startup and display behavior remain to be verified.
+
+## Tablet321 entry on a disposable FAT filesystem
+
+The [tablet321 FAT test](boot/test-tablet321-fat.py) exercised the existing
+entry publisher using the proposed tablet321 entry and the exact, verified
+trial kernel, initrd and device tree. It used a new 512 MiB loop-mounted FAT
+image under /dev/shm with a synthetic Omarchy entry and synthetic root UUID.
+The pinned Orchard reader validated and read back the published entry and all
+three payloads. Five injected failure positions left the original synthetic
+files unchanged, and a duplicate publication was rejected. The synthetic
+default remained Omarchy. [Captured result](boot/tablet321-fat-test.txt).
+
+This test did not read or write the iPad's storage. The FAT image was not a
+copy of the current live boot volume and did not model GPT discovery or an
+actual reboot. The tablet321 entry remains unregistered and no live installer
+was run. A real board, storage, recovery and display trial remains necessary.

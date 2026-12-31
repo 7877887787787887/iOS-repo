@@ -130,3 +130,5 @@ and another full VM boot passed. [Results](TEST-RESULTS.md#mapper-plane-backing-
 An offline tablet321 boot-entry planner now verifies the package and models an
 Orchard entry. It has not installed or tested an entry on the iPad.
 [Results](TEST-RESULTS.md#tablet321-offline-physical-entry-preparation).
+Publication and rollback were also tested on a disposable FAT filesystem with
+the real trial payloads and a synthetic Omarchy entry. [Results](TEST-RESULTS.md#tablet321-entry-on-a-disposable-fat-filesystem).

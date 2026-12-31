@@ -255,6 +255,24 @@ check the live boot volume, install an entry, stage images, establish recovery,
 or demonstrate that the device can boot this package. The earlier statement
 that no live profile or installer is registered still applies.
 
+On a Linux test host with loop mounting and FAT tools, the publication test
+can be repeated on a new disposable filesystem. Set `BOOT` to this directory,
+`CODEC` to the verified package and `BOOT_READER` to the pinned Orchard reader:
+
+    work=$(mktemp -d /dev/shm/j72t-bootcopy-XXXXXXXX)
+    mkdir "$work/volume"
+    cp "$BOOT_READER" "$work/boot_reader.py"
+    truncate -s 512M "$work/copy.fat"
+    mkfs.fat -F 32 "$work/copy.fat"
+    sudo mount -t vfat -o "loop,uid=$(id -u),gid=$(id -g),umask=077" "$work/copy.fat" "$work/volume"
+    (cd "$work" && python3 -B "$BOOT/test-tablet321-fat.py" "$CODEC/trial")
+    sudo umount "$work/volume"
+
+If the test is interrupted, unmount `"$work/volume"` before removing the
+temporary directory. The test refuses a mount not backed by that workspace's
+image and creates only synthetic pre-existing boot files. It checks FAT and
+the entry writer, not a physical GPT or installed boot configuration.
+
     python3 -IB h4-tablet-codec.py "$TABLET" "$CODEC"
     python3 -IB test-h4-dual.py --codec-tablet "$CODEC/trial"
 
