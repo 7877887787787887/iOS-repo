@@ -8703,3 +8703,28 @@ started. Service-manager startup, service declaration, linker namespace,
 positive discovery, synchronization and physical GPU presentation remain
 open. Do not deploy the provider or advertise the AHB extension until those
 cases have been tested.
+
+## Simulated Android service discovery VM diagnostic 541
+
+A VM-only preloaded [fake allocator/service-manager adapter](boot/pvr-test-allocator.cpp)
+provided a local AIDL allocator interface to the declared-HAL provider. The
+fake reports allocator version 2 and suffix minigbm, and opens the actual
+tablet321 vendor Mapper 5 library. With this controlled substitute, the
+provider discovered the allocator, imported and validated seven real
+minigbm-allocated buffers, accepted valid pitch, rejected wrong pitch, and
+released the imported handles. [Success log](boot/pvr-discovery-vm541-success.txt).
+
+Separate guest runs rejected every query for invalid suffix, undeclared
+service, unavailable service, unavailable mapper and allocator suffix error.
+[Invalid-suffix log](boot/pvr-discovery-vm541-bad-suffix.txt). The
+[discovery VM runner](boot/test-pvr-discovery-vm.sh) accepts the matching
+J72_MAPPER_CASE and pins the driver, declared provider, fake service library,
+images and test probe. The fake allocator library built reproducibly with
+SHA-256 7870f8b4ca26520b0436d4965d8532d0fb1b120af2a3b2db56af98fabb048f42.
+
+This test intercepts Binder-device and service-manager functions in the
+diagnostic process. It does not start Android's actual service manager,
+establish VINTF declaration or real linker namespaces, or establish that
+lookup is bounded during service startup. No Vulkan buffer import or iPad
+GPU display was exercised. The provider and test double are not installed on
+the iPad; the AHB extension remains unadvertised.
