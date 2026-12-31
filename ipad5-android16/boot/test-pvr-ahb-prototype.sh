@@ -7,7 +7,8 @@ here=$(dirname "$(realpath -e "$0")")
 [[ $(git -C "$src" rev-parse HEAD) == 1ab807486dbc8cd2a1bb6c10d2ebebc5e545faca ]]
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
-mkdir -p "$tmp/src/imagination/vulkan"
+mkdir -p "$tmp/src/imagination/vulkan" "$tmp/src/vulkan/runtime"
+cp "$src/src/vulkan/runtime/vk_android.c" "$tmp/src/vulkan/runtime/vk_android.c"
 for file in pvr_device.c pvr_private.h; do
     cp "$src/src/imagination/vulkan/$file" "$tmp/src/imagination/vulkan/$file"
 done

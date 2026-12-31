@@ -5425,6 +5425,32 @@ device. Unknown formats, image layout, synchronization, export,
 extension properties and the physical iPad remain unverified. The
 extension remains disabled and the prototype must not be installed.
 
+### Experimental Android BGRA mapping 528
+
+The older Mesa 25 common Android mapping returned VK_FORMAT_UNDEFINED
+for Android format 5, HAL_PIXEL_FORMAT_BGRA_8888. The retained newer
+Mesa 27 source excerpt maps AHARDWAREBUFFER_FORMAT_B8G8R8A8_UNORM to
+VK_FORMAT_B8G8R8A8_UNORM. The Mesa 25 Android stub and the AOSP graphics
+header both identify that format as 5. The experimental patch adds
+the corresponding case to Mesa 25's common mapping function.
+
+A host test extracts the actual patched Mesa functions and NDK
+constants, checks RGBA, RGBX, BGRA, unknown and BLOB mappings, and
+checks several image usage mappings. The patched PowerVR allocator's
+simulated-winsys sanitizer fixture passed a BGRA match and rejected a
+BGRA/RGBA mismatch. The ARM64 ICD and its Rogue dependency rebuilt,
+with stripped SHA-256 values
+7a1465c80d6de3721d43d48570a0cd219269656a11c6c68c888f5ea55141e8e4
+and 70dcfb30244c33b1cec6d21d52fb2dbcbcf9dc24b19ddd4a896747c278cf9a12.
+The private Android VM loaded both and passed the no-GPU HAL and Binder
+checks.
+
+No GPU imported or rendered a BGRA buffer in these tests. The newer
+Mesa excerpt's provenance and complete build are not verified. AHB
+extension properties, features, modifiers, synchronization, real
+PowerVR compatibility and physical presentation remain unverified.
+The extension is disabled and the prototype must not be installed.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.

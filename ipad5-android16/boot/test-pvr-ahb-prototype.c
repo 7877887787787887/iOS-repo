@@ -62,7 +62,7 @@ static void AHardwareBuffer_describe(AHardwareBuffer *a, AHardwareBuffer_Desc *d
     desc->width=a->width; desc->height=a->height; desc->layers=a->layers;
 }
 static VkFormat vk_ahb_format_to_image_format(uint32_t format) {
-    return format==1 ? VK_FORMAT_RGBA : VK_FORMAT_UNDEFINED;
+    return format==1 ? VK_FORMAT_RGBA : format==5 ? VK_FORMAT_BGRA : VK_FORMAT_UNDEFINED;
 }
 static uint64_t vk_image_usage_to_ahb_usage(VkImageCreateFlags create, VkImageUsageFlags usage) {
     uint64_t out=0;
@@ -162,7 +162,13 @@ int main(void) {
     ahb.usage |= AHARDWAREBUFFER_USAGE_GPU_CUBE_MAP | AHARDWAREBUFFER_USAGE_PROTECTED_CONTENT;
     assert(pvr_AllocateMemory(&d,&info,NULL,&out)==VK_SUCCESS && out && ahb.refs==1);
     free_memory(&d,out,NULL); out=NULL; assert(ahb.refs==0);
-    image.vk.usage=0; image.vk.create_flags=0; image.vk.format=VK_FORMAT_UNDEFINED;
+    image.vk.usage=0; image.vk.create_flags=0;
+    image.vk.format=VK_FORMAT_BGRA; ahb.format=5;
+    assert(pvr_AllocateMemory(&d,&info,NULL,&out)==VK_SUCCESS && out && ahb.refs==1);
+    free_memory(&d,out,NULL); out=NULL; assert(ahb.refs==0);
+    image.vk.format=VK_FORMAT_RGBA;
+    assert(pvr_AllocateMemory(&d,&info,NULL,&out)==VK_ERROR_INVALID_EXTERNAL_HANDLE);
+    ahb.format=1; image.vk.format=VK_FORMAT_UNDEFINED;
     assert(pvr_AllocateMemory(&d,&info,NULL,&out)==VK_SUCCESS && out && ahb.refs==1);
     free_memory(&d,out,NULL); out=NULL; assert(ahb.refs==0);
     image.vk.format=VK_FORMAT_RGBA; ahb.format=999;

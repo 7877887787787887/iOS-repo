@@ -5076,7 +5076,15 @@ synchronization support.
 The Android ARM64 build and the non-Android Linux build compiled.
 The Android no-GPU VM test loaded the modified ICD and completed its
 instance lifecycle. No test exercised the new buffer-import branch.
-The patch and libraries must not be installed on the iPad.
+The patch also adds the missing Mesa 25 Android BGRA format mapping
+using the same format constant present in Mesa's Android stub. Verify
+the actual Mesa mapping and usage helpers using:
+
+    bash test-mesa-ahb-mapping.sh MESA25_SOURCE NDK_SYSROOT VULKAN_HEADERS
+
+The test applies the patch to temporary source files. A mapping does
+not verify buffer layout or rendering. The patch and libraries must
+not be installed on the iPad.
 
 To exercise the actual patched memory allocation functions with a
 simulated winsys, run:
