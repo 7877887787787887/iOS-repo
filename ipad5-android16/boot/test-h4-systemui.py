@@ -107,6 +107,57 @@ class FrameTiming(unittest.TestCase):
                 self.driver["analyze"](self.identity, [frame], data)
 
 
+    sched = runpy.run_path(str(Path(__file__).with_name("audit-h4-ui-scheduler.py")))
+
+    def scheduler_report(self, driver, samples):
+        frame = self.frame(80, (1, 2, 3, 4, 5, 6, 7, 10, 55, 60))
+        return self.sched["analyze"](self.identity, [frame], driver, samples)
+
+    compiler = (10042, 171, 40, 4, b"jit 14000 37000 1000")
+    counters = (10042, 171, 39, 4, b"jit 14000 37000 21900 7 100 -4 -4")
+
+    def test_wait_and_cpu_use_same_compiler_interval(self):
+        rows = [self.compiler, (10042, 171, 50, 4, b"opt 37000 49000 9000")]
+        samples = [self.counters, (10042, 171, 49, 4, b"opt 37000 49000 2500 5 75 99 0")]
+        report = self.scheduler_report(rows * 2, samples[::-1] + samples)
+        self.assertEqual(report["totals_us"], dict(elapsed=35000, cpu=10000, runnable_wait=24400, bracket=175))
+        self.assertEqual(report["calls"][1]["nice"], [None, 0])
+        self.assertEqual(report["calls"][0]["slices"], 7)
+
+    def test_partial_lost_and_unavailable_samples_are_not_zero_wait(self):
+        rows = [self.compiler, (10042, 171, 55, 4, b"opt 2000 11000 8000"),
+                (10042, 171, 53, 4, b"jit 12000 24000 2000"),
+                (10042, 171, 51, 4, b"opt 38000 48000 7000"),
+                (10042, 171, 49, 4, b"jit 41000 54000 8000")]
+        samples = [self.counters, (10042, 171, 52, 4, b"jit 12000"),
+                   (10042, 171, 50, 4, b"opt 38000 48000 -1 -1 20 -4 -4"),
+                   (10042, 171, 48, 4, b"jit 41000 54000 4000 6 1200 0 0")]
+        report = self.scheduler_report(rows, samples)
+        self.assertEqual(report["omitted"], dict(partial=1, missing=1, unavailable=1, imprecise=1))
+        self.assertEqual(report["damaged"], 1)
+        self.assertEqual(report["totals_us"]["elapsed"], 23000)
+        with self.assertRaises(ValueError):
+            self.scheduler_report(rows, samples[1:])
+
+    def test_overlap_has_no_combined_wait_time(self):
+        report = self.scheduler_report([self.compiler, (10042, 171, 50, 4, b"opt 30000 46000 3000")],
+                                       [self.counters, (10042, 171, 49, 4, b"opt 30000 46000 7000 3 80 0 0")])
+        self.assertFalse(report["disjoint"])
+        self.assertNotIn("totals_us", report)
+
+    def test_wrong_scheduler_writer_clock_sequence_or_counter(self):
+        ok = self.counters
+        for bad in ((10043, *ok[1:]), (10042, 172, *ok[2:]), (*ok[:2], 20, *ok[3:]),
+                    (*ok[:2], 40, *ok[3:]), (*ok[:2], 41, *ok[3:]), (*ok[:3], 6, ok[4]),
+                    *((*ok[:4], ok[4].replace(old, new)) for old, new in (
+                       (b"jit", b"opt"), (b"37000", b"37001"), (b"21900", b"25000"),
+                       (b"21900", b"-1"), (b"-4", b"20"), (b"100 -4", b"1100 -4")))):
+            with self.assertRaises(ValueError):
+                self.scheduler_report([self.compiler], [bad])
+        with self.assertRaises(ValueError):
+            self.scheduler_report([self.compiler], [ok, (*ok[:2], 38, *ok[3:])])
+
+
 class UiDiagnostic(unittest.TestCase):
     def test_sampler_hash_matches_the_guest_builder(self):
         import hashlib

@@ -3116,6 +3116,7 @@ before --init-log. Use the corresponding vulkan.pastel.so as DRIVER.
 |---|---|---|
 | SystemUI driver timings | --jit 1 --swizzle --ui-timing | --ui-timing DRIVER |
 | SystemUI vertex and setup code generation | --jit 1 --swizzle --ui-geometry | --ui-geometry DRIVER |
+| Shorter SwiftShader worker polling | --jit 1 --swizzle --short-spin | --short-spin DRIVER |
 | Uninstrumented reference | --jit 1 --swizzle | --ui-control DRIVER |
 
 The timing variant uses CLOCK_MONOTONIC for direct comparison with
@@ -3137,6 +3138,33 @@ inside that window. Avoid summing CPU time across nested scopes.
 Incomplete records and the threshold can leave work unobserved.
 Elapsed time includes scheduling delays and waits. This diagnostic
 is excluded from performance comparisons.
+
+The timing build also takes per-thread scheduler snapshots immediately
+outside each SystemUI JIT and optimizer call. To audit them in a running
+guest with the new timing build, run the following after returning Home.
+
+    python3 -IB "$BOOT/audit-h4-ui-scheduler.py" "$GUEST"
+
+J72UiSched entries include monotonic boundaries, differences in runnable
+wait and scheduler timeslice counters from /proc/thread-self/schedstat,
+combined snapshot overhead and nice values at both ends. The monitor
+pairs these records to the exact J72UiGpu interval, process, UID and
+label in the same retained swap. Nice is null when unavailable. Ignore
+samples crossing a swap boundary, missing or reversed counters, and
+snapshots with over 1 ms of bracketing time. The audit also drops samples
+where CPU and queue wait exceed wall time plus the bracket and 1 ms.
+It reports totals only for non-overlapping accepted calls. Wall time
+minus those two counters is not a direct measurement of lock waits.
+The previous pinned timing build still supports the driver audit alone.
+
+The short polling experiment uses the existing --short-spin source change
+with the swizzle conversion enabled. It reduces the nominal busy-poll
+period for all SwiftShader Marl workers from 1 ms to 50 microseconds.
+The same change applies across clients. The runner checks the driver
+digest and the ordinary H4 queue and pixel tests. The shortspin marker
+identifies the loaded test profile. It does not measure actual spin time.
+Use the single-guest report and compare with the --ui-control profile.
+Omit the test selector and its argument to use the packaged driver.
 
 The separate geometry build selects LLVM CodeGenOpt::None for local
 copies of the target builder for VertexRoutine_ and SetupRoutine only

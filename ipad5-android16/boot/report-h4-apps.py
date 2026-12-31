@@ -50,7 +50,7 @@ def profile(lines):
                 "VM only: Launcher3 tablet software shadows with matched ART": "tablet-cpu-icons",
                 "VM only: Launcher3 tablet style with matched ART": "tablet-style"}
     shadow = [s for s in lines if s.startswith("VM only: Launcher3 ")]
-    modes = [m for m in ("control", "codegen", "spans", "geometry")
+    modes = [m for m in ("control", "codegen", "spans", "geometry", "shortspin")
              if any(line.startswith("VM SystemUI " + m + " ") for line in lines)]
     if len(modes) > 1:
         raise ValueError("Mixed SystemUI experiment evidence")
@@ -244,6 +244,7 @@ def vm_options(text):
                          ("VM SystemUI timing diagnostic requested", "systemui_diagnostic"),
                          ("VM SystemUI geometry verified", "systemui_geometry_codegen"),
                          ("VM SystemUI codegen verified", "systemui_fast_codegen"),
+                         ("VM SystemUI shortspin verified", "systemui_short_spin"),
                          ("VM SystemUI control verified", "systemui_driver_control"),
                          ("VM software press feedback verified", "software_press_feedback"),
                          ("VM init kernel logging requested", "init_kernel_logging_requested")):
@@ -274,9 +275,9 @@ def vm_options(text):
             raise ValueError("Incomplete window test evidence")
         result["egl_windows"] = dict(renderer="SwiftShader", formats=["RGBA8", "RGB10_A2", "FP16"],
                                      size=[64, 32], pixels_read=6, frames_queued=3)
-    if "systemui_geometry_codegen" in result and any(
-            k.startswith("systemui_") and k != "systemui_geometry_codegen" for k in result):
-        raise ValueError("Mixed SystemUI geometry evidence")
+    if ({"systemui_geometry_codegen", "systemui_short_spin"} & result.keys()
+            and sum(k.startswith("systemui_") for k in result) > 1):
+        raise ValueError("Mixed SystemUI experiment evidence")
     if "experimental_composer" in result:
         chain = ["VM H4 format service verified", "VM H4 composer replacement verified",
                  "VM H4 YV12 allocator verified"]
@@ -389,7 +390,7 @@ def summarize(paths, *, require_drawer=False):
     for path in paths:
         text = path.read_text()
         if any(s in text for s in ("VM H4 composer replacement verified", "VM SystemUI timing diagnostic requested", "VM SystemUI codegen required",
-                                    "VM SystemUI control required", "VM SystemUI geometry required",
+                                    "VM SystemUI shortspin required", "VM SystemUI control required", "VM SystemUI geometry required",
                                     "VM SystemUI spans required", "VM SystemUI driver calls ")):
             raise ValueError("Use the single-guest report for graphics experiments")
         guest, driver, home, row = read(text, phases=phases)

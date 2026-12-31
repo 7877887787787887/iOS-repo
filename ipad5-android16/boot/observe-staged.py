@@ -516,6 +516,10 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                                             raise ValueError("Unexpected full SystemUI compiler override")
                                         check["geometry"](start_record, decoder["text_entries"](ram, b"J72UiGeom"))
                                         print("VM SystemUI geometry verified", flush=True)
+                                    elif os.getenv("J72T_VM_UI_SPIN") == "1":
+                                        if any(jit_rows):
+                                            raise ValueError("Unexpected JIT marker with short worker polling")
+                                        print("VM SystemUI shortspin verified", flush=True)
                                     elif os.getenv("J72T_VM_UI_CONTROL") == "1":
                                         if any(jit_rows):
                                             raise ValueError("Unexpected JIT marker on control driver")

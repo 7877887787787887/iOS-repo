@@ -138,7 +138,7 @@ def time_sources(out, *, ui=False):
     }
     if ui:
         prefix = verified(Path(__file__).with_name("h4-systemui-time.inc"),
-                          "08a06409466e0d38409d5f5beec5010cc3d84872391eb827081c6b6b94ef0a04")
+                          "c139e571cecb7bfdddbf005ef83462517b7c40bfa55c86ecd31b0d1056d96d8a")
         probes["Vulkan/libVulkan.cpp"][1].update({
             "VKAPI_CALL vkAcquireImageANDROID": "acquire", "VKAPI_CALL vkQueueSubmit": "submit"})
         probes.update({

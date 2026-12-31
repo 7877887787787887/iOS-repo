@@ -96,10 +96,11 @@ class TestVMDriver(unittest.TestCase):
             path.write_bytes(b"not a driver")
             with self.assertRaisesRegex(ValueError, "Expected"):
                 load(path)
-            with path.open("wb") as file:
-                file.truncate(27109216)
-            with self.assertRaisesRegex(ValueError, "Wrong VM queue driver"):
-                load(path)
+            for size in (27109216, 27125600):
+                with path.open("wb") as file:
+                    file.truncate(size)
+                with self.assertRaisesRegex(ValueError, "Wrong VM queue driver"):
+                    load(path)
             link = path.with_suffix(".symlink")
             link.symlink_to(path)
             with self.assertRaisesRegex(ValueError, "Expected"):

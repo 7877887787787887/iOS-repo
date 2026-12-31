@@ -53,7 +53,7 @@ class TestApps(unittest.TestCase):
                  "PASS VM-only system.img 1409286144 bytes, clean header and matching bound digest",
                  "VM H4 window pixels and queues verified"]
         for label, field in (("control", "systemui_driver_control"), ("codegen", "systemui_fast_codegen"),
-                             ("geometry", "systemui_geometry_codegen")):
+                             ("shortspin", "systemui_short_spin"), ("geometry", "systemui_geometry_codegen")):
             marks = [f"VM SystemUI {label} required", f"VM SystemUI {label} verified"]
             self.assertEqual(app["profile"](lines + marks), "tablet-canvas")
             self.assertTrue(app["vm_options"]("\n".join(marks))[field])
@@ -62,6 +62,34 @@ class TestApps(unittest.TestCase):
                             lines + marks + ["VM SystemUI control required"]):
                 with self.assertRaises(ValueError):
                     app["profile"](invalid)
+
+    def test_runner_requires_the_selected_driver_marker(self):
+        import subprocess
+        shell = Path(__file__).with_name("run-h4-reduced-motion.sh").read_text()
+        parse = shell[shell.index("ui_driver="):shell.index("record=0")]
+        verify = shell[shell.rindex('if [[ -n $ui_driver ]]'):].split("\nfi\n", 1)[0] + "\nfi\n"
+        script = "set -eu\nresult=.\n" + parse + verify
+        with tempfile.TemporaryDirectory() as work:
+            directory = Path(work)
+            (directory / "driver").touch()
+            for flag, expected in (("--short-spin", "shortspin"), ("--ui-driver", "codegen"),
+                                   ("--ui-geometry", "geometry"), ("--ui-timing", "spans"),
+                                   ("--ui-control", "control")):
+                for marker in (expected, "codegen" if expected != "codegen" else "shortspin"):
+                    (directory / "guest.log").write_text(f"VM SystemUI {marker} verified\n")
+                    result = subprocess.run(["bash", "-c", script, "test", flag, "driver", "next"], cwd=directory)
+                    self.assertEqual(result.returncode, int(marker != expected), (flag, marker))
+
+    def test_short_spin_is_an_experiment_only(self):
+        marker = "VM SystemUI shortspin verified"
+        for other in ("control", "geometry", "codegen", "shortspin"):
+            with self.assertRaises(ValueError):
+                app["vm_options"](marker + "\nVM SystemUI " + other + " verified")
+        with tempfile.TemporaryDirectory() as work:
+            path = Path(work) / "guest.log"
+            path.write_text("VM SystemUI shortspin required\n" + marker)
+            with self.assertRaisesRegex(ValueError, "single-guest"):
+                app["summarize"]([path])
 
     def test_drawing_measurements(self):
         draw = runpy.run_path(str(Path(__file__).with_name("h4-draw-test.py")))

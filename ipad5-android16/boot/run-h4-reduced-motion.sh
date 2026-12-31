@@ -17,8 +17,10 @@ ui_driver=
 ui_control=0
 ui_timing=0
 ui_geometry=0
-if [[ ${1:-} == --ui-driver || ${1:-} == --ui-control || ${1:-} == --ui-timing || ${1:-} == --ui-geometry ]]; then
+ui_spin=0
+if [[ ${1:-} == --ui-driver || ${1:-} == --ui-control || ${1:-} == --ui-timing || ${1:-} == --ui-geometry || ${1:-} == --short-spin ]]; then
     [[ $# -ge 3 && -f $2 && ! -L $2 ]] || exit 2
+    if [[ $1 == --short-spin ]]; then ui_spin=1; fi
     if [[ $1 == --ui-geometry ]]; then ui_geometry=1; fi
     if [[ $1 == --ui-timing ]]; then ui_timing=1; fi
     if [[ $1 == --ui-control ]]; then ui_control=1; fi
@@ -154,7 +156,7 @@ fi
 if [[ $# -lt 6 || $# -gt 9 || ( $6 != classic && $6 != pinch ) ||
       ( $# -ge 8 && $8 != --lights && $8 != --display-cycle ) ||
       ( $# == 9 && ( $6 != classic || $8 != --display-cycle ) ) ]]; then
-    echo "Usage: $0 [--composer EXE] [--ui-sample] [--ui-driver SO | --ui-control SO | --ui-timing SO | --ui-geometry SO] [--format-service EXE] [--yv12 SO] [--decode-hevc DEX | --decode-layers DEX] [--video-codecs DIR | --codec-trace | --codec-guard LIB] [--media-profile LIB] [--clock-canvas APK] [--record | [--audio-wake DIR] --pcm PCM_MODULE] PACKAGE RESPONSIVE_VM H4_FILES CANVAS_APPS_DIR TOUCH_DIR classic|pinch [POWER_MODULE [--lights|--display-cycle [CAMERA_DIR]]]" >&2
+    echo "Usage: $0 [--composer EXE] [--ui-sample] [--ui-driver SO | --ui-control SO | --ui-timing SO | --ui-geometry SO | --short-spin SO] [--format-service EXE] [--yv12 SO] [--decode-hevc DEX | --decode-layers DEX] [--video-codecs DIR | --codec-trace | --codec-guard LIB] [--media-profile LIB] [--clock-canvas APK] [--record | [--audio-wake DIR] --pcm PCM_MODULE] PACKAGE RESPONSIVE_VM H4_FILES CANVAS_APPS_DIR TOUCH_DIR classic|pinch [POWER_MODULE [--lights|--display-cycle [CAMERA_DIR]]]" >&2
     echo "Combined H4 options in order include [--boot-event MODULE | --event-control MODULE] [--init-log] [--press DIR | --immediate-taskbar DIR] --volume-groups --frequency MODULE --dropbox DIR --wake-policy FILE --scheduler KERNEL" >&2
     echo "For a combined recording use --clock-canvas APK --record --audio-wake DIR --pcm PCM_MODULE" >&2
     exit 2
@@ -197,6 +199,10 @@ if [[ -n $ui_driver ]]; then
     if [[ $ui_timing == 1 ]]; then
         [[ $ui_sample == 0 ]] || exit 2
         export J72T_VM_UI_TIMING=1
+    fi
+    if [[ $ui_spin == 1 ]]; then
+        [[ $ui_sample == 0 ]] || exit 2
+        export J72T_VM_UI_SPIN=1
     fi
     if [[ $ui_geometry == 1 ]]; then
         [[ $ui_sample == 0 ]] || exit 2
@@ -291,6 +297,8 @@ if [[ -n $ui_driver ]]; then
         grep -Fxq 'VM SystemUI spans verified' "$result/guest.log"
     elif [[ $ui_geometry == 1 ]]; then
         grep -Fxq 'VM SystemUI geometry verified' "$result/guest.log"
+    elif [[ $ui_spin == 1 ]]; then
+        grep -Fxq 'VM SystemUI shortspin verified' "$result/guest.log"
     elif [[ $ui_control == 1 ]]; then
         grep -Fxq 'VM SystemUI control verified' "$result/guest.log"
     else

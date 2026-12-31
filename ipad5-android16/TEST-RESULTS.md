@@ -2743,6 +2743,74 @@ offscreen checks exercise the ordinary driver path. The Android VM
 checked the SystemUI-specific branches. All 295 host tests in 21 suites
 passed on both the Pi and desktop. Physical iPad timings remain unknown.
 
+### SystemUI runnable wait and shorter graphics polling, 2026-12-31
+
+Trial 306 ran the new SwiftShader compiler timer in the H4 guest. The
+longest retained startup swap took 3249.923 ms. The time union of the
+JIT and optimizer calls inside it was 3097.013 ms. The scheduler audit
+matched 20 disjoint calls, each with a nice value of -4 at both ends.
+Three snapshots at different times and a live audit on the same guest
+agreed. Independent desktop replay reproduced the result.
+
+| Matched compiler calls | Milliseconds |
+|---|---:|
+| Elapsed inside the calls | 2771.034 |
+| Thread CPU | 539.131 |
+| Runnable wait from scheduler counters | 2223.533 |
+| Extra time bracketing the calls | 3.425 |
+
+Runnable wait accounted for about 80% of those matched intervals. A
+613.801 ms optimizer call spent 607.129 ms waiting for CPU time and
+6.521 ms executing. Exclusions included one partial call, two missing
+matches and five imprecise pairs. One damaged scheduler record was
+retained. Do not attribute all swap time to runnable wait or infer
+which competing process caused it. This diagnostic reached the boot
+property at 20.794 s, Home at 24.565 s, input focus at 25.598 s and
+the open drawer at 27.768 s. Exclude it from speed comparisons.
+
+Trial 307 tested the swizzle build with a shorter Marl polling loop.
+It used the packaged composer and the same two virtual CPUs and 2 GiB
+guest RAM. Only the nominal polling interval changed in the driver.
+The 22 actions included the initial drawer swipe. Drawer timestamps
+include the test input schedule. Swipe time starts at injected input.
+
+| Trial | Home | Input focus | Drawer | Swipe time | Longest startup swap | First Settings | First Files |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 294 control | 24.922 s | 25.965 s | 27.944 s | 731 ms | 4475 ms | 2362 ms | 2532 ms |
+| 296 control | 23.675 s | 24.712 s | 26.738 s | 757 ms | 3723 ms | 2443 ms | 2365 ms |
+| 307 short polling | 24.925 s | 25.974 s | 28.115 s | 881 ms | 3911 ms | 2708 ms | 2252 ms |
+
+Median time to a first main-content change was 543 ms versus 637 and
+613 ms in controls. Twelve actions showed an earlier first change than
+both controls and five were later. The median target-screen match was
+1570 ms versus 1527 and 1575 ms. Seven screens matched earlier and
+seven matched later than both controls. Trial 307 opened Files sooner
+on both attempts. The initial Settings and drawer matches were slower.
+Keep the polling adjustment optional. A single run cannot establish
+a speedup or show that worker polling caused the observed queue delay.
+
+Both drivers reproduced byte for byte across separate links using
+cached unchanged ARM64 objects. Each passed the independent queue test,
+full RGBA conversion, odd reverse conversion and triangle draw. The
+viewport test found zero mismatched pixels across all checked sizes up
+to a 1536 by 2048 backing image. These are software rendering tests.
+
+Android completed all 22 navigation actions, display cycle, Camera2
+no-device handling, silent PCM, media and exit checks in both trials.
+The first 307 wrapper exited with status 1 after the VM finished. It
+looked for the codegen marker even though the guest logged shortspin.
+The corrected wrapper passed on the Pi using a byte-identical replay
+of the original guest log in place of launching KVM again. A regression
+test checks both correct and incorrect markers for each driver mode.
+The replay does not count as a second boot. The final host suites
+passed 301 checks across 21 suites on each of the Pi and desktop.
+
+Against trial 296, 24 of 29 saved previews in 306 and 26 of 29 in 307
+matched exactly. The three differences in 307 affected 16, 16 and
+157 pixels in the lower dock region. All three navigation glyphs were
+present on Home and after Search. The two measured boots used KVM
+with staged images. Native iPad startup and input remain unverified.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.
