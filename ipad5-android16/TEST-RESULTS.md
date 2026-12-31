@@ -8514,3 +8514,39 @@ to read the boot properties. Runtime stream startup remains unverified.
 The source checks at 201ffe9 covered 50 Python sources, 44 shell scripts, three XML and three YAML files. Storage checks rejected a mismatched driver and an altered load order. The VM log decoder compiled. All 42 device tests passed. Host checks covered audio, charging, graphics, service inventory, touch parsing, storage, USB detection, module versions, simulated DFU and image validation. GitHub independent validation on 3c379a4 passed. The earlier display and ARM64 Orchard kernel jobs passed on 00dcc2e.
 
 The earlier private j72t-package-scan.json covers the 12 previous image pairs through the panelvm build. It is historical evidence. The ZIP includes the current preflight report and current hashes. Eight service inventory tests passed, including rejection of changed APEX bytes and incorrect labels. Hardware driver tests, physical charging, sleep and recovery remain open.
+
+## PowerVR allocator metadata VM diagnostic 535
+
+On December 31, the isolated ARM64 Android guest ran an instrumented copy of
+the same cros-gralloc ADBE allocation test, linked against the experimental
+Mesa 25 build's actual u_gralloc library. The guest used the tablet321 system
+and vendor images and the H4 virtual DRM fixture. The 23dffd6d... probe was
+run as UID 1000, GID 1003 with no capabilities. Binder IPC and the no-physical-
+GPU PowerVR HAL smoke checks also passed. The guest has no network and mounts
+the images read-only. Full output: [VM 535 log](boot/pvr-gralloc-metadata-vm535.txt).
+
+Seven allocations (RGBA 1536x48, 128x128, 1233x48, 1233x128, and three BGRA
+1536x2048) succeeded and were released. Their cros handles reported linear
+modifier 0. Mesa auto-selected type 5 (generic fallback), which returned
+DRM_FORMAT_MOD_INVALID (0x00ffffffffffffff) for every allocation, although
+reported plane-0 fd, fourcc, and stride matched the handle. Thus the current
+experimental PVR import check correctly rejects these buffers: unknown layout
+is not proof of a linear layout. This test identifies a concrete VM integration
+blocker. It does not prove the physical J72t allocator takes the same path or
+that a replacement metadata path will fix physical composition.
+
+The [probe patch](boot/pvr-gralloc-metadata-probe.patch) and
+[build script](boot/build-pvr-gralloc-probe.sh) require the prepared minigbm
+tree (including its generated headers and AOSP library copies), the isolated
+Mesa 25 source/build tree, and the matching AOSP clang. The
+[VM runner](boot/test-pvr-gralloc-vm.sh) checks pinned fixture, image and probe
+hashes and requires its named init/user sources, private Vulkan smoke-test
+binaries, a gralloc IPC probe, KVM and qemu. The VM runner's credential check
+was corrected to match actual HAL-before-ADBE execution order. Rebuilding the
+probe reproduced SHA-256 23dffd6dce812a1086cdec8b716f4cee418b1ef8df0f6c68f72fab50c5f1462a;
+the final recorded runner passed. It did not run on the iPad.
+
+Next: evaluate a verified Android mapper metadata API or a strictly validated
+allocator-specific metadata reader. Do not interpret INVALID as LINEAR. Keep
+the experimental extension disabled until actual allocations and physical
+GPU presentation have both been verified.

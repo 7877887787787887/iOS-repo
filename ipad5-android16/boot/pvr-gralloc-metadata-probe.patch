@@ -1,0 +1,29 @@
+--- a/adbe-buffers.cpp
++++ b/adbe-buffers.cpp
+@@ -9,6 +9,7 @@
+ #include <cstdio>
+ #include <cerrno>
+ #include "adbe-layout.h"
++#include "util/u_gralloc/u_gralloc.h"
+ 
+ struct Buffer {
+     native_handle_t *native = nullptr;
+@@ -48,6 +49,18 @@
+     }
+ #endif
+     auto h = cros_gralloc_convert_handle(buf.native);
++    if (!h) return false;
++    auto g = u_gralloc_create(U_GRALLOC_TYPE_AUTO);
++    if (!g) { fprintf(stderr, "UGRALLOC create failed\n"); return false; }
++    u_gralloc_buffer_handle bh{buf.native, static_cast<int>(desc.droid_format), static_cast<int>(h->pixel_stride)};
++    u_gralloc_buffer_basic_info info{};
++    int ret = u_gralloc_get_buffer_basic_info(g, &bh, &info);
++    printf("UGRALLOC type=%d result=%d fourcc=%08x modifier=%016llx planes=%d fd_match=%d offset=%d stride=%d actual_fourcc=%08x actual_stride=%u actual_modifier=%016llx\n",
++        u_gralloc_get_type(g), ret, info.drm_fourcc, static_cast<unsigned long long>(info.modifier), info.num_planes,
++        info.fds[0] == h->fds[0], info.offsets[0], info.strides[0], h->format, h->strides[0],
++        static_cast<unsigned long long>(h->format_modifier));
++    u_gralloc_destroy(&g);
++    if (ret) return false;
+     if (!h || h->num_planes != 1 || h->format != desc.drm_format ||
+         h->width != width || h->height != height || h->fds[0] < 0 ||
+         h->total_size < h->reserved_region_size ||

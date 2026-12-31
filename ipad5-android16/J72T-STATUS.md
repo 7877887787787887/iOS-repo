@@ -53,6 +53,14 @@ this iPad remains unconfirmed.
 | Firmware | All 21 vendor firmware files matched kernel copies. | Exercise each device on the current build. |
 | Kernel modules | All 41 indexed modules were reachable from 15 load targets. | Confirm live driver binding and function. |
 
+## Experimental PowerVR allocator metadata
+
+VM diagnostic 535 found that Mesa selected its generic fallback for seven
+real Android guest allocations. The allocator reported linear buffers, while
+Mesa reported an unknown modifier, so the experimental import correctly
+rejects them. A verified metadata path is still needed; physical J72t behavior
+has not been established. [Diagnostic and evidence](TEST-RESULTS.md#powervr-allocator-metadata-vm-diagnostic-535).
+
 ## Performance and next acceptance test
 
 VM trial 496 passed all 22 actions. Android reported completion at 20.802 s,
