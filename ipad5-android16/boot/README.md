@@ -2398,6 +2398,58 @@ retained sound effect load failures. The tap is decoded without calling
 SoundPool.play. These checks cannot establish audible output, microphone
 performance, sample fidelity or glitch-free long playback.
 
+### Measure the Clock transition on the H4 software renderer
+
+The unmodified Android 16 DeskClock uses the default renderer. To test
+software drawing on its main activity, either apply h4-deskclock-canvas.patch
+to a separate source checkout or use the pinned H4 builder below. The
+builder uses the original AOSP test certificate and compares every APK
+entry and the decoded manifest. Only the main activity gets the new
+attribute. The launcher shortcut and widget stay unchanged.
+
+    python3 -IB "$BOOT/h4-clock-canvas.py" "$H4_SYSTEM_IMG" "$AOSP" "$OUTPUT/DeskClockCanvas.apk"
+
+Transfer the private APK to the Pi. Set CLOCK_APK to its absolute path.
+Start with a fresh VM. The first command records a tour on the basic
+Canvas image. The second uses the combined audio, power, display cycle
+and Camera2 test and then records the same interactions.
+
+    bash "$BOOT/run-h4-reduced-motion.sh" --clock-canvas "$CLOCK_APK" --record \
+        "$PACKAGE" "$RESPONSIVE_VM" "$H4_FILES" "$REDUCED/canvas" "$REDUCED/classic" classic
+    bash "$BOOT/run-h4-reduced-motion.sh" --clock-canvas "$CLOCK_APK" --record \
+        --audio-wake "$WAKE" --pcm "$PCM" "$PACKAGE" "$RESPONSIVE_VM" "$H4_FILES" \
+        "$REDUCED/canvas" "$REDUCED/classic" classic "$POWER" --display-cycle "$CAMERA"
+
+The combined recording has a 265 s host limit for the post-boot
+tests. Keep the 30 s Home, focus and drawer target. Omit --record on
+the combined run to leave out the tour and retain the 220 s limit.
+
+The per-tap test checks the toolbar against separate renderer hashes and
+rejects dark green-channel grids. The recorded version also writes
+tour-report.json alongside report.json. The tour audit reads raw previews
+before encoding and overlay drawing. It checks the nine touch paths,
+screen identities, Settings list changes, return to the original content
+and Home. It flags an update if at least 99 percent of RGB channel values
+in the central 420 rows are below 16. The measurements only cover
+captured updates. For a replay on an original rendering, omit --clock-canvas.
+Omit --require-clear to inspect timings even if a dark frame is present.
+
+    python3 -IB "$BOOT/audit-h4-tour.py" --clock-canvas --require-clear "$TOUR"
+
+### Check the optional audio picture-profile source patch
+
+The AOSP tree starts MediaQualityService on TV devices. The pinned
+MediaCodec configure path asks for default picture profiles even for audio
+when the feature is enabled. h4-audio-picture-profile.patch skips the
+default for audio and preserves explicit profile handles and IDs.
+The following test applies the patch on a scratch copy and compiles
+the actual branch and guard in isolation with a service lookup counter.
+
+    python3 -IB "$BOOT/test-h4-picture-profile.py" "$AOSP" "$OUTPUT/profile-fixtures"
+
+It writes original.cpp and patched.cpp for independent C++17 execution.
+This test does not build or replace libstagefright in the VM.
+
 ### Check AudioService startup with the combined H4 VM
 
 The paired Android tree imports android.view.Display. To apply the

@@ -56,6 +56,12 @@ if [[ ${1:-} == --vm-entry || ${1:-} == --vm-dual || ${1:-} == --vm-six || ${1:-
         limit=110
         if [[ ${J72T_VM_FILES_TEST:-0} == 1 ]]; then limit=160; fi
         if [[ ${J72T_VM_SHORTCUT_TEST:-0} == 1 ]]; then limit=220; fi
+        # The optional 37 s recording follows the driver checks. This does
+        # not change the 30 s boot measurement or the guest's return timer.
+        if [[ ${J72T_VM_RECORD_TOUR:-0} == 1 && -n ${J72T_VM_CLOCK_CANVAS:-} &&
+              -n ${J72T_VM_AUDIO_WAKE:-} && ${J72T_VM_DISPLAY_CYCLE:-0} == 1 ]]; then
+            limit=265
+        fi
         # Additional gestures run after the measured launcher frame.
         if [[ ${J72T_VM_NAV_TEST:-0} == 1 || ${J72T_VM_SWIPE_TEST:-0} == 1 ]]; then
             limit=170
@@ -452,6 +458,10 @@ if package_home and os.getenv("J72T_VM_PACKAGE_DEVICES") == "1":
                     require(os.getenv("J72T_VM_PCM"), "Wake test requires PCM")
                     wake = runpy.run_path(str(src / "h4-audio-wake.py"))
                     updated = wake["stage"](root / "system.img", Path(os.environ["J72T_VM_AUDIO_WAKE"]))
+            if os.getenv("J72T_VM_CLOCK_CANVAS"):
+                clock = runpy.run_path(str(src / "h4-clock-canvas.py"))
+                updated = clock["stage"](root / "system.img", Path(os.environ["J72T_VM_CLOCK_CANVAS"]),
+                                         bool(os.getenv("J72T_VM_AUDIO_WAKE")))
         manifest = manifest.replace(hashes["system.img"].encode(), updated.encode())
         require(c["manifest"](manifest)["system.img"] == updated, "Missing launcher image pin")
         with (root / "system.img").open("rb") as stream:

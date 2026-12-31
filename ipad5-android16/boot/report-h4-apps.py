@@ -203,6 +203,22 @@ def drawer_time(text, home, row):
     return (actions[0]["input_since_boot_ms"] + row["drawer"]) / 1000
 
 
+def clock_evidence(text):
+    marks = [line for line in text.splitlines() if line.startswith("VM DeskClock")]
+    taps = [json.loads(line.split(" ", 3)[3]) for line in text.splitlines()
+            if line.startswith("VM shortcut tapClock {")]
+    if not marks and not any("clock_updates" in t or "clock_dark_grids" in t for t in taps):
+        return None
+    if marks != ["VM DeskClock main activity software Canvas verified"] or len(taps) != 1:
+        raise ValueError("Incomplete DeskClock Canvas evidence")
+    tap = taps[0]
+    updates, dark = tap.get("clock_updates"), tap.get("clock_dark_grids")
+    if (type(updates) is not int or updates < max(1, tap["frames"])
+            or type(dark) is not int or dark != 0 or tap.get("match_ms") is None):
+        raise ValueError("Missing or dark Clock grids")
+    return dict(renderer="software Canvas", updates=updates, dark_grids=dark)
+
+
 def classic_shortcuts(text):
     _, profile_name, home, actions = read(text, shortcuts=True)
     if profile_name not in ("tablet-canvas-static-z2-gen2-shortcuts",
@@ -236,6 +252,7 @@ def classic_shortcuts(text):
     camera = suite["vm"]["camera_guard"](text)
     pcm = suite["vm"]["silent_pcm"](text)
     wake = suite["vm"]["startup_wake"](text)
+    clock = clock_evidence(text)
     return {**({"startup_services": service} if service else {}),
             **({"synthetic_power": power} if power else {}),
             **({"virtual_backlight": lights} if lights else {}),
@@ -243,6 +260,7 @@ def classic_shortcuts(text):
             **({"camera_guard": camera} if camera else {}),
             **({"silent_pcm": pcm} if pcm else {}),
             **({"startup_wake": wake} if wake else {}),
+            **({"clock_activity": clock} if clock else {}),
             "profile": profile_name, "boot_completed_s": startup(text)[0],
             "home_s": home, "drawer_open_s": round(opened, 4), "actions_ms": actions,
             "under_30_seconds": max(home, opened, focus or 0) < 30}

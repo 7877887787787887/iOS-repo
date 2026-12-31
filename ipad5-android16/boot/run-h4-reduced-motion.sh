@@ -3,6 +3,16 @@
 set -euo pipefail
 umask 077
 record=0
+clock=
+if [[ ${1:-} == --clock-canvas ]]; then
+    [[ $# -ge 3 && -f $2 && ! -L $2 && ( $3 == --record || $3 == --audio-wake ) ]] || exit 2
+    clock=$(realpath -e "$2")
+    shift 2
+fi
+if [[ -n $clock && ${1:-} == --record && ${2:-} == --audio-wake ]]; then
+    record=1
+    shift
+fi
 wake=
 if [[ ${1:-} == --audio-wake ]]; then
     [[ $# == 13 && $3 == --pcm && -d $2 && ! -L $2 ]] || exit 2
@@ -23,7 +33,8 @@ fi
 if [[ $# -lt 6 || $# -gt 9 || ( $6 != classic && $6 != pinch ) ||
       ( $# -ge 8 && $8 != --lights && $8 != --display-cycle ) ||
       ( $# == 9 && ( $6 != classic || $8 != --display-cycle ) ) ]]; then
-    echo "Usage: $0 [--record | [--audio-wake DIR] --pcm PCM_MODULE] PACKAGE RESPONSIVE_VM H4_FILES CANVAS_APPS_DIR TOUCH_DIR classic|pinch [POWER_MODULE [--lights|--display-cycle [CAMERA_DIR]]]" >&2
+    echo "Usage: $0 [--clock-canvas APK] [--record | [--audio-wake DIR] --pcm PCM_MODULE] PACKAGE RESPONSIVE_VM H4_FILES CANVAS_APPS_DIR TOUCH_DIR classic|pinch [POWER_MODULE [--lights|--display-cycle [CAMERA_DIR]]]" >&2
+    echo "For a combined recording use --clock-canvas APK --record --audio-wake DIR --pcm PCM_MODULE" >&2
     exit 2
 fi
 [[ $(uname -m) == aarch64 && -r /dev/kvm && -w /dev/kvm ]] || exit 2
@@ -35,6 +46,7 @@ apps=$(realpath -e "$4")
 touch=$(realpath -e "$5")
 # Never inherit another experiment's options.
 for key in "${!J72T_VM_@}"; do unset "$key"; done
+if [[ -n $clock ]]; then export J72T_VM_CLOCK_CANVAS="$clock"; fi
 if [[ -n $wake ]]; then export J72T_VM_AUDIO_WAKE="$wake"; fi
 if [[ -n $pcm ]]; then export J72T_VM_PCM="$pcm"; fi
 if [[ $record == 1 ]]; then export J72T_VM_RECORD_TOUR=1; fi
@@ -71,17 +83,25 @@ echo "Guest log $result/guest.log"
 status=0
 bash "$boot/test-h4-kvm.sh" "$vm" "$files" > "$result/guest.log" 2>&1 || status=$?
 tail -5 "$result/guest.log"
+if [[ -n $clock ]]; then
+    grep -Fxq "VM DeskClock main activity software Canvas verified" "$result/guest.log"
+fi
 if [[ -n $wake ]]; then
     grep -Fxq 'VM AudioService partial wake lock and ARM64 services verified' "$result/guest.log"
     grep -Fxq 'VM AudioService startup wake check passed' "$result/guest.log"
 fi
 if [[ $record == 1 ]]; then
     grep -Fxq "VM gesture tour captured" "$result/guest.log"
-    echo "Recording $(sed -n 's/^Private results //p' "$result/guest.log")/touch/recording"
+    tour=$(sed -n 's/^Private results //p' "$result/guest.log")/touch/recording
+    echo "Recording $tour"
+    if [[ -n $clock ]]; then
+        python3 -IB "$boot/audit-h4-tour.py" --clock-canvas --require-clear "$tour" > "$result/tour-report.json"
+    fi
 fi
 python3 -IB "$boot/report-h4-apps.py" --classic-shortcuts "$result/guest.log" | tee "$result/report.json"
 grep -Fq "\"profile\": \"${profile}-animator-zero-regions-shortcuts\"" "$result/report.json"
 grep -Eq '"input_focus_s": [0-9]' "$result/report.json"
+if [[ -n $clock ]]; then grep -Fq '"clock_activity": {' "$result/report.json"; fi
 if [[ $# -ge 7 ]]; then grep -Fq '"synthetic_power": [' "$result/report.json"; fi
 if [[ -n $pcm ]]; then
     grep -Fq '"silent_pcm": {' "$result/report.json"

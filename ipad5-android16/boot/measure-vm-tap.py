@@ -46,6 +46,20 @@ def baseline(window):
         time.sleep(0.002)
 
 
+def dark_grid_count(changes):
+    # The raw preview audit checks RGB. This separate, lower-cost check uses
+    # only the existing green-channel samples for the direct Clock shortcut.
+    low = bytes(int(i < 16) for i in range(256))
+    count = 0
+    for _, frame in changes:
+        if len(frame) != 428 * 96:
+            raise ValueError("Incomplete brightness grid")
+        body = frame[8 * 96:]
+        if body.translate(low).count(1) >= len(body) * .99:
+            count += 1
+    return count
+
+
 def measure(stream, window, x, y, hold, duration, swipe_to=None, *, match=None, origin=None):
     if not (0 <= x < 384 and 0 <= y < 512 and 20 <= hold <= 160 and 1 <= duration <= 15):
         raise ValueError("Invalid point, duration or hold time")
@@ -92,6 +106,9 @@ def measure(stream, window, x, y, hold, duration, swipe_to=None, *, match=None, 
     report["nav_ms"] = summarize(x, y, release, duration, nav, nav_changes, swipe_to)["first_ms"]
     if match is not None:
         report["match_ms"] = next((round(t * 1000, 1) for t, frame in changes if match(frame)), None)
+    if os.getenv("J72T_VM_CLOCK_CANVAS") and (x, y, swipe_to) == (57, 44, None):
+        report["clock_updates"] = len(changes)
+        report["clock_dark_grids"] = dark_grid_count(changes)
     if origin is not None:
         report["input_since_boot_ms"] = round((start - origin) * 1000, 1)
     return report

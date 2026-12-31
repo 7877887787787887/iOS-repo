@@ -142,9 +142,24 @@ def toolbar_checks(full_pin, grid_pin):
     return full, sample
 
 
-clock, clock_sample = toolbar_checks(
+_clock, _clock_sample = toolbar_checks(
     "5cd6f0a3e575e8da00fa9416b1e12277cce4a12360f106b04790c0cfc7df497d",
     "681e1bcffa7dc715fd262e2dbb3cb610de7e1a090cda217ba501b3a90fedb959")
+_canvas_clock, _canvas_clock_sample = toolbar_checks(
+    "02d4ae86d11fa8d6fff78982ba2cbf901e617b948f49a2df61c4029b8adba690",
+    "3fb82f6d0ab89c76025d0733c5cf30729b01ce96e969690f3a5dda342b2d5ffa")
+
+
+def clock(fmt, rgb):
+    verify = _canvas_clock if os.getenv("J72T_VM_CLOCK_CANVAS") else _clock
+    return verify(fmt, rgb)
+
+
+def clock_sample(data):
+    verify = _canvas_clock_sample if os.getenv("J72T_VM_CLOCK_CANVAS") else _clock_sample
+    return verify(data)
+
+
 search, search_sample = toolbar_checks(
     "4e1c69720168ae65412eafcd6204d3820412c1d796ee6b05e2aa2ae764c23ad6",
     "a6603d5652d3e61053aa09ba30eb43bab7294bf17f65875844b07de7408e0e0a")
@@ -288,12 +303,7 @@ def check(work, output, origin=None, stream=None, ring=None, checkpoint=None):
     with (output / "input.json").open("x") as out:
         json.dump(stats, out, indent=2)
     print("VM H4 app drawer and Home verified", flush=True)
-    if os.getenv("J72T_VM_RECORD_TOUR") == "1":
-        if not quick or len(stats) != 22 or os.getenv("J72T_VM_POWER"):
-            raise ValueError("Tour requires the standard reduced motion shortcut test")
-        tour = runpy.run_path(str(here / "record-h4-tour.py"))
-        tour["capture"](work, output / "recording", stream)
-        print("VM gesture tour captured", flush=True)
+    result = None
     if os.getenv("J72T_VM_DISPLAY_CYCLE") == "1":
         cycle = runpy.run_path(str(here / "check-h4-cycle.py"))
         result = cycle["cycle"](work, stream, command, ring, vk["snapshot"], expect,
@@ -308,7 +318,15 @@ def check(work, output, origin=None, stream=None, ring=None, checkpoint=None):
             measure(work, 302, 498, 65, 4, None, origin=origin)
             expect("cameraHome", vk["launcher_sample"], seq)
             print("VM Camera2 launcher restored", flush=True)
-        return result
+    if os.getenv("J72T_VM_RECORD_TOUR") == "1":
+        combined = (result is not None and os.getenv("J72T_VM_CAMERA") and os.getenv("J72T_VM_AUDIO_WAKE")
+                    and os.getenv("J72T_VM_CLOCK_CANVAS") and os.getenv("J72T_VM_PCM"))
+        if not quick or len(stats) != 22 or (os.getenv("J72T_VM_POWER") and not combined):
+            raise ValueError("Tour requires a standard shortcut run or completed combined checks")
+        tour = runpy.run_path(str(here / "record-h4-tour.py"))
+        tour["capture"](work, output / "recording", stream)
+        print("VM gesture tour captured", flush=True)
+    return result
 
 
 def run(work, destination, origin=None, ring=None, checkpoint=None):

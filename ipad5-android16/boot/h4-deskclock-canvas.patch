@@ -1,0 +1,10 @@
+--- a/packages/apps/DeskClock/AndroidManifest.xml
++++ b/packages/apps/DeskClock/AndroidManifest.xml
+@@ -55,6 +55,7 @@
+             android:name=".DeskClock"
+             android:label="@string/app_label"
+             android:launchMode="singleTask"
++            android:hardwareAccelerated="false"
+             android:exported="true"
+             android:windowSoftInputMode="adjustPan">
+             <intent-filter>

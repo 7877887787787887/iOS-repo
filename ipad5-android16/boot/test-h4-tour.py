@@ -25,5 +25,86 @@ class GuidedTour(unittest.TestCase):
                 render["guide"](data, end)
 
 
+class TourAudit(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.audit = runpy.run_path(str(Path(__file__).with_name("audit-h4-tour.py")))
+
+    def test_dark_gap_excludes_system_bars_and_keeps_blue(self):
+        black = self.audit["black"]
+        header = b"\xff" * 40 * 1152
+        footer = b"\xff" * 52 * 1152
+        self.assertTrue(black(header + bytes(420 * 1152) + footer))
+        self.assertFalse(black(b"\x1a\x23\x7e" * 384 * 512))
+
+    def test_gesture_geometry_and_order(self):
+        rows = []
+        for k, (name, x, y, end, _, _) in enumerate(self.audit["tour"], 1):
+            path = [(k + i/50, x, round(y + (end-y)*i/12)) for i in range(1 if y == end else 13)]
+            rows.append((name, path, k + .5))
+        data = dict(duration=10, frames=[[0., 2], [9.9, 4]], events=rows)
+        self.assertEqual(self.audit["timings"](data), list(range(11)))
+        for bad in (dict(data, events=rows[:-1]), dict(data, events=rows[::-1]),
+                    dict(data, frames=[[0., 4], [2., 2]]), dict(data, duration=8)):
+            with self.assertRaises(ValueError):
+                self.audit["timings"](bad)
+        rows[2][1][5] = (3.1, 182, 400)
+        with self.assertRaises(ValueError):
+            self.audit["timings"](data)
+
+    def test_clock_grid_detection(self):
+        measure = runpy.run_path(str(Path(__file__).with_name("measure-vm-tap.py")))
+        grid = bytes(428 * 96)
+        blue = b"\x23" * len(grid)
+        self.assertEqual(measure["dark_grid_count"]([(1, blue), (2, grid), (3, blue)]), 1)
+        with self.assertRaises(ValueError):
+            measure["dark_grid_count"]([(1, grid[:-1])])
+
+    def test_direct_clock_evidence(self):
+        read = runpy.run_path(str(Path(__file__).with_name("report-h4-apps.py")))["clock_evidence"]
+        stage = "VM DeskClock main activity software Canvas verified\n"
+        tap = ('VM shortcut tapClock {"clock_dark_grids": 0, "clock_updates": 12, '
+               '"frames": 7, "match_ms": 1250}\n')
+        self.assertEqual(read(stage + tap)["updates"], 12)
+        self.assertIsNone(read('VM shortcut tapClock {"frames": 7}'))
+        for bad in (stage, tap, stage + tap * 2, stage + tap.replace(": 0", ": 1"),
+                    stage + tap.replace("12,", "5,"), stage + tap.replace(": 0", ": false")):
+            with self.assertRaises(ValueError):
+                read(bad)
+
+    def test_tour_times_dark_interval_and_rejects_missing_clock(self):
+        import json
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        events = []
+        for k, (name, x, y, end, _, _) in enumerate(self.audit["tour"], 1):
+            pts = [(k+i/50, x, round(y+(end-y)*i/12)) for i in range(1 if y == end else 13)]
+            events.append((name, pts, k+.5))
+        screens = [(0, 20), (1.3, 21), (2.4, 22), (3.1, 23), (3.3, 24), (3.4, 25),
+                   (4.1, 24), (4.3, 23), (4.5, 22), (5.3, 20), (6.4, 26), (7.2, 20),
+                   (8.1, 0), (8.2, 0), (8.6, 27), (9.3, 20)]
+        def color(value):
+            return lambda fmt, buf: buf[0] == value
+        checks = dict(vk=dict(launcher_sample=color(20)), drawer=color(21), settings_uncovered=color(22),
+                      downloads=color(26), clock=color(27))
+        with TemporaryDirectory() as tmp, patch.dict(self.audit["checks"], checks):
+            root = Path(tmp)
+            frames = []
+            for i, (t, channel) in enumerate(screens, 1):
+                (root / f"{2*i}.rgb").write_bytes(bytes([channel]) * self.audit["size"])
+                frames.append([t, 2*i])
+            (root / "tour.json").write_text(json.dumps(dict(events=events, frames=frames, duration=10)))
+            report = self.audit["audit"](root)
+            self.assertEqual(report["clock"], dict(first_ms=600., black_ms=500., black_frames=2))
+            (root / "30.rgb").write_bytes(bytes(self.audit["size"]))
+            with self.assertRaisesRegex(ValueError, "final screen for clock"):
+                self.audit["audit"](root)
+
+    def test_unrecognized_manifest_rejected(self):
+        clock = runpy.run_path(str(Path(__file__).with_name("h4-clock-canvas.py")))
+        with self.assertRaises((RuntimeError, ValueError)):
+            clock["manifest"](bytes(19104))
+
+
 if __name__ == "__main__":
     unittest.main()
