@@ -1,5 +1,6 @@
 """Verify a private H4 launch package. All extraction is into an empty RAM directory."""
 import collections
+import gzip
 import io
 import os
 from pathlib import Path
@@ -195,6 +196,7 @@ def hardware_services(vendor, packages):
     for name, api in (("graphics.composer3", "IComposer"), ("graphics.allocator", "IAllocator"),
                       ("sensors", "ISensors"), ("health", "IHealth"), ("power", "IPower"),
                       ("light", "ILights"), ("bluetooth", "IBluetoothHci"), ("wifi", "IWifi"),
+                      ("wifi.supplicant", "ISupplicant"), ("wifi.hostapd", "IHostapd"),
                       ("security.keymint", "IKeyMintDevice"), ("gatekeeper", "IGatekeeper"),
                       ("audio.core", "IModule"), ("audio.effect", "IFactory")):
         require(("android.hardware." + name, api + "/default") in interfaces, "Missing HAL " + name)
@@ -273,10 +275,79 @@ def modules(folder):
         direct = set(cmd("modinfo", "-F", "depends", path).strip().split(",")) - {""}
         known = {Path(p).stem.replace("-", "_") for p in index[name]}
         require({x.replace("-", "_") for x in direct} <= known, "Missing modinfo dependency " + name)
-    require({"apple_z2.ko", "powervr.ko", "brcmfmac.ko", "snd-soc-cs42l81.ko", "hci_uart.ko"} <= visited,
+    require({"apple_z2.ko", "powervr.ko", "brcmfmac.ko", "brcmfmac-wcc.ko", "snd-soc-cs42l81.ko", "hci_uart.ko"} <= visited,
             "Missing J72t load targets")
     print("PASS modules indexed", len(files), "load targets", len(roots), "reachable", len(visited))
     require(files == visited, "Modules outside load closure")
+
+
+def check_firmware_pair(kernel, folder):
+    # Linker symbols from fw-h4-dual1/build/System.map apply only to
+    # this compressed kernel. A rebuilt kernel requires its own map.
+    require(d["sha"](kernel) == "7325b5681056368d4bbca65af459992f832ad65a77fd30cc8516c45f9393c0b1",
+            "Unknown H4 kernel firmware layout")
+    fw = runpy.run_path(str(HERE / "verify-builtin-firmware.py"))
+    data = fw["inputs"](folder)
+    base = 0xffff800080000000
+    fw["verify"](data, gzip.decompress(kernel),
+                 {"_text": base, "__start_builtin_fw": base + 0x14cc6e0,
+                  "__end_builtin_fw": base + 0x14cc8d8})
+    print("PASS vendor files match embedded H4 firmware", len(data))
+
+
+def check_wifi_config(vendor):
+    configs = list((vendor / "etc/wifi/vendor_hals").glob("*.xml"))
+    require(len(configs) == 1 and not configs[0].is_symlink(), "Expected one Wi-Fi HAL selection")
+    selection = ET.parse(configs[0]).getroot()
+    library = "/vendor/lib64/libwifi-hal-j72s.so"
+    require(selection.tag == "WifiVendorHal" and selection.get("version") == "1"
+            and [p.text for p in selection.findall("primary")] == ["1"]
+            and [p.text for p in selection.findall("path")] == [library], "Wrong primary Wi-Fi HAL")
+    path = vendor / library.removeprefix("/vendor/")
+    require(not path.is_symlink() and path.is_file() and path.resolve().is_relative_to(vendor.resolve()),
+            "Missing Wi-Fi HAL library")
+    exports = cmd("readelf", "--dyn-syms", "--wide", path)
+    require(re.search(r"\bFUNC\s+GLOBAL\s+DEFAULT\s+\d+\s+init_wifi_vendor_hal_func_table(?:@\S+)?$",
+                      exports, re.M), "Missing Wi-Fi HAL factory export")
+    for rc, service, binary, api in (
+        ("android.hardware.wifi-service", "vendor.wifi_hal_legacy", "android.hardware.wifi-service", "wifi.IWifi"),
+        ("android.hardware.wifi.supplicant-service", "wpa_supplicant", "wpa_supplicant", "wifi.supplicant.ISupplicant"),
+        ("hostapd.android", "hostapd", "hostapd", "wifi.hostapd.IHostapd"),
+    ):
+        lines = (vendor / "etc/init" / (rc + ".rc")).read_text().splitlines()
+        starts = [i for i, line in enumerate(lines) if line.split()[:3] ==
+                  ["service", service, "/vendor/bin/hw/" + binary]]
+        require(len(starts) == 1, "Missing Wi-Fi service " + service)
+        interfaces = []
+        for line in lines[starts[0]+1:]:
+            if not line.strip() or line.lstrip().startswith("#"):
+                continue
+            if not line[0].isspace():
+                break
+            if line.split()[0] == "interface":
+                interfaces.append(line.split())
+        require(interfaces == [["interface", "aidl", "android.hardware." + api + "/default"]],
+                "Wrong Wi-Fi interface " + service)
+
+
+def check_wifi(root, blob):
+    vendor = root / "vendor"
+    node = cmd("fdtget", blob, "/aliases", "wifi0").strip()
+    require(node == "/soc/pcie@610000000/pci@1,0/wifi@0,0"
+            and cmd("fdtget", blob, node, "compatible").strip() == "pci14e4,43dc"
+            and cmd("fdtget", blob, node, "brcm,board-type").strip() == "apple,fearb",
+            "Wrong J72t Wi-Fi PCI device or firmware board type")
+    for branch in (node, *map(str, Path(node).parents)):
+        require(cmd("fdtget", "-d", "okay", blob, branch, "status").strip() in ("okay", "ok"),
+                "Disabled Wi-Fi path " + branch)
+    aliases = cmd("modinfo", "-F", "alias", vendor / "lib/modules/brcmfmac.ko").split()
+    require("pci:v000014E4d000043DCsv*sd*bc02sc80i*" in aliases, "Missing BCM4355 PCI alias")
+    check_wifi_config(vendor)
+    features = ET.parse(vendor / "etc/permissions/android.hardware.wifi.xml")
+    require(any(x.get("name") == "android.hardware.wifi" for x in features.findall("feature"))
+            and (root / "system/system/apex/com.android.wifi.capex").is_file(),
+            "Missing Wi-Fi feature or framework package")
+    print("PASS J72t BCM4355 PCI path, primary HAL, supplicant, hostapd and Wi-Fi framework")
 
 
 def inspect(root, initrd, prebuilts):
@@ -332,6 +403,8 @@ def inspect(root, initrd, prebuilts):
                 if partition == vendor:
                     hardware.append(dest)
     print("PASS APEX payload signatures, keys and hash trees", len(list(apex.iterdir())))
+    for name in ("framework-wifi.jar", "service-wifi.jar"):
+        require((apex / "com.android.wifi/javalib" / name).is_file(), "Missing " + name)
     hardware_services(vendor, hardware)
     links(root)
     require(elf(apex / "com.android.runtime/bin/linker64"), "No ARM64 linker")
@@ -510,6 +583,8 @@ def audit(package, prebuilts, *, tablet=False, codec=False):
                 c["verify_image"](f, pin, name)
             cmd("e2fsck", "-fn", image)
             extract(image, Path(work) / Path(name).stem)
+        check_firmware_pair(kernel, Path(work) / "vendor/firmware")
+        check_wifi(Path(work), trial / "s8003-j72t.dtb")
         inspect(Path(work), initrd, prebuilts)
         if codec:
             check_packaged_audio(Path(work), trial / "s8003-j72t.dtb", prebuilts.parent)

@@ -26,6 +26,45 @@ class Package(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
 
+    def test_unknown_firmware_layout(self):
+        with self.assertRaisesRegex(ValueError, "kernel firmware layout"):
+            audit["check_firmware_pair"](b"other kernel", self.root)
+
+    def test_wifi_binding(self):
+        check = audit["check_wifi_config"]
+        xml = self.root / "etc/wifi/vendor_hals/j72s.xml"
+        lib = self.root / "lib64/libwifi-hal-j72s.so"
+        init = self.root / "etc/init"
+        for directory in (xml.parent, lib.parent, init):
+            directory.mkdir(parents=True)
+        lib.touch()
+        xml.write_text('<WifiVendorHal version="1"><primary>1</primary>'
+                       '<path>/vendor/lib64/libwifi-hal-j72s.so</path></WifiVendorHal>')
+        for rc, service, binary, api in (
+            ("android.hardware.wifi-service", "vendor.wifi_hal_legacy", "android.hardware.wifi-service", "wifi.IWifi"),
+            ("android.hardware.wifi.supplicant-service", "wpa_supplicant", "wpa_supplicant", "wifi.supplicant.ISupplicant"),
+            ("hostapd.android", "hostapd", "hostapd", "wifi.hostapd.IHostapd"),
+        ):
+            file = init / (rc + ".rc")
+            file.write_text(f"service {service} /vendor/bin/hw/{binary}\n"
+                            f"    interface aidl android.hardware.{api}/default\n")
+        symbol = "FUNC GLOBAL DEFAULT 12 init_wifi_vendor_hal_func_table"
+        with patch.dict(check.__globals__, cmd=lambda *args: symbol):
+            check(self.root)
+            for path, old, new, error in (
+                (xml, "j72s", "other", "primary"),
+                (file, "    interface", "service other /bin/other\n    interface", "interface"),
+                (file, "/hw/hostapd", "/hw/other", "service"),
+            ):
+                saved = path.read_text()
+                path.write_text(saved.replace(old, new))
+                with self.assertRaisesRegex(ValueError, error):
+                    check(self.root)
+                path.write_text(saved)
+            symbol = symbol.replace("12", "UND")
+            with self.assertRaisesRegex(ValueError, "factory export"):
+                check(self.root)
+
     def test_tablet_file_delta_rejects_retargeted_links_and_unexpected_files(self):
         import stat
         delta = runpy.run_path(str(Path(__file__).with_name("check-h4-tablet-delta.py")))

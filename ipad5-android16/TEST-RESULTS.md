@@ -4715,6 +4715,20 @@ matched both original reports plus the new release and content timing
 fields, and rejected missing, duplicated and mismatched property markers.
 No physical touchscreen, panel or GPU timings were measured.
 
+### Offline J72t package audit 486
+
+The tablet321 system and vendor pair passed the H4 codec audit.
+All 21 firmware files matched the kernel table. The BCM4355 PCI
+path and board type, driver alias, Wi-Fi HAL selection and factory
+export, service bindings and both Wi-Fi framework JARs passed.
+The 16 absent link destinations matched the existing runtime and
+optional list. All 392 tests in 25 host suites passed.
+
+In a disposable extraction, a one-byte change to regulatory.db.p7s
+and a changed j72s.xml library path were each rejected. No device
+was booted for this audit. Radio initialization and association
+remain unverified on the physical iPad.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.

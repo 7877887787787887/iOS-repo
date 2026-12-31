@@ -245,6 +245,13 @@ in `7158b701-2e13bba1`. No live boot profile or installer is registered.
 
     python3 -IB h4-tablet-codec.py "$TABLET" "$CODEC"
     python3 -IB test-h4-dual.py --codec-tablet "$CODEC/trial"
+
+The package audit pins the H4 kernel firmware table to its compressed
+image hash. Update the addresses from the matching System.map for a
+new kernel. The audit compares vendor firmware bytes and checks the
+J72t Wi-Fi PCI path, module alias, HAL factory, init bindings, VINTF
+and both framework JARs. Association still requires an on-device test.
+
     python3 -IB audit-h4-package.py --codec-tablet "$CODEC" "$AOSP/prebuilts"
     python3 -IB audit-h4-versions.py --codec-tablet "$CODEC" "$DUAL_KERNEL_BUILD" "$SAVED_BUILD"
     python3 -IB test-storage-trace.py "$CODEC/trial/initrd"
