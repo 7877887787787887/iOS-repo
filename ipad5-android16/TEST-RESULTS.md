@@ -4364,6 +4364,36 @@ in app rendering or activity launch. No hardware image changed.
 previous JSON values. Copies of 456 with missing, duplicate, late
 or unsolicited scale evidence and a conflicting failure were rejected.
 
+### Atomic display synchronization in the private VKMS guest, 457-460
+
+The AOSP drm_hwcomposer source uses DRM atomic tests, nonblocking
+updates and output fences. The pinned Orchard adbe_h4.c source
+(2fb4a96bacc9cf4ebb5ee32ec25c0d9c37caaf1bbc4c771b97aff53200ac4320)
+declares DRIVER_ATOMIC, registers a primary plane and waits for flip
+completion before h4_settle. In the matching kernel tree drm_plane.c
+and drm_crtc.c attach IN_FENCE_FD and OUT_FENCE_PTR. This source
+review cannot establish runtime behavior on the device.
+
+457 passed with a missing-framebuffer control. The final ARM64 probe
+added an invalid input fence and rebuilt twice to SHA-256
+1ee6c015cee630679dc309815ea09f47d63116eede9f89cdba7d2a8469f1431f.
+458-460 each rejected both invalid requests, validated a good test-only
+request with no output fence or framebuffer change and completed 181
+nonblocking atomic submissions. All 181 output sync files reported
+success. The next 180 requests imported the preceding signaled fence.
+The preview checked three initial buffers and the final painted sample.
+
+| Trial | 180 intervals (us) | FPS | Skipped refreshes |
+| --- | ---: | ---: | ---: |
+| 458 | 3000010 | 60.000 | 0 |
+| 459 | 3016677 | 59.668 | 1 |
+| 460 | 3000011 | 60.000 | 0 |
+
+380 tests passed in 25 host suites. The isolated probe uses DRM
+directly on a virtual card and CPU painting. Outstanding checks
+include an unsignaled producer fence, the physical display pipeline
+and native GPU rendering.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.

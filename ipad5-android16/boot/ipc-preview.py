@@ -69,6 +69,13 @@ def verify(ids):
         print(f"PASS primary AR24 id {fb} sequence {seq} samples {w*h}")
 
 
+def atomic_evidence(lines):
+    expected = ["PASS VKMS atomic missing FB and bad fence rejected valid tested unchanged",
+                "PASS VKMS atomic 181 output fences 180 input fences"]
+    if [s for s in lines if s.startswith("PASS VKMS atomic")] != expected:
+        raise ValueError("Missing or contradictory atomic display evidence")
+
+
 def cadence(ticks):
     if len(ticks) != 181 or any(len(t) != 2 or min(t) <= 0 for t in ticks):
         raise ValueError("Incomplete display timing")

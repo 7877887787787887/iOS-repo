@@ -3,6 +3,94 @@
 #include "adbe-buffers.cpp"
 #include <cstring>
 #include <poll.h>
+#include <linux/sync_file.h>
+
+// Query the active VKMS objects. IDs are assigned at runtime.
+static uint32_t property(int fd, uint32_t obj, uint32_t type, const char *name) {
+    uint32_t ids[64]{};
+    uint64_t values[64]{};
+    drm_mode_obj_get_properties query{};
+    query.obj_id = obj;
+    query.obj_type = type;
+    query.props_ptr = uintptr_t(ids);
+    query.prop_values_ptr = uintptr_t(values);
+    query.count_props = 64;
+    if (ioctl(fd, DRM_IOCTL_MODE_OBJ_GETPROPERTIES, &query) || query.count_props > 64)
+        return 0;
+    for (unsigned i = 0; i < query.count_props; ++i) {
+        drm_mode_get_property prop{};
+        prop.prop_id = ids[i];
+        if (ioctl(fd, DRM_IOCTL_MODE_GETPROPERTY, &prop)) return 0;
+        if (!strcmp(prop.name, name)) return ids[i];
+    }
+    return 0;
+}
+
+struct AtomicDisplay {
+    uint32_t objects[2]{}, keys[3]{};
+    int previous = -1;
+
+    bool init(int fd, uint32_t crtc) {
+        drm_set_client_cap cap{DRM_CLIENT_CAP_ATOMIC, 1};
+        uint32_t plane = 0;
+        drm_mode_get_plane_res res{};
+        res.plane_id_ptr = uintptr_t(&plane);
+        res.count_planes = 1;
+        if (ioctl(fd, DRM_IOCTL_SET_CLIENT_CAP, &cap) ||
+            ioctl(fd, DRM_IOCTL_MODE_GETPLANERESOURCES, &res) ||
+            res.count_planes != 1 || !plane) return false;
+        drm_mode_get_plane active{};
+        active.plane_id = plane;
+        if (ioctl(fd, DRM_IOCTL_MODE_GETPLANE, &active) || active.crtc_id != crtc)
+            return false;
+        objects[0] = plane;
+        objects[1] = crtc;
+        keys[0] = property(fd, plane, DRM_MODE_OBJECT_PLANE, "FB_ID");
+        keys[1] = property(fd, plane, DRM_MODE_OBJECT_PLANE, "IN_FENCE_FD");
+        keys[2] = property(fd, crtc, DRM_MODE_OBJECT_CRTC, "OUT_FENCE_PTR");
+        return keys[0] && keys[1] && keys[2];
+    }
+
+    bool submit(int fd, uint32_t id, uint64_t cookie, bool first) {
+        int out = -1;
+        uint32_t counts[] = {2, 1};
+        uint64_t values[] = {id, uint64_t(previous), uintptr_t(&out)};
+        drm_mode_atomic req{};
+        req.count_objs = 2;
+        req.objs_ptr = uintptr_t(objects);
+        req.count_props_ptr = uintptr_t(counts);
+        req.props_ptr = uintptr_t(keys);
+        req.prop_values_ptr = uintptr_t(values);
+        if (first) {
+            drm_mode_crtc current{};
+            current.crtc_id = objects[1];
+            if (ioctl(fd, DRM_IOCTL_MODE_GETCRTC, &current)) return false;
+            auto original = current.fb_id;
+            req.flags = DRM_MODE_ATOMIC_TEST_ONLY;
+            values[0] = 0; // Active plane without an FB is invalid.
+            if (!ioctl(fd, DRM_IOCTL_MODE_ATOMIC, &req) || errno != EINVAL || out != -1)
+                return false;
+            values[0] = id;
+            values[1] = fd; // An open DRM card is not a sync_file.
+            if (!ioctl(fd, DRM_IOCTL_MODE_ATOMIC, &req) || errno != EINVAL || out != -1)
+                return false;
+            values[1] = uint64_t(-1);
+            if (ioctl(fd, DRM_IOCTL_MODE_ATOMIC, &req) || out != -1 ||
+                ioctl(fd, DRM_IOCTL_MODE_GETCRTC, &current) || current.fb_id != original ||
+                original == id) return false;
+            fprintf(stderr, "PASS VKMS atomic missing FB and bad fence rejected valid tested unchanged\n");
+        }
+        req.flags = DRM_MODE_ATOMIC_NONBLOCK | DRM_MODE_PAGE_FLIP_EVENT;
+        req.user_data = cookie;
+        if (ioctl(fd, DRM_IOCTL_MODE_ATOMIC, &req) || out < 0) return false;
+        if (previous >= 0 && close(previous)) return false;
+        previous = out;
+        pollfd done{out, POLLIN, 0};
+        sync_file_info info{};
+        return poll(&done, 1, 1500) == 1 && done.revents == POLLIN &&
+               !ioctl(out, SYNC_IOC_FILE_INFO, &info) && info.status == 1 && info.num_fences;
+    }
+};
 
 static bool present(int fd, cros_gralloc_driver &drv, Buffer *frames) {
     drm_mode_card_res res{};
@@ -27,6 +115,7 @@ static bool present(int fd, cros_gralloc_driver &drv, Buffer *frames) {
     fprintf(stderr, "VKMS mode %ux%u\n", mode.hdisplay, mode.vdisplay);
     // First establish the three buffers with stable preview samples.
     // Then repaint every pixel on each timed flip, cycling the same buffers.
+    AtomicDisplay atomic{};
     constexpr unsigned timed = 180;
     drm_event_vblank events[timed + 1]{};
     for (unsigned i = 0; i < 3 + timed + 1; ++i) {
@@ -59,7 +148,13 @@ static bool present(int fd, cros_gralloc_driver &drv, Buffer *frames) {
             flip.user_data = (uint64_t(i) << 32) | id;
             pollfd ready{fd, POLLIN, 0};
             drm_event_vblank event{};
-            if (ioctl(fd, DRM_IOCTL_MODE_PAGE_FLIP, &flip) || poll(&ready, 1, 1500) != 1 ||
+            if (i < 3) {
+                if (ioctl(fd, DRM_IOCTL_MODE_PAGE_FLIP, &flip)) return false;
+            } else {
+                if (i == 3 && !atomic.init(fd, crtc)) return false;
+                if (!atomic.submit(fd, id, flip.user_data, i == 3)) return false;
+            }
+            if (poll(&ready, 1, 1500) != 1 ||
                 read(fd, &event, sizeof(event)) != sizeof(event) ||
                 event.base.type != DRM_EVENT_FLIP_COMPLETE || event.base.length != sizeof(event) ||
                 event.user_data != flip.user_data || event.crtc_id != crtc ||
@@ -75,6 +170,8 @@ static bool present(int fd, cros_gralloc_driver &drv, Buffer *frames) {
             usleep(350000);
         }
     }
+    if (atomic.previous < 0 || close(atomic.previous)) return false;
+    fprintf(stderr, "PASS VKMS atomic 181 output fences 180 input fences\n");
     // No logging or intentional delays inside the timed sequence.
     for (auto &e : events)
         fprintf(stderr, "V %u %u %u %06u\n", uint32_t(e.user_data), e.sequence,

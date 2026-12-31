@@ -34,7 +34,7 @@ mkdir extra
 observer=()
 fliparg=
 if [[ -n "$flip" ]]; then
-    check 52078d46f29a9099cf7f0087a51f440fe527eef2a8d974de7cf6bda4d517b17b "$flip"
+    check 1ee6c015cee630679dc309815ea09f47d63116eede9f89cdba7d2a8469f1431f "$flip"
     install -m755 "$flip" extra/ipc-flip
     observer=(python3 "$here/ipc-preview.py")
     fliparg=" j72vm.flip=1"
@@ -77,8 +77,8 @@ status=0
     -no-reboot -kernel "$fixture/Image" -dtb virt.dtb -initrd trial.gz \
     -append 'rdinit=/j72t-ipc androidboot.hardware=j72t androidboot.fstab_suffix=j72t nr_cpus=2 j72t_return=420-dual console=null j72vm.ipc=1'"$fliparg" \
     "${disks[@]}" || status=$?
-python3 - "$#" <<'PY'
-import mmap,re,sys
+python3 - "$#" "$here" <<'PY'
+import mmap,re,sys,runpy
 with open('ram','rb') as f, mmap.mmap(f.fileno(),0,access=mmap.ACCESS_READ) as ram:
     reports=set(re.findall(rb'J72IPC_BEGIN\n([\x20-\x7e\n\t\r]{1,12050}\nRC=\d+\n)J72IPC_END\n',ram))
     if len(reports)!=1:
@@ -114,6 +114,7 @@ with open('ram','rb') as f, mmap.mmap(f.fileno(),0,access=mmap.ACCESS_READ) as r
         layout=[f'ADBE {w}x{h} pitch={s*4} pixels={s} plane={s*h*4}' for w,h,s in expected]
         if sys.argv[1]=='5':
             layout.extend(layout[-3:])
+            runpy.run_path(sys.argv[2]+'/ipc-preview.py')['atomic_evidence'](lines)
             ids=re.findall(r'^PASS VKMS frame (\d+) id (\d+)$',report,re.M)
             if [n for n,_ in ids]!=['0','1','2']:
                 raise SystemExit("Missing display events")

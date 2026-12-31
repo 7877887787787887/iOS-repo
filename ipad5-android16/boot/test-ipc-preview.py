@@ -4,7 +4,8 @@ from pathlib import Path
 import runpy
 import unittest
 
-cadence = runpy.run_path(str(Path(__file__).with_name("ipc-preview.py")))["cadence"]
+probe = runpy.run_path(str(Path(__file__).with_name("ipc-preview.py")))
+cadence = probe["cadence"]
 
 
 def series(skips=0):
@@ -18,6 +19,16 @@ class DisplayTiming(unittest.TestCase):
         with contextlib.redirect_stdout(output):
             cadence(ticks)
         return output.getvalue()
+
+    def test_atomic_contract(self):
+        rows = ["PASS VKMS atomic missing FB and bad fence rejected valid tested unchanged",
+                "PASS VKMS atomic 181 output fences 180 input fences"]
+        verify = probe["atomic_evidence"]
+        verify([rows[0], "unrelated", rows[1]])
+        for invalid in ([], rows[:1], rows[1:], rows[::-1], rows + rows,
+                        [rows[0], rows[1].replace("180", "179")]):
+            with self.assertRaises(ValueError):
+                verify(invalid)
 
     def test_regular(self):
         self.assertIn("60.000 fps, 0 skipped refreshes, p95 16667 us", self.summary(series()))

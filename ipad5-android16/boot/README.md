@@ -5082,7 +5082,16 @@ adbe-buffers executable remains registration-only.
 
 The test sets the 1536x2048 mode and requests two page flips with
 completion events. The host matches three AR24 buffer IDs and checks
-RGB at every fourth pixel in both axes. A timed burst follows.
+RGB at every fourth pixel in both axes. The guest then enables atomic DRM on the same file,
+queries the active plane and discovers FB_ID, IN_FENCE_FD and
+OUT_FENCE_PTR. Test-only requests must reject a missing framebuffer
+and an invalid fence with EINVAL. A valid test must leave the old
+framebuffer active and return no fence.
+
+The timed burst submits 181 nonblocking atomic changes. The client
+waits for each output fence, checks successful sync_file status and
+passes the signaled fence into the next submission. This exercises
+descriptor handoff. It does not simulate an unfinished GPU producer.
 Each redraw rewrites all 3145728 pixels of a rotating set of three
 buffers. The client verifies each DRM completion cookie, CRTC and
 active framebuffer. The host computes throughput from 181 consecutive
