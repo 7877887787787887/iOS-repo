@@ -21,7 +21,19 @@ enum H4Package {
         H4File(path: "pair/vendor.img", length: 134217728, hash: "8aefed483b76bc23e75d1df80025a9ee9fb39cc7c013a138c6b5a1ce38debbad"),
         H4File(path: "pair/system.img", length: 1409286144, hash: "65f9956e2abb3115c7c4b9b95f9e715f8208dd1bc3b1522aaf0e567104bc2f91")
     ]
-    static let bytes = files.reduce(Int64(0)) { $0 + $1.length }
+    static let tabletChanges = [
+        H4File(path: "trial/SHA256SUMS", length: 470, hash: "0477fc976e0140a01aedea36ea0c20384bf8bab4b7a979c8e8bf2a9628feb678"),
+        H4File(path: "trial/images.sha256", length: 154, hash: "f247d0b632a22832673f520048972260bca941028292d1cc2d85b89cb8bf76cc"),
+        H4File(path: "trial/initrd", length: 14934809, hash: "23ea92c3363d922199275c1a667fff0d4f1c74eac262a79dcc6437de9f613c85"),
+        H4File(path: "pair/system.img", length: 1409286144, hash: "7158b7019d01b9c8684a20b19664f1162bb77652cc158324b492270d4560a774")
+    ]
+
+    static func inventory(_ name: String) -> [H4File] {
+        guard name == "tablet308" else { return files }
+        return files.map { original in
+            tabletChanges.first { $0.path == original.path } ?? original
+        }
+    }
 }
 
 struct Tablet: Sendable {
@@ -58,7 +70,8 @@ enum BundleCheck {
         }
         defer { Darwin.close(root) }
         var done: Int64 = 0
-        for (index, entry) in H4Package.files.enumerated() {
+        let files = H4Package.inventory(folder.lastPathComponent)
+        for (index, entry) in files.enumerated() {
             try Task.checkCancellation()
             progress(index, done, entry.path)
             try verifyFile(root, entry) { count in
@@ -66,7 +79,7 @@ enum BundleCheck {
             }
             done += entry.length
         }
-        progress(H4Package.files.count, done, "")
+        progress(files.count, done, "")
     }
 
     // Only named files are read. No disk devices, path traversal, symlinks or writes.
@@ -114,7 +127,7 @@ enum BundleCheck {
         }
         let measured = hash.finalize().map { String(format: "%02x", $0) }.joined()
         guard measured == entry.hash else {
-            throw CheckFailure(message: "Checksum mismatch in \(entry.path). Use a fresh export of launch104.")
+            throw CheckFailure(message: "Checksum mismatch in \(entry.path). Use a fresh export and keep the original folder name.")
         }
     }
 }

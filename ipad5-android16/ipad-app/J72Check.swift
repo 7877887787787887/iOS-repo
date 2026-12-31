@@ -10,6 +10,9 @@ struct J72Check: App {
 
 @MainActor
 final class Inspector: ObservableObject {
+    @Published var profile = "launch104"
+    var files: [H4File] { H4Package.inventory(profile) }
+    var total: Int64 { files.reduce(Int64(0)) { $0 + $1.length } }
     @Published var selected = false
     @Published var count = 0
     @Published var bytes: Int64 = 0
@@ -37,6 +40,7 @@ final class Inspector: ObservableObject {
             return
         }
         generation += 1
+        profile = folder.lastPathComponent == "tablet308" ? "tablet308" : "launch104"
         let id = generation
         running = true
         worker = Task.detached(priority: .userInitiated) { [weak self] in
@@ -65,10 +69,10 @@ final class Inspector: ObservableObject {
         reading = ""
         matched = error == nil
         if matched {
-            count = H4Package.files.count
-            bytes = H4Package.bytes
+            count = files.count
+            bytes = total
         }
-        result = error ?? "All nine files match the offline Android 16 package."
+        result = error ?? "All nine files match the offline Android 16 package (\(profile))."
     }
 
     func stop() {
@@ -107,9 +111,9 @@ struct PackageView: View {
                             Text(model.matched ? "Files verified" : model.running ? "Checking files" : "Offline package")
                                 .font(.title2.bold())
                             Spacer()
-                            Text("\(model.count) / \(H4Package.files.count)").font(.title3.monospacedDigit())
+                            Text("\(model.count) / \(model.files.count)").font(.title3.monospacedDigit())
                         }
-                        ProgressView(value: Double(model.bytes), total: Double(H4Package.bytes))
+                        ProgressView(value: Double(model.bytes), total: Double(model.total))
                             .tint(.mint).accessibilityLabel("Verified package data")
                         if model.running {
                             Text(model.reading).font(.body.monospaced()).lineLimit(2)
@@ -117,7 +121,7 @@ struct PackageView: View {
                         } else if !model.result.isEmpty {
                             Text(model.result).accessibilityLabel("Result. " + model.result)
                         } else {
-                            Text("Select the launch104 folder containing trial and pair. The check reads each file in place and compares it with the expected SHA-256 checksum.")
+                            Text("Choose the tablet308 or launch104 folder containing trial and pair. Keep its original name. The check reads each file in place and compares it with the expected SHA-256 checksum.")
                         }
                         Button {
                             if model.running { model.stop() } else { model.choose() }
@@ -142,7 +146,7 @@ struct PackageView: View {
                     }.frame(maxWidth: .infinity, alignment: .leading).padding(22)
                         .background(RoundedRectangle(cornerRadius: 20).fill(Color(uiColor: .secondarySystemGroupedBackground)))
                     DisclosureGroup("Expected files") {
-                        ForEach(H4Package.files, id: \.path) { item in
+                        ForEach(model.files, id: \.path) { item in
                             HStack {
                                 Text(item.path).font(.footnote.monospaced())
                                 Spacer()

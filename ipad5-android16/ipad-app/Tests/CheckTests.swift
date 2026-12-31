@@ -24,6 +24,12 @@ import CryptoKit
         precondition(!Tablet(device: "iPad6,12", board: "J72sAP").matches)
         precondition(!Tablet(device: "iPad6,11", board: "J71tAP").matches)
         precondition(!Tablet(device: "iPad6,12", board: "Unknown").matches)
+        let tablet = H4Package.inventory("tablet308")
+        let original = H4Package.inventory("launch104")
+        precondition(tablet.map(\.path) == original.map(\.path))
+        precondition(zip(tablet, original).filter { $0.0.hash != $0.1.hash }.count == 4)
+        precondition(tablet.first { $0.path == "trial/initrd" }?.length == 14934809)
+        precondition(tablet.allSatisfy { $0.hash.count == 64 && $0.length > 0 })
         precondition(Set(H4Package.files.map(\.path)).count == 9)
         precondition(H4Package.files.allSatisfy { $0.hash.count == 64 && $0.length > 0 })
         reject { try BundleCheck.verify(folder) { _,_,_ in } }
