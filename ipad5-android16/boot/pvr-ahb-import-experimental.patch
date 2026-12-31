@@ -33,7 +33,7 @@
  #include "pvr_robustness.h"
  #include "pvr_tex_state.h"
  #include "pvr_types.h"
-@@ -2137,7 +2144,10 @@
+@@ -2137,9 +2144,34 @@
     p_atomic_add(&device->pdevice->heap_used, -mem->bo->size);
  
     device->ws->ops->buffer_destroy(mem->bo);
@@ -44,8 +44,32 @@
 +#endif
     vk_object_free(&device->vk, pAllocator, mem);
  }
++
++#ifdef __ANDROID__
++/* Prototype: return the original AHB for memory imported from one.
++ * Exporting other allocations is not implemented and the extension
++ * remains disabled. */
++VkResult pvr_GetMemoryAndroidHardwareBufferANDROID(
++   VkDevice _device,
++   const VkMemoryGetAndroidHardwareBufferInfoANDROID *pInfo,
++   struct AHardwareBuffer **pBuffer)
++{
++   (void)_device;
++   if (!pInfo || !pBuffer)
++      return VK_ERROR_INVALID_EXTERNAL_HANDLE;
++   *pBuffer = NULL;
++   PVR_FROM_HANDLE(pvr_device_memory, mem, pInfo->memory);
++   if (!mem || !mem->ahb)
++      return VK_ERROR_INVALID_EXTERNAL_HANDLE;
++   AHardwareBuffer_acquire(mem->ahb);
++   *pBuffer = mem->ahb;
++   return VK_SUCCESS;
++}
++#endif
  
-@@ -2147,6 +2157,13 @@
+ VkResult pvr_AllocateMemory(VkDevice _device,
+                             const VkMemoryAllocateInfo *pAllocateInfo,
+@@ -2147,6 +2179,13 @@
                              VkDeviceMemory *pMem)
  {
     const VkImportMemoryFdInfoKHR *fd_info = NULL;
@@ -59,7 +83,7 @@
     PVR_FROM_HANDLE(pvr_device, device, _device);
     enum pvr_winsys_bo_type type = PVR_WINSYS_BO_TYPE_GPU;
     struct pvr_device_memory *mem;
-@@ -2163,8 +2180,25 @@
+@@ -2163,8 +2202,25 @@
     if (!mem)
        return vk_error(device, VK_ERROR_OUT_OF_HOST_MEMORY);
  
@@ -85,7 +109,7 @@
        case VK_STRUCTURE_TYPE_WSI_MEMORY_ALLOCATE_INFO_MESA:
           if (device->ws->display_fd >= 0)
              type = PVR_WINSYS_BO_TYPE_DISPLAY;
-@@ -2180,7 +2214,71 @@
+@@ -2180,7 +2236,71 @@
        }
     }
  
@@ -157,7 +181,7 @@
        VkDeviceSize aligned_alloc_size =
           ALIGN_POT(pAllocateInfo->allocationSize, device->ws->page_size);
  
-@@ -2222,7 +2320,10 @@
+@@ -2222,7 +2342,10 @@
         *
         * If the import fails, we leave the file descriptor open.
         */
@@ -169,7 +193,7 @@
     } else {
        /* Align physical allocations to the page size of the heap that will be
         * used when binding device memory (see pvr_bind_memory()) to ensure the
-@@ -2247,6 +2348,12 @@
+@@ -2247,6 +2370,12 @@
           goto err_vk_object_free_mem;
     }
  

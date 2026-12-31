@@ -5474,6 +5474,24 @@ Real driver capability queries, format features, memory types, image
 layouts and GPU synchronization remain unverified. Do not install the
 prototype.
 
+### Experimental return of imported Android buffers 530
+
+The Mesa 25 PowerVR prototype now contains a
+GetMemoryAndroidHardwareBufferANDROID implementation for memory imported
+from an Android hardware buffer. It returns the same buffer and acquires
+a reference. A simulated-winsys sanitizer test verified identity,
+reference retention and release, missing inputs and rejection of memory
+that was not imported from an Android buffer.
+
+The ARM64 ICD rebuilt with stripped SHA-256
+ba37167a66dd677c9ea24c25c9a3310c6899d3fb550ed7c34ce71d1ac9a08a80.
+The no-GPU Android VM loaded it and passed the HAL instance and Binder
+checks. The buffer return function was not exercised by that guest.
+Exporting other Vulkan allocations, image layout, capability reporting,
+synchronization and real GPU imports remain incomplete or unverified.
+The AHB extension remains disabled and this prototype must not be
+installed on the iPad.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.
