@@ -6,6 +6,11 @@ base=$(realpath "${1:?Android workspace containing aosp and native-e136b3f}")
 saved=$(realpath "${2:?saved development kernel directory}")
 dest=$(realpath -m "${3:?new directory for vkms.ko}")
 panel_metadata=0
+panel_timing=0
+if [[ $# == 4 && $4 == --j72t-h4-panel-timing ]]; then
+    panel_timing=1
+    set -- "$1" "$2" "$3" --j72t-h4-panel
+fi
 if [[ $# == 4 && $4 == --j72t-h4-panel ]]; then
     panel_metadata=1
     set -- "$1" "$2" "$3" --j72t-h4
@@ -127,6 +132,9 @@ PATCH
 fi
 if (( panel_metadata )); then
     python3 -IB "$(dirname "$(realpath "$0")")/vkms-panel.py" "$out/vkms/vkms_connector.c"
+fi
+if (( panel_timing )); then
+    python3 -IB "$(dirname "$(realpath "$0")")/vkms-timing.py" "$out/vkms"
 fi
 make -s -C "$src" O="$out" M="$out/vkms" CONFIG_DRM_VKMS=m -j6 modules
 mkdir "$dest"

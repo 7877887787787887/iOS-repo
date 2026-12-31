@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import runpy
+import statistics
 
 here = Path(__file__).resolve().parent
 checks = runpy.run_path(str(here / "h4-input-check.py"))
@@ -52,9 +53,53 @@ def timings(data):
     return times + [duration]
 
 
+def commit_profile(rows, frames, stamps, first, last):
+    """Match the captured content interval to the guest's DRM commit records."""
+    if not isinstance(rows, list) or not 1 <= len(rows) <= 2048:
+        raise ValueError("Invalid VKMS history size")
+    history = {}
+    for row in rows:
+        if (not isinstance(row, list) or len(row) != 7 or any(type(n) is not int or n <= 0 for n in row)
+                or row[0] % 2 or row[0] in history or row[1] != 0x31544b56
+                or row[2:] != sorted(row[2:])):
+            raise ValueError("Invalid VKMS history entry")
+        history[row[0]] = row[2:]
+    start, end = frames[first][1], frames[last][1]
+    keys = range(start, end+1, 2)
+    if not all(k in history for k in keys):
+        raise ValueError("Incomplete DRM timing for swipe")
+    for i in range(first, last+1):
+        if history[frames[i][1]][2] != stamps[i]:
+            raise ValueError("Mismatched DRM sample time")
+    actual = [history[k] for k in keys]
+    if any(a[0] >= b[0] or a[2] >= b[2] for a, b in zip(actual, actual[1:])):
+        raise ValueError("Reordered DRM commits")
+
+    def summary(values):
+        return dict(median=round(statistics.median(values) / 1e6, 3),
+                    maximum=round(max(values) / 1e6, 3))
+
+    stages = ("submit_to_tail", "planes", "preview_copy", "finish_and_wait")
+    result = {key: summary([row[i+1] - row[i] for row in actual]) for i, key in enumerate(stages)}
+    result["submit_interval"] = summary([b[0]-a[0] for a, b in zip(actual, actual[1:])])
+    result["submit_to_flip"] = summary([row[4]-row[0] for row in actual])
+    # A negative value indicates overlap with the previous flip wait.
+    result["after_flip_to_submit"] = summary([b[0]-a[4] for a, b in zip(actual, actual[1:])])
+    return dict(commits=len(actual), ms=result)
+
+
 def audit(folder):
     data = json.loads((folder / "tour.json").read_text())
     times = timings(data)
+    trace = folder / "commits.json"
+    history = None
+    if trace.exists() or trace.is_symlink() or os.getenv("J72T_VM_PANEL_TIMING") == "1":
+        if (trace.is_symlink() or not trace.is_file() or trace.stat().st_size > 512*1024
+                or "guest_ns" not in data):
+            raise ValueError("Missing or invalid DRM timing file")
+        history = json.loads(trace.read_text())
+        if not isinstance(history, list):
+            raise ValueError("Invalid VKMS timing file")
     frames = data["frames"]
     home = checks["vk"]["launcher_sample"]
     settings = checks["settings_uncovered"]
@@ -118,6 +163,8 @@ def audit(folder):
             row["missed_captures"] = (frames[b][1] - frames[a][1]) // 2 - (b - a)
             if "guest_ns" in data:
                 stamps = data["guest_ns"]
+                if history is not None:
+                    row["drm"] = commit_profile(history, frames, stamps, a, b)
                 span = stamps[b] - stamps[a]
                 row["guest_motion_ms"] = round(span / 1e6, 1)
                 # Never count a missed capture as an observed content change.
@@ -135,10 +182,13 @@ if __name__ == "__main__":
     parser.add_argument("--require-clear", action="store_true")
     parser.add_argument("--clock-canvas", action="store_true")
     args = parser.parse_args()
+    require_timing = os.getenv("J72T_VM_PANEL_TIMING") == "1"
     for k in list(os.environ):
         if k.startswith("J72T_VM_"):
             del os.environ[k]
     os.environ.update(J72T_VM_TABLET_STYLE="1", J72T_VM_LAUNCHER_CANVAS="1", J72T_VM_APP_CANVAS="1")
+    if require_timing:
+        os.environ["J72T_VM_PANEL_TIMING"] = "1"
     if args.clock_canvas:
         os.environ["J72T_VM_CLOCK_CANVAS"] = "1"
     result = audit(args.folder)

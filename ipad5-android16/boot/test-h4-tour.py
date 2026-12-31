@@ -69,6 +69,25 @@ class TourAudit(unittest.TestCase):
         self.assertTrue(black(header + bytes(420 * 1152) + footer))
         self.assertFalse(black(b"\x1a\x23\x7e" * 384 * 512))
 
+    def test_drm_timing_includes_uncaptured_commit(self):
+        profile = self.audit["commit_profile"]
+        rows = [[i * 2, 0x31544b56, *(i * 50000000 + j * 1000000 for j in range(5))]
+                for i in range(1, 4)]
+        args = ([(1., 2), (1.1, 6)], [52000000, 152000000], 0, 1)
+        result = profile(rows, *args)
+        self.assertEqual(result["commits"], 3)
+        self.assertEqual(result["ms"]["submit_interval"]["median"], 50)
+        self.assertEqual(result["ms"]["after_flip_to_submit"]["median"], 46)
+        self.assertEqual(result["ms"]["preview_copy"]["maximum"], 1)
+        for bad in (rows[::2], rows + rows[:1], [], None, [None], [row[:-1] for row in rows]):
+            with self.assertRaises(ValueError):
+                profile(bad, *args)
+        for column, value in ((0, 3), (1, 1), (2, 0), (4, 52123456), (6, 1)):
+            altered = [row.copy() for row in rows]
+            altered[0][column] = value
+            with self.assertRaises(ValueError):
+                profile(altered, *args)
+
     def test_dense_swipe_timeline(self):
         self.assertEqual(render["FPS"], 60)
         rows = []

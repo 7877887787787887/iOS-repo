@@ -29,6 +29,12 @@ if [[ ${1:-} == --native-scan ]]; then
     native_scan=1
     shift
 fi
+panel_timing=0
+if [[ ${1:-} == --panel-timing ]]; then
+    shift
+    [[ -n $prepared && ${1:-} == --bound-tablet && ${2:-} == --six-burst-pcm && ${3:-} == --record ]] || exit 2
+    panel_timing=1
+fi
 tour_trace=default
 if [[ ${1:-} == --sf-transaction-trace ]]; then
     [[ ${2:-} == 0 || ${2:-} == 1 ]] || exit 2
@@ -334,6 +340,7 @@ if [[ -n $prepared ]]; then
     # Recording is part of the prepared digest. Require the same six-burst profile at every stage.
     [[ $record == 0 || $six_burst == 1 ]] || exit 2
     export J72T_VM_PREPARED="$prepared"
+    if [[ $panel_timing == 1 ]]; then export J72T_VM_PANEL_TIMING=1; fi
 fi
 if [[ $native_scan == 1 ]]; then
     export J72T_VM_NATIVE_SCAN=1

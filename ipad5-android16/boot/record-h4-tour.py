@@ -42,6 +42,20 @@ def capture(work, output, stream):
             raise ValueError("Unexpected test VM")
         with mmap.mmap(f.fileno(), vk["SIZE"], access=mmap.ACCESS_READ, offset=vk["OFFSET"]) as window:
             record(window, stream, output)
+        if os.getenv("J72T_VM_PANEL_TIMING") == "1":
+            # The recorder is finished. Scan twice to reject rows being published.
+            import struct
+            layout = struct.Struct("<II5Q")
+            def history():
+                raw = os.pread(f.fileno(), 2048 * layout.size, vk["OFFSET"] + 0xd0000)
+                if len(raw) != 2048 * layout.size:
+                    raise ValueError("Short VKMS timing window")
+                return list(layout.iter_unpack(raw))
+            rows = sorted(a for a, b in zip(history(), history()) if a == b and a[0])
+            if not rows or any(row[1] != 0x31544b56 for row in rows):
+                raise ValueError("Missing VKMS commit history")
+            with (output / "commits.json").open("x") as out:
+                json.dump(rows, out)
     _, _, fmt, _, rgb = vk["snapshot"](work)
     if not vk["launcher_sample"](fmt, rgb):
         raise ValueError("Tour did not return Home")

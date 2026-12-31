@@ -5054,6 +5054,36 @@ Retained drmhwc warnings or errors fail this profile. The standalone
 audit-graphics-services.py accepts --panel before the staging path.
 The older profiles still require their original logd evidence.
 
+### Measure the virtual display driver during the Settings tour
+
+Build a separate module with the same source tree, toolchain and saved
+kernel used for the panel profile.
+
+    bash build-vkms-test.sh "$BASE" "$SAVED" "$NEW_DIRECTORY" --j72t-h4-panel-timing
+
+Place its vkms.ko beside derive-h4-panel.py as vkms-timing.ko. Keep
+the standard panel module in place. For all four preparation stages
+and the final --boot-panel run use the recorded six-burst profile
+with --native-scan --panel-timing --bound-tablet --six-burst-pcm --record.
+The overlay builder checks the timing module digest. No physical module
+is modified or installed.
+
+The driver writes a rolling history of 2048 commits at offset 0xd0000
+in the reserved VM preview window. Each entry contains a sequence,
+format marker and five boottime stamps. The recorder takes two snapshots
+after the tour and saves matching rows in commits.json. To replay, use
+
+    J72T_VM_PANEL_TIMING=1 python3 -IB audit-h4-tour.py --clock-canvas --require-clear "$RECORDING"
+
+The audit matches the preview sequence and timestamp for every sampled
+frame between the first and last list changes. Each intervening commit
+must be present even if its pixels escaped capture. The display wait
+ends when the driver returns from drm_atomic_helper_wait_for_flip_done.
+The next submission can overlap this wait. A positive gap includes
+all time before the next DRM submission, including application drawing,
+composition and scheduling. This trace cannot separate those costs
+or measure physical panel latency.
+
 ### Read the first Home frame timing
 
 On a bound tablet launch the observer checks the preview sequence

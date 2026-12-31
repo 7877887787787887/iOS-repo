@@ -57,6 +57,14 @@ class PanelTest(unittest.TestCase):
         sha = lambda v: hashlib.sha256(v).hexdigest()
         with patch.dict(replace.__globals__, ORIGINAL=sha(b"old"), PANEL=sha(b"module")):
             base = first + gzip.compress(other + old + tail)
+            import os
+            with patch.dict(os.environ, J72T_VM_PANEL_TIMING="1"), patch.dict(
+                    replace.__globals__, TIMED_PANEL=sha(b"timing")):
+                with self.assertRaises(ValueError):
+                    replace(base, b"module")
+                self.assertTrue(replace(base, b"timing").startswith(first))
+            with self.assertRaises(ValueError):
+                replace(base, b"timing")
             out = replace(base, b"module")
             self.assertTrue(out.startswith(first))
             self.assertTrue(gzip.decompress(out[len(first):]).startswith(other + entry(b"vkms.ko", b"module") + tail))
