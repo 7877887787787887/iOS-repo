@@ -2596,8 +2596,10 @@ no information SEI. Their shared VPS/SPS/PPS are supplied in csd-0.
 The probe checks every sample using the Android plane strides, with
 Y values 32, 128 and 224 in order, Cb 96 and Cr 160. Presentation
 timestamps start at 1,000,000 microseconds and advance by 40,000.
-An end-of-stream buffer, successful release and the corresponding
-software codec logs in the probe process are required. The independent
+The check requires an end-of-stream buffer, return from the Java
+release call and matching software codec logs in the probe process.
+It does not check later asynchronous native teardown. See trials 264
+and 265 in TEST-RESULTS.md for a subsequent release transaction error. The independent
 system HEVC configuration and all audio checks remain required.
 This covers pixel accuracy for three intra frames. It does not measure
 sustained frame rate, screen presentation, GPU decoding or inter frames.

@@ -1880,6 +1880,65 @@ missing picture service message. The guard test checks media server
 resource errors and does not cover that video case. The DeskClock
 debugger agent warning also remains. No physical hardware was tested.
 
+### HEVC configuration, decoded output and navigation, 2026-12-30
+
+Trial 261 stopped during staging. Trial 262 corrected the staging
+variable and tested the updated software codec decisions in a fresh
+2 vCPU, 2 GiB H4 VM. Boot completion was observed at 20.874 s, Home
+at 25.142 s, focus at 26.174 s and the drawer at 28.177 s. All 22
+actions and the nine recorded gestures passed. The HEVC decoder reported
+35 descriptors. The scan across log tags found no retained resource
+query errors or missing HEVC picture service. This tested configuration.
+
+Trial 263 added a three-frame MediaCodec pixel check. Gralloc rejected
+YV12 usage 0x33, the software decoder failed to obtain a graphic block
+and the pending output request was cancelled. The test failed. A separate
+launcher display event crossed a noncontiguous 16 KiB boundary. The new
+reader recovered the 2159 ms activity duration from the saved evidence.
+This does not change the recorded Home time or turn trial 263 into a pass.
+
+Trial 264 added CPU-only YV12 in the ADBE allocator. Two independent
+ARM64 builds produced identical bytes, with the same exported ABI,
+dependencies and 16 KiB load alignment. FFmpeg independently checked
+the reference frames. MediaCodec decoded the three pictures in the
+VM and verified all 18,432 samples, three timestamps and end of stream.
+The silent PCM, SoundPool and separate HEVC ByteBuffer checks passed.
+
+Boot completion was observed at 20.499 s, visible Home at 23.986 s,
+input focus at 25.019 s and the first drawer match at 27.195 s. All
+22 timed actions had matches. The 36.62 s post-wake recording captured
+277 preview updates. The nine gestures passed the separate tour audit
+with zero sampled black frames. Settings showed 10 distinct states in
+each scroll direction. Both MP4 exports decoded without errors. The
+recording samples a preview and holds each frame until its next update.
+
+The overall trial 264 result was a failure. Log entry 8456 for a Vorbis
+capability decision contained non-text bytes after a partial component
+name. Its raw pages were released when the guest exited. A new reader
+can join split decisions when a unique page has the exact following
+sequence, matching process, thread, priority, tag and a close timestamp.
+The new regression test covers a noncontiguous tail, mismatched headers
+and duplicate candidates. No missing record was reconstructed for 264.
+
+Trial 265 passed the combined VM checks. The host tests passed 237
+cases each on the Pi and desktop. Seven pairs of saved messages also
+survived 496 synthetic splits. The VM reached boot completion at 20.258 s,
+Home at 24.571 s, input focus at 25.607 s and the drawer at 27.7055 s.
+All 22 actions matched. Home after wake took 414.9 ms. The 36.62 s
+recording had 284 preview updates and nine gestures with no sampled
+black frames. The guided and clean MP4s each decoded all 1099 frames.
+The codec logs showed 12 Vorbis resource and 12 usage decisions.
+All six monitored DRM error counters were zero. All 11 volume ranges
+were present. Unlike trial 264, no early volume errors were retained.
+
+The passing checks have limits. Both trials had a Codec2Client release
+transaction failure in the HEVC probe process after Java returned from
+release and logged the correct decoded output. Native teardown remains
+unverified. Trial 265 also logged unsupported gralloc formats 0x3b and
+0x3c and a DeskClock debugger warning. These tests cover the VM with
+software graphics. Real iPad display, audio, power and touch are untested
+with this configuration.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.
