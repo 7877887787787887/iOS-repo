@@ -3985,6 +3985,24 @@ measured 227.9 ms scanning for native faults and 18.3 ms checking
 Home. End-to-end gains are unproven. The 2867.8 ms swipe in 406
 and the 1382 ms focus-to-input gap in 408 remain unexplained.
 
+### Non-root ARM64 VM graphics probes, trials 410-414
+
+The earlier isolated test used root. Trial 410 dropped privileges and
+passed Binder RPC and AR24 registration. Trials 411 and 414 also checked
+the pinned image service and device rules before both probes. Trial 413
+passed the Binder-only path. Each positive guest required an EACCES
+control on its private 0600 node, then used the packaged 0666 rule.
+Both Android programs ran as UID 1000, GID 1003 with supplementary
+group 1026, no capabilities and no_new_privs. Trial 412 used an
+intentionally wrong expected group in a copy of the guest script.
+It exited 1 before running either probe.
+
+The report reader accepted 414 and rejected copies with root UID,
+capabilities, missing denial or image checks, AR24 rejection, bad pitch,
+failed BGRA transfer or nonzero exit. This is discretionary access
+testing under a private init. It does not verify service SELinux domains,
+physical display scanout or PowerVR acceleration. No image was edited.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.

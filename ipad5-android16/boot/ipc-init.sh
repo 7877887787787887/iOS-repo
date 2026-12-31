@@ -52,12 +52,34 @@ for d in dev proc sys; do
     "$bb" mount --bind "/$d" "$r/$d"
 done
 set +x
-"$bb" cp /gralloc-ipc "$r/data/"
+# Match the pinned image configuration before applying device permissions
+# to the ephemeral guest node. Do not edit the Android filesystem.
+for rc in allocator.rc hwc3-drm.rc; do
+    "$bb" awk '
+        $1=="service" {services++}
+        $1=="user" {users++; if (NF!=2 || $2!="system") exit 1}
+        $1=="group" {groups++; if (NF!=3 || $2!="graphics" || $3!="drmrpc") exit 1}
+        END {if (services!=1 || users!=1 || groups!=1) exit 1}
+    ' "$r/vendor/etc/init/$rc"
+done
+"$bb" awk '
+    index($1,"/dev/dri/")==1 {
+        rules++
+        if (NF!=4 || $1!="/dev/dri/*" || $2!="0666" || $3!="root" || $4!="graphics") exit 1
+    }
+    END {if (rules!=1) exit 1}
+' "$r/system/etc/ueventd.rc" "$r"/vendor/etc/ueventd*.rc
+echo "PASS image allocator composer system graphics drmrpc DRM 0666"
+"$bb" cp /gralloc-ipc /ipc-user "$r/data/"
+"$bb" chown 0:1003 /dev/dri/card0
+"$bb" chmod 0600 /dev/dri/card0
+"$bb" chroot "$r" /data/ipc-user deny
+"$bb" chmod 0666 /dev/dri/card0
 export LD_LIBRARY_PATH=/apex/com.android.runtime/lib64/bionic:/system/lib64:/vendor/lib64
-"$bb" chroot "$r" /system/bin/linker64 /data/gralloc-ipc
+"$bb" chroot "$r" /data/ipc-user /data/gralloc-ipc
 if [ -x /adbe-buffers ]; then
     # The physical probe opens card1. Only the VM has a single card0.
     "$bb" ln -s card0 /dev/dri/card1
     "$bb" cp /adbe-buffers "$r/data/"
-    "$bb" chroot "$r" /system/bin/linker64 /data/adbe-buffers
+    "$bb" chroot "$r" /data/ipc-user /data/adbe-buffers
 fi

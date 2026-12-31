@@ -4857,15 +4857,23 @@ On an ARM64 KVM host with the staged NVMe test dependencies, run
 Use the prepared H4 Image and guest.gz directory, tablet321/pair and
 the padded Android gralloc-ipc binary from build 388. The runner checks
 all four input files and the probe by SHA-256. Allow 3 GiB free in
-/dev/shm. Keep ipc-init.sh beside the runner. It runs as guest PID 1 only.
+/dev/shm. Keep ipc-init.sh and ipc-user.c beside the runner. Use an ARM64
+C compiler with static libc on the KVM host. The init script runs as
+guest PID 1 only.
 
 The guest mounts the images and runtime APEX payload read-only with
 journal replay disabled. QEMU uses temporary overlays. A private chroot
-runs the probe as root with explicit library paths. Android does not
+uses explicit library paths. The test checks allocator.rc, hwc3-drm.rc
+and the system and vendor ueventd rules before running each Android
+probe as system (1000), graphics (1003), supplementary drmrpc (1026).
+The helper verifies empty capability sets and no_new_privs. The actual
+services request SYS_NICE, which these probes do not require. The guest
+requires EACCES opening its root-only virtual device before applying
+the packaged 0666 mode to that private card. Android does not
 generate linkerconfig in this isolated test, so the linker warns about
 the missing configuration. This exercises Android Binder RPC over a
 socket pair and the virtual DRM driver. It skips framework startup,
-Android service identities, SELinux integration and physical scanout.
+service startup by Android init, SELinux integration and physical scanout.
 
 For H4 framebuffer registration add the pinned adbe-buffers binary
 from build 385 as the fourth argument. The private guest aliases its

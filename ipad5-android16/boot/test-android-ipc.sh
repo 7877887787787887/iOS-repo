@@ -29,6 +29,8 @@ with zipfile.ZipFile('runtime.apex') as z:
     z.extract('apex_payload.img')
 PY
 mkdir extra
+cc -O2 -Wall -Wextra -Werror -static -Wl,-z,max-page-size=16384 -o extra/ipc-user "$here/ipc-user.c"
+chmod 755 extra/ipc-user
 if [[ -n "$buffers" ]]; then
     check 26abcd64cc0ea85de27e02074857ab805e4e11450d63541ee04dd0bee62536ff "$buffers"
     install -m755 "$buffers" extra/adbe-buffers
@@ -80,8 +82,14 @@ with open('ram','rb') as f, mmap.mmap(f.fileno(),0,access=mmap.ACCESS_READ) as r
         'PASS two-process Android Binder RPC RGBA BGRA 3145728 pixels each' not in report or
         not report.endswith('\nRC=0\n')):
         raise SystemExit("Incomplete guest test")
+    lines=report.splitlines()
+    expected_users=['PASS image allocator composer system graphics drmrpc DRM 0666',
+                    'PASS graphics denied EACCES 0600']
+    names=['gralloc-ipc'] + (['adbe-buffers'] if sys.argv[1]=='4' else [])
+    expected_users.extend('PASS uid=1000 gid=1003 groups=1026 caps=0 nnp=1 /data/'+n for n in names)
+    if [s for s in lines if s.startswith(('PASS image ','PASS graphics denied','PASS uid='))]!=expected_users:
+        raise SystemExit("Missing graphics credential evidence")
     if sys.argv[1]=='4':
-        lines=report.splitlines()
         if (lines.count('PASS ADBE RGBA imports 128x128 1233x48 1233x128 released')!=1 or
             lines.count('PASS SystemUI 1536x48 import and three simultaneous ADBE 1536x2048 framebuffers released')!=1 or
             [line for line in lines if line.startswith('ADBE native ')]!=['ADBE native AR24 registered 3/3']):
