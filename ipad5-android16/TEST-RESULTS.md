@@ -1787,6 +1787,59 @@ The 224 host tests passed in 16 suites on the PC and Pi.
 [GitHub validation](https://github.com/7877887787787887/iOS-repo/actions/runs/52890669303)
 passed for the timing observer and volume checks.
 
+### H4 audio profile and Quickstep focus, 2026-12-30
+
+Two clean builds in WSL produced identical H4 ARM64 library and fixture
+bytes. The first experimental fixture faulted on the Pi because its
+read-only data was mapped at zero. The corrected fixture links that
+data at 0x100000 and passed all 16 cases. This was a host test failure.
+The original system image remains unchanged. Only the disposable VM
+copy contains the compiled audio profile helper.
+
+Trial 256 reached Home in 23.887 s but failed the original global
+picture service check. In the retained diagnostics the 12 Vorbis
+configurations no longer had the 12 missing picture service errors
+seen in trial 255. One lookup remained in HEVC. The revised check
+requires explicit positive Vorbis evidence and separately accounts
+for a video lookup only with matching HEVC log records.
+
+Trial 257 stopped before the first gesture. The Quickstep input
+grant at sequence 13690 crossed a 16 KiB page boundary 30 bytes into
+the event payload. The next virtual page was elsewhere in guest RAM.
+Replaying the captured fragments recovered the grant for request
+13366. The reader requires a unique continuation, matching launcher
+channel, consistent reason length and the next log sequence with
+a compatible timestamp. Synthetic tests reject missing, ambiguous,
+stale and truncated fragments. The trial was ended via QEMU and
+is excluded from navigation results.
+
+Trial 258 passed with SELinux enforcing. The 2 vCPU, 2 GiB KVM guest
+reported boot completion at 20.919 s. Home appeared at 25.987 s, input
+focus at 27.026 s and the drawer at 29.3097 s, including guest preinit.
+These timings exclude host image preparation. All 22 navigation actions
+passed. After a 2028 ms simulated suspend, Home returned in 212.6 ms.
+The test covered virtual power and brightness, zero-camera handling,
+48 kHz silent stereo playback and SoundPool decoding. The six monitored
+DRM error counters were zero.
+
+The nine post-wake gestures took 36.62 s. The 276 captured updates had
+zero detected black frames and ten distinct content samples for each
+scroll direction. Settings, Files and Clock matched after 1405.9,
+1565.0 and 559.9 ms respectively during the recording. The guided
+and clean H.264 videos decoded completely and their hashes matched
+after transfer. Both use wall-clock timing with held preview frames.
+
+The retained records contain 12 Vorbis creations, zero audio picture
+service errors and one HEVC lookup error. All 11 volume ranges preceded
+playback. This sample had no volume curve or effect-move warnings.
+Earlier samples varied. Twelve Codec2 configuration errors, one failed
+resource query (6) and a DeskClock debugger agent message remain.
+Physical sound, display acceleration, touch and boot are unverified.
+
+All 228 host checks passed in 16 suites on the PC and Pi.
+[GitHub validation](https://github.com/7877887787787887/iOS-repo/actions/runs/52892915739)
+passed for the media and input changes.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.
