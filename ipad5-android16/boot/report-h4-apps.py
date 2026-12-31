@@ -304,6 +304,15 @@ def vm_options(text):
         if "bound_tablet_system" not in result:
             raise ValueError("Tap requires the unchanged tablet system")
         result["original_audio_apex"] = tap
+    prediction = [s for s in lines if "HWC prediction" in s]
+    if prediction:
+        homes = [s for s in lines if "observed AR24 launcher frame" in s]
+        if (len(prediction) != 2 or len(homes) != 1 or "bound_tablet_system" not in result
+                or not re.fullmatch(r"VM HWC prediction requested [01]", prediction[0])
+                or not re.fullmatch(r"\d+\.\d+s observed HWC prediction " + prediction[0][-1], prediction[1])
+                or lines.index(prediction[1]) >= lines.index(homes[0])):
+            raise ValueError("Invalid HWC prediction evidence")
+        result["hwc_predict"] = int(prediction[0][-1])
     cache = [s for s in lines if s.startswith("VM SurfaceFlinger layer cache requested")]
     proof = [s for s in lines if "SF layer cache" in s]
     if cache or proof:
@@ -572,6 +581,11 @@ def z2_timings(samples, responses):
         events[name] = dict(press_us=round((sent - down) / 1000, 3),
                             release_us=round((released - up) / 1000, 3),
                             hold_ms=round(hold, 3),
+                            # Swipes may update the body while still held.
+                            # Preserve the signed interval from release.
+                            released_to_content_ms=round((first - released) / 1e6, 3),
+                            released_to_target_ms=round((target - released) / 1e6, 3),
+                            content_to_target_ms=round((target - first) / 1e6, 3),
                             sent_to_content_ms=round((first - sent) / 1e6, 3),
                             sent_to_target_ms=round((target - sent) / 1e6, 3))
         previous = max(previous, target)
@@ -812,6 +826,7 @@ def prepared_series(logs):
     identity = None
     panel = None
     layer_cache = None
+    prediction = None
     audited = None
     touch_timing = []
     for text in logs:
@@ -837,6 +852,9 @@ def prepared_series(logs):
         if "z2_timing" in result:
             touch_timing.append(result["z2_timing"]["medians"])
         fixtures.add(result["prepared_fixture_sha256"])
+        if times and prediction != result.get("hwc_predict"):
+            raise ValueError("Inconsistent HWC prediction settings")
+        prediction = result.get("hwc_predict")
         if times and layer_cache != result.get("sf_layer_cache"):
             raise ValueError("Inconsistent SurfaceFlinger cache selection")
         layer_cache = result.get("sf_layer_cache")
@@ -863,6 +881,7 @@ def prepared_series(logs):
             **({"virtual_panel": panel} if panel else {}),
             **({"compositor_audited_each_boot": True} if audited else {}),
             **({"z2_medians_by_boot": touch_timing} if touch_timing else {}),
+            **({"hwc_predict": prediction} if prediction is not None else {}),
             **({"sf_layer_cache": layer_cache} if layer_cache is not None else {}),
             **({"audio_components": identity, "playback": playback} if playback else {}),
             "host_preparation_s": setup,

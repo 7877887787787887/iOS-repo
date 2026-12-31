@@ -175,6 +175,17 @@ first and last guest commits. It includes unchanged samples. Sequence
 gaps suppress rates and gap statistics. Older logs without any traces
 remain readable. New traces must cover all 22 actions.
 
+To compare hardware composer strategy prediction in the timed Z2
+profile, insert --hwc-predict 0 or --hwc-predict 1 immediately before
+--timed-touch for every preparation and boot step. Prepare the profiles
+separately. Omit the flag for the original Android default. These
+variants change debug.sf.predict_hwc_composition_strategy in the VM
+vendor copy. Init confirms the selected value while SurfaceFlinger runs.
+The option controls whether eligible frames can use a prediction.
+An observed value of 1 does not establish that any frame was eligible
+or that a particular prediction succeeded. Keep the two reports
+separate when checking repeatability.
+
 To compare SurfaceFlinger layer caching, use `--bound-tablet --layer-cache on --reprime-pcm`
 or `--bound-tablet --layer-cache off --reprime-pcm` with the same remaining
 arguments as the normal tablet display cycle. Prepare a separate fixture
@@ -2660,7 +2671,11 @@ destination matches on the guest boottime clock. Press and release
 durations in z2_timing are in microseconds. The remaining intervals
 are in milliseconds. sent_to_content_ms starts when press processing
 returns. It can include the hold period for actions triggered on
-release. These measurements exclude host input delivery before the
+release. released_to_content_ms and released_to_target_ms measure
+from release processing completion. A negative value indicates a
+sampled update during the gesture. content_to_target_ms measures
+the remaining interval from the first changed sample to the target.
+These measurements exclude host input delivery before the
 guest callback, physical SPI, panel scanout and pixel response.
 
 ### Run the H4 classic multitouch decoder in the VM

@@ -97,7 +97,7 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
             static_progress=None, service_check=False, power_probe=False, lights_probe=False, pcm_probe=None,
             video_probe=None, layer_probe=False, ui_sample=False, ui_driver=None, ui_control=False, ui_timing=False,
             ui_geometry=False, ui_spin=False, composer=None, yv12=None, format_service=None, wake_policy=None, input_policy=False,
-            volume_groups=False, layer_cache="default", six_burst=False, check_motion=False, sf_overlap=False, sleep_audit=False, tap=None, tap_dex=None,
+            volume_groups=False, hwc_predict=None, layer_cache="default", six_burst=False, check_motion=False, sf_overlap=False, sleep_audit=False, tap=None, tap_dex=None,
             bounded_pcm=False, repeat_pcm=False, pattern_pcm=False, stream_pcm=False, dma_pcm=None,
             clock_pcm=False, timing_pcm=False, resume_pcm=False, submitted_pcm=False, steady_pcm=False, active_pcm=False,
             reprime_pcm=False):
@@ -110,6 +110,9 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
     check(not sleep_audit or (packaged and lights_probe and not volume_groups),
           "Sleep log audit requires a dedicated tablet power sampler")
     cache_trial = layer_cache != "default"
+    check(hwc_predict is None or (hwc_predict in ("0", "1") and six_burst and reprime_pcm
+          and not cache_trial and not sf_overlap and tap == "packaged-pcm" and reduced_motion),
+          "Unexpected HWC prediction profile")
     check(not cache_trial or (layer_cache in ("on", "off") and not sf_overlap and not check_motion
                                and tap == "packaged-pcm" and reprime_pcm and reduced_motion), "Invalid layer cache trial")
     check(not (sf_overlap or cache_trial) or (packaged and pcm_probe and lights_probe and not ui_driver
@@ -396,6 +399,10 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
                   b"    write /dev/kmsg J72VM-surfaceflinger-running\n\n"
                   b"on property:sys.boot_completed=1\n"
                   b"    write /dev/kmsg J72VM-boot-finished\n")
+        if hwc_predict is not None:
+            marker += (b'\non property:init.svc.surfaceflinger=running && property:debug.sf.predict_hwc_composition_strategy='
+                       + hwc_predict.encode() + b'\n    write /dev/kmsg J72VM-hwc-predict-' + hwc_predict.encode()
+                       + b'\n\non property:sys.boot_completed=1\n')
         if cache_trial:
             value = b"true" if layer_cache == "on" else b"false"
             marker += (b'\non property:init.svc.surfaceflinger=running && property:debug.sf.enable_layer_caching='
@@ -751,6 +758,11 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
         settings = key + f"={multiplier}\n".encode()
         if stream_pcm:
             settings += count + f"={periods}\n".encode()
+        if hwc_predict is not None:
+            key_hwc = b"debug.sf.predict_hwc_composition_strategy"
+            check(key_hwc not in source, "Conflicting HWC prediction property")
+            settings += key_hwc + b"=" + hwc_predict.encode() + b"\n"
+            print("VM HWC prediction requested", hwc_predict)
         if cache_trial:
             check(b"debug.sf.enable_layer_caching" not in source, "Conflicting layer cache property")
             settings += b"debug.sf.enable_layer_caching=" + value + b"\n"

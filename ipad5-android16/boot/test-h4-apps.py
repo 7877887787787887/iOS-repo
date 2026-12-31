@@ -171,6 +171,12 @@ python3() {
         for mixed in ([audited, sample(28)], [sample(28), audited]):
             with self.assertRaisesRegex(ValueError, "audit coverage"):
                 run(iter(mixed), pair)
+        for mode in (0, 1):
+            trial = dict(sample(28), hwc_predict=mode)
+            self.assertEqual(run(iter([trial, trial]), pair)["hwc_predict"], mode)
+            for other in (sample(28), dict(sample(28), hwc_predict=1 - mode)):
+                with self.assertRaisesRegex(ValueError, "prediction settings"):
+                    run(iter([trial, other]), pair)
         cached = dict(sample(28), sf_layer_cache=True)
         uncached = dict(sample(28), sf_layer_cache=False)
         for row in (cached, uncached):
@@ -445,7 +451,11 @@ python3() {
         result = read(rows, gestures)
         self.assertEqual(result["contacts"], 24)
         self.assertEqual(result["medians"], dict(press_us=10, release_us=5,
-            hold_ms=65, sent_to_content_ms=99.99, sent_to_target_ms=249.99))
+            hold_ms=65, sent_to_content_ms=99.99, sent_to_target_ms=249.99,
+            released_to_content_ms=34.995, released_to_target_ms=184.995, content_to_target_ms=150))
+        held = [[*rows[0][:3], 1_150_000_000, 1_150_005_000], *rows[1:]]
+        swipe = [("1", dict(gestures[0][1], hold_ms=150)), *gestures[1:]]
+        self.assertEqual(read(held, swipe)["actions"]["1"]["released_to_content_ms"], -50.005)
         for bad in (rows[:-1], rows[1:], rows[::-1], rows + rows[-1:]):
             with self.assertRaises(ValueError):
                 read(bad, gestures)
@@ -483,6 +493,22 @@ python3() {
                 measure([("drawer", dict(rows[0][1], **{field: value})), *rows[1:]])
         with self.assertRaises(ValueError):
             measure(rows[1:])
+
+    def test_hwc_profile_requires_timed_six_burst(self):
+        import subprocess
+        shell = Path(__file__).with_name("run-h4-reduced-motion.sh").read_text()
+        parse = shell[:shell.index('[[ $(uname -m)')] + '\n[[ $timed_touch == 1 && $six_burst == 1 ]]\necho "$hwc_predict"'
+        args = ["--timed-touch", "--bound-tablet", "--six-burst-pcm", str(Path(__file__).resolve()),
+                "tablet", "vm", "h4", "apps", "touch", "classic", "module", "--display-cycle"]
+        def run(mode, tail):
+            return subprocess.run(["bash", "-c", parse, "test", "--hwc-predict", mode, *tail],
+                                  capture_output=True, text=True)
+        for mode in ("0", "1"):
+            result = run(mode, args)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stdout.strip(), mode)
+        for mode, tail in (("2", args), ("0", args[1:]), ("1", []), ("", args)):
+            self.assertEqual(run(mode, tail).returncode, 2)
 
     def test_reprime_keeps_active_probe_and_stream(self):
         import subprocess
@@ -574,6 +600,15 @@ echo "$reprime"
                  "7.200s observed SF GL backpressure disabled"]
         verify = lambda patch: options("\n".join(evidence[:-1] + patch + evidence[-1:]))
         self.assertIs(verify(extra)["sf_gl_backpressure"], False)
+        for mode in (0, 1):
+            request = f"VM HWC prediction requested {mode}"
+            observed = f"7.200s observed HWC prediction {mode}"
+            home = "24.000s observed AR24 launcher frame"
+            self.assertEqual(verify([request, observed, home])["hwc_predict"], mode)
+            for bad in ([request], [observed], [request, home, observed], [observed, request, home],
+                        [request, observed[:-1] + str(1 - mode), home], [request, observed, observed, home]):
+                with self.assertRaises(ValueError):
+                    verify(bad)
         for state in ("false", "true"):
             request = "VM SurfaceFlinger layer cache requested " + state
             marker = "7.200s observed SF layer cache " + state

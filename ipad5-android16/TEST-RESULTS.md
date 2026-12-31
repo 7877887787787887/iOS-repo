@@ -4670,6 +4670,51 @@ All 128 audio markers were ordered with zero feeding underruns.
 Sleep, wake, both compositor checks and exit passed. The Linux host
 passed 389 tests in 25 suites. Replay matched the complete JSON report.
 
+### HWC strategy prediction and release timing, 484 and 485
+
+Both private trials ran the timed classic Z2 module, six-burst virtual
+PCM, 1536 by 2048 VKMS and the full bound display cycle. Only the
+requested HWC prediction policy differed. The guest init condition
+confirmed debug.sf.predict_hwc_composition_strategy at 7.330 s and
+7.334 s respectively. In the local AOSP source SurfaceFlinger.cpp
+reads the property, DisplayDevice.cpp passes it to CompositionEngine
+and Output.cpp checks frame eligibility before using asynchronous
+preparation. The confirmed property is not a counter of predictions
+or successful frames.
+
+| Trial | Requested | Boot complete | Home frame | Drawer including setup |
+| --- | --- | ---: | ---: | ---: |
+| 484 | Off | 20.993 s | 25.278 s | 28.4039 s |
+| 485 | On | 20.605 s | 24.758 s | 28.1061 s |
+
+Times below use guest boottime in milliseconds. Each interval is
+calculated within a gesture and then summarized by median. Negative
+release-to-content values mean the swipe changed the body before
+release. Content is the first 32-sample change. Target is the first
+matching application or launcher screen.
+
+| Action | Off release to content | On release to content | Off press sent to target | On press sent to target |
+| --- | ---: | ---: | ---: | ---: |
+| Swipes | -5.1 | -5.7 | 726.7 | 712.0 |
+| Drawer apps | 525.7 | 536.6 | 2136.2 | 2157.1 |
+| Shortcuts | 351.8 | 544.5 | 1381.0 | 1548.4 |
+| Home | 662.2 | 606.4 | 1644.7 | 1811.4 |
+
+Off was faster on 12 of 22 matched actions by press sent to target,
+with a paired median difference of -9.88 ms across all 22. One boot
+per setting cannot establish superiority. Keep the default. Median
+first content to target for drawer launches was 1546.7 and 1555.5 ms.
+This portion accounts for more time than waiting for release or the
+first sampled content change.
+
+Both full trials passed all navigation windows, the sleep cycle, the
+live compositor audit and both property tree checks. Six monitored DRM
+error counts stayed zero. Each stream retained 128 ordered markers and
+zero feeding underruns. The host ran 390 tests in 25 suites. Replay
+matched both original reports plus the new release and content timing
+fields, and rejected missing, duplicated and mismatched property markers.
+No physical touchscreen, panel or GPU timings were measured.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.
