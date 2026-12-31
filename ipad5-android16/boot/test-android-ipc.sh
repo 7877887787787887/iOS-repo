@@ -2,12 +2,14 @@
 # Private ARM64 KVM guest. No network, host block devices or persistent writes.
 set -euo pipefail
 umask 077
-[[ $# == 3 || $# == 4 ]] || { echo "Usage: $0 FIXTURE IMAGE_PAIR PROBE [ADBE_BUFFERS]" >&2; exit 64; }
+[[ $# -ge 3 && $# -le 5 ]] || { echo "Usage: $0 FIXTURE IMAGE_PAIR PROBE [ADBE_BUFFERS [IPC_FLIP]]" >&2; exit 64; }
 fixture=$(realpath "$1")
 pair=$(realpath "$2")
 probe=$(realpath "$3")
 buffers=
-if [[ $# == 4 ]]; then buffers=$(realpath "$4"); fi
+flip=
+if [[ $# == 5 ]]; then flip=$(realpath "$5"); fi
+if [[ $# -ge 4 ]]; then buffers=$(realpath "$4"); fi
 here=$(dirname "$(realpath "$0")")
 export PATH="/usr/sbin:$PATH"
 tmp=$(mktemp -d /dev/shm/ipc.XXXXXXXX)
@@ -29,6 +31,14 @@ with zipfile.ZipFile('runtime.apex') as z:
     z.extract('apex_payload.img')
 PY
 mkdir extra
+observer=()
+fliparg=
+if [[ -n "$flip" ]]; then
+    check 8377c4bfc8ad54c6ed946beb2aed2e68c992668caa4e3c9e163b2b9f43ae1f69 "$flip"
+    install -m755 "$flip" extra/ipc-flip
+    observer=(python3 "$here/ipc-preview.py")
+    fliparg=" j72vm.flip=1"
+fi
 cc -O2 -Wall -Wextra -Werror -static -Wl,-z,max-page-size=16384 -o extra/ipc-user "$here/ipc-user.c"
 chmod 755 extra/ipc-user
 if [[ -n "$buffers" ]]; then
@@ -62,10 +72,10 @@ for n in 1 2 3; do
 done
 touch ram
 status=0
-timeout -k 3 30 qemu-system-aarch64 -machine "$machine",memory-backend=ram \
+"${observer[@]}" timeout -k 3 30 qemu-system-aarch64 -machine "$machine",memory-backend=ram \
     -object memory-backend-file,id=ram,size=2048M,mem-path=ram,share=on "${cpu[@]}" \
     -no-reboot -kernel "$fixture/Image" -dtb virt.dtb -initrd trial.gz \
-    -append 'rdinit=/j72t-ipc androidboot.hardware=j72t androidboot.fstab_suffix=j72t nr_cpus=2 j72t_return=420-dual console=null j72vm.ipc=1' \
+    -append 'rdinit=/j72t-ipc androidboot.hardware=j72t androidboot.fstab_suffix=j72t nr_cpus=2 j72t_return=420-dual console=null j72vm.ipc=1'"$fliparg" \
     "${disks[@]}" || status=$?
 python3 - "$#" <<'PY'
 import mmap,re,sys
@@ -90,18 +100,30 @@ with open('ram','rb') as f, mmap.mmap(f.fileno(),0,access=mmap.ACCESS_READ) as r
     lines=report.splitlines()
     expected_users=['PASS image allocator composer system graphics drmrpc DRM 0666',
                     'PASS graphics denied EACCES 0600']
-    names=['gralloc-ipc'] + (['adbe-buffers'] if sys.argv[1]=='4' else [])
+    names=['gralloc-ipc'] + (['adbe-buffers'] if sys.argv[1] in ('4','5') else [])
+    if sys.argv[1]=='5': names.append('ipc-flip')
     expected_users.extend('PASS uid=1000 gid=1003 groups=1026 caps=0 nnp=1 /data/'+n for n in names)
     if [s for s in lines if s.startswith(('PASS image ','PASS graphics denied','PASS uid='))]!=expected_users:
         raise SystemExit("Missing graphics credential evidence")
-    if sys.argv[1]=='4':
+    if sys.argv[1] in ('4','5'):
         if (lines.count('PASS ADBE RGBA imports 128x128 1233x48 1233x128 released')!=1 or
             lines.count('PASS SystemUI 1536x48 import and three simultaneous ADBE 1536x2048 framebuffers released')!=1 or
             [line for line in lines if line.startswith('ADBE native ')]!=['ADBE native AR24 registered 3/3']):
             raise SystemExit("Missing DRM results or AR24 registration failed")
         expected=[(1536,48,1536),(128,128,128),(1233,48,1280),(1233,128,1280)]+[(1536,2048,1536)]*3
         layout=[f'ADBE {w}x{h} pitch={s*4} pixels={s} plane={s*h*4}' for w,h,s in expected]
+        if sys.argv[1]=='5':
+            layout.extend(layout[-3:])
+            ids=re.findall(r'^PASS VKMS frame (\d+) id (\d+)$',report,re.M)
+            if [n for n,_ in ids]!=['0','1','2']:
+                raise SystemExit("Missing display events")
+            with open('ids','w') as out:
+                print(*(fb for _,fb in ids),file=out)
         if [line for line in lines if line.startswith('ADBE ') and 'pitch=' in line]!=layout:
             raise SystemExit("Incorrect imported buffer layout")
 PY
+if [[ -n "$flip" ]]; then
+    read -ra ids <ids
+    python3 "$here/ipc-preview.py" verify "${ids[@]}"
+fi
 exit "$status"

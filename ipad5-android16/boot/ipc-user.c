@@ -42,7 +42,8 @@ int main(int argc, char **argv) {
     }
     if (fd < 0 || (st.st_mode & 07777) != 0666) return 70;
     close(fd);
-    if (strcmp(argv[1], "/data/gralloc-ipc") && strcmp(argv[1], "/data/adbe-buffers"))
+    if (strcmp(argv[1], "/data/gralloc-ipc") && strcmp(argv[1], "/data/adbe-buffers") &&
+        strcmp(argv[1], "/data/ipc-flip"))
         return 71;
     fprintf(stderr, "PASS uid=1000 gid=1003 groups=1026 caps=0 nnp=1 %s\n", argv[1]);
     execl("/system/bin/linker64", "linker64", argv[1], (char *)0);

@@ -83,3 +83,7 @@ if [ -x /adbe-buffers ]; then
     "$bb" cp /adbe-buffers "$r/data/"
     "$bb" chroot "$r" /data/ipc-user /data/adbe-buffers
 fi
+if [ -x /ipc-flip ]; then
+    "$bb" cp /ipc-flip "$r/data/"
+    "$bb" chroot "$r" /data/ipc-user /data/ipc-flip
+fi

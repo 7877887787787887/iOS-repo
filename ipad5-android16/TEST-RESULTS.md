@@ -4264,6 +4264,24 @@ the tablet321 image pair under a private init with no generated linker
 configuration. This is a buffer lifetime test, with no measurement of
 framework boot latency, physical rotation or native GPU acceleration.
 
+### Virtual primary plane updates, trials 436-445
+
+The first display probe failed before submitting a buffer. Adding
+software write usage for the CPU pattern in the VM probe allowed the
+three submissions. The observer initially counted the XR24 boot
+console. It now recognizes that console before and after the test.
+The registration-only tablet probe rebuilt with its prior SHA-256.
+
+442 and 443 each passed the initial modeset and two completed page
+flips as UID 1000. Both sets of host reads matched AR24 IDs 46, 48 and 50
+at sequences 12, 14 and 16. Each run verified 589824 RGB samples
+from the VM kernel preview. Trial 444 flipped one bit of the final
+sample in a temporary host observer. The host rejected frame index
+2 at (1532, 2044) despite guest exit zero. Trial 445 passed the four-input
+registration test without modesetting. These isolated runs use
+a private init and CPU-drawn buffers. They measure neither Android
+boot time nor actual Apple panel or GPU output.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.

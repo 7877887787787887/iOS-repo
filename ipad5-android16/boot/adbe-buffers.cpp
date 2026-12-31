@@ -24,6 +24,11 @@ static bool allocate(cros_gralloc_driver &drv, int display, Buffer &buf, uint32_
     desc.droid_usage = GRALLOC_USAGE_HW_RENDER | GRALLOC_USAGE_HW_COMPOSER | GRALLOC_USAGE_HW_TEXTURE;
     desc.drm_format = target ? DRM_FORMAT_ARGB8888 : DRM_FORMAT_ABGR8888;
     desc.use_flags = BO_USE_RENDERING | BO_USE_TEXTURE | BO_USE_SCANOUT;
+#ifdef J72_VM_FLIP
+    // The VM test paints the pattern through a CPU lock.
+    desc.droid_usage |= GRALLOC_USAGE_SW_WRITE_OFTEN;
+    desc.use_flags |= BO_USE_SW_WRITE_OFTEN;
+#endif
     desc.enable_metadata_fd = true;
     desc.name = "j72t-adbe-private";
     if (!drv.is_supported(&desc) || drv.allocate(&desc, &buf.native) || !buf.native) return false;
@@ -68,6 +73,7 @@ static bool allocate(cros_gralloc_driver &drv, int display, Buffer &buf, uint32_
     return fb.fb_id && fb.fb_id != buf.fb.fb_id;
 }
 
+#ifndef J72_VM_FLIP
 int main() {
     auto drv = cros_gralloc_driver::get_instance();
     if (!drv) return 2;
@@ -115,3 +121,4 @@ int main() {
     puts("PASS ADBE RGBA imports 128x128 1233x48 1233x128 released");
     puts("PASS SystemUI 1536x48 import and three simultaneous ADBE 1536x2048 framebuffers released");
 }
+#endif

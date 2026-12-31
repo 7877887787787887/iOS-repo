@@ -5045,6 +5045,26 @@ label. A policy transition is a prediction about a particular image.
 
 ### Isolated Android Binder graphics check
 
+For a display update test in the private VM, build with
+build-pvr-vendor.sh --adbe-local and use all five inputs.
+
+    bash test-android-ipc.sh FIXTURE IMAGE_PAIR PROBE ADBE_BUFFERS IPC_FLIP
+
+Pass gralloc-ipc, adbe-buffers and ipc-flip from the same output.
+Keep ipc-preview.py next to the runner. Only ipc-flip changes the
+virtual display. Never install it on the tablet. It requires a VM
+boot flag, VKMS and the isolated guest credentials. The original
+adbe-buffers executable remains registration-only.
+
+The test sets the 1536x2048 mode and requests two page flips with
+completion events. The 350 ms holds give the host time to read the
+virtual primary plane. They do not measure display speed. The host
+matches three AR24 buffer IDs and checks RGB at every fourth pixel
+in both axes. The XR24 console can appear before and after the test.
+The preview is taken inside VKMS before physical output. This check
+does not exercise hardware composition, panel timing or alpha blending.
+
+
 On an ARM64 KVM host with the staged NVMe test dependencies, run
 
     bash test-android-ipc.sh FIXTURE IMAGE_PAIR PROBE

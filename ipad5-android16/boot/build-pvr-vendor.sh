@@ -156,6 +156,15 @@ if [[ $opaque == --adbe-local ]]; then
         (cd "$a"; build_ipc -DJ72_ADBE_PADDED)
         echo "ca2bddf528e77f6c47d43089b3a4cb115d5eaa7256d2e457b8edec5e5069c057  gralloc-ipc" |sha256sum -c -
         sha256sum gralloc-ipc >> SHA256SUMS
+        (
+            cd "$a"
+            "$cc" "${cxx[@]}" "${flags[@]}" -mno-outline-atomics -Wall -Werror -c "$b/ipc-flip.cpp" -o "$d/flip.o"
+            "$cc" -target aarch64-linux-android36 -fuse-ld=lld -nostdlib -pie \
+                -Wl,-z,max-page-size=16384,-z,now,-z,relro,--no-undefined,--dynamic-linker=/system/bin/linker64 \
+                "$d"/{probe-crt.o,flip.o,libminigbm_gralloc.so,lib/libcutils.so,lib/libc++.so,lib/libc.so} -o "$d/ipc-flip"
+        )
+        echo "8377c4bfc8ad54c6ed946beb2aed2e68c992668caa4e3c9e163b2b9f43ae1f69  ipc-flip" |sha256sum -c -
+        sha256sum ipc-flip >> SHA256SUMS
     fi
     if [[ $4 == --adbe-formats ]]; then
         source "$b/build-h4-allocator.sh"
