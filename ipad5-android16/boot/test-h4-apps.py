@@ -47,6 +47,35 @@ def log(frame=29.8, driver="packaged", late=None):
 
 
 class TestApps(unittest.TestCase):
+    def test_extra_recording_time_only_for_combined_display_cycle(self):
+        import subprocess
+        shell = Path(__file__).with_name("test-staged-nvme.sh").read_text()
+        script = shell[shell.index("limit=110"):shell.index("# Additional gestures")] + 'echo "$limit"'
+        for record, cycle, expected in ((0, 0, 220), (1, 0, 220), (0, 1, 220), (1, 1, 265)):
+            env = dict(J72T_VM_BOUND_TABLET="1", J72T_VM_CLOCK_CANVAS="bound", J72T_VM_SHORTCUT_TEST="1",
+                       J72T_VM_RECORD_TOUR=str(record), J72T_VM_DISPLAY_CYCLE=str(cycle))
+            self.assertEqual(int(subprocess.check_output(["bash", "-eu", "-c", script], env=env)), expected)
+
+    def test_response_regions_keep_early_nav_separate(self):
+        make = lambda x, y, dest=None: dict(
+            first_commit_ms=60, nav_ms=68, first_ms=604, major_ms=925, match_ms=1026,
+            duration_s=3, x=x, y=y, swipe_to=dest)
+        rows = ([("drawer", make(184, 392, 115)) for _ in range(5)]
+                + [("return", make(302, 498)) for _ in range(9)]
+                + [("settings", make(118, 168)) for _ in range(4)]
+                + [("tapFiles", make(221, 391)) for _ in range(4)])
+        measure = app["response_times"]
+        self.assertEqual(measure(rows)["home"], dict(count=9, commit=60, nav=68,
+                                                     content=604, major=925, target=1026))
+        rows[0][1]["nav_ms"] = None
+        self.assertIsNone(measure(rows)["swipe"]["nav"])
+        for field, value in (("first_ms", 59), ("major_ms", 603), ("major_ms", 1027),
+                             ("first_ms", float("nan")), ("nav_ms", 20), ("nav_ms", False)):
+            with self.assertRaises(ValueError):
+                measure([("drawer", dict(rows[0][1], **{field: value})), *rows[1:]])
+        with self.assertRaises(ValueError):
+            measure(rows[1:])
+
     def test_tablet_power_cycle_preserves_dedicated_profile(self):
         import subprocess
         shell = Path(__file__).with_name("run-h4-reduced-motion.sh").read_text()
@@ -63,9 +92,13 @@ class TestApps(unittest.TestCase):
             result = subprocess.run(["bash", "-c", parse, "test", "--bound-tablet", *bad], capture_output=True)
             self.assertEqual(result.returncode, 2)
         for end in ([], ["module", "--display-cycle"], ["module", "--display-cycle", "camera"]):
-            result = subprocess.run(["bash", "-c", parse, "test", "--bound-tablet", "--pcm",
-                                     str(Path(__file__).resolve()), *base, *end], capture_output=True)
-            self.assertEqual(result.returncode, 0 if len(end) == 2 else 2, (end, result.stderr))
+            for extra in ([], ["--sf-overlap"]):
+                result = subprocess.run(["bash", "-c", parse, "test", "--bound-tablet", *extra, "--pcm",
+                                         str(Path(__file__).resolve()), *base, *end], capture_output=True)
+                self.assertEqual(result.returncode, 0 if len(end) == 2 else 2, (end, result.stderr))
+        result = subprocess.run(["bash", "-c", parse, "test", "--bound-tablet", "--sf-overlap",
+                                 *base, "module", "--display-cycle"], capture_output=True)
+        self.assertEqual(result.returncode, 2)
 
     def test_systemui_variants_are_identified_separately(self):
         lines = [app["converted"], *app["conversion"],
@@ -113,6 +146,13 @@ class TestApps(unittest.TestCase):
                     "VM SystemUI startup record rechecked after navigation"]
         options = app["vm_options"]
         self.assertTrue(options("\n".join(evidence))["bound_tablet_system"])
+        extra = ["VM SurfaceFlinger overlap required", "VM tablet PCM without camera replacement required",
+                 "7.200s observed SF GL backpressure disabled"]
+        verify = lambda patch: options("\n".join(evidence[:-1] + patch + evidence[-1:]))
+        self.assertIs(verify(extra)["sf_gl_backpressure"], False)
+        for invalid in (extra[:-1], extra[1:], extra[::-1], extra * 2, [extra[0], extra[-1]]):
+            with self.assertRaises(ValueError):
+                verify(invalid)
         for i in range(len(evidence)):
             with self.assertRaises(ValueError):
                 options("\n".join(evidence[:i] + evidence[i+1:]))

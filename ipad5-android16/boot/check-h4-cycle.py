@@ -71,6 +71,34 @@ def check_startup_power(entries, timings, server):
             raise ValueError("Invalid display wake lock")
 
 
+def wait_for_audit(read_entries, server, after):
+    # QMP quit freezes guest RAM. Finish the logcat check while logd can
+    # still write its result, after the last timed gesture.
+    deadline = time.monotonic() + 15
+    while time.monotonic() < deadline:
+        rows = list(read_entries())
+        if rows:
+            return sleep_audit(rows, server, after)
+        time.sleep(.2)
+    raise ValueError("Android sleep audit timed out before VM exit")
+
+
+def sleep_audit(entries, server, after):
+    rows = set(entries)
+    if len(rows) != 1:
+        raise ValueError(f"Expected one Android sleep audit, observed {len(rows)}")
+    uid, pid, seq, level, body = rows.pop()
+    if body in (b"error pidof", b"error logcat", b"error classify"):
+        raise ValueError("Android sleep audit failed at " + body.split()[1].decode())
+    match = re.fullmatch(rb"([1-9]\d{0,6}) (\d{3}\.\d{2}) (none|conflict|[SW]{1,2})", body)
+    if (not match or uid != 2000 or not 1 < pid < 4194304 or level != 4
+            or not after < seq < 1 << 48 or int(match[1]) != server or not 162 <= float(match[2]) < 185):
+        raise ValueError("Invalid Android sleep audit")
+    if match[3] != b"SW":
+        raise ValueError("Android system log power transitions " + match[3].decode())
+    return seq
+
+
 def transitions(entries, server, after):
     events = set()
     for uid, pid, seq, priority, msg in entries:

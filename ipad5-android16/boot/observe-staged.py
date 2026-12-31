@@ -68,6 +68,7 @@ def property_events(log):
     # Restrict these markers to standalone kernel records. In particular,
     # never count an init diagnostic quoting a failed /dev/kmsg write.
     for label, marker in (("SurfaceFlinger", b"J72VM-surfaceflinger-running"),
+                          ("SF GL backpressure disabled", b"J72VM-sf-no-gl-backpressure"),
                           ("boot completed", b"J72VM-boot-finished"),
                           ("Zygote and SurfaceFlinger running", b"J72VM-runtime-running"),
                           ("animator duration scale verified zero", b"J72VM-animator-zero"),
@@ -477,8 +478,17 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                                 print("VM silent PCM speaker route verified", flush=True)
                             camera_early = None
                             power_early = None
-                            def checkpoint(*, camera=False, power=False):
-                                nonlocal playing, camera_early, early_volume, power_early
+                            live_audit = None
+                            def checkpoint(*, camera=False, power=False, audit=False):
+                                nonlocal playing, camera_early, early_volume, power_early, live_audit
+                                if audit:
+                                    if power_early is None or live_audit is not None:
+                                        raise ValueError("Invalid live Android power checkpoint")
+                                    probe = runpy.run_path(str(Path(__file__).with_name("check-h4-cycle.py")))
+                                    live_audit = probe["wait_for_audit"](
+                                        lambda: decoder["text_entries"](ram, b"J72VMPmAudit"), *start_record[:2])
+                                    print("VM live sleep audit observed", live_audit, flush=True)
+                                    return
                                 if power:
                                     if power_early is not None:
                                         raise ValueError("Repeated power checkpoint")
@@ -559,6 +569,14 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                                     print("VM late power events", cycle["transitions"](
                                         pm_entries, *start_record[:2]), flush=True)
                                     pm_entries.extend(power_early)
+                                    audit_seq = cycle["sleep_audit"](decoder["text_entries"](
+                                        ram, b"J72VMPmAudit"), *start_record[:2])
+                                    if audit_seq != live_audit:
+                                        raise ValueError("Android sleep audit changed after exit")
+                                    if any(seq >= audit_seq for seq, _ in cycle["transitions"](
+                                            pm_entries, *start_record[:2])):
+                                        raise ValueError("Power event after Android sleep audit")
+                                    print("VM Android sleep audit verified", audit_seq, flush=True)
                                 cycle["framework"](pm_entries, *start_record[:2])
                                 if os.getenv("J72T_VM_AUDIO_WAKE"):
                                     cycle["check_startup_power"](pm_entries, decoder["text_entries"](

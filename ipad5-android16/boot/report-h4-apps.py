@@ -254,6 +254,17 @@ def vm_options(text):
                 or lines.count(stock) != 1 or lines.count(packaged) != 1):
             raise ValueError("Missing or mixed bound tablet evidence")
         result["bound_tablet_system"] = True
+    requested = "VM SurfaceFlinger overlap required"
+    observed = [line for line in lines if "SF GL backpressure" in line]
+    if requested in lines or observed:
+        if ("bound_tablet_system" not in result or lines.count(requested) != 1
+                or len(observed) != 1 or not re.fullmatch(
+                    r"\d+\.\d+s observed SF GL backpressure disabled", observed[0])
+                or lines.count("VM tablet PCM without camera replacement required") != 1
+                or not lines.index(requested) < lines.index(observed[0])
+                < lines.index("VM SystemUI startup record rechecked after navigation")):
+            raise ValueError("Missing or inconsistent SurfaceFlinger overlap proof")
+        result["sf_gl_backpressure"] = False
     for label, field in (("VM taskbar show delay removed", "immediate_taskbar"),
                          ("VM H4 composer replacement verified", "experimental_composer"),
                          ("VM SystemUI timing diagnostic requested", "systemui_diagnostic"),
@@ -336,6 +347,38 @@ def vm_options(text):
     return result
 
 
+def response_times(rows):
+    """Separate input-to-frame, visible changes and destination matches."""
+    groups = {"swipe": [], "home": [], "drawer_app": [], "shortcut": []}
+    for name, data in rows:
+        if data["swipe_to"] is not None:
+            group = "swipe"
+        elif (data["x"], data["y"]) == (302, 498):
+            group = "home"
+        elif name.startswith("tap"):
+            group = "shortcut"
+        else:
+            group = "drawer_app"
+        commit, content, major, target, nav = (
+            data.get(k) for k in ("first_commit_ms", "first_ms", "major_ms", "match_ms", "nav_ms"))
+        times = [commit, content, major, target] + ([] if nav is None else [nav])
+        if (any(type(v) not in (int, float) or not 0 <= v <= data["duration_s"] * 1000 + 5 for v in times)
+                or not commit <= content <= major <= target or (nav is not None and nav < commit)):
+            raise ValueError("Inconsistent preview timing for " + name)
+        groups[group].append((commit, content, major, target, nav))
+    if [len(group) for group in groups.values()] != [5, 9, 4, 4]:
+        raise ValueError("Incomplete tablet gesture groups")
+    result = {}
+    for name, group in groups.items():
+        # A commit alone can contain the previous picture. Navigation and
+        # body probes sample disjoint pixel regions. Do not merge the two.
+        keys = ("commit", "content", "major", "target", "nav")
+        result[name] = {"count": len(group), **{
+            key: None if None in values else round(median(values), 2)
+            for key, values in zip(keys, zip(*group))}}
+    return result
+
+
 def classic_shortcuts(text):
     _, profile_name, home, actions = read(text, shortcuts=True)
     if profile_name not in ("tablet-canvas-static-z2-gen2-shortcuts",
@@ -383,7 +426,12 @@ def classic_shortcuts(text):
     # Legacy logs can have Home pixels and successful gestures without a
     # service recheck or verified focus. Keep their timing, never credit a pass.
     ready = max(home, focus, opened) if focus is not None else None
-    return {**vm_options(text),
+    options = vm_options(text)
+    if options.get("bound_tablet_system"):
+        options["median_response_ms"] = response_times(
+            (line.split()[2], json.loads(line.split(" ", 3)[3]))
+            for line in text.splitlines() if re.match(r"VM (?:touch|app|Files|shortcut) \w+ \{", line))
+    return {**options,
             **({"first_swipe_intervals_ms": intervals} if intervals else {}),
             **({"startup_services": service} if service else {}),
             **({"synthetic_power": power} if power else {}),

@@ -329,6 +329,7 @@ class StartupTests(unittest.TestCase):
         parse = observer["property_events"]
         for token, expected in ((b"J72VM-boot-finished", "boot completed"),
                                 (b"J72VM-surfaceflinger-running", "SurfaceFlinger"),
+                                (b"J72VM-sf-no-gl-backpressure", "SF GL backpressure disabled"),
                                 (b"J72VM-animator-zero", "animator duration scale verified zero"),
                                 (b"J72VM-animator-error", "animator setting failed")):
             self.assertEqual(list(parse(b"\xff\xff?" + token + b"\0")), [expected])

@@ -67,6 +67,33 @@ The first two numbers include time spent inspecting guest memory.
 The deadline still includes all three intervals and starts at VM
 launch after staging.
 
+The tablet report separates the 22 measured actions into five swipes,
+nine Home taps, four app launches from the drawer and four shortcuts.
+`median_response_ms` measures each interval from input injection.
+`commit` is the first observed primary-plane update. The first
+navigation-strip and content changes are `nav` and `content`. Each
+requires at least 32 green-channel samples to change by five levels.
+`major` requires 1024 changed content samples. `target` is the first
+matching destination sample. A missing navigation result leaves the
+group's navigation median unknown. The app checks still require a
+matching RGB preview. None of these clocks measures physical touch
+or panel latency.
+
+The optional SurfaceFlinger test adds --sf-overlap before --pcm.
+It sets `debug.sf.enable_gl_backpressure=false` in the disposable
+vendor copy. Init checks the property when SurfaceFlinger runs.
+The property can change scheduling when GPU composition is late.
+It does not prove that the relevant compositor path was taken.
+Omit the flag to restore normal scheduling on the next fresh boot.
+
+The bound power fixture runs a second check using Android logcat.
+After the last battery sample it waits until guest uptime reaches
+162 seconds. It reads only system-server PowerManagerService output
+from the system buffer for UID 1000. The sampler reports a process
+ID, uptime and short result. The host independently checks the two
+memory snapshots and rejects conflicts. Keep the entire test running
+through its exit scan even after the first drawer frame.
+
 Export the nine files for the offline iPadOS checker with the commands
 below. The updated checker selects the compiled list of expected hashes
 using the folder name. Keep the tablet308 name after extraction.

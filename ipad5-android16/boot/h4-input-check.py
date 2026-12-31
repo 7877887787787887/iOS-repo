@@ -334,6 +334,8 @@ def check(work, output, origin=None, stream=None, ring=None, checkpoint=None, *,
         result = cycle["cycle"](work, stream, command, ring, vk["snapshot"], expect,
                                 vk["launcher_sample"], drawer, measure, samples, origin,
                                 checkpoint=checkpoint if os.getenv("J72T_VM_BOUND_TABLET") == "1" else None)
+        if os.getenv("J72T_VM_BOUND_TABLET") == "1":
+            checkpoint(audit=True)
         if os.getenv("J72T_VM_CAMERA"):
             before = vk["snapshot"](work)[0]
             measure(work, 184, 392, 150, 4, 115, match=drawer_sample, origin=origin)

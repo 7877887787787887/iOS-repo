@@ -108,7 +108,9 @@ def virtual_backlight(log):
 def power_observations(log):
     """Replay the two retained lists without depending on guest log text."""
     rows = [s for s in log.splitlines() if s.startswith(("VM early power events", "VM late power events"))]
-    if not rows:
+    audit = [s for s in log.splitlines() if s.startswith("VM Android sleep audit")]
+    live = [s for s in log.splitlines() if s.startswith("VM live sleep audit")]
+    if not rows and not audit and not live:
         return None
     if len(rows) != 2:
         raise ValueError("Incomplete power observations")
@@ -128,6 +130,15 @@ def power_observations(log):
     ordered = sorted(events)
     if [kind for _, kind in ordered] != ["off", "on"] or ordered[0][0] >= ordered[1][0]:
         raise ValueError("Inconsistent power events")
+    if audit or live:
+        match = re.fullmatch(r"VM Android sleep audit verified ([1-9][0-9]{0,14})", audit[-1]) if audit else None
+        if (len(audit) != 2 or audit[0] != "VM Android sleep audit required"
+                or not match or not ordered[-1][0] < int(match[1]) < 1 << 48
+                or live != ["VM live sleep audit observed " + match[1]]
+                or not log.index(audit[0]) < log.index(rows[0]) < log.index(live[0])
+                < log.index(rows[1]) < log.index(audit[1]) < log.find("VM display cycle verified ")):
+            raise ValueError("Missing, stale or conflicting Android power audit")
+        counts["system_log"] = 2
     return counts
 
 

@@ -62,7 +62,8 @@ if [[ ${1:-} == --vm-entry || ${1:-} == --vm-dual || ${1:-} == --vm-six || ${1:-
         # The optional 37 s recording follows the driver checks. This does
         # not change the 30 s boot measurement or the guest's return timer.
         if [[ ${J72T_VM_RECORD_TOUR:-0} == 1 && -n ${J72T_VM_CLOCK_CANVAS:-} &&
-              -n ${J72T_VM_AUDIO_WAKE:-} && ${J72T_VM_DISPLAY_CYCLE:-0} == 1 ]]; then
+              ( -n ${J72T_VM_AUDIO_WAKE:-} || ${J72T_VM_BOUND_TABLET:-0} == 1 ) &&
+              ${J72T_VM_DISPLAY_CYCLE:-0} == 1 ]]; then
             limit=265
         fi
         # Additional gestures run after the measured launcher frame.
@@ -211,6 +212,10 @@ require(direct_init in ("0", "1") and (direct_init == "0" or package_home or
 packaged = package_home or (mode == "--vm-dual-service-failure" and
                             (direct_init == "1" or sys.argv[5] == "ea703e58237a08a473065a8c194cfe35e2b49a1d1d61d53c1730de595e138495"))
 tablet_package = os.getenv("J72T_VM_BOUND_TABLET", "0")
+sf_overlap = os.getenv("J72T_VM_SF_OVERLAP", "0")
+require(sf_overlap in ("0", "1") and (sf_overlap == "0" or
+        (tablet_package == "1" and os.getenv("J72T_VM_PCM") and os.getenv("J72T_VM_DISPLAY_CYCLE") == "1")),
+        "SurfaceFlinger overlap test requires the complete bound PCM guest")
 require(tablet_package in ("0", "1"), "Invalid tablet package flag")
 tablet_spec = None
 if tablet_package == "1":
@@ -498,6 +503,8 @@ if package_home and os.getenv("J72T_VM_PACKAGE_DEVICES") == "1":
                        server_probe=server_filter if server_trace == "1" else None, tablet_style=style is not None,
                        static_progress=static_progress, reduced_motion=no_anim == "1", service_check=service_check == "1",
                        power_probe=bool(power_probe), lights_probe=lights == "1",
+                       sf_overlap=sf_overlap == "1",
+                       sleep_audit=tablet_package == "1" and cycle == "1",
                        pcm_probe=os.getenv("J72T_VM_PCM"), video_probe=os.getenv("J72T_VM_VIDEO_PROBE"),
                        layer_probe=os.getenv("J72T_VM_LAYERS") == "1",
                        ui_sample=os.getenv("J72T_VM_UI_SAMPLE") == "1", ui_driver=os.getenv("J72T_VM_UI_DRIVER"),

@@ -97,13 +97,18 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
             static_progress=None, service_check=False, power_probe=False, lights_probe=False, pcm_probe=None,
             video_probe=None, layer_probe=False, ui_sample=False, ui_driver=None, ui_control=False, ui_timing=False,
             ui_geometry=False, ui_spin=False, composer=None, yv12=None, format_service=None, wake_policy=None, input_policy=False,
-            volume_groups=False):
+            volume_groups=False, sf_overlap=False, sleep_audit=False):
     def check(ok, detail):
         if not ok:
             raise ValueError(detail)
 
     check(not lights_probe or power_probe, "Backlight exercise requires VM power")
     check(not power_probe or service_check, "VM power requires service checks")
+    check(not sleep_audit or (packaged and lights_probe and not volume_groups),
+          "Sleep log audit requires a dedicated tablet power sampler")
+    check(not sf_overlap or (packaged and pcm_probe and lights_probe and not ui_driver
+                             and not composer and not dual_driver and pacing == "check"),
+          "Expected the packaged graphics stack for SurfaceFlinger overlap")
     check(pacing == "off" or (pacing in ("check", "trace") and packaged and retain_system
           and settings_probe and panel_props and adbe and home), "Unexpected H4 timing probe")
     if tablet_style:
@@ -346,6 +351,10 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
                   b"    write /dev/kmsg J72VM-surfaceflinger-running\n\n"
                   b"on property:sys.boot_completed=1\n"
                   b"    write /dev/kmsg J72VM-boot-finished\n")
+        if sf_overlap:
+            marker += (b'\non property:init.svc.surfaceflinger=running && property:debug.sf.enable_gl_backpressure=false\n'
+                       b'    write /dev/kmsg J72VM-sf-no-gl-backpressure\n\n'
+                       b'on property:sys.boot_completed=1\n')
         if reduced_motion:
             # Only this disposable VM. Read back the actual global setting.
             marker += (b'    exec_background u:r:shell:s0 shell shell -- /system/bin/sh -c "'
@@ -504,10 +513,17 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
                 files.append(("/etc/j72vm-lights.sh", sample, "vendor_configs_file"))
                 command = b"/vendor/etc/j72vm-lights.sh j72t-kvm-power"
             else:
+                if sleep_audit:
+                    audit = Path(__file__).with_name("sample-h4-sleep.sh").read_bytes().replace(b"\r\n", b"\n")
+                    check(digest(audit) == "26574f3425d451d312aa1af4f0556068463aabf02251f07bc08b8b1009cb3fcd",
+                          "Unexpected Android power log sampler")
+                    sample += b"\n" + audit
+                    print("VM Android sleep audit required")
                 files.append(("/etc/j72vm-power.sh", sample, "vendor_configs_file"))
                 command = b"/vendor/etc/j72vm-power.sh"
+            groups_arg = b" log readproc" if sleep_audit else b" log"
             marker += (b'\non property:sys.boot_completed=1\n'
-                       b'    exec_background u:r:shell:s0 shell shell log -- /system/bin/sh ' + command + b'\n')
+                       b'    exec_background u:r:shell:s0 shell shell' + groups_arg + b' -- /system/bin/sh ' + command + b'\n')
         if pacing == "trace":
             sample = Path(__file__).with_name("sample-h4-launch.sh").read_bytes().replace(b"\r\n", b"\n")
             check(digest(sample) == LAUNCH_SAMPLER, "Unexpected VM thread sampler")
@@ -664,7 +680,12 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
         source = read(prop)
         check(original[prop] == pin_props and source.endswith(b"# end of file\n")
               and b"media.c2.hal.selection" not in source, "Unexpected H4 codec settings")
-        updated = source[:-len(b"# end of file\n")] + b"media.c2.hal.selection=aidl\n# end of file\n"
+        settings = b"media.c2.hal.selection=aidl\n"
+        if sf_overlap:
+            check(b"debug.sf.enable_gl_backpressure" not in source, "Conflicting SurfaceFlinger setting")
+            settings += b"debug.sf.enable_gl_backpressure=false\n"
+            print("VM SurfaceFlinger overlap required")
+        updated = source[:-len(b"# end of file\n")] + settings + b"# end of file\n"
         audio["images"]["update"](image, prop, "vendor_file", pin_props, lambda _: updated, mode="0600")
         original[prop] = digest(updated)
         print("VM selected AIDL Codec2 software store")

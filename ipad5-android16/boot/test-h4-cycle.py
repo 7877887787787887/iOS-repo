@@ -172,6 +172,57 @@ class AudioStartup(unittest.TestCase):
 
 
 class DisplayCycle(unittest.TestCase):
+    def test_shell_power_sampler_filters_pid_uid_reason_and_duplicates(self):
+        import subprocess
+        source = (here / "sample-h4-sleep.sh").read_text()
+        source = source.replace("read -r now rest < /proc/uptime", "now=162.01")
+        mock = """
+pidof() { echo 811; }
+logcat() {
+    test "$*" = "-b system -d -v brief --pid=811 --uid=1000 -s PowerManagerService:I" || exit 1
+    cat
+}
+log() { printf '%s\\n' "$*"; }
+"""
+        prefix = "I/PowerManagerService(  811): "
+        off, on = prefix + SLEEP.decode() + "\n", prefix + WAKE.decode() + "\n"
+        for row, expected in ((off + on, "SW"), (off, "S"), (on, "W"), ("", "none"),
+                              (on + off, "WS"), (off + on * 2, "conflict"),
+                              (off.replace("811", "911") + on, "conflict"),
+                              (off + on.replace("POWER_BUTTON", "CAMERA"), "conflict"),
+                              (off.replace("power_button", "timeout") + on, "conflict")):
+            p = subprocess.run(["bash", "-c", mock + source], input=row, text=True,
+                               capture_output=True, check=True)
+            self.assertEqual(p.stdout, f"-p i -t J72VMPmAudit 811 162.01 {expected}\n")
+
+    def test_audit_rejects_old_or_wrong_server_and_conflicting_result(self):
+        check = probe["sleep_audit"]
+        body = b"811 162.02 SW"
+        row = (2000, 761, 20312, 4, body)
+        self.assertEqual(check([row, row], 811, 3000), 20312)
+        malformed = (b"811 162.02 WS", b"812 162.02 SW", b"811 161.99 SW",
+                     b"811 162.02 conflict", b"811 162.02 W")
+        for bad in ([], [(1000, *row[1:])], [(2000, 761, 3000, 4, body)], [row, (2000, 762, 20313, 4, body)],
+                    *([(*row[:4], value)] for value in malformed)):
+            with self.assertRaises(ValueError):
+                check(bad, 811, 3000)
+
+    def test_wait_for_live_sleep_result_retries_only_absence_before_exit(self):
+        wait = probe["wait_for_audit"]
+        row = (2000, 765, 20312, 4, b"811 164.21 SW")
+        read = Mock(side_effect=[[], [row]])
+        with patch("time.sleep"):
+            self.assertEqual(wait(read, 811, 3000), 20312)
+        self.assertEqual(read.call_count, 2)
+        with patch("time.monotonic", side_effect=[0, 1, 16]), patch("time.sleep"):
+            with self.assertRaisesRegex(ValueError, "timed out"):
+                wait(lambda: [], 811, 3000)
+        for problem in ("pidof", "logcat", "classify"):
+            read = Mock(side_effect=[[(*row[:4], b"error " + problem.encode())], [row]])
+            with self.assertRaisesRegex(ValueError, problem):
+                wait(read, 811, 3000)
+            self.assertEqual(read.call_count, 1)
+
     def test_replay_of_power_snapshots_includes_conflicts_and_checks_sequence(self):
         early = "VM early power events [(127, 'off'), (203, 'on')]"
         late = "VM late power events [(203, 'on')]"
@@ -180,6 +231,17 @@ class DisplayCycle(unittest.TestCase):
         restore = "VM wake frame after restore us 127000"
         ok = setup.replace("VM battery icons", f"{restore}\n{early}\n{late}\nVM battery icons") + json.dumps(TIMES)
         self.assertEqual(report(ok)["power_event_counts"], dict(early=2, late=1))
+        required = "VM Android sleep audit required\n"
+        verified = "VM Android sleep audit verified 501"
+        live = "VM live sleep audit observed 501"
+        checked = required + ok.replace(late, live + "\n" + late + "\n" + verified)
+        self.assertEqual(report(checked)["power_event_counts"]["system_log"], 2)
+        for bad in (checked.replace(required, ""), checked.replace(verified, ""),
+                    checked.replace(live, ""), checked.replace(live, live.replace("501", "504")),
+                    checked.replace("501", "202"), checked.replace("501", "203"),
+                    checked + "\n" + verified, required + verified + "\n" + ok):
+            with self.assertRaises(ValueError):
+                report(bad)
         for bad in (ok.replace(early, ""), ok.replace(late, ""), ok.replace("203", "127"),
                     ok.replace(early, late), ok.replace(late, late.replace("203", "204")),
                     ok.replace(late, late.replace("on", "other")), ok.replace("127,", "999,"),

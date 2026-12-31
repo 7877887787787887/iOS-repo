@@ -3,8 +3,14 @@
 set -euo pipefail
 umask 077
 bound_tablet=0
+sf_overlap=0
 if [[ ${1:-} == --bound-tablet ]]; then
     shift
+    if [[ ${1:-} == --sf-overlap ]]; then
+        [[ ${2:-} == --pcm ]] || exit 2
+        sf_overlap=1
+        shift
+    fi
     # Power and silent audio fixtures use only the virtual boot environment
     # and vendor copy. Keep all system APKs and ART unchanged.
     bound_args=("$@")
@@ -174,7 +180,7 @@ if [[ $# -lt 6 || $# -gt 9 || ( $6 != classic && $6 != pinch ) ||
       ( $# -ge 8 && $8 != --lights && $8 != --display-cycle ) ||
       ( $# == 9 && ( $6 != classic || $8 != --display-cycle ) ) ]]; then
     echo "Usage: $0 --bound-tablet [--record] TABLET_PACKAGE RESPONSIVE_VM H4_FILES CANVAS_APPS_DIR TOUCH_DIR classic [POWER_MODULE --display-cycle]" >&2
-    echo "Usage: $0 --bound-tablet --pcm PCM_MODULE TABLET_PACKAGE RESPONSIVE_VM H4_FILES CANVAS_APPS_DIR TOUCH_DIR classic POWER_MODULE --display-cycle" >&2
+    echo "Usage: $0 --bound-tablet [--sf-overlap] --pcm PCM_MODULE TABLET_PACKAGE RESPONSIVE_VM H4_FILES CANVAS_APPS_DIR TOUCH_DIR classic POWER_MODULE --display-cycle" >&2
     echo "Usage: $0 [--composer EXE] [--ui-sample] [--ui-driver SO | --ui-control SO | --ui-timing SO | --ui-geometry SO | --short-spin SO] [--format-service EXE] [--yv12 SO] [--decode-hevc DEX | --decode-layers DEX] [--video-codecs DIR | --codec-trace | --codec-guard LIB] [--media-profile LIB] [--clock-canvas APK] [--record | [--audio-wake DIR] --pcm PCM_MODULE] PACKAGE RESPONSIVE_VM H4_FILES CANVAS_APPS_DIR TOUCH_DIR classic|pinch [POWER_MODULE [--lights|--display-cycle [CAMERA_DIR]]]" >&2
     echo "Combined H4 options in order include [--boot-event MODULE | --event-control MODULE] [--init-log] [--press DIR | --immediate-taskbar DIR] --volume-groups --frequency MODULE --dropbox DIR --wake-policy FILE --scheduler KERNEL" >&2
     echo "For a combined recording use --clock-canvas APK --record --audio-wake DIR --pcm PCM_MODULE" >&2
@@ -191,6 +197,7 @@ touch=$(realpath -e "$5")
 for key in "${!J72T_VM_@}"; do unset "$key"; done
 if [[ $bound_tablet == 1 ]]; then
     export J72T_VM_BOUND_TABLET=1 J72T_VM_CLOCK_CANVAS=bound
+    if [[ $sf_overlap == 1 ]]; then export J72T_VM_SF_OVERLAP=1; fi
 fi
 if [[ -n $media ]]; then export J72T_VM_MEDIA_PROFILE="$media"; fi
 if [[ -n $event ]]; then
@@ -376,6 +383,7 @@ python3 -IB "$boot/report-h4-apps.py" --classic-shortcuts "$result/guest.log" | 
 grep -Fq "\"profile\": \"${profile}-animator-zero-regions-shortcuts\"" "$result/report.json"
 grep -Eq '"input_focus_s": [0-9]' "$result/report.json"
 grep -Fq '"verified_startup_under_30_seconds": true' "$result/report.json"
+if [[ $sf_overlap == 1 ]]; then grep -Fq '"sf_gl_backpressure": false' "$result/report.json"; fi
 if [[ -n $clock ]]; then grep -Fq '"clock_activity": {' "$result/report.json"; fi
 if [[ $# -ge 7 ]]; then grep -Fq '"synthetic_power": [' "$result/report.json"; fi
 if [[ -n $pcm ]]; then
