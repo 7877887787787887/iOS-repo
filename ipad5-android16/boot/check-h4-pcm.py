@@ -95,18 +95,20 @@ def dma_evidence(kernel):
     return {tuple(map(int, row)) for row in DMA.findall(kernel)}
 
 
-def dma_interval(rows, audio_pid, stream, *, fine=False, reserve=False):
+def dma_interval(rows, audio_pid, stream, *, fine=False, reserve=False, six_burst=False):
     row, = set(rows)
     if row[0] != audio_pid:
         raise ValueError("DMA record from another audio service")
     return dma_geometry(stream, dict(zip(("start_ms", "buffer", "period", "threshold", "primed"),
-                                         row[1:], strict=True)), fine=fine, reserve=reserve)
+                                         row[1:], strict=True)), fine=fine, reserve=reserve, six_burst=six_burst)
 
 
-def dma_geometry(stream, data, *, fine=False, reserve=False):
+def dma_geometry(stream, data, *, fine=False, reserve=False, six_burst=False):
     if reserve and not fine:
         raise ValueError("Reserved DMA requires fine periods")
-    size = 20480 if reserve else 16384 if fine else 12288
+    if six_burst and not reserve:
+        raise ValueError("Six bursts require reserved DMA")
+    size = 24576 if six_burst else 20480 if reserve else 16384 if fine else 12288
     period = 1024 if fine else 2048
     primed = 12288 if reserve else 8192
     if (not isinstance(data, dict) or set(data) != {"start_ms", "buffer", "period", "threshold", "primed"}

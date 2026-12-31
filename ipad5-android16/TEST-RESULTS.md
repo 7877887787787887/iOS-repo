@@ -4472,6 +4472,39 @@ run failed and shows the split is possible without a cache override.
 The driver still needs a continuity fix. 383 host tests in 25 suites
 passed. These do not turn a failed guest into a pass.
 
+### Virtual playback reserve and Files timing, 476 and 477
+
+All three observed queue-empty stops in 472 and 475 fall between
+consecutive VKMS samples in files2, the second Files launch from
+the drawer. In 472 the driver stopped at guest 86713 and 87328 ms
+and restarted 188 and 264 ms later. In 475 the stop at 86213 ms
+lasted 136 ms. Display samples surrounding the stops were 104.685,
+172.075 and 85.158 ms apart, respectively. Both use guest boottime.
+These samples identify overlap only. They do not establish a cause.
+
+The six-burst experiment kept the 48 kHz rate, 1024-frame periods,
+reprime APEX, initial 12288 frames and standard navigation workload.
+It changed capacity from 20480 to 24576 frames and start threshold
+from 10240 to 12288 frames. Run 476 used private fixed constants
+and 477 used the integrated --six-burst-pcm option on a fresh fixture.
+The updated verifier also replayed 476 and rejected grouping it with
+the smaller buffer from 456.
+
+| Run | Boot complete | Home frame | Drawer with setup | Active clip estimate | Minimum lead | Longest refill gap |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 456 reference | 20.467 s | 25.617 s | 29.0406 s | 286 ms | 85.583 ms | 169.680 ms |
+| 476 | 20.484 s | 24.547 s | 28.9826 s | 270 ms | 45.729 ms | 180.336 ms |
+| 477 | 20.446 s | 24.361 s | 28.4948 s | 276 ms | 92.938 ms | 170.638 ms |
+
+Both independent runs passed 22 actions, graphics, display cycle and
+exit checks. Each retained 128 ordered markers with zero feeding
+underruns, final counter 1, no XRUN at synchronization or late ticks.
+The series verifier correctly refused to pool distinct prepared fixtures.
+The default stays unchanged. Two clean trials with variable refill lead
+cannot prove a starvation fix or a latency improvement. These are silent
+VM probes only. The Linux host ran 384 tests in 25 suites and the
+separate Java and C stereo harness passed all four ring sizes.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.

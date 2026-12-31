@@ -570,6 +570,7 @@ if package_home and os.getenv("J72T_VM_PACKAGE_DEVICES") == "1":
                        submitted_pcm=submitted_pcm != "0", steady_pcm=submitted_pcm in ("steady", "active"),
                        active_pcm=submitted_pcm == "active",
                        reprime_pcm=os.getenv("J72T_VM_REPRIME") == "1",
+                       six_burst=os.getenv("J72T_VM_SIX_BURST") == "1",
                        timing_pcm=timing_pcm == "1", resume_pcm=resume_pcm == "1",
                        pcm_probe=os.getenv("J72T_VM_PCM"), video_probe=os.getenv("J72T_VM_VIDEO_PROBE"),
                        layer_probe=os.getenv("J72T_VM_LAYERS") == "1",

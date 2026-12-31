@@ -5004,6 +5004,28 @@ The staging scripts participate in the fixture hash. Prepare fresh
 digests after this update even for the previous active configuration.
 Keep earlier scripts with their own fixtures for historical retests.
 
+### Compare a larger virtual playback buffer
+
+For an independent trial change only --reprime-pcm in the args above
+to --six-burst-pcm. Prepare a fresh fixture through all four stages.
+This profile uses 24 periods of 1024 frames, with a 12288-frame start
+threshold. Both profiles initially queue three 4096-frame writes. The
+extra space can hold another 85.33 ms at 48 kHz if the writer uses it.
+Compare active_clip_start_ms and minimum_refill_lead_ms separately.
+The series report rejects a mixture of the two buffer sizes.
+
+For a failed stream with multiple DMA starts and complete driver records
+use the following offline diagnostic.
+
+    python3 -IB report-h4-apps.py --drained-restarts "$GUEST_LOG"
+
+This matches each drained stop to the next DMA start. A gesture label
+requires both ends of the millisecond containing the stop to fall
+between adjacent samples in that gesture. Both streams use guest
+boottime. sample_gap_ms describes sampled display updates and gap_ms
+describes audio downtime. Neither proves the cause. An empty result
+provides no assurance of healthy playback. Run the full verifier.
+
 ### Trace a virtual PCM stop after ALSA has updated its state
 
 Use the same prepared virtual panel inputs and args above. Build the

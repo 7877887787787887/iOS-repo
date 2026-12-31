@@ -97,7 +97,7 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
             static_progress=None, service_check=False, power_probe=False, lights_probe=False, pcm_probe=None,
             video_probe=None, layer_probe=False, ui_sample=False, ui_driver=None, ui_control=False, ui_timing=False,
             ui_geometry=False, ui_spin=False, composer=None, yv12=None, format_service=None, wake_policy=None, input_policy=False,
-            volume_groups=False, layer_cache="default", check_motion=False, sf_overlap=False, sleep_audit=False, tap=None, tap_dex=None,
+            volume_groups=False, layer_cache="default", six_burst=False, check_motion=False, sf_overlap=False, sleep_audit=False, tap=None, tap_dex=None,
             bounded_pcm=False, repeat_pcm=False, pattern_pcm=False, stream_pcm=False, dma_pcm=None,
             clock_pcm=False, timing_pcm=False, resume_pcm=False, submitted_pcm=False, steady_pcm=False, active_pcm=False,
             reprime_pcm=False):
@@ -186,6 +186,7 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
     bound_pcm = tap == "packaged-pcm"
     check(not bounded_pcm or bound_pcm, "Expected Tablet321 PCM")
     check(not repeat_pcm or bounded_pcm, "Repeated playback requires the counter module")
+    check(not six_burst or (reprime_pcm and dma_pcm == "reserve"), "Six bursts require restart reserve")
     check(not reprime_pcm or active_pcm, "Restart reserve requires active playback")
     check(not active_pcm or steady_pcm, "Active playback requires steady mode")
     check(not steady_pcm or submitted_pcm, "Steady playback requires submission tracking")
@@ -744,7 +745,7 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
         # retains four bursts and reports each quarter burst instead.
         # With five bursts a half-full start needs a third complete
         # write. Keep the 1024-frame callback cadence unchanged.
-        multiplier = {"1": 3, "reserve": 5}.get(dma_pcm, 4) if stream_pcm else 2
+        multiplier = {"1": 3, "reserve": 6 if six_burst else 5}.get(dma_pcm, 4) if stream_pcm else 2
         periods = multiplier * (4 if dma_pcm in ("fine", "reserve") else 2)
         settings = key + f"={multiplier}\n".encode()
         if stream_pcm:

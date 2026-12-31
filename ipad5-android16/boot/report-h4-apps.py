@@ -691,6 +691,49 @@ def classic_shortcuts(text):
             "under_30_seconds": max(home, opened, focus or 0) < 30}
 
 
+def drained_restarts(text):
+    """Diagnostic only. Both driver stops and VKMS captures use guest boottime."""
+    def records(tag, width):
+        line, = [s[len(tag):] for s in text.splitlines() if s.startswith(tag)]
+        # Only parse the numeric tuple lists from the observer.
+        if not re.fullmatch(r"\[\([0-9, ]+\)(?:, \([0-9, ]+\))*\]", line):
+            raise ValueError("Malformed driver evidence")
+        rows = json.loads(line.replace("(", "[").replace(")", "]"))
+        if any(len(row) != width or any(type(x) is not int for x in row) for row in rows):
+            raise ValueError("Invalid driver record")
+        return rows
+
+    marks = records("VM PCM DMA samples ", 6)
+    counts = records("VM PCM driver records ", 5)
+    if len({r[0] for r in marks}) != 1 or any(b[1] <= a[1] for a, b in zip(marks, marks[1:])):
+        raise ValueError("Ambiguous DMA timeline")
+    traces = []
+    for line in text.splitlines():
+        if re.match(r"VM (?:touch|app|Files|shortcut) \w+ \{", line):
+            data = json.loads(line.split(" ", 3)[3])
+            if "body_commits" in data:
+                body_timing(data)
+                traces.append((line.split()[2], data["body_commits"]["rows"]))
+    results = []
+    for mark, following in zip(marks, marks[1:]):
+        row, = [r for r in counts if r[:2] == mark[:2]]
+        pid, start, stop, queued, advanced = row
+        if not start < stop <= following[1] or not queued or queued != advanced:
+            raise ValueError("Expected a drained stream before restart")
+        # The stop is truncated to milliseconds. Attribute only when the
+        # entire 1 ms interval fits inside a single sampled gesture.
+        spans = [(name, a[1], b[1]) for name, rows in traces for a, b in zip(rows, rows[1:])
+                 if a[1] <= stop * 1000000 and (stop + 1) * 1000000 <= b[1]]
+        if len(spans) > 1:
+            raise ValueError("Overlapping gesture timelines")
+        event = dict(pid=pid, stop_ms=stop, gap_ms=following[1] - stop)
+        if spans:
+            name, before, after = spans[0]
+            event.update(action=name, sample_gap_ms=round((after - before) / 1e6, 3))
+        results.append(event)
+    return results
+
+
 def pcm_metrics(pcm):
     """Summarize verified stream timing in milliseconds, without merging fixtures."""
     track = pcm["streaming"]
@@ -741,6 +784,8 @@ def prepared_series(logs):
         pcm = result["silent_pcm"]
         route = {key: pcm.get(key) for key in ("clocked_apex_sha256", "monopipe_sha256",
                                                  "dma_module", "active_probe_sha256")}
+        if "dma" in pcm:
+            route["dma_buffer"] = pcm["dma"]["buffer"]
         if times and route != identity:
             raise ValueError("Inconsistent prepared audio components")
         identity = route
@@ -816,6 +861,12 @@ def summarize(paths, *, require_drawer=False):
 
 
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["--drained-restarts"]:
+        if len(sys.argv) != 3:
+            raise SystemExit("Expected --drained-restarts LOG")
+        events = drained_restarts(Path(sys.argv[2]).read_text())
+        print(json.dumps({"diagnostic_only": True, "drained_restarts": events}, indent=2))
+        sys.exit(0)
     if sys.argv[1:2] == ["--prepared-series"]:
         report = prepared_series(Path(s).read_text() for s in sys.argv[2:])
         print(json.dumps(report, indent=2))

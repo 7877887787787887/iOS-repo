@@ -47,6 +47,21 @@ def log(frame=29.8, driver="packaged", late=None):
 
 
 class TestApps(unittest.TestCase):
+    def test_drained_restart_uses_guest_time(self):
+        rows = [[25, 1000000, 10, False], [95, 51000000, 12, True], [130, 81000000, 14, True]]
+        data = dict(body_commits=dict(baseline=8, rows=rows), first_commit_ms=25, match_ms=130)
+        log = ("VM PCM DMA samples [(7, 2, 8, 1, 4, 4), (7, 155, 8, 1, 4, 4)]\n"
+               "VM PCM driver records [(7, 2, 55, 64, 64)]\nVM Files files2 " + json.dumps(data))
+        diagnose = app["drained_restarts"]
+        self.assertEqual(diagnose(log), [dict(pid=7, stop_ms=55, gap_ms=100,
+                                              action="files2", sample_gap_ms=30)])
+        self.assertNotIn("action", diagnose(log.replace("55, 64", "90, 64"))[0])
+        self.assertNotIn("action", diagnose(log.replace("51000000", "55500000"))[0])
+        for bad in (log.replace("64, 64", "64, 32"), log.replace("7, 155", "9, 155"),
+                    log.replace("7, 155", "7, 40"), log + "\n" + log.splitlines()[-1]):
+            with self.assertRaises(ValueError):
+                diagnose(bad)
+
     def test_prepared_parallel_checks(self):
         import subprocess
         script = Path(__file__).with_name("test-h4-kvm.sh").read_text()

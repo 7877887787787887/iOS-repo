@@ -125,7 +125,7 @@ static void test_pointer(void) {
 // full writes, repeated ring wrap and a late lost marker.
 static void test_dma_ring(const s16 (*data)[2], u32 size, u32 period) {
     for (int drop = 0; drop <= 1; ++drop) {
-        s16 ring[2 * 20480] = {0};
+        s16 ring[2 * 24576] = {0};
         struct stream s = {0};
         struct pos c = {0};
         struct snd_pcm_runtime rt = { &s, &c, ring, size, period, 48000 };
@@ -162,6 +162,7 @@ int main(int argc, char **argv) {
         test_dma_ring(data, 12288, 2048);
         test_dma_ring(data, 16384, 1024);
         test_dma_ring(data, 20480, 1024);
+        test_dma_ring(data, 24576, 1024);
     }
     for (int mode = 0; mode < (streaming ? 9 : 6); ++mode) {
         s16 ring[514] = {0};
@@ -244,7 +245,7 @@ def verify(aosp):
             if len(data) != int(frames) * 4:
                 raise ValueError("Invalid Java buffer")
             subprocess.run([work / "check", frames], input=data, cwd=work, check=True, timeout=5)
-    print("PASS 12288/16384/20480-frame DMA rings, late marker corruption, period timing, stereo probes and 128 stream markers, wrap, gain, duplicate, shifted and missing blocks,"
+    print("PASS 12288/16384/20480/24576-frame DMA rings, late marker corruption, period timing, stereo probes and 128 stream markers, wrap, gain, duplicate, shifted and missing blocks,"
           " silence, missing or swapped channels, capture and rewind")
 
 

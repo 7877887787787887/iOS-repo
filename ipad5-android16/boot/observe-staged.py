@@ -789,7 +789,8 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                                             if dma_pcm:
                                                 geometry = audio["dma_interval"](
                                                     dma_marks, audio_pid, stream, fine=dma_pcm in ("fine", "reserve"),
-                                                    reserve=dma_pcm == "reserve")
+                                                    reserve=dma_pcm == "reserve",
+                                                    six_burst=os.getenv("J72T_VM_SIX_BURST") == "1")
                                                 print("VM PCM DMA verified", json.dumps(geometry, sort_keys=True), flush=True)
                                                 if timing_pcm:
                                                     if sync_rows:

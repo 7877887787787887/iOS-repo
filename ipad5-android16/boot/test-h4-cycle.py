@@ -578,7 +578,13 @@ log() { printf '%s\\n' "$*"; }
         self.assertNotIn("resume_credit_frames", candidate)
         self.assertEqual(candidate["monopipe_sha256"], audio["REPRIME_MONO"])
         self.assertEqual(candidate["clocked_apex_sha256"], audio["REPRIME"])
-        for broken in (reserve.replace(resume_pin, audio["REPRIME"]),
+        six = reprime.replace("period count verified 20", "period count verified 24").replace(
+            "multiplier verified 5", "multiplier verified 6").replace("20480", "24576").replace("10240", "12288")
+        self.assertEqual(check(six)["dma"]["buffer"], 24576)
+        for broken in (six.replace("24576", "20480"), six.replace("multiplier verified 6", "multiplier verified 5"),
+                       six.replace(audio["REPRIME"], audio["STEADY"]),
+                       six.replace("period count verified 24", "period count verified 20"),
+                       reserve.replace(resume_pin, audio["REPRIME"]),
                        reprime.replace(probe, stream_tag.split()[-1]),
                        reprime.replace(probe, "0" * 64),
                        reprime.replace(audio["REPRIME"], "0" * 64),

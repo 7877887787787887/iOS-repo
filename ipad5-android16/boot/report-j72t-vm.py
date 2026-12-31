@@ -253,7 +253,10 @@ def silent_pcm(log):
                                "05824c482999cc2c861d1d20933274d19dc7daeb57895232e3c09b9b5bc62dfa"):
                     raise ValueError("Unrecognized virtual DMA module")
                 extra["dma_module"] = pin
-            reserve = "VM silent PCM period count verified 20" in lines
+            six_burst = "VM silent PCM period count verified 24" in lines
+            if six_burst and (not reprime or "VM silent PCM period count verified 20" in lines):
+                raise ValueError("Unexpected six-burst configuration")
+            reserve = six_burst or "VM silent PCM period count verified 20" in lines
             if submitted:
                 if not reserve:
                     raise ValueError("Submission tracking requires reserved DMA")
@@ -282,7 +285,7 @@ def silent_pcm(log):
                 raise ValueError("Refill timing requires clocked playback")
             if fine and not timed and pin != "05824c482999cc2c861d1d20933274d19dc7daeb57895232e3c09b9b5bc62dfa":
                 raise ValueError("Wrong driver for the fine DMA period")
-            multiplier = 5 if reserve else (3 if dma and not fine else 4) if streaming else 2
+            multiplier = 6 if six_burst else 5 if reserve else (3 if dma and not fine else 4) if streaming else 2
             chain.insert(4, f"VM silent PCM period multiplier verified {multiplier}")
             chain.insert(-1, counters[0])
             patterned = streaming or any(row.startswith("VM silent PCM stereo markers") for row in lines)
@@ -348,7 +351,7 @@ def silent_pcm(log):
                         tag = "VM PCM DMA verified "
                         geometry, = [row for row in lines if row.startswith(tag)]
                         extra["dma"] = check["dma_geometry"](
-                            extra["streaming"], json.loads(geometry[len(tag):]), fine=fine, reserve=reserve)
+                            extra["streaming"], json.loads(geometry[len(tag):]), fine=fine, reserve=reserve, six_burst=six_burst)
                         chain.insert(-1, geometry)
                         if timed:
                             tag = "VM PCM refill verified "
