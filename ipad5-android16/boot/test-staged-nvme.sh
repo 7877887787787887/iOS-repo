@@ -462,7 +462,12 @@ if package_home and os.getenv("J72T_VM_PACKAGE_DEVICES") == "1":
                 clock = runpy.run_path(str(src / "h4-clock-canvas.py"))
                 updated = clock["stage"](root / "system.img", Path(os.environ["J72T_VM_CLOCK_CANVAS"]),
                                          bool(os.getenv("J72T_VM_AUDIO_WAKE")))
-                if os.getenv("J72T_VM_MEDIA_PROFILE"):
+                if os.getenv("J72T_VM_VIDEO_CODECS"):
+                    require(os.getenv("J72T_VM_AUDIO_WAKE") and not os.getenv("J72T_VM_MEDIA_PROFILE")
+                            and not os.getenv("J72T_VM_CODEC_USAGE"), "Expected one combined codec mode")
+                    video_codecs = runpy.run_path(str(src / "h4-video-codecs.py"))
+                    updated = video_codecs["stage"](root / "system.img", Path(os.environ["J72T_VM_VIDEO_CODECS"]))
+                elif os.getenv("J72T_VM_MEDIA_PROFILE"):
                     require(os.getenv("J72T_VM_AUDIO_WAKE"), "Media test requires combined guest")
                     media = runpy.run_path(str(src / "h4-media-profile.py"))
                     updated = media["stage"](root / "system.img", Path(os.environ["J72T_VM_MEDIA_PROFILE"]))

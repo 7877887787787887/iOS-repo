@@ -7,6 +7,15 @@ struct H4Codec {
 };
 constexpr unsigned DOMAIN_AUDIO = 2;
 extern "C" void updatePictureProfile(H4Codec*, const void*, bool);
+#ifdef H4_VIDEO
+constexpr unsigned DOMAIN_VIDEO = 1;
+extern "C" void configureVideo(H4Codec* codec, const void* format,
+                               const void* surface, unsigned flags) {
+    const bool byteBuffer = codec->domain == DOMAIN_VIDEO && !surface && flags == 0;
+    updatePictureProfile(codec, format, codec->domain != DOMAIN_AUDIO && !byteBuffer);
+}
+#else
 extern "C" void configureProfile(H4Codec* codec, const void* format) {
     updatePictureProfile(codec, format, codec->domain != DOMAIN_AUDIO);
 }
+#endif

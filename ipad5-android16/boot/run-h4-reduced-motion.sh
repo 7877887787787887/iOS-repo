@@ -4,7 +4,13 @@ set -euo pipefail
 umask 077
 record=0
 usage=
-if [[ ${1:-} == --codec-trace ]]; then
+video=
+if [[ ${1:-} == --video-codecs ]]; then
+    [[ $# -ge 5 && -d $2 && ! -L $2 && $3 == --clock-canvas &&
+       ( $5 == --audio-wake || ( $5 == --record && ${6:-} == --audio-wake ) ) ]] || exit 2
+    video=$(realpath -e "$2")
+    shift 2
+elif [[ ${1:-} == --codec-trace ]]; then
     [[ ${2:-} == --media-profile ]] || exit 2
     usage=trace
     shift
@@ -50,7 +56,7 @@ fi
 if [[ $# -lt 6 || $# -gt 9 || ( $6 != classic && $6 != pinch ) ||
       ( $# -ge 8 && $8 != --lights && $8 != --display-cycle ) ||
       ( $# == 9 && ( $6 != classic || $8 != --display-cycle ) ) ]]; then
-    echo "Usage: $0 [--codec-trace | --codec-guard LIB] [--media-profile LIB] [--clock-canvas APK] [--record | [--audio-wake DIR] --pcm PCM_MODULE] PACKAGE RESPONSIVE_VM H4_FILES CANVAS_APPS_DIR TOUCH_DIR classic|pinch [POWER_MODULE [--lights|--display-cycle [CAMERA_DIR]]]" >&2
+    echo "Usage: $0 [--video-codecs DIR | --codec-trace | --codec-guard LIB] [--media-profile LIB] [--clock-canvas APK] [--record | [--audio-wake DIR] --pcm PCM_MODULE] PACKAGE RESPONSIVE_VM H4_FILES CANVAS_APPS_DIR TOUCH_DIR classic|pinch [POWER_MODULE [--lights|--display-cycle [CAMERA_DIR]]]" >&2
     echo "For a combined recording use --clock-canvas APK --record --audio-wake DIR --pcm PCM_MODULE" >&2
     exit 2
 fi
@@ -64,6 +70,7 @@ touch=$(realpath -e "$5")
 # Never inherit another experiment's options.
 for key in "${!J72T_VM_@}"; do unset "$key"; done
 if [[ -n $media ]]; then export J72T_VM_MEDIA_PROFILE="$media"; fi
+if [[ -n $video ]]; then export J72T_VM_VIDEO_CODECS="$video"; fi
 if [[ -n $usage ]]; then export J72T_VM_CODEC_USAGE="$usage"; fi
 if [[ -n $clock ]]; then export J72T_VM_CLOCK_CANVAS="$clock"; fi
 if [[ -n $wake ]]; then export J72T_VM_AUDIO_WAKE="$wake"; fi
@@ -105,6 +112,11 @@ tail -5 "$result/guest.log"
 if [[ -n $media ]]; then
     grep -Fxq 'VM MediaCodec audio profile library verified' "$result/guest.log"
     grep -Fxq 'VM MediaCodec Vorbis profile check passed' "$result/guest.log"
+fi
+if [[ -n $video ]]; then
+    grep -Fxq "VM HEVC resource and surface policy verified" "$result/guest.log"
+    grep -Fq "VM HEVC ByteBuffer verified descriptors=" "$result/guest.log"
+    grep -Fq "VM Codec2 Vorbis decisions " "$result/guest.log"
 fi
 if [[ $usage == trace ]]; then
     grep -Fxq "VM Codec2 output usage diagnostic enabled" "$result/guest.log"

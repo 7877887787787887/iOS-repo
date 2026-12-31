@@ -183,11 +183,13 @@ def media_profile(log):
 
 def codec_capabilities(log):
     rows = [line for line in log.splitlines() if line.startswith("VM Codec2 ")]
-    if not rows:
+    video = [line for line in log.splitlines() if line.startswith("VM HEVC ")]
+    if not rows and not video:
         return None
-    if not media_profile(log):
+    profile = media_profile(log)
+    if not profile:
         raise ValueError("Codec decisions require the combined media test")
-    if rows == ["VM Codec2 output usage diagnostic enabled"]:
+    if not video and rows == ["VM Codec2 output usage diagnostic enabled"]:
         return {"mode": "trace"}
     prefix = "VM Codec2 Vorbis decisions "
     if (len(rows) != 2 or rows[0] != "VM Codec2 Vorbis capability library verified"
@@ -198,6 +200,13 @@ def codec_capabilities(log):
             or not all(type(n) is int and n > 0 for n in values.values())
             or rows[1] != prefix + json.dumps(values, sort_keys=True)):
         raise ValueError("Invalid Vorbis capability counters")
+    if video:
+        if (len(video) != 2 or video[0] != "VM HEVC resource and surface policy verified"
+                or not re.fullmatch(r"VM HEVC ByteBuffer verified descriptors=[1-9]\d{0,3}", video[1])
+                or int(video[1].split("=")[1]) > 4096 or profile["hevc_missing_picture_service"]):
+            raise ValueError("Missing or inconsistent video evidence")
+        return {"mode": "video", "unadvertised": values, "hevc_descriptors": int(video[1].split("=")[1]),
+                "retained_resource_errors": 0}
     return {"mode": "guard", "unadvertised": values}
 
 

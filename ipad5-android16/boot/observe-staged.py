@@ -468,17 +468,25 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                                                 decoder["text_entries"](ram, b"AHAL_StreamAlsa"),
                                                 audio_pid, *start_record[:2])
                                 print("VM silent PCM playback verified", flush=True)
-                                if os.getenv("J72T_VM_MEDIA_PROFILE"):
+                                pair = os.getenv("J72T_VM_VIDEO_CODECS")
+                                if pair or os.getenv("J72T_VM_MEDIA_PROFILE"):
                                     video = audio["picture_profile"](
                                         probe, decoder["text_entries"](ram, b"J72SFX"),
                                         decoder["text_entries"](ram, b"CCodec"),
                                         decoder["text_entries"](ram, b"MediaCodec"))
                                     print("VM MediaCodec HEVC missing picture service", video, flush=True)
                                     print("VM MediaCodec Vorbis profile check passed", flush=True)
-                                    if os.getenv("J72T_VM_CODEC_USAGE") not in (None, "trace"):
+                                    if pair or os.getenv("J72T_VM_CODEC_USAGE") not in (None, "trace"):
+                                        rows = list(decoder["text_entries"](ram, b"J72Codec"))
+                                        if pair:
+                                            count = audio["video_check"](
+                                                rows, decoder["text_entries"](ram, b"CCodec"),
+                                                audio["resource_failures"](ram, decoder["HEADER"]), video)
+                                            print("VM HEVC ByteBuffer verified descriptors=" + str(count), flush=True)
+                                            rows = [r for r in rows if not r[4].startswith(b"[c2.android.hevc.decoder#")]
                                         caps = audio["capability_check"](
                                             probe, decoder["text_entries"](ram, b"J72SFX"),
-                                            decoder["text_entries"](ram, b"J72Codec"),
+                                            rows,
                                             decoder["text_entries"](ram, b"Codec2-ComponentInterface"),
                                             decoder["text_entries"](ram, b"mediaserver"))
                                         print("VM Codec2 Vorbis decisions", json.dumps(caps, sort_keys=True),

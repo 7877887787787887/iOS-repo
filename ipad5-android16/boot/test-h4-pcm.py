@@ -83,6 +83,60 @@ class SilentPcm(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     check(bad)
 
+    def test_resource_failure_matches_unknown_process_tags(self):
+        header = runpy.run_path(str(Path(__file__).with_name("read-vm-logd.py")))["HEADER"]
+        reason = b"Failed to query component interface for required system resources: 6"
+        def record(name, level=6, seq=400):
+            data = bytes([level]) + name + b"\0" + reason + b"\0"
+            return header.pack(10093, 1541, 1542, seq, 12, 340, len(data)) + data
+        def scan(data):
+            return list(pcm["resource_failures"](data, header))
+        for tag in (b"FuseDaemon", b"mediaserver", b"android.process.media", b"other"):
+            sample = record(tag)
+            self.assertEqual(scan(sample), [(10093, 1541, 400, 6, reason)])
+            self.assertFalse(scan(sample[:-1]))
+            self.assertFalse(scan(record(tag, level=3)))
+            self.assertFalse(scan(record(tag, seq=0)))
+        self.assertFalse(scan(b"\0" + reason + b"\0"))
+
+    def test_hevc_check_requires_buffer_mode_and_no_lookup_errors(self):
+        check = pcm["video_check"]
+        made = (10093, 1544, 100, 4, b"Created component [c2.android.hevc.decoder] for [c2.android.hevc.decoder]")
+        bound = (10093, 1544, 120, 3, b"[c2.android.hevc.decoder] buffers are bound to CCodec for this session")
+        raw = (10093, 1544, 121, 3, b"Client requested ByteBuffer mode decoder w/o color format set: using default planar color format")
+        decision = (10093, 1544, 140, 3, b"[c2.android.hevc.decoder#61] absent index=0x60010821 descriptors=35")
+        rows = [made, bound, raw]
+        self.assertEqual(check([decision], rows, [], 0), 35)
+        for bad in ([made, bound], [bound, raw], [made, (10093, 1542, *bound[2:]), raw],
+                    [made, bound, (10093, 1544, 99, *raw[3:])]):
+            with self.assertRaises(ValueError):
+                check([decision], bad, [], 0)
+        for bad in ([], [(*decision[:4], decision[4].replace(b"0x60010821", b"0x5200081c"))],
+                    [(*decision[:4], decision[4].replace(b"35", b"0"))]):
+            with self.assertRaises(ValueError):
+                check(bad, rows, [], 0)
+        for errors, missing in (([service], 0), ([], 1)):
+            with self.assertRaises(ValueError):
+                check([decision], rows, errors, missing)
+
+    def test_hevc_report_needs_cross_process_evidence(self):
+        from unittest.mock import patch
+        check = runpy.run_path(str(Path(__file__).with_name("report-j72t-vm.py")))["codec_capabilities"]
+        start = "VM HEVC resource and surface policy verified\n"
+        ready = "VM HEVC ByteBuffer verified descriptors=35\n"
+        audio = ("VM Codec2 Vorbis capability library verified\n"
+                 'VM Codec2 Vorbis decisions {"resources": 1, "usage": 1}\n')
+        with patch.dict(check.__globals__, media_profile=lambda _: {"hevc_missing_picture_service": 0}):
+            self.assertEqual(check(audio + start + ready)["hevc_descriptors"], 35)
+            for bad in (start, ready, ready + start, start + ready + ready, start + ready.replace("35", "0")):
+                with self.assertRaises(ValueError):
+                    check(audio + bad)
+            with self.assertRaises(ValueError):
+                check(start + ready)
+        with patch.dict(check.__globals__, media_profile=lambda _: {"hevc_missing_picture_service": 1}):
+            with self.assertRaises(ValueError):
+                check(audio + start + ready)
+
     def test_codec_guard_requires_probe_and_both_indices(self):
         check = pcm["capability_check"]
         tap = (2000, 2049, 12090, 4, b"SoundPool decoded Effect_Tick.ogg")

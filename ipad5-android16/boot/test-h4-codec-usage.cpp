@@ -4,7 +4,9 @@
 #include <set>
 #include <string>
 #include <vector>
+#include "mode.inc"
 #include "h4-codec-usage.cpp"
+struct C2ResourcesNeededTuning { static constexpr unsigned PARAM_TYPE = 0x60010821; };
 struct C2Param { using Index = unsigned; };
 struct Config {
     bool mReflector;
@@ -38,10 +40,17 @@ int main() {
             std::string tagged = std::string(name) + "#996";
             channel[32] = Word(tagged.c_str());
             for (unsigned index : {usage, resources}) {
-                bool expected = std::string(name) == "c2.android.vorbis.decoder" &&
-                        known && mask && !(mask & (index == usage ? 1 : 2));
+                bool target = std::string(name) == "c2.android.vorbis.decoder";
+#ifdef H4_VIDEO
+                target |= std::string(name) == "c2.android.hevc.decoder" && index == resources;
+#endif
+                bool expected = target && known && mask && !(mask & (index == usage ? 1 : 2));
                 messages = 0;
+#ifdef H4_VIDEO
+                assert(config.missingSoftwareTuning(name, index) == expected);
+#else
                 assert(config.missingVorbisTuning(name, index) == expected);
+#endif
                 assert(missing(Word(table), Word(channel), index) == unsigned(expected));
                 assert(messages == unsigned(expected));
                 ++count;

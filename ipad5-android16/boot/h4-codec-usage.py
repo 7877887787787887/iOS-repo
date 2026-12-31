@@ -92,13 +92,13 @@ LAYOUT = """SECTIONS {
 }"""
 
 
-def compile_guard(aosp, root):
+def compile_guard(aosp, root, video=False):
     bin = aosp / "prebuilts/clang/host/linux-x86/clang-r547379/bin"
     def run(tool, *args):
         subprocess.run([bin / tool, *args], cwd=root, check=True)
     (root / "layout.ld").write_text(LAYOUT)
     target = "--target=aarch64-linux-gnu"
-    run("clang++", target, "-Os", "-ffreestanding", "-fno-rtti", "-fno-exceptions", "-fPIC",
+    run("clang++", target, *(["-DH4_VIDEO"] if video else []), "-Os", "-ffreestanding", "-fno-rtti", "-fno-exceptions", "-fPIC",
         "-c", here / "h4-codec-usage.cpp", "-o", "guard.o")
     (root / "calls.S").write_text('#include "h4-codec-calls.inc"\n')
     run("clang", target, "-I", here, "-c", "calls.S", "-o", "calls.o")

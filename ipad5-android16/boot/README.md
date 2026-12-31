@@ -2535,6 +2535,45 @@ decoding and no retained component interface or media server resource
 errors. The counters describe log entries and can miss entries that
 cross noncontiguous pages. They are independent of boot deadlines.
 
+### Test H4 video configuration with the audio changes
+
+The combined pair checks the software HEVC decoder's advertised parameters
+before requesting optional resources. It keeps HEVC buffer usage negotiation
+intact. The default TV picture profile is skipped for audio and for video
+configured without a surface and with zero flags. Explicit profile IDs and
+handles still reach the original handler. Video with a surface or any flags,
+including detached-surface mode, keeps the previous behavior.
+
+Build the pair and test the exact linked MediaCodec call on Linux.
+
+    python3 -IB "$BOOT/h4-video-codecs.py" "$H4_SYSTEM_IMG" "$AOSP" "$OUTPUT/video"
+    python3 -IB "$BOOT/test-h4-media-profile.py" "$AOSP" "$OUTPUT/video/media.so" "$OUTPUT/replay-video"
+
+Run ./replay-video on ARM64 Linux and require exit zero. It checks 512
+combinations of domains, explicit fields, flags and surface presence. Its
+handler records the arguments in place of IPC. For source tests use the
+following commands with new paths.
+
+    python3 -IB "$BOOT/test-h4-picture-profile.py" --video "$AOSP" "$OUTPUT/profile-video"
+    python3 -IB "$BOOT/test-h4-codec-usage.py" --video "$AOSP" "$OUTPUT/cases-video"
+    (cd "$OUTPUT/cases-video" && g++ -std=c++17 -Wall -Werror -O2 test-h4-codec-usage.cpp -o check && ./check)
+
+The two h4-video-*.patch files apply to the original paired AOSP tree.
+They include the audio changes. Apply each once on fresh sources. The
+isolated tests only extract the decision code and use a service counter.
+
+Use --video-codecs "$OUTPUT/video" directly before --clock-canvas in
+the combined command. This option replaces --codec-guard and --media-profile.
+The runner verifies both libraries and the two staged system digests.
+The observer requires the same Vorbis and PCM checks, an ordered HEVC
+creation, binding, ByteBuffer choice and resource decision in the same
+process, and no retained missing picture service or resource errors.
+The resource check searches complete logd records by message across
+process names, including FuseDaemon. It cannot exclude records that
+were lost or split across noncontiguous pages. This tests decoder
+configuration only. Decoded video pixels and physical acceleration need
+separate checks.
+
 ### Audit retained H4 volume setup
 
 During the combined run, after the audio probe has completed, use the

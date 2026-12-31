@@ -1,0 +1,9 @@
+--- a/frameworks/av/media/libstagefright/MediaCodec.cpp
++++ b/frameworks/av/media/libstagefright/MediaCodec.cpp
+@@ -2837,3 +2837,5 @@
+     if (android::media::tv::flags::apply_picture_profiles()) {
+-        updatePictureProfile(format, true /* applyDefaultProfile */);
++        // Keep explicit profiles, surface rendering and flagged configurations.
++        const bool byteBuffer = mDomain == DOMAIN_VIDEO && !surface && flags == 0;
++        updatePictureProfile(format, mDomain != DOMAIN_AUDIO && !byteBuffer);
+     }

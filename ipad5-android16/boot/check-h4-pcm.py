@@ -83,6 +83,52 @@ def picture_profile(probe, tap, codecs, media):
     return video
 
 
+def resource_failures(mem, header):
+    # CCodecResources has no LOG_TAG. ALOGE can appear under FuseDaemon,
+    # mediaserver or any other client. Match a complete logd text record.
+    prefix = b"Failed to query component interface for required system resources: "
+    for hit in re.finditer(b"\0" + prefix, mem):
+        stop = hit.start()
+        begin = max(header.size, stop - 256)
+        tag = re.search(rb"[\x06\x07][^\x00-\x1f]{1,255}$", mem[begin:stop])
+        if not tag:
+            continue
+        start = begin + tag.start()
+        fields = header.unpack_from(mem, start - header.size)
+        uid, pid, tid, seq, _, ns, length = fields
+        if not (0 < pid < 4194304 and 0 < tid < 4194304 and 0 < seq < 1 << 48
+                and ns < 10**9 and stop + 1 + len(prefix) < start + length <= len(mem)
+                and length <= 4068):
+            continue
+        message = mem[stop + 1:start + length]
+        if (message.startswith(prefix) and re.fullmatch(rb"-?\d+\x00", message[len(prefix):])
+                and header.unpack_from(mem, start - header.size) == fields):
+            yield uid, pid, seq, mem[start], message[:-1]
+
+
+def video_check(decisions, codecs, resources, picture_errors):
+    if picture_errors or any(True for _ in resources):
+        raise ValueError("Retained video picture or resource error")
+    creates = b"Created component [c2.android.hevc.decoder] for [c2.android.hevc.decoder]"
+    ready = b"[c2.android.hevc.decoder] buffers are bound to CCodec for this session"
+    byte_buffer = b"Client requested ByteBuffer mode decoder w/o color format set: using default planar color format"
+    video = {r for r in decisions if r[4].startswith(b"[c2.android.hevc.decoder#")}
+    if len(video) != 1:
+        raise ValueError("Expected one HEVC capability decision")
+    uid, pid, end, priority, msg = video.pop()
+    match = re.fullmatch(rb"\[c2\.android\.hevc\.decoder#(\d{1,3})\] absent index=0x60010821 descriptors=([1-9]\d{0,3})", msg)
+    if not match or priority != 3 or int(match[1]) > 996 or int(match[2]) > 4096:
+        raise ValueError("Malformed HEVC capability decision")
+    events = sorted({(s, level, m) for u, p, s, level, m in codecs
+                     if (u, p) == (uid, pid) and s < end and
+                     (m.startswith(b"Created component") or b"buffers are bound to CCodec" in m
+                      or m == byte_buffer)})
+    if (len(events) < 3 or [r[1:] for r in events[-3:]] != [(4, creates), (3, ready), (3, byte_buffer)]
+            or not events[-3][0] < events[-2][0] < events[-1][0] < end):
+        raise ValueError("Missing ordered HEVC ByteBuffer configuration")
+    return int(match[2])
+
+
 def capability_check(probe, tap, decisions, faults, resources):
     # picture_profile has already checked both boundaries and decoder order.
     start, = set(probe)
