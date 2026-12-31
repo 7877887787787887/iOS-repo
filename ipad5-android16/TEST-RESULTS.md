@@ -3174,6 +3174,70 @@ reproduced the Pi report byte for byte. These measurements cover a
 two-vCPU ARM64 VM with VKMS, software graphics, simulated touch and
 a silent audio sink. Physical iPad behavior remains unverified.
 
+### Repeated AudioTrack playback in the tablet321 VM, 2026-12-31
+
+Trial 331 used three independent AudioTrack instances with silence.
+Trial 332 used three stereo markers per track. Both used the original
+tablet321 archive with a disposable audio APEX and the tinyalsa period
+size multiplier from trial 329. These are VM launch times, excluding
+host preparation. The guests used two ARM64 virtual CPUs, 2 GiB RAM,
+VKMS, software rendering and simulated touch.
+
+| Trial | Boot complete | Confirmed Home | Input focus | Drawer |
+| --- | ---: | ---: | ---: | ---: |
+| 331 | 20.516 s | 24.697 s | 25.735 s | 27.4981 s |
+| 332 | 20.461 s | 24.219 s | 25.272 s | 27.0922 s |
+| 333 | 20.673 s | 24.293 s | 25.325 s | 27.6143 s |
+
+| Requested frames | Trial 331 app time | Trial 332 app time | Trial 332 marker end positions | Spacing |
+| ---: | ---: | ---: | --- | ---: |
+| 24000 | 429 ms | 430 ms | 3032, 12032, 21032 | 9000 frames |
+| 48000 | 977 ms | 955 ms | 26512, 44512, 62512 | 18000 frames |
+| 96000 | 1937 ms | 1934 ms | 20224, 56224, 92224 | 36000 frames |
+
+The app times measure playback head progress. The driver detected all
+nine marker pairs in the expected order in three different streams.
+The playback counters advanced to 24576, 86016 and 143360 mixed frames,
+past the final marker in each stream. These counts include other mixed
+output. Brief starts and stops outside the marked intervals remain
+under investigation. No physical iPad audio or GPU behavior was tested.
+
+The desktop compiled the actual Java generator and the driver's sample
+reader and checked them together with ring wraps, lower gain, repeated
+callbacks and invalid input. Silent, missing and swapped channels
+produced no valid sequences. Both module and probe pairs reproduced
+byte for byte. Private VM-only ZIP digests follow.
+
+- Trial 331 used `026a484694f5dcfd7c83ec52f0842e5514fa21bdca0bf31b19d5778e220c51b2`.
+- Trial 332 used `2b1ec4e824bd38f4ff4cbf9cb060b71c9cec7bbf6bb1c7739e5aee4a3dbf1505`.
+
+Trial 331 passed all 22 actions and the sleep and wake checks. Trial
+332 failed after the stereo observations above. Android's own sleep
+audit found both power transitions, but the independent host log
+reader found only the off event. It stopped before the final playback
+audit. The new host reader can reconstruct transition payloads across
+noncontiguous 16 KiB pages when the tag and header are complete and
+exactly one tail matches a following system server record. Synthetic
+tests cover both directions, unexpected wake reasons, conflicting
+candidates, other processes and stale headers. The missing event in
+332 cannot be attributed conclusively to a page split.
+
+Trial 333 repeated the marked test. The three AudioTrack elapsed times
+were 405, 905 and 1908 ms. The three sets of end positions were
+3032/12032/21032, 10128/28128/46128 and 24320/60320/96320.
+The first Settings and Files targets matched in 2429.4 and 2483.5 ms.
+Their second matches took 1441.4 and 1688.0 ms.
+
+Trial 333 passed 22 navigation actions, the stereo marker checks and
+the display cycle. Early and late reads and the Android audit saw both
+power events. Home matched 1010.7 ms after wake. No ALSA warnings or
+errors in the six monitored DRM categories were retained. The desktop
+reproduced both passing reports byte for byte. The final host suites
+passed 324 tests on each machine. A redundant UID and PID filter on
+the host power reader was added after launching 333 and covered by
+the host tests. The live transition checker already filtered these IDs.
+The VM results do not verify a native iPad boot.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.

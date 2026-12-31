@@ -179,8 +179,9 @@ to require tablet308.
 This experiment changes the private audio APEX in the disposable vendor
 copy. It sets `ro.hardware.audio.tinyalsa.period_size_multiplier=2`
 there so that two mixer bursts fit in the device buffer. Keep the
-original tablet321 directory intact. The virtual ALSA
-card consumes silence. This test cannot verify speakers or microphones.
+original tablet321 directory intact. The virtual ALSA card has no
+physical or host audio output. These tests cannot verify speakers or
+microphones.
 
 On the build host, use a fresh WORK directory, the original tablet308
 vendor image as BASE_VENDOR and the same Android 16 and kernel trees
@@ -215,6 +216,38 @@ head or a successful SoundPool decode alone is insufficient.
 For a diagnostic baseline use --packaged-pcm with the ordinary --pcm
 module and its adjacent DEX. This leaves the packaged APEX intact and
 checks for retained warnings without requiring the new driver counters.
+
+#### Repeated playback and stereo verification
+
+Use the same build and launch commands as above with these paired flags.
+Use a separate output and fixture directory for each pair. Place the
+matching module and DEX beside the same bounded h4-audio.apex.
+
+| build-vm-touch.sh | run-h4-reduced-motion.sh | Coverage |
+| --- | --- | --- |
+| --pcm-counters | --bounded-pcm | One silent track with driver counters |
+| --pcm-repeat | --repeat-pcm | Three silent tracks with independent counters |
+| --pcm-pattern | --pattern-pcm | Three tracks with distinct stereo markers |
+
+The two longer tests release the 24000-frame track, wait six seconds,
+play 48000 frames, release again, wait seven seconds and play 96000
+frames. Each 48 kHz track must select the speaker route, report the
+requested frame count and match a distinct interval from the same HAL.
+All tests keep the boot, navigation, display and tap decoder checks.
+
+In pattern mode the Java probe places three 32-frame stereo sequences
+at 1/8, 1/2 and 7/8 of each track. The virtual playback driver inspects
+newly queued samples and reports only marker IDs and positions. The
+report requires exact channel order and spacing, matching stream start
+times and playback counters reaching the last marker. This samples the
+path through Android's mixer. It cannot establish bit-perfect playback
+between markers or continuous audio in unrelated apps.
+
+On the build host, exercise the patched Java generator and kernel
+callback together with a simulated ring using the AOSP JDK and a C
+compiler supporting the undefined behavior sanitizer.
+
+    python3 -IB test-h4-stereo.py "$AOSP"
 
 ### Offline verification of the two-core H4 launch package
 

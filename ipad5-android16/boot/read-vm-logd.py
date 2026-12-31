@@ -162,6 +162,59 @@ def codec_continuation(mem, start, fields):
     return prefix + tail
 
 
+POWER_PREFIX = b"\x04PowerManagerService\0"
+POWER_EVENT = re.compile(
+    rb"(?:Waking up from [A-Za-z]+ \(uid=\d+, reason=[A-Z_]+, details=[ -~]{1,128}"
+    rb"|Going to sleep due to [a-z_]+ \(uid \d+, screenOffTimeout=-?\d+, "
+    rb"activityTimeoutWM=-?\d+, maxDimRatio=[0-9.]+, maxDimDur=\d+)\)\.\.\.\x00")
+
+
+def power_entries(mem, server):
+    """Recover split transition payloads only with a unique following system record."""
+    def continuation(buf, start, fields):
+        uid, pid, _, seq, seconds, ns, length = fields
+        edge = (start // 16384 + 1) * 16384
+        head = buf[start:edge]
+        remaining = length - len(head)
+        if (uid != 1000 or pid != server or length > 320 or remaining <= 0 or
+                not head.startswith(POWER_PREFIX)):
+            return None
+        body = head[len(POWER_PREFIX):]
+        if not any(body.startswith(word) or word.startswith(body)
+                   for word in (b"Waking up from ", b"Going to sleep due to ")):
+            return None
+        # Do not join to the next physical page by default. The next
+        # serialized log header must corroborate the end of the event.
+        candidates = []
+        for page in range(0, len(buf) - remaining - HEADER.size, 16384):
+            end = page + remaining
+            if buf[end-1] != 0:
+                continue
+            following = HEADER.unpack_from(buf, end)
+            u, p, t, n, s, frac, size = following
+            if (u != 1000 or p != server or not 0 < t < 4194304 or not 0 < n - seq <= 64
+                    or frac >= 10**9 or not 0 <= (s-seconds)*10**9+frac-ns <= 500000000
+                    or not 4 <= size <= 4068 or end + HEADER.size + size > page + 16384):
+                continue
+            other = buf[end+HEADER.size:end+HEADER.size+size]
+            tail = buf[page:end]
+            if (2 <= other[0] <= 7 and other.endswith(b"\0") and b"\0" in other[2:-1]
+                    and POWER_EVENT.fullmatch(body + tail)):
+                candidates.append((page, tail, following, other))
+        if len(candidates) != 1:
+            return b""
+        page, tail, following, other = candidates[0]
+        end = page + remaining
+        if (buf[start:edge] != head or buf[page:end] != tail or HEADER.unpack_from(buf, end) != following
+                or buf[end+HEADER.size:end+HEADER.size+len(other)] != other):
+            return b""
+        return head + tail
+
+    for row in text_entries(mem, b"PowerManagerService", continuation=continuation):
+        if row[:2] == (1000, server):
+            yield row
+
+
 def text_entries(mem, tag, *, continuation=None):
     # logd/SerializedLogEntry.h in the paired AOSP tree. Records can disappear
     # or cross non-contiguous guest pages. Absence cannot rule out an event.
@@ -185,7 +238,7 @@ def text_entries(mem, tag, *, continuation=None):
             recovered = repair(mem, start, fields)
             if recovered is not None:
                 payload = recovered
-        if (HEADER.unpack_from(mem, start - HEADER.size) != fields or
+        if (len(payload) != length or HEADER.unpack_from(mem, start - HEADER.size) != fields or
                 payload[1:1 + len(key)] != key or not payload.endswith(b"\0")):
             continue
         yield uid, pid, seq, payload[0], payload[1 + len(key):-1]

@@ -3,11 +3,15 @@
 set -euo pipefail
 umask 077
 counters=0
-if [[ $# == 5 && $5 == --pcm-counters ]]; then
+repeat=0
+pattern=0
+if [[ $# == 5 && ( $5 == --pcm-counters || $5 == --pcm-repeat || $5 == --pcm-pattern ) ]]; then
+    if [[ $5 == --pcm-repeat || $5 == --pcm-pattern ]]; then repeat=1; fi
+    if [[ $5 == --pcm-pattern ]]; then pattern=1; fi
     counters=1
     set -- "$1" "$2" "$3" "$4" --pcm
 fi
-[[ $# == 4 || ($# == 5 && ( $5 == --power || $5 == --power-lights || $5 == --display-cycle || $5 == --freq || $5 == --event || $5 == --pcm )) || ($# == 6 && ( $5 == --classic || $5 == --pinch )) ]] || { echo "Usage: $0 CANDIDATE SAVED_BUILD AOSP NEW_OUTPUT [--power | --power-lights | --display-cycle | --freq | --event | --pcm | --pcm-counters | --classic|--pinch TOUCH_BUILD]" >&2; exit 2; }
+[[ $# == 4 || ($# == 5 && ( $5 == --power || $5 == --power-lights || $5 == --display-cycle || $5 == --freq || $5 == --event || $5 == --pcm )) || ($# == 6 && ( $5 == --classic || $5 == --pinch )) ]] || { echo "Usage: $0 CANDIDATE SAVED_BUILD AOSP NEW_OUTPUT [--power | --power-lights | --display-cycle | --freq | --event | --pcm | --pcm-counters | --pcm-repeat | --pcm-pattern | --classic|--pinch TOUCH_BUILD]" >&2; exit 2; }
 candidate=$(realpath -e "$1")
 old=$(realpath -e "$2")
 clang=$(realpath -e "$3/prebuilts/clang/host/linux-x86/clang-r547379/bin")
@@ -36,6 +40,12 @@ if [[ $module == j72t-vm-pcm ]]; then
     cp "$(dirname "$0")/H4PcmProbe.java" "$d/module/"
     if [[ $counters == 1 ]]; then
         patch -d "$d/module" -p1 --batch --fuzz=0 < "$(dirname "$0")/h4-pcm-counters.patch"
+        if [[ $repeat == 1 ]]; then
+            patch -d "$d/module" -p1 --batch --fuzz=0 < "$(dirname "$0")/h4-pcm-repeat.patch"
+        fi
+        if [[ $pattern == 1 ]]; then
+            patch -d "$d/module" -p1 --batch --fuzz=0 < "$(dirname "$0")/h4-pcm-pattern.patch"
+        fi
     fi
 fi
 echo "obj-m := $module.o" >"$d/module/Makefile"

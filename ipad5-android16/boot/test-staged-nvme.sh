@@ -214,7 +214,7 @@ packaged = package_home or (mode == "--vm-dual-service-failure" and
 tablet_package = os.getenv("J72T_VM_BOUND_TABLET", "0")
 tap = os.getenv("J72T_VM_TAP")
 bounded_pcm = os.getenv("J72T_VM_BOUNDED_PCM", "0")
-require(bounded_pcm == "0" or (bounded_pcm == "1" and tap == "packaged-pcm"),
+require(bounded_pcm == "0" or (bounded_pcm in ("1", "repeat", "pattern") and tap == "packaged-pcm"),
         "Bounded PCM requires the packaged tablet audio profile")
 require(tap is None or (tablet_package == "1" and os.getenv("J72T_VM_DISPLAY_CYCLE") == "1" and (
         (tap in ("stock", "aidl", "packaged") and os.getenv("J72T_VM_TAP_DEX") and not os.getenv("J72T_VM_PCM"))
@@ -520,7 +520,8 @@ if package_home and os.getenv("J72T_VM_PACKAGE_DEVICES") == "1":
                        sf_overlap=sf_overlap == "1",
                        sleep_audit=tablet_package == "1" and cycle == "1",
                        tap=tap, tap_dex=os.getenv("J72T_VM_TAP_DEX"),
-                       bounded_pcm=bounded_pcm == "1",
+                       bounded_pcm=bounded_pcm != "0", repeat_pcm=bounded_pcm in ("repeat", "pattern"),
+                       pattern_pcm=bounded_pcm == "pattern",
                        pcm_probe=os.getenv("J72T_VM_PCM"), video_probe=os.getenv("J72T_VM_VIDEO_PROBE"),
                        layer_probe=os.getenv("J72T_VM_LAYERS") == "1",
                        ui_sample=os.getenv("J72T_VM_UI_SAMPLE") == "1", ui_driver=os.getenv("J72T_VM_UI_DRIVER"),
@@ -808,8 +809,10 @@ if sys.argv[12] == "1":
         require(paired and cycle == "1" and (camera or tablet_spec) and service_check == "1" and
                 pcm.is_absolute() and pcm.is_file() and not pcm.is_symlink() and pcm.stat().st_size < 1048576,
                 "PCM requires a private combined H4 guest")
-        pcm_pin = ("09d6ed358392e7608bcaf4655424effae74bdc1b7a210afe2c1230617d7ca7e8" if bounded_pcm == "1"
+        pcm_pin = ("09d6ed358392e7608bcaf4655424effae74bdc1b7a210afe2c1230617d7ca7e8" if bounded_pcm != "0"
                    else "23429561d7346b9f75aad9a6c7e658850d435c3ccb53257d458150deee537972")
+        if bounded_pcm == "pattern":
+            pcm_pin = "c40cc2c2362a6769db4f0c835e90654ae8c70f8fcffc60da352adb0387d40cb5"
         for name, pin in (
                 ("snd-timer.ko", "259a49077d2f81a3bbd8840117fa472ce4bd31217e74d9d9ecde768474c60e98"),
                 ("snd-pcm.ko", "c4316c2d00fd9ea40365e4045b4c553e6b673936a09e79399e233f070714b4fb"),

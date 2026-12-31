@@ -98,7 +98,7 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
             video_probe=None, layer_probe=False, ui_sample=False, ui_driver=None, ui_control=False, ui_timing=False,
             ui_geometry=False, ui_spin=False, composer=None, yv12=None, format_service=None, wake_policy=None, input_policy=False,
             volume_groups=False, sf_overlap=False, sleep_audit=False, tap=None, tap_dex=None,
-            bounded_pcm=False):
+            bounded_pcm=False, repeat_pcm=False, pattern_pcm=False):
     def check(ok, detail):
         if not ok:
             raise ValueError(detail)
@@ -179,6 +179,8 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
     allowed = ("8aefed483b76bc23e75d1df80025a9ee9fb39cc7c013a138c6b5a1ce38debbad",) if packaged else (VENDOR, FIXED_VENDOR)
     bound_pcm = tap == "packaged-pcm"
     check(not bounded_pcm or bound_pcm, "Expected Tablet321 PCM")
+    check(not repeat_pcm or bounded_pcm, "Repeated playback requires the counter module")
+    check(not pattern_pcm or repeat_pcm, "Stereo markers require the repeated playback probe")
     if tap == "packaged" or bound_pcm:
         spec = runpy.run_path(str(Path(__file__).with_name("h4-tablet-codec.py")))
         allowed = (spec["PAIR"]["vendor.img"],)
@@ -517,6 +519,10 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
             data = probe.read_bytes()
             expected_probe = ("e32b9f22df771ea50fe62912bb5975f178f66888c2049bfe3b8e936bdba2a268" if bounded_pcm
                               else "07c3b2126d5df911f3552176586fc3412de380c7fb074a3aa4ce5653729bebb0")
+            if repeat_pcm:
+                expected_probe = "1e2b2a4c30c4274d42ce5934fc870927575946a912645dd928b995e3c2f63e62"
+            if pattern_pcm:
+                expected_probe = "cb36a36e60d6e33859c997c36f1043fa581cb5d99086fbe7d2ed8017a6379c5b"
             check(digest(data) == expected_probe,
                   "Unexpected H4 PCM probe DEX")
             files.append(("/etc/j72vm-pcm.dex", data, "vendor_configs_file"))
@@ -762,6 +768,10 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
         if bounded_pcm:
             print("VM silent PCM bounded APEX verified", audio["BOUNDED"])
             print("VM silent PCM period multiplier verified 2")
+            if pattern_pcm:
+                print("VM silent PCM stereo markers required", expected_probe)
+            elif repeat_pcm:
+                print("VM silent PCM repeated playback required", expected_probe)
         elif bound_pcm:
             print("VM silent PCM original APEX verified")
         elif tap:

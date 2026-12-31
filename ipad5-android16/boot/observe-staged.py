@@ -474,6 +474,8 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                                 volume = runpy.run_path(str(Path(__file__).with_name("audit-h4-volume.py")))
                             audio = None
                             audio_counts = set()
+                            audio_marks = set()
+                            pcm_mode = os.getenv("J72T_VM_BOUNDED_PCM")
                             playing = False
                             if os.environ.get("J72T_VM_PCM"):
                                 audio = runpy.run_path(str(Path(__file__).with_name("check-h4-pcm.py")))
@@ -496,7 +498,7 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                                     if power_early is not None:
                                         raise ValueError("Repeated power checkpoint")
                                     cycle_probe = runpy.run_path(str(Path(__file__).with_name("check-h4-cycle.py")))
-                                    power_early = list(decoder["text_entries"](ram, b"PowerManagerService"))
+                                    power_early = list(decoder["power_entries"](ram, start_record[0]))
                                     print("VM early power events", cycle_probe["transitions"](
                                         power_early, *start_record[:2]), flush=True)
                                     return
@@ -516,6 +518,8 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                                 if audio:
                                     playing |= audio["started"](ring(), audio_pid)
                                     audio_counts.update(audio["counter_evidence"](ring()))
+                                    if pcm_mode == "pattern":
+                                        audio_marks.update(audio["marker_evidence"](ring()))
                                 if os.environ.get("J72T_VM_PACING", "off") != "off":
                                     current = ram[offset:end if end >= 0 else offset + 524288]
                                     navigation_evidence(current, seen, time.monotonic()-start,
@@ -566,7 +570,7 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                                 print("VM virtual backlight writer verified", *levels, flush=True)
                             if os.getenv("J72T_VM_DISPLAY_CYCLE") == "1":
                                 cycle = runpy.run_path(str(Path(__file__).with_name("check-h4-cycle.py")))
-                                pm_entries = list(decoder["text_entries"](ram, b"PowerManagerService"))
+                                pm_entries = list(decoder["power_entries"](ram, start_record[0]))
                                 if os.getenv("J72T_VM_BOUND_TABLET") == "1":
                                     if power_early is None:
                                         raise ValueError("Missing power checkpoint")
@@ -597,7 +601,8 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                                 playing |= audio["started"](ring(), audio_pid)
                                 probe = list(decoder["text_entries"](ram, b"J72PCM"))
                                 codec_clients = list(decoder["text_entries"](ram, b"Codec2Client"))
-                                audio["decoded"](probe, decoder["text_entries"](ram, b"J72SFX"),
+                                tap_events = set(decoder["text_entries"](ram, b"J72SFX"))
+                                audio["decoded"](probe, tap_events,
                                                  decoder["text_entries"](ram, b"AS.SfxHelper"),
                                                  decoder["text_entries"](ram, b"SoundPool::Sound"),
                                                  codec_clients)
@@ -605,7 +610,7 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                                 alsa = list(decoder["text_entries"](ram, b"AHAL_StreamAlsa"))
                                 if os.getenv("J72T_VM_TAP") == "packaged-pcm":
                                     warnings = {row for row in alsa if row[3] >= 5}
-                                    name = "bounded" if os.getenv("J72T_VM_BOUNDED_PCM") == "1" else "original"
+                                    name = "bounded" if pcm_mode in ("1", "repeat", "pattern") else "original"
                                     print("VM", name, "audio retained warnings", len(warnings), flush=True)
                                     for _, _, seq, level, message in sorted(warnings)[:5]:
                                         print("VM", name, "audio diagnostic", seq, level, repr(message[:110]), flush=True)
@@ -613,13 +618,27 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                                                 decoder["text_entries"](ram, b"AudioSystem"),
                                                 alsa,
                                                 audio_pid, *start_record[:2])
-                                if os.getenv("J72T_VM_BOUNDED_PCM") == "1":
+                                if pcm_mode in ("1", "repeat", "pattern"):
                                     audio_counts.update(audio["counter_evidence"](ring()))
                                     clocks = set(decoder["text_entries"](ram, b"J72TrackClock"))
                                     print("VM PCM clock records", sorted(clocks), flush=True)
                                     print("VM PCM driver records", sorted(audio_counts), flush=True)
                                     evidence = audio["measured"](audio_counts, audio_pid, probe, clocks)
                                     print("VM PCM counters verified", json.dumps(evidence, sort_keys=True), flush=True)
+                                    if pcm_mode in ("repeat", "pattern"):
+                                        replay = set(decoder["text_entries"](ram, b"J72Repeat"))
+                                        print("VM PCM repeat records", sorted(replay), flush=True)
+                                        extra = audio["repeated"](audio_counts, audio_pid, probe, replay,
+                                                                  tap_events, evidence)
+                                        print("VM PCM repeat verified", json.dumps(extra, sort_keys=True), flush=True)
+                                        if pcm_mode == "pattern":
+                                            audio_marks.update(audio["marker_evidence"](ring()))
+                                            print("VM PCM stereo records", sorted(audio_marks), flush=True)
+                                            if any(row[0] != audio_pid for row in audio_marks):
+                                                raise ValueError("Unrelated stereo stream")
+                                            marks = [list(row[1:]) for row in sorted(audio_marks)]
+                                            audio["stereo"](evidence, extra, marks)
+                                            print("VM PCM stereo verified", json.dumps(marks), flush=True)
                                 print("VM silent PCM playback verified", flush=True)
                                 if volume:
                                     if early_volume is None:

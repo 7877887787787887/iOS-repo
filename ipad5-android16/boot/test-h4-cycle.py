@@ -196,6 +196,34 @@ class AudioStartup(unittest.TestCase):
 
 
 class DisplayCycle(unittest.TestCase):
+    def test_power_messages_across_noncontiguous_guest_pages(self):
+        decoder = runpy.run_path(str(here / "read-vm-logd.py"))
+        header = decoder["HEADER"]
+        read = decoder["power_entries"]
+        page = 16384
+        sleep = SLEEP[:-1] + b", activityTimeoutWM=-1, maxDimRatio=0.2, maxDimDur=7000)..."
+
+        def split(msg, at, pid=811, delta=1, sec=40, twice=False):
+            mem = bytearray(5*page)
+            raw = b"\x04PowerManagerService\0" + msg + b"\0"
+            offset = page - at - header.size
+            mem[offset:page] = header.pack(1000, 811, 813, 2000, 40, 1, len(raw)) + raw[:at]
+            other = b"\x04DisplayPowerController\0event\0"
+            tail = raw[at:] + header.pack(1000, pid, 814, 2000 + delta, sec, 2, len(other)) + other
+            mem[3*page:3*page+len(tail)] = tail
+            if twice:
+                mem[2*page:2*page+len(tail)] = tail
+            return mem
+
+        for msg in (WAKE, sleep, WAKE.replace(b"POWER_BUTTON", b"APPLICATION")):
+            for cut in (25, 61, len(msg) + 17):
+                mem = split(msg, cut)
+                self.assertEqual(list(read(mem, 811)), [(1000, 811, 2000, 4, msg)])
+                self.assertFalse(list(read(mem, 812)))
+        for kw in (dict(pid=812), dict(delta=0), dict(delta=65), dict(sec=41), dict(twice=True)):
+            self.assertFalse(list(read(split(WAKE, 51, **kw), 811)))
+        self.assertFalse(list(read(split(WAKE[:-3], 65), 811)))
+
     def test_shell_power_sampler_filters_pid_uid_reason_and_duplicates(self):
         import subprocess
         source = (here / "sample-h4-sleep.sh").read_text()
@@ -448,6 +476,31 @@ log() { printf '%s\\n' "$*"; }
                    *original[4:-2], "VM bounded audio retained warnings 0", counts, original[-1]]
         combined = "\n".join(bounded)
         self.assertEqual(check(combined)["counters"]["advanced"], 94208)
+        repeat = ("VM silent PCM repeated playback required "
+                  "1e2b2a4c30c4274d42ce5934fc870927575946a912645dd928b995e3c2f63e62")
+        result = "VM PCM repeat verified " + json.dumps([
+            dict(frames=48000, start_ms=69000, stop_ms=70024, request_ms=68990,
+                 complete_ms=69990, queued=49152, advanced=49152),
+            dict(frames=96000, start_ms=77010, stop_ms=79058, request_ms=77000,
+                 complete_ms=79000, queued=98304, advanced=98304)])
+        triple = "\n".join([*bounded[:5], repeat, *bounded[5:-1], result, bounded[-1]])
+        self.assertEqual(len(check(triple)["repeat_counters"]), 2)
+        marker = ("VM silent PCM stereo markers required "
+                  "cb36a36e60d6e33859c997c36f1043fa581cb5d99086fbe7d2ed8017a6379c5b")
+        marks = "VM PCM stereo verified " + json.dumps([[62000, 3, "123", 3032, 12032, 21032],
+                [69000, 3, "456", 6032, 24032, 42032], [77010, 3, "789", 12032, 48032, 84032]])
+        marked = triple.replace(repeat, marker).replace(result, result + "\n" + marks)
+        self.assertEqual(check(marked)["stereo_markers"][1][2], "456")
+        for invalid in (marked.replace(marks, ""), marked.replace(marker, repeat),
+                        marked + "\n" + marks, marked.replace("84032", "84033"),
+                        marked.replace("cb36a36e", "00000000")):
+            with self.assertRaises(ValueError):
+                check(invalid)
+        for invalid in (triple.replace(repeat, ""), triple.replace(result, ""), triple + "\n" + result,
+                        triple.replace("96000", "48000"), triple.replace("77000", "76000"),
+                        triple.replace("1e2b2a4c", "00000000"), triple.replace("69000", "true")):
+            with self.assertRaises(ValueError):
+                check(invalid)
         for invalid in (combined.replace(counts, ""), combined + "\n" + counts,
                         combined.replace("multiplier verified 2", "multiplier verified 1"),
                         combined.replace(apex, "0"*64), combined.replace("94208", "0"),

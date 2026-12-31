@@ -13,6 +13,33 @@ def counter_evidence(kernel):
     return {tuple(map(int, row)) for row in COUNTERS.findall(kernel)}
 
 
+MARKS = re.compile(rb"\xff\xff\?J72VM marks pid=(\d+) start=(\d+) hits=(\d+) ids=([0-9a-f]+) "
+                   rb"offsets=(\d+),(\d+),(\d+) end(?:nd\n|\0)")
+
+
+def marker_evidence(kernel):
+    return {(int(pid), int(start), int(hits), ids.decode("ascii"), int(a), int(b), int(c))
+            for pid, start, hits, ids, a, b, c in MARKS.findall(kernel)}
+
+
+def stereo(first, extra, markers):
+    """Match each channel pair to its stream and exact frame spacing."""
+    if not isinstance(markers, list) or len(markers) != 3 or len(extra) != 2:
+        raise ValueError("Expected three marked playback streams")
+    for index, (row, track) in enumerate(zip(markers, [first, *extra])):
+        if (not isinstance(row, list) or len(row) != 6 or
+                any(type(value) is not int for value in row[:2] + row[3:])):
+            raise ValueError("Invalid stereo record")
+        start, hits, ids, a, b, c = row
+        frames = (24000, 48000, 96000)[index]
+        if (start != track["start_ms"] or hits != 3 or ids != ("123", "456", "789")[index]
+                or not (0 < a < b < c <= track["advanced"])
+                or b - a != frames * 3 // 8 or c - b != b - a
+                or a < frames // 8 + 32):
+            raise ValueError("Missing, reordered or mistimed stereo markers")
+    return markers
+
+
 def measured(rows, audio_pid, probe, clocks):
     """Correlate the real AudioTrack request with one virtual PCM stream."""
     clock, = set(clocks)
@@ -22,14 +49,56 @@ def measured(rows, audio_pid, probe, clocks):
             clock[2] >= speaker[2] or clock[3] != 4):
         raise ValueError("Invalid AudioTrack clock sample")
     request, complete = map(int, match.groups())
+    return match_stream(rows, audio_pid, request, complete)
+
+
+def match_stream(rows, audio_pid, request, complete):
     # Android and the kernel driver both use elapsed time including sleep.
     matches = [(start, stop, queued, advanced) for pid, start, stop, queued, advanced in rows
-               if pid == audio_pid and start < complete and stop >= request]
+               if pid == audio_pid and start < complete and stop > request]
     if len(matches) != 1:
         raise ValueError("Missing or ambiguous playback interval")
     start, stop, queued, advanced = matches[0]
     return interval(start_ms=start, stop_ms=stop, request_ms=request, complete_ms=complete,
                     queued=queued, advanced=advanced)
+
+
+def repeated(rows, audio_pid, probe, repeats, decoded_tap, first):
+    """Only accept two additional AudioTracks from the original probe."""
+    speaker, = set(probe)
+    decoded, = set(decoded_tap)
+    if speaker[0] != 2000 or decoded[:2] != speaker[:2]:
+        raise ValueError("Mismatched repeated PCM process")
+    seq = speaker[2]
+    extra = []
+    for uid, pid, current, priority, message in sorted(set(repeats)):
+        match = re.fullmatch(rb"request=(\d+) complete=(\d+) frames=(\d+) rate=48000 channels=2", message)
+        if (not match or (uid, pid) != speaker[:2] or not seq < current < decoded[2] or priority != 4):
+            raise ValueError("Invalid repeated AudioTrack event")
+        seq = current
+        request, complete, frames = map(int, match.groups())
+        extra.append(dict(frames=frames, **match_stream(rows, audio_pid, request, complete)))
+    return series(first, extra)
+
+
+def series(first, extra):
+    if not isinstance(extra, list) or len(extra) != 2:
+        raise ValueError("Expected two additional PCM samples")
+    previous = first
+    for row, frames, pause in zip(extra, (48000, 96000), (6000, 7000)):
+        if (not isinstance(row, dict) or set(row) != set(first) | {"frames"}
+                or type(row["frames"]) is not int or row["frames"] != frames):
+            raise ValueError("Unexpected repeated PCM fields")
+        sample = interval(**{key: row[key] for key in first})
+        request, complete = sample["request_ms"], sample["complete_ms"]
+        duration = frames // 48
+        if (request < previous["complete_ms"] + pause or sample["start_ms"] <= previous["stop_ms"]
+                or not duration - 100 <= complete - request <= duration + 500
+                or min(sample["stop_ms"], complete) - max(sample["start_ms"], request) < duration - 150
+                or sample["advanced"] < frames):
+            raise ValueError("Repeated playback timing or frame mismatch")
+        previous = sample
+    return extra
 
 
 def interval(*, start_ms, stop_ms, request_ms, complete_ms, queued, advanced):

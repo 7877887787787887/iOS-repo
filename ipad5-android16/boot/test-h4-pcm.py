@@ -239,6 +239,56 @@ class VolumeStartup(unittest.TestCase):
 
 
 class SilentPcm(unittest.TestCase):
+    def test_stereo_marker_positions_and_provenance(self):
+        parse = pcm["marker_evidence"]
+        read = pcm["stereo"]
+        record = b"J72VM marks pid=680 start=57020 hits=3 ids=123 offsets=3032,12032,21032 end"
+        self.assertEqual(parse(b"\xff\xff?" + record + b"nd\n"),
+                         {(680, 57020, 3, "123", 3032, 12032, 21032)})
+        self.assertFalse(parse(record + b"\0"))
+        self.assertFalse(parse(b"\xff\xff?" + record[:-2]))
+        first = dict(start_ms=57020, advanced=24576)
+        extra = [dict(start_ms=63747, advanced=81920), dict(start_ms=71844, advanced=151552)]
+        marks = [[57020, 3, "123", 3032, 12032, 21032],
+                 [63747, 3, "456", 7168, 25168, 43168],
+                 [71844, 3, "789", 13000, 49000, 85000]]
+        self.assertEqual(read(first, extra, marks), marks)
+        for index, value in enumerate([57021, 2, "321", 3031, 12033, 21033]):
+            bad = [*marks[0]]
+            bad[index] = value
+            with self.assertRaises(ValueError):
+                read(first, extra, [bad, *marks[1:]])
+        for invalid in (marks[:2], marks[::-1], [*marks, marks[2]],
+                        [[57020, 3, "123", 7000, 16000, 25000], *marks[1:]],
+                        [[57020, 3, "123", 20, 9020, 18020], *marks[1:]]):
+            with self.assertRaises(ValueError):
+                read(first, extra, invalid)
+
+    def test_repeats_require_three_separate_timed_playbacks(self):
+        read = pcm["repeated"]
+        first = pcm["interval"](start_ms=61000, stop_ms=61512, request_ms=60990,
+                                complete_ms=61450, queued=24576, advanced=24576)
+        tap = (2000, 2049, 12400, 4, b"SoundPool decoded Effect_Tick.ogg")
+        second = (2000, 2049, 12100, 4, b"request=67500 complete=68500 frames=48000 rate=48000 channels=2")
+        third = (2000, 2049, 12200, 4, b"request=75520 complete=77520 frames=96000 rate=48000 channels=2")
+        rows = [(690, 67510, 68534, 49152, 49152), (690, 75525, 77573, 98304, 98304)]
+        records = read(rows, 690, [app], [third, second, second], [tap], first)
+        self.assertEqual([r["frames"] for r in records], [48000, 96000])
+        for bad in ([], [second], [third], [(2000, 2050, *second[2:]), third],
+                    [second, (*third[:2], 12401, *third[3:])],
+                    [second, (*third[:4], third[4].replace(b"48000", b"44100"))],
+                    [second, (*third[:4], third[4].replace(b"77520", b"76400"))],
+                    [second, (*third[:4], third[4].replace(b"75520", b"75499"))]):
+            with self.assertRaises(ValueError):
+                read(rows, 690, [app], bad, [tap], first)
+        for bad in (rows[:1], [(691, *rows[0][1:]), rows[1]],
+                    [*rows, (690, 67600, 68500, 48000, 41000)],
+                    [(690, 67510, 68534, 49152, 47999), rows[1]],
+                    [rows[0], (690, 75525, 77573, 98304, 95999)],
+                    [rows[0], (690, 74000, 77200, 144000, 143000)]):
+            with self.assertRaises(ValueError):
+                read(bad, 690, [app], [second, third], [tap], first)
+
     def test_driver_counters_follow_the_exact_probe(self):
         parse = pcm["counter_evidence"]
         read = pcm["measured"]

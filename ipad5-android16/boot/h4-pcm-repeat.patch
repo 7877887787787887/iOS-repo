@@ -1,0 +1,33 @@
+--- a/H4PcmProbe.java
++++ b/H4PcmProbe.java
+@@ -52,4 +52,13 @@
+         if (Looper.myLooper() == null) Looper.prepare();
++        play(24000);
++        // Release each AudioTrack and allow the HAL to return to standby.
++        SystemClock.sleep(6000);
++        play(48000);
++        SystemClock.sleep(7000);
++        play(96000);
++        new H4PcmProbe().decodeTap();
++    }
++
++    private static void play(int frames) {
+         final int rate = 48000;
+-        final int frames = 24000;
+         AudioTrack track = null;
+@@ -87,4 +96,10 @@
++            if (frames != 24000) {
++                Log.i("J72Repeat", "request=" + requested + " complete=" + SystemClock.elapsedRealtime()
++                        + " frames=" + advanced + " rate=" + track.getSampleRate()
++                        + " channels=" + track.getChannelCount());
++                return;
++            }
+             Log.i("J72TrackClock", "request=" + requested + " complete=" + SystemClock.elapsedRealtime());
+             Log.i("J72PCM", "speaker frames=" + advanced + " rate=" + track.getSampleRate()
+                     + " channels=" + track.getChannelCount());
+         } catch (RuntimeException e) {
+@@ -95,4 +110,3 @@
+         }
+-        new H4PcmProbe().decodeTap();
+     }
+ }

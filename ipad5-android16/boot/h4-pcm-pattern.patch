@@ -1,0 +1,95 @@
+--- a/j72t-vm-pcm.c
++++ b/j72t-vm-pcm.c
+@@ -64,2 +64,4 @@
+     pid_t opener;
++    snd_pcm_uframes_t inspected, marks[3];
++    u32 left, right, valid, ids, hits;
+ };
+@@ -119,2 +121,5 @@
+     struct stream *s = rt->private_data;
++    s->inspected = 0;
++    s->left = s->right = s->valid = s->ids = s->hits = 0;
++    memset(s->marks, 0, sizeof(s->marks));
+     s->period = ns_to_ktime(DIV_ROUND_UP_ULL((u64)rt->period_size * NSEC_PER_SEC, rt->rate));
+@@ -122,2 +127,37 @@
+         memset(rt->dma_area, 0, snd_pcm_lib_buffer_bytes(sub));
++    return 0;
++}
++
++// Only inspect newly committed virtual playback frames. Never export
++// samples. Match both channels independently, allowing for mixer gain.
++static int vm_ack(struct snd_pcm_substream *sub)
++{
++    struct snd_pcm_runtime *rt = sub->runtime;
++    struct stream *s = rt->private_data;
++    const s16 *samples = (const s16 *)rt->dma_area;
++    snd_pcm_uframes_t end = READ_ONCE(rt->control->appl_ptr);
++    snd_pcm_uframes_t pos = s->inspected;
++    if (sub->stream != SNDRV_PCM_STREAM_PLAYBACK)
++        return 0;
++    // A rewind or boundary wrap cannot be part of this short fixture.
++    if (end < pos || end - pos > rt->buffer_size) {
++        s->hits = 4;
++        s->inspected = end;
++        return 0;
++    }
++    for (; pos < end && s->hits < 4; ++pos) {
++        unsigned int i = 2 * (pos % rt->buffer_size);
++        int l = samples[i], r = samples[i + 1];
++        s->left = (s->left << 1) | (l > 0);
++        s->right = (s->right << 1) | (r > 0);
++        s->valid = (s->valid << 1) | (abs(l) >= 8 && abs(r) >= 8);
++        if (s->valid == ~0U && s->left == 0x65a386e9 &&
++                (s->right & 0xfffffff0) == 0xc3e589a0) {
++            if (s->hits < 3)
++                s->marks[s->hits] = pos + 1;
++            s->ids = (s->ids << 4) | (s->right & 15);
++            ++s->hits;
++        }
++    }
++    s->inspected = end;
+     return 0;
+@@ -147,2 +187,7 @@
+                     (unsigned long)READ_ONCE(sub->runtime->status->hw_ptr));
++        if (sub->stream == SNDRV_PCM_STREAM_PLAYBACK && atomic_read(&s->running) && s->hits)
++            pr_info("J72VM marks pid=%d start=%llu hits=%u ids=%x offsets=%lu,%lu,%lu end\n",
++                    s->opener, s->started_ms, s->hits, s->ids,
++                    (unsigned long)s->marks[0], (unsigned long)s->marks[1],
++                    (unsigned long)s->marks[2]);
+         atomic_set(&s->running, 0);
+@@ -168,3 +213,3 @@
+     .prepare = vm_prepare, .trigger = vm_trigger, .sync_stop = vm_sync_stop,
+-    .pointer = vm_pointer,
++    .pointer = vm_pointer, .ack = vm_ack,
+ };
+--- a/H4PcmProbe.java
++++ b/H4PcmProbe.java
+@@ -1,2 +1,2 @@
+-// Verify Android can actually start and advance a silent 48 kHz stream.
++// Diagnostic markers for a disposable virtual card with no physical output.
+ import android.media.AudioAttributes;
+@@ -28,3 +28,3 @@
+     // Decode the stock Android tap through SoundPool and its real codec.
+-    // Do not play it. The separate AudioTrack check remains digital silence.
++    // The tap is decoded only.
+     private void decodeTap() {
+@@ -74,5 +74,16 @@
+                     .setTransferMode(AudioTrack.MODE_STATIC).build();
+-            byte[] silence = new byte[frames * 4];
+-            int wrote = track.write(silence, 0, silence.length);
+-            if (wrote != silence.length || track.getState() != AudioTrack.STATE_INITIALIZED) {
++            byte[] samples = new byte[frames * 4];
++            // Three 32-frame stereo markers at 1/8, 1/2 and 7/8 of the track.
++            int id = frames == 24000 ? 1 : frames == 48000 ? 4 : 7;
++            for (int i = 0; i < 3; ++i) {
++                int base = frames * (1 + 3 * i) / 8;
++                int right = 0xc3e589a0 | (id + i);
++                for (int j = 0; j < 32; ++j) {
++                    int mask = 1 << (31 - j);
++                    samples[4 * (base + j) + 1] = (byte) ((0x65a386e9 & mask) == 0 ? -32 : 32);
++                    samples[4 * (base + j) + 3] = (byte) ((right & mask) == 0 ? -32 : 32);
++                }
++            }
++            int wrote = track.write(samples, 0, samples.length);
++            if (wrote != samples.length || track.getState() != AudioTrack.STATE_INITIALIZED) {
+                 throw new IllegalStateException("Incomplete buffer");

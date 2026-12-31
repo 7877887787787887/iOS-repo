@@ -237,8 +237,26 @@ def silent_pcm(log):
             extra["counters"] = check["interval"](**data)
             chain.insert(4, "VM silent PCM period multiplier verified 2")
             chain.insert(-1, counters[0])
+            patterned = any(row.startswith("VM silent PCM stereo markers") for row in lines)
+            if patterned or any(row.startswith("VM silent PCM repeated") for row in lines):
+                if patterned:
+                    chain.insert(5, "VM silent PCM stereo markers required "
+                                 "cb36a36e60d6e33859c997c36f1043fa581cb5d99086fbe7d2ed8017a6379c5b")
+                else:
+                    chain.insert(5, "VM silent PCM repeated playback required "
+                                 "1e2b2a4c30c4274d42ce5934fc870927575946a912645dd928b995e3c2f63e62")
+                repeat = "VM PCM repeat verified "
+                record, = [row for row in lines if row.startswith(repeat)]
+                extra["repeat_counters"] = check["series"](extra["counters"], json.loads(record[len(repeat):]))
+                chain.insert(-1, record)
+                if patterned:
+                    stereo = "VM PCM stereo verified "
+                    markers, = [row for row in lines if row.startswith(stereo)]
+                    extra["stereo_markers"] = check["stereo"](extra["counters"], extra["repeat_counters"],
+                                                              json.loads(markers[len(stereo):]))
+                    chain.insert(-1, markers)
         prefixes = ("VM silent PCM", "VM bound Codec2", "VM original audio", "VM bounded audio", "VM selected AIDL",
-                    "VM PCM counters",
+                    "VM PCM counters", "VM PCM repeat verified", "VM PCM stereo verified",
                     "VM H4 bound tablet ", "VM tablet PCM", "VM SoundPool", "VM Camera2",
                     "VM tap ", "VM offline Codec2", "PASS VM-only system.img")
         if ([line for line in lines if line.startswith(prefixes) or "observed tap " in line] != chain
