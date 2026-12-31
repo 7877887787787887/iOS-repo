@@ -2454,6 +2454,51 @@ skipped-frame reports remained. This comparison cannot establish
 a general speedup. All 274 host tests in 21 suites passed on both
 the desktop and Pi.
 
+### SystemUI software shader compilation on the ARM64 VM, 2026-12-31
+
+Trial 292 collected 75 SystemUI trace spans. The longest recorded swap
+ran from 21.438 to 25.292 seconds. Eleven consecutive CPU intervals
+inside it covered 3.580 seconds between scan starts. Across two to four
+render threads the counters added up to 651 ms scheduled and 2874 ms
+waiting to run. Thread times can overlap. The retained extract had 60
+complete samples. The analysis excluded gaps and a torn record. The
+saved payloads lack writer UIDs, so this is a timing reconstruction
+only. These numbers cannot establish which work stalled the frame.
+Tracing was off for the comparison below.
+
+The two fresh guests used the same swizzle and queue settings. Trial 293
+selected LLVM CodeGenOpt::None in SystemUI alone. The runtime check
+verified the marker from SystemUI, absent from 294. Two incremental
+builds produced identical experimental libraries. Both libraries passed
+offscreen queue relay, full and odd-size channel conversion, padding,
+and repeated triangle tests.
+
+| Measurement | Standard compilation, 294 | Experimental, 293 |
+|---|---:|---:|
+| Android boot complete | 20.956 s | 20.728 s |
+| Home visible | 24.922 s | 24.471 s |
+| Launcher input focus | 25.965 s | 25.528 s |
+| App drawer visible | 27.944 s | 27.696 s |
+| Longest retained SystemUI swap | 4475 ms | 3156 ms |
+| Time covered by four retained slow frames | 8646 ms | 5560 ms |
+| First Settings match | 2362 ms | 2477 ms |
+| First Files match | 2532 ms | 2844 ms |
+| Median of 22 navigation matches | 1527 ms | 1564 ms |
+| Home after display wake | 252 ms | 1218 ms |
+
+Times begin at guest launch after staging. An action match measures
+time from the input to the expected screen. Both runs passed all 22
+actions, the display cycle, three window formats and the graphics
+error checks. Neither retained log showed an SELinux denial or a
+wide-gamut or 101010-2 configuration error. Each retained six composer
+capability errors. Skipped-frame reports fell from 12 to eight.
+
+The experiment won 15 of 22 action comparisons, but the sum changed
+by only 39 ms. The slower first app opens and wake result warrant
+repeat tests in alternating order. Keep this optional. The default
+VM still uses its original driver. One pair of software-rendered
+guests cannot predict PowerVR or physical iPad performance.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.
