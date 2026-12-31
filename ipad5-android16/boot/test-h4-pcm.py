@@ -13,6 +13,28 @@ service = (1000, 921, 11000, 3, b"audio")
 closed = (1041, 690, 12100, 3, b"teardownIo: closing PCM devices")
 
 
+class VolumeStartup(unittest.TestCase):
+    def test_ranges_precede_playback_with_early_and_late_errors_preserved(self):
+        volume = runpy.run_path(str(Path(__file__).with_name("audit-h4-volume.py")))
+        rows = [(1000, 812, 5300 + i, 4,
+                 b"updateIndexFactors() stream:%d index min/max:%d/%d indexStepFactor:1.0" % (i, lo, hi))
+                for i, (lo, hi) in volume["RANGES"].items()]
+        error = (1041, 670, 1200, 6, b"invalid volume index range in the curve:")
+        move = (1041, 670, 5482, 5, b"moveEffects() bad srcIo 0")
+        result = volume["check"](812, 16000, rows + rows, [error], [move])
+        self.assertEqual(result["streams"], 11)
+        self.assertEqual(result["invalid_curve_before_ranges"], 1)
+        self.assertEqual(result["move_effects_during_or_after"], 1)
+        for invalid in (rows[:-1], rows + [(1000, 812, 5330, 6, b"Failed initStreamVolume with status=-1")],
+                        rows + [(1000, 812, 5332, *rows[0][3:])],
+                        [(1000, 812, 16001, *rows[0][3:])] + rows[1:],
+                        [(1000, 812, 5300, 4, rows[0][-1].replace(b"1/15", b"1/5"))] + rows[1:]):
+            with self.assertRaises(ValueError):
+                volume["check"](812, 16000, invalid, [], [])
+        with self.assertRaises(ValueError):
+            volume["inspect"](Path("/tmp"))
+
+
 class SilentPcm(unittest.TestCase):
     def test_mixer_evidence(self):
         route = pcm["route"]

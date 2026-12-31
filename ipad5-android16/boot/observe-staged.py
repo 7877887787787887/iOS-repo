@@ -117,7 +117,7 @@ def navigation_evidence(log, observed, elapsed, classic):
         print("VM classic Z2 swipe verified", flush=True)
         observed.add("classic Z2 swipe")
     for event in property_events(log):
-        if event.startswith("display pacing ") and event not in observed:
+        if event.startswith(("display pacing ", "Settings ART ", "fallback overlay ")) and event not in observed:
             print(f"{elapsed:.3f}s observed {event}", flush=True)
             observed.add(event)
 

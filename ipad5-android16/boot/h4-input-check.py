@@ -323,6 +323,8 @@ def check(work, output, origin=None, stream=None, ring=None, checkpoint=None):
                     and os.getenv("J72T_VM_CLOCK_CANVAS") and os.getenv("J72T_VM_PCM"))
         if not quick or len(stats) != 22 or (os.getenv("J72T_VM_POWER") and not combined):
             raise ValueError("Tour requires a standard shortcut run or completed combined checks")
+        if checkpoint:
+            checkpoint()
         tour = runpy.run_path(str(here / "record-h4-tour.py"))
         tour["capture"](work, output / "recording", stream)
         print("VM gesture tour captured", flush=True)

@@ -37,6 +37,21 @@ class StartupTests(unittest.TestCase):
             "185.000s observed display pacing failed"])
         self.assertIn("display pacing failed", seen)
 
+    def test_navigation_retains_both_startup_checks_before_tour(self):
+        observe = observer["navigation_evidence"]
+        verified = b"\xff\xff?J72VM-settings-prebuilt\0\xff\xff?J72VM-fallback-enabled\0"
+        seen = set()
+        with redirect_stdout(io.StringIO()) as out:
+            observe(verified, seen, 76, False)
+            observe(verified, seen, 128, False)
+            observe(b"overwritten", seen, 229, False)
+            observe(b"\xff\xff?J72VM-fallback-error\0", seen, 230, False)
+        self.assertEqual(set(out.getvalue().splitlines()), {
+            "76.000s observed Settings ART verified",
+            "76.000s observed fallback overlay enabled",
+            "230.000s observed fallback overlay failed"})
+        self.assertEqual(len(out.getvalue().splitlines()), 3)
+
     def test_runtime_trigger_after_boot_snapshot(self):
         observe = observer["recheck_runtime"]
         seen = {"boot completed"}

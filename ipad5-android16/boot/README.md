@@ -2450,6 +2450,21 @@ the actual branch and guard in isolation with a service lookup counter.
 It writes original.cpp and patched.cpp for independent C++17 execution.
 This test does not build or replace libstagefright in the VM.
 
+### Audit retained H4 volume setup
+
+During the combined run, after the audio probe has completed, use the
+directory printed as Private guest. The Pi owner can run this read-only
+diagnostic until the VM releases its memory file.
+
+    python3 -IB "$BOOT/audit-h4-volume.py" "$PRIVATE_GUEST"
+
+The checker requires the SystemUI process record, eleven expected
+system-server volume ranges before playback and the 24,000-frame
+silent stereo probe. It rejects a failed native initStreamVolume and
+reports retained invalid-curve and effect-move messages before and
+after range setup begins. The log may wrap. These counts cannot verify
+the physical volume curve, loudness or speaker output.
+
 ### Check AudioService startup with the combined H4 VM
 
 The paired Android tree imports android.view.Display. To apply the
