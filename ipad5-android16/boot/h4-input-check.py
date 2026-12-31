@@ -198,7 +198,7 @@ def pinch_input(stream, expand):
             send(button("left", False))
 
 
-def check(work, output, origin=None, stream=None):
+def check(work, output, origin=None, stream=None, ring=None):
     def expect(name, match, previous=0):
         deadline = time.monotonic() + 10
         while time.monotonic() < deadline:
@@ -286,9 +286,13 @@ def check(work, output, origin=None, stream=None):
     with (output / "input.json").open("x") as out:
         json.dump(stats, out, indent=2)
     print("VM H4 app drawer and Home verified", flush=True)
+    if os.getenv("J72T_VM_DISPLAY_CYCLE") == "1":
+        cycle = runpy.run_path(str(here / "check-h4-cycle.py"))
+        return cycle["cycle"](work, stream, command, ring, vk["snapshot"], expect,
+                              vk["launcher_sample"], drawer, measure, samples, origin)
 
 
-def run(work, destination, origin=None):
+def run(work, destination, origin=None, ring=None):
     work = work.resolve(strict=True)
     endpoint = work / "state.sock"
     if (work.parent != Path("/dev/shm") or not re.fullmatch("j72t-staged-[a-zA-Z0-9]{8}", work.name)
@@ -308,7 +312,7 @@ def run(work, destination, origin=None):
                 raise RuntimeError("VM already stopped")
             try:
                 destination.mkdir(mode=0o700)
-                check(work, destination, origin, stream)
+                return check(work, destination, origin, stream, ring)
             finally:
                 # Allow the harness to scan retained logd data before guest RAM is released.
                 command(stream, "quit")

@@ -2,8 +2,8 @@
 # Fresh ARM64 KVM guest from extracted private H4 and Canvas add-ons.
 set -euo pipefail
 umask 077
-if [[ ( $# != 6 && $# != 7 && ( $# != 8 || $8 != --lights ) ) || ( $6 != classic && $6 != pinch ) ]]; then
-    echo "Usage: $0 PACKAGE RESPONSIVE_VM H4_FILES CANVAS_APPS_DIR TOUCH_DIR classic|pinch [POWER_MODULE [--lights]]" >&2
+if [[ ( $# != 6 && $# != 7 && ( $# != 8 || ( $8 != --lights && $8 != --display-cycle ) ) ) || ( $6 != classic && $6 != pinch ) ]]; then
+    echo "Usage: $0 PACKAGE RESPONSIVE_VM H4_FILES CANVAS_APPS_DIR TOUCH_DIR classic|pinch [POWER_MODULE [--lights|--display-cycle]]" >&2
     exit 2
 fi
 [[ $(uname -m) == aarch64 && -r /dev/kvm && -w /dev/kvm ]] || exit 2
@@ -15,7 +15,10 @@ apps=$(realpath -e "$4")
 touch=$(realpath -e "$5")
 # Never inherit another experiment's options.
 for key in "${!J72T_VM_@}"; do unset "$key"; done
-if [[ $# == 8 ]]; then export J72T_VM_LIGHTS=1; fi
+if [[ $# == 8 ]]; then
+    export J72T_VM_LIGHTS=1
+    if [[ $8 == --display-cycle ]]; then export J72T_VM_DISPLAY_CYCLE=1; fi
+fi
 if [[ $# -ge 7 ]]; then
     [[ -f $7 && ! -L $7 ]] || exit 2
     J72T_VM_POWER=$(realpath -e "$7")
@@ -45,4 +48,5 @@ grep -Fq "\"profile\": \"${profile}-animator-zero-regions-shortcuts\"" "$result/
 grep -Eq '"input_focus_s": [0-9]' "$result/report.json"
 if [[ $# -ge 7 ]]; then grep -Fq '"synthetic_power": [' "$result/report.json"; fi
 if [[ $# == 8 ]]; then grep -Fq '"virtual_backlight": {' "$result/report.json"; fi
+if [[ ${J72T_VM_DISPLAY_CYCLE:-0} == 1 ]]; then grep -Fq '"display_cycle": {' "$result/report.json"; fi
 exit "$status"

@@ -1,4 +1,5 @@
 """Report fixed milestones from the isolated guest's kernel and Android logs."""
+import json
 import mmap
 import re
 import os
@@ -387,7 +388,10 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                                     for line in calls or ["VM GPU timings unavailable"]:
                                         print(line, flush=True)
                             runner = runpy.run_path(str(Path(__file__).with_name("h4-input-check.py")))
-                            runner["run"](path.parent, Path(os.environ["J72T_VM_H4_CHECK"]), origin=start)
+                            def ring():
+                                return ram[max(0, offset-131072):offset+131072]
+                            timing = runner["run"](path.parent, Path(os.environ["J72T_VM_H4_CHECK"]),
+                                                   origin=start, ring=ring)
                             if os.getenv("J72T_VM_SERVICE_CHECK") == "1":
                                 if check["service_record"](ram) != start_record:
                                     raise ValueError("SystemUI process evidence changed")
@@ -399,8 +403,13 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                             if os.getenv("J72T_VM_LIGHTS") == "1":
                                 lights = runpy.run_path(str(Path(__file__).with_name("check-h4-lights.py")))
                                 levels = lights["verify"](decoder["text_entries"](ram, b"J72VMLight"),
-                                                          ram[max(0, offset-131072):offset+131072])
+                                                          ring())
                                 print("VM virtual backlight writer verified", *levels, flush=True)
+                            if os.getenv("J72T_VM_DISPLAY_CYCLE") == "1":
+                                cycle = runpy.run_path(str(Path(__file__).with_name("check-h4-cycle.py")))
+                                cycle["framework"](decoder["text_entries"](ram, b"PowerManagerService"),
+                                                   start_record[0], start_record[1])
+                                print("VM display cycle verified", json.dumps(timing, sort_keys=True), flush=True)
                             if trace:
                                 events = timeline["wake_report"](ram, marks, samples)
                                 for line in events or ["VM Launcher trace unavailable or incomplete"]:

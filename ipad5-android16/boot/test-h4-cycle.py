@@ -1,0 +1,136 @@
+"""Image-free Android power-button and post-wake gesture checks."""
+import json
+from pathlib import Path
+import runpy
+import unittest
+from unittest.mock import Mock, patch
+
+here = Path(__file__).parent
+probe = runpy.run_path(str(here / "check-h4-cycle.py"))
+report = runpy.run_path(str(here / "report-j72t-vm.py"))["display_cycle"]
+BASE = b"\xff\xff?J72VM DWI slot=3 sec=134 uid=1000 pid=658 level=789 end\0"
+OFF = b"\xff\xff?J72VM DWI blank ms=153050 uid=1000 pid=658 level=0 end\0"
+ON = b"\xff\xff?J72VM DWI restore ms=156050 uid=1000 pid=658 level=789 end\0"
+SLEEP = b"Going to sleep due to power_button (uid 1000, screenOffTimeout=120000)"
+WAKE = b"Waking up from Asleep (uid=1000, reason=WAKE_REASON_POWER_BUTTON, details=android.policy:POWER)..."
+PREFIX = """VM synthetic power required
+VM virtual backlight required
+VM display cycle required
+VM display blank observed
+VM display brightness restored
+VM battery icons verified offline charging unplugged
+VM synthetic power verified offline USB AC unplugged
+VM virtual backlight writer verified 789 402 1578 789
+VM display cycle verified """
+TIMES = dict(blank_ms=400.1, off_interval_ms=3000, active_ms=550, suspend_ms=2450, restore_ms=327.8,
+             home_ms=721.9, wakeDrawer_ms=967.8, wakeReturn_ms=1411.2)
+
+
+CLOCKS = b"\xff\xff?J72VM DWI clocks elapsed=3000 active=550 end"
+
+
+ENTER = b"\xff\xff?PM: suspend entry (s2idle)\0"
+EXIT = b"\xff\xff?PM: suspend exit\0"
+
+
+class DisplayCycle(unittest.TestCase):
+    def test_power_management_messages_bracketed_by_screen_transitions(self):
+        check = probe["suspend_evidence"]
+        check(OFF + ENTER + EXIT + ON)
+        check(EXIT + ON + BASE + OFF + ENTER)
+        for bad in (OFF + ON, ENTER + OFF + EXIT + ON, OFF + EXIT + ENTER + ON,
+                    OFF + ENTER * 2 + EXIT + ON, OFF + ENTER + ON + EXIT):
+            with self.assertRaises(ValueError):
+                check(bad)
+
+    def test_suspend_excluded_from_gesture_interval(self):
+        measure = probe["clocks"]
+        self.assertEqual(measure(CLOCKS, 3001), 550)
+        for data in (b"", CLOCKS * 2, CLOCKS.replace(b"550", b"100"),
+                     CLOCKS.replace(b"550", b"3050"), CLOCKS.replace(b"3000", b"3050")):
+            with self.assertRaises(ValueError):
+                measure(data, 3000)
+
+    def test_kernel_writes(self):
+        state = probe["state"]
+        self.assertEqual(state(BASE), [])
+        self.assertEqual(state(BASE + OFF), [153050])
+        self.assertEqual(state(BASE + OFF + ON), [153050, 156050])
+        for bad in (OFF, BASE + ON, BASE + BASE, BASE + OFF * 2, BASE + OFF + ON * 2,
+                    BASE + OFF.replace(b"=0 end", b"=1 end"),
+                    BASE + OFF + ON.replace(b"789", b"780"),
+                    BASE + OFF + ON.replace(b"658", b"659"),
+                    BASE + OFF.replace(b"uid=1000", b"uid=2000"),
+                    BASE + OFF + ON.replace(b"156050", b"153200")):
+            with self.assertRaises(ValueError):
+                state(bad)
+
+    def test_power_manager(self):
+        check = probe["framework"]
+        off = (1000, 811, 123, 4, SLEEP)
+        on = (1000, 811, 150, 4, WAKE)
+        check([on, off, on], 811, 120)
+        for bad in ([], [on], [off], [off, (1000, 811, 122, 4, WAKE)],
+                    [off, (1000, 811, 150, 4, WAKE.replace(b"POWER_BUTTON", b"PLUGGED_IN"))],
+                    [on, (1000, 811, 123, 4, SLEEP.replace(b"power_button", b"timeout"))],
+                    [off, on, (1000, 811, 170, 4, SLEEP)]):
+            with self.assertRaises(ValueError):
+                check(bad, 811, 120)
+        for server, start in ((810, 120), (811, 124)):
+            with self.assertRaises(ValueError):
+                check([off, on], server, start)
+
+    def test_two_pulses_require_live_blank_then_fresh_home_and_touch(self):
+        call = probe["cycle"]
+        button = Mock()
+        status = Mock(return_value={"running": True})
+        frame = Mock(side_effect=[7, 8, 9])
+        def cmd(stream, action):
+            if action == "query-status":
+                return status()
+            self.assertEqual(action, "system_powerdown")
+            button()
+        home, drawer = object(), object()
+        touch = Mock(return_value={"match_ms": 400})
+        states = iter((BASE, BASE + OFF, BASE + OFF, BASE + OFF + ON, OFF + ENTER + EXIT + CLOCKS + ON))
+        with patch.dict(call.__globals__, check_button=Mock()), patch("time.sleep"), patch("builtins.print"):
+            data = call(None, None, cmd, lambda: next(states), lambda _: (6,),
+                        frame, home, drawer, touch, {home: 1, drawer: 2}, 0)
+        self.assertEqual(button.call_count, 2)
+        self.assertEqual([c.args for c in frame.call_args_list],
+                         [("wakeHome", home, 6), ("wakeDrawer", drawer, 7), ("wakeReturn", home, 8)])
+        self.assertEqual(touch.call_count, 2)
+        self.assertEqual(data["off_interval_ms"], 3000)
+
+    def test_no_second_pulse_if_blank_never_observed(self):
+        call = probe["cycle"]
+        command = Mock(return_value={"running": True})
+        with (patch.dict(call.__globals__, check_button=Mock()),
+              patch("time.monotonic", side_effect=[150, 159]),
+              self.assertRaisesRegex(ValueError, "No virtual backlight")):
+            call(None, None, command, lambda: BASE, None, None, None, None, None, None, 0)
+        self.assertEqual([c.args[1] for c in command.call_args_list],
+                         ["query-status", "system_powerdown"])
+
+    def test_reject_guest_with_the_wrong_key(self):
+        with patch("subprocess.check_output", side_effect=[
+                "apple,j72t apple,s8003 apple,arm-platform linux,dummy-virt", "143"]):
+            with self.assertRaises(ValueError):
+                probe["check_button"](Path("/invalid"))
+
+    def test_require_each_observation(self):
+        self.assertIsNone(report("VM display pacing check required"))
+        self.assertEqual(report(PREFIX + json.dumps(TIMES)), TIMES)
+        for bad in (PREFIX, PREFIX.replace("VM display blank observed\n", "") + json.dumps(TIMES),
+                    PREFIX + json.dumps({**TIMES, "wakeDrawer_ms": None}),
+                    PREFIX + json.dumps({**TIMES, "off_interval_ms": 1800}),
+                    PREFIX + json.dumps({**TIMES, "home_ms": 250}),
+                    PREFIX + json.dumps({**TIMES, "suspend_ms": 2200}),
+                    PREFIX + json.dumps({**TIMES, "wakeReturn_ms": float("nan")}),
+                    PREFIX + json.dumps(TIMES).replace("{", '{"home_ms": 222,')):
+            with self.assertRaises(ValueError):
+                report(bad)
+
+
+if __name__ == "__main__":
+    unittest.main()

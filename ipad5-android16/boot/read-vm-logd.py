@@ -142,7 +142,8 @@ def java_faults(mem):
     # record. Never join fragments from unrelated pages or expose a stack.
     labels = {b"com.android.systemui": "SystemUI", b"com.android.settings": "Settings",
               b"com.android.documentsui": "Files", b"com.android.deskclock": "Clock",
-              b"com.android.launcher3": "Launcher3", b"com.android.bluetooth": "Bluetooth"}
+              b"com.android.launcher3": "Launcher3", b"com.android.bluetooth": "Bluetooth",
+              b"com.android.camera2": "Camera2"}
     for uid, pid, _, priority, msg in text_entries(mem, b"AndroidRuntime"):
         if priority != 6 or b"\0" in msg:
             continue
@@ -152,6 +153,18 @@ def java_faults(mem):
         match = re.match(rb"FATAL EXCEPTION: [^\n]+\nProcess: ([\w.:]+), PID: (\d+)(?:\n|$)", msg)
         if match and match[2] == str(pid).encode():
             yield labels.get(match[1].split(b":", 1)[0], "Android process") + " crash"
+
+
+def camera_gesture_intervals(mem):
+    # Report just the recognized interval from the framework, never a raw log line.
+    found = set()
+    for uid, _, seq, priority, msg in text_entries(mem, b"GestureLauncherService"):
+        if uid != 1000 or priority != 4:
+            continue
+        match = re.fullmatch(rb"Power button double tap gesture detected, launching camera\. Interval=(\d{1,3})ms", msg)
+        if match and int(match[1]) < 300:
+            found.add((seq, int(match[1])))
+    return [ms for _, ms in sorted(found)]
 
 
 def last_display_event(mem):
@@ -270,6 +283,9 @@ if __name__ == "__main__":
     with path.open("rb") as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as mem:
         if scan:
             if sys.argv[1] == "--failed-boot":
+                if os.getenv("J72T_VM_DISPLAY_CYCLE") == "1":
+                    for delay in camera_gesture_intervals(mem):
+                        print(f"Android measured a camera double press at {delay} ms")
                 phase = last_display_event(mem)
                 if phase:
                     print("Last retained DisplayManagerService phase 100 event:", phase)

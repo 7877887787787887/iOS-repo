@@ -105,7 +105,33 @@ def virtual_backlight(log):
                 initial=int(match[1]), low=402, high=1578, restored=int(match[1]))
 
 
+def display_cycle(log):
+    lines = [line for line in log.splitlines() if line.startswith(("VM display cycle", "VM display blank", "VM display brightness"))]
+    if not lines:
+        return None
+    prefix = "VM display cycle verified "
+    if (len(lines) != 4 or not virtual_backlight(log)
+            or lines[:3] != ["VM display cycle required", "VM display blank observed",
+                            "VM display brightness restored"] or not lines[3].startswith(prefix)):
+        raise ValueError("Missing or inconsistent display cycle")
+    def unique(pairs):
+        if len(pairs) != len(dict(pairs)):
+            raise ValueError("Duplicate display timing")
+        return dict(pairs)
+    data = json.loads(lines[3][len(prefix):], object_pairs_hook=unique)
+    caps = dict(blank_ms=8100, restore_ms=8100, off_interval_ms=20000, active_ms=20000, suspend_ms=20000,
+                home_ms=19000, wakeDrawer_ms=4100, wakeReturn_ms=5100)
+    if (not isinstance(data, dict) or data.keys() != caps.keys()
+            or any(type(v) not in (int, float) or not 0 < v < caps[k] for k, v in data.items())
+            or data["off_interval_ms"] < 2000 or data["home_ms"] < data["restore_ms"]
+            or data["active_ms"] < 300 or data["suspend_ms"] < 1000
+            or data["active_ms"] + data["suspend_ms"] != data["off_interval_ms"]):
+        raise ValueError("Invalid display timings")
+    return data
+
+
 def service_timing(log):
+    display_cycle(log)
     virtual_backlight(log)
     lines = log.splitlines()
     names = ("Zygote and SurfaceFlinger running", "boot animation finished", "SystemUI services ready")

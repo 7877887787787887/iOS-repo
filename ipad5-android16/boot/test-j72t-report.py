@@ -274,6 +274,16 @@ class ExitScan(unittest.TestCase):
         self.check(self.uptime + record(b"Failed to clean-up active composition for pipeline private", 55), 1)
         self.assertIn("Files crash", self.check(entry(self.crash.replace(b"settings", b"documentsui")), 1))
 
+    def test_camera_button_interval(self):
+        read = decoder["camera_gesture_intervals"]
+        msg = b"Power button double tap gesture detected, launching camera. Interval=269ms"
+        tag = b"GestureLauncherService"
+        valid = entry(msg, tag, 4)
+        self.assertEqual(read(valid * 2), [269])
+        for bad in (valid[:-1], entry(msg, tag, 4, 2000), entry(msg, tag, 6), entry(msg + b" stack", tag, 4),
+                    entry(msg.replace(b"269", b"300"), tag, 4), entry(msg, b"Other", 4)):
+            self.assertFalse(read(bad))
+
     def test_runtime_and_native(self):
         native = entry(b"Fatal signal 6 (SIGABRT) in tid 228 (bt), pid 225 (droid.bluetooth)",
                        tag=b"libc", priority=7)
@@ -283,6 +293,7 @@ class ExitScan(unittest.TestCase):
         self.assertEqual(text.count("VM runtime failure: Settings crash"), 1)
         self.assertIn("SystemUI crash", self.check(entry(self.crash.replace(b"settings", b"systemui")), 1))
         self.assertIn("Launcher3 crash", self.check(entry(self.crash.replace(b"settings", b"launcher3")), 1))
+        self.assertIn("Camera2 crash", self.check(entry(self.crash.replace(b"settings", b"camera2")), 1))
         self.assertIn("Android process crash", self.check(entry(self.crash.replace(b"settings", b"private")), 1))
         self.assertIn("system_server crash", self.check(entry(b"*** FATAL EXCEPTION IN SYSTEM PROCESS: main"), 1))
 

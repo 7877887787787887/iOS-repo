@@ -320,6 +320,9 @@ require(service_check in ("0", "1"), "Invalid VM service check option")
 power_probe = os.getenv("J72T_VM_POWER")
 lights = os.getenv("J72T_VM_LIGHTS", "0")
 require(lights in ("0", "1") and (lights == "0" or power_probe), "VM lights require VM power")
+cycle = os.getenv("J72T_VM_DISPLAY_CYCLE", "0")
+require(cycle in ("0", "1") and (cycle == "0" or (lights == "1" and os.getenv("VM_PL061"))),
+        "VM display cycle requires the combined fixture and GPIO button")
 if power_probe:
     require(service_check == "1" and sys.argv[12] == "1", "VM power requires H4 service checks")
     power_path = Path(power_probe)
@@ -328,6 +331,9 @@ if power_probe:
     power_module = power_path.read_bytes()
     expected_power = ("25ceb5b5b238375dfbef584d73cd1575608f8b908db0da3e1b10bfc305e3b47a"
                       if lights == "1" else "12052411058446c7540e9f0a3527f89a041b5077b15e94ca9af31dd7eda9d661")
+    if cycle == "1":
+        expected_power = "4649c5f0617bcf98d9be2be8c9f05b74e53917da8fd8c00027bd256a54d044ae"
+        print("VM display cycle required")
     require(sha(power_module) == expected_power,
             "Unexpected QEMU power module")
     print("VM synthetic power required")
@@ -757,10 +763,15 @@ else
 fi
 qemu-system-aarch64 -machine "$machine",dumpdtb=virt.dtb "${cpu[@]}"
 if (( ${#wake[@]} )); then
-    # QEMU virt's power-button line becomes KEY_WAKEUP only in this guest.
+    # Retain KEY_POWER only for the dedicated screen off/on exercise.
     [[ $(fdtget -t i virt.dtb /gpio-keys/poweroff linux,code) == 116 ]]
-    fdtput -t i virt.dtb /gpio-keys/poweroff linux,code 143
-    fdtput -t s virt.dtb /gpio-keys/poweroff label "VM Wake"
+    if [[ ${J72T_VM_DISPLAY_CYCLE:-0} == 1 ]]; then
+        fdtput virt.dtb / j72t-vm-display-cycle
+        fdtput -t s virt.dtb /gpio-keys/poweroff label "VM Display Cycle"
+    else
+        fdtput -t i virt.dtb /gpio-keys/poweroff linux,code 143
+        fdtput -t s virt.dtb /gpio-keys/poweroff label "VM Wake"
+    fi
     fdtput -t i virt.dtb /gpio-keys/poweroff debounce-interval 0
     fdtput virt.dtb /gpio-keys/poweroff wakeup-source
 fi

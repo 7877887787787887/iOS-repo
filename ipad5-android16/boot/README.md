@@ -2232,6 +2232,62 @@ The virtual sink has no DWI register access. Tests do not measure
 actual screen luminance, power draw, panel wake or hardware flicker.
 Never load the module on a physical device.
 
+### Exercise the virtual power button and touch after screen wake
+
+Use the reduced-motion H4 guest and private kernel inputs described
+above. Choose a fresh output directory. This optional module includes
+the battery and brightness exercises. Keep earlier binaries separate.
+
+    bash "$BOOT/build-vm-touch.sh" "$CANDIDATE" "$SAVED_BUILD" "$AOSP" "$NEW_OUTPUT" --display-cycle
+    sha256sum "$NEW_OUTPUT/module/j72t-vm-power.ko"
+
+The tested SHA256 is
+4649c5f0617bcf98d9be2be8c9f05b74e53917da8fd8c00027bd256a54d044ae.
+Set CYCLE_MODULE to the absolute path of this module on the KVM host.
+Run from an idle H4 VM shell using the verified reduced-motion bundle.
+
+    (cd "$REDUCED" && sha256sum -c SHA256SUMS)
+    bash "$BOOT/run-h4-reduced-motion.sh" "$PACKAGE" "$RESPONSIVE_VM" "$H4_FILES" "$REDUCED/canvas" "$REDUCED/classic" classic "$CYCLE_MODULE" --display-cycle
+
+The normal test retains a wake-only key. The dedicated cycle guest
+uses the QEMU virt GPIO button as KEY_POWER (116) with debounce disabled.
+The test checks the guest tree and private QMP endpoint before sending
+each virtual button cycle. The QEMU system_powerdown command generates
+a short GPIO pulse on this machine. The experiment is confined to
+temporary VM disks. Never try it on the physical tablet.
+
+The first blank after brightness restoration starts a 450 ms
+kernel wakeup event in this fixture. This lets Android's 300 ms
+double-press window expire before the VM suspends. The Android
+camera gesture setting and device suspend policy stay unchanged.
+The wakeup source expires independently of the observer.
+
+After startup and the normal 22 actions, the virtual backlight must
+receive a zero from the same Android Lights writer that restored the
+initial level. The observer waits 2.5 seconds before a second pulse,
+checks that brightness remained off, then waits for the original level.
+The kernel records both times. The host requires a new primary-plane
+Home frame, a timed drawer swipe and a timed return to Home. The two
+gestures are recorded separately in display_cycle. The host also
+requires the Android power-button sleep and wake reasons from the same
+system_server used to validate SystemUI. The checker requires exactly
+one suspend-to-idle entry and exit between the two backlight events,
+at least 300 ms of active kernel time and at least 1000 ms of suspended
+time. This rejects screen blanking with the CPU permanently awake.
+Missing evidence fails the test.
+
+The display_cycle timings use milliseconds. blank_ms and restore_ms
+measure host time from each pulse to observation of the corresponding
+kernel write. off_interval_ms is the difference between the two guest
+kernel timestamps. active_ms measures the same interval on the
+monotonic clock excluding suspend. suspend_ms is the difference
+between these readings. home_ms runs from the second pulse until
+an observed Home frame. wakeDrawer_ms and wakeReturn_ms run from input to matched
+content. A visible change is measured with the VM preview. These
+results cannot establish physical suspend depth, power use, actual
+backlight output, or time to the first illuminated physical pixel.
+Return to the ordinary guest by omitting both optional arguments.
+
 ### Compare taskbar shadow drawing on the packaged launcher
 
 On the x86-64 build host, use the pinned Android 16 tree and a fresh
