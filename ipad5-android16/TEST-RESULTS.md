@@ -5090,6 +5090,17 @@ board, Apple driver, image ownership and digest checks. It does not
 stage images or alter the iPad. The new physical path has not been
 exercised on-device, so probe compatibility remains unverified.
 
+### Tablet321 probe selection checks
+
+Four host tests now exercise the Orchard runner before privileged
+execution. They verify the Tablet321 ADBE selection, the private
+mount, network and PID namespace arguments, rejection of an unsupported
+probe selection, rejection of an unknown image selection and continued
+support for the older staged ADBE pair. A stub replaces sudo and no
+mounts or device changes occur. The complete host suite passed 405 tests
+in 26 suites. These checks do not execute the privileged physical path
+and do not establish that the images are staged on the iPad.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.
