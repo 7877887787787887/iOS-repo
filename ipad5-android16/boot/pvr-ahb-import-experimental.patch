@@ -85,7 +85,7 @@
        case VK_STRUCTURE_TYPE_WSI_MEMORY_ALLOCATE_INFO_MESA:
           if (device->ws->display_fd >= 0)
              type = PVR_WINSYS_BO_TYPE_DISPLAY;
-@@ -2180,7 +2214,61 @@
+@@ -2180,7 +2214,71 @@
        }
     }
  
@@ -107,7 +107,17 @@
 +      } else {
 +         PVR_FROM_HANDLE(pvr_image, image, dedicated_info->image);
 +         VkFormat buffer_format = vk_ahb_format_to_image_format(desc.format);
-+         if ((buffer_format != VK_FORMAT_UNDEFINED &&
++         const VkImageUsageFlags mapped_usage =
++            VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT |
++            VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT |
++            VK_IMAGE_USAGE_STORAGE_BIT;
++         const VkImageCreateFlags mapped_create =
++            VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT | VK_IMAGE_CREATE_PROTECTED_BIT;
++         uint64_t required_usage = 0;
++         if ((image->vk.usage & mapped_usage) || (image->vk.create_flags & mapped_create))
++            required_usage = vk_image_usage_to_ahb_usage(image->vk.create_flags, image->vk.usage);
++         if ((desc.usage & required_usage) != required_usage ||
++             (buffer_format != VK_FORMAT_UNDEFINED &&
 +              image->vk.format != VK_FORMAT_UNDEFINED &&
 +              image->vk.format != buffer_format) ||
 +             !(desc.usage & (AHARDWAREBUFFER_USAGE_GPU_FRAMEBUFFER |
@@ -147,7 +157,7 @@
        VkDeviceSize aligned_alloc_size =
           ALIGN_POT(pAllocateInfo->allocationSize, device->ws->page_size);
  
-@@ -2222,7 +2310,10 @@
+@@ -2222,7 +2320,10 @@
         *
         * If the import fails, we leave the file descriptor open.
         */
@@ -159,7 +169,7 @@
     } else {
        /* Align physical allocations to the page size of the heap that will be
         * used when binding device memory (see pvr_bind_memory()) to ensure the
-@@ -2247,6 +2338,12 @@
+@@ -2247,6 +2348,12 @@
           goto err_vk_object_free_mem;
     }
  

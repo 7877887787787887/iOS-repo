@@ -5404,6 +5404,27 @@ That guest did not import a hardware buffer or render a frame. This is
 not complete format, layout, feature or usage validation. The extension
 remains disabled and the prototype is not suitable for installation.
 
+### Experimental AHB image usage equivalence 527
+
+The experimental dedicated-image import checks Android buffer usage
+against Mesa 25's vk_image_usage_to_ahb_usage mapping when the image
+requests a mapped use or creation flag. This covers sampled and input
+attachments, color and depth-stencil attachments, storage, cube and
+protected flags. When none of those flags is present, the prototype
+keeps the separate at-least-one-GPU-usage check instead of applying
+the helper's sampled-image fallback.
+
+The simulated-winsys sanitizer fixture rejected missing requested
+usage and creation flags and accepted the matching combination.
+The mapping helper was mocked in the host test. The ARM64 ICD rebuilt
+with stripped SHA-256
+c03b14359417acbe3d6905ffe18b00364797066dc9d7040c3480a11731f9b956.
+The private no-GPU Android VM loaded it and passed the HAL instance and
+Binder checks. No actual hardware buffer was imported by a PowerVR
+device. Unknown formats, image layout, synchronization, export,
+extension properties and the physical iPad remain unverified. The
+extension remains disabled and the prototype must not be installed.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.

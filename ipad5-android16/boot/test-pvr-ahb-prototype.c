@@ -10,6 +10,8 @@
 
 typedef int VkResult;
 typedef int VkFormat;
+typedef uint32_t VkImageUsageFlags;
+typedef uint32_t VkImageCreateFlags;
 typedef uint64_t VkDeviceSize;
 typedef void *VkDevice;
 typedef void *VkDeviceMemory;
@@ -19,7 +21,7 @@ typedef struct { int sType; const void *pNext; uint64_t allocationSize; uint32_t
 typedef struct { int sType; const void *pNext; int handleType; int fd; } VkImportMemoryFdInfoKHR;
 typedef struct AHardwareBuffer { int refs; int fd; int fds; uint32_t format; uint64_t usage; uint32_t width, height, layers; } AHardwareBuffer;
 typedef struct { uint32_t format; uint64_t usage; uint32_t width, height, layers; } AHardwareBuffer_Desc;
-struct pvr_image { struct { struct { uint32_t width, height; } extent; uint32_t array_layers; VkFormat format; } vk; };
+struct pvr_image { struct { struct { uint32_t width, height; } extent; uint32_t array_layers; VkFormat format; VkImageUsageFlags usage; VkImageCreateFlags create_flags; } vk; };
 typedef struct { int sType; const void *pNext; void *image; void *buffer; } VkMemoryDedicatedAllocateInfo;
 typedef struct { int sType; const void *pNext; AHardwareBuffer *buffer; } VkImportAndroidHardwareBufferInfoANDROID;
 typedef struct { int numFds; int data[1]; } native_handle_t;
@@ -32,7 +34,12 @@ enum { VK_SUCCESS=0, VK_ERROR_OUT_OF_HOST_MEMORY=-1, VK_ERROR_OUT_OF_DEVICE_MEMO
        VK_STRUCTURE_TYPE_MEMORY_DEDICATED_ALLOCATE_INFO=6,
        AHARDWAREBUFFER_FORMAT_BLOB=0x21, AHARDWAREBUFFER_USAGE_GPU_DATA_BUFFER=1<<24,
        AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE=1<<8, AHARDWAREBUFFER_USAGE_GPU_FRAMEBUFFER=1<<9,
-       VK_FORMAT_UNDEFINED=0, VK_FORMAT_RGBA=37, VK_FORMAT_BGRA=44 };
+       VK_FORMAT_UNDEFINED=0, VK_FORMAT_RGBA=37, VK_FORMAT_BGRA=44,
+       VK_IMAGE_USAGE_SAMPLED_BIT=1<<2, VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT=1<<7,
+       VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT=1<<4, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT=1<<5,
+       VK_IMAGE_USAGE_STORAGE_BIT=1<<3, VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT=1<<4,
+       VK_IMAGE_CREATE_PROTECTED_BIT=1<<11, AHARDWAREBUFFER_USAGE_GPU_CUBE_MAP=1<<25,
+       AHARDWAREBUFFER_USAGE_PROTECTED_CONTENT=1<<14 };
 #define VK_NULL_HANDLE NULL
 enum pvr_winsys_bo_type { PVR_WINSYS_BO_TYPE_GPU, PVR_WINSYS_BO_TYPE_DISPLAY };
 struct pvr_winsys_bo { uint64_t size; void *map; };
@@ -56,6 +63,17 @@ static void AHardwareBuffer_describe(AHardwareBuffer *a, AHardwareBuffer_Desc *d
 }
 static VkFormat vk_ahb_format_to_image_format(uint32_t format) {
     return format==1 ? VK_FORMAT_RGBA : VK_FORMAT_UNDEFINED;
+}
+static uint64_t vk_image_usage_to_ahb_usage(VkImageCreateFlags create, VkImageUsageFlags usage) {
+    uint64_t out=0;
+    if (usage & (VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT))
+        out |= AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE;
+    if (usage & (VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT))
+        out |= AHARDWAREBUFFER_USAGE_GPU_FRAMEBUFFER;
+    if (usage & VK_IMAGE_USAGE_STORAGE_BIT) out |= AHARDWAREBUFFER_USAGE_GPU_DATA_BUFFER;
+    if (create & VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT) out |= AHARDWAREBUFFER_USAGE_GPU_CUBE_MAP;
+    if (create & VK_IMAGE_CREATE_PROTECTED_BIT) out |= AHARDWAREBUFFER_USAGE_PROTECTED_CONTENT;
+    return out ? out : AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE;
 }
 static void AHardwareBuffer_acquire(AHardwareBuffer *a) { a->refs++; }
 static void AHardwareBuffer_release(AHardwareBuffer *a) { a->refs--; }
@@ -136,9 +154,15 @@ int main(void) {
     ahb.layers=1; image.vk.format=VK_FORMAT_BGRA;
     assert(pvr_AllocateMemory(&d,&info,NULL,&out)==VK_ERROR_INVALID_EXTERNAL_HANDLE);
     image.vk.format=VK_FORMAT_RGBA;
+    image.vk.usage=VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+    assert(pvr_AllocateMemory(&d,&info,NULL,&out)==VK_ERROR_INVALID_EXTERNAL_HANDLE);
+    ahb.usage |= AHARDWAREBUFFER_USAGE_GPU_FRAMEBUFFER;
+    image.vk.create_flags=VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT | VK_IMAGE_CREATE_PROTECTED_BIT;
+    assert(pvr_AllocateMemory(&d,&info,NULL,&out)==VK_ERROR_INVALID_EXTERNAL_HANDLE);
+    ahb.usage |= AHARDWAREBUFFER_USAGE_GPU_CUBE_MAP | AHARDWAREBUFFER_USAGE_PROTECTED_CONTENT;
     assert(pvr_AllocateMemory(&d,&info,NULL,&out)==VK_SUCCESS && out && ahb.refs==1);
     free_memory(&d,out,NULL); out=NULL; assert(ahb.refs==0);
-    image.vk.format=VK_FORMAT_UNDEFINED;
+    image.vk.usage=0; image.vk.create_flags=0; image.vk.format=VK_FORMAT_UNDEFINED;
     assert(pvr_AllocateMemory(&d,&info,NULL,&out)==VK_SUCCESS && out && ahb.refs==1);
     free_memory(&d,out,NULL); out=NULL; assert(ahb.refs==0);
     image.vk.format=VK_FORMAT_RGBA; ahb.format=999;
