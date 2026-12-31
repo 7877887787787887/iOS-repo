@@ -15,6 +15,8 @@ APEX = "/apex/com.android.hardware.audio.apex"
 HAL = "/bin/hw/android.hardware.audio.service-aidl.example"
 OLD = "e0dc43889c3b3b7057a5241dd7fb87213ae6f3de76c96c6dc883b189755b69f9"
 NEW = "5c105855f72ea440b385ba3fc07965bf77fbca54e4946f813764b792dbe05356"
+BOUNDED = "5a3d4018926e68dd1081eec871692eef01d8c5ad3248ed82e72ad323fff44855"
+MONO = "ef39865cb7d7463137a0f065158499fb2cd83090a2330874d8e88b52a91f0d5e"
 CERT = b"a1ceeef0869dbff08b0d5f8b6f01fa608256aaee61e27fb1276721c3aa739f99"
 
 
@@ -59,7 +61,34 @@ def call(*args):
     return subprocess.check_output(args, stderr=subprocess.PIPE)
 
 
-def build(aosp, vendor, dest):
+def replace_pipe(payload, library):
+    path = "/lib64/libnbaio_mono.so"
+    check(library.is_file() and not library.is_symlink() and digest(library) == MONO,
+          "Expected the bounded ARM64 MonoPipe library")
+    original = call("debugfs", "-R", "cat " + path, payload)
+    check(hashlib.sha256(original).hexdigest() ==
+          "9b7be1f7c2df2f5cb21c94a9de728ed4f6b48f680f579fc64ec25ff86da942cf",
+          "Unexpected original MonoPipe library")
+    def attrs():
+        info = call("debugfs", "-R", "stat " + path, payload)
+        check(b"Type: regular    Mode:  0644" in info and b"User:  1000   Group:  1000" in info
+              and b"u:object_r:vendor_file:s0" in info, "Unexpected audio library metadata")
+    attrs()
+    data = library.read_bytes()
+    (payload.parent / "pipe.so").write_bytes(data)
+    commands = ["set_current_time @1798420000", "ea_get -f label " + path + " security.selinux",
+                "rm " + path, "write pipe.so " + path, "sif " + path + " mode 0100644",
+                "sif " + path + " uid 1000", "sif " + path + " gid 1000",
+                "ea_set -f label " + path + " security.selinux"]
+    for field in ("atime", "ctime", "mtime", "crtime"):
+        commands += [f"sif {path} {field} @1798420000", f"sif {path} {field}_extra 0"]
+    subprocess.run(["debugfs", "-w", "-f", "-", payload], check=True, capture_output=True,
+                   input=("\n".join(commands) + "\n").encode(), cwd=payload.parent)
+    attrs()
+    check(call("debugfs", "-R", "cat " + path, payload) == data, "Pipe readback failed")
+
+
+def build(aosp, vendor, dest, bounded=None):
     check(digest(vendor) == VENDOR and not dest.exists() and not dest.is_symlink(),
           "Expected the unmodified H4 vendor image and a new destination")
     avb = aosp / "external/avb/avbtool.py"
@@ -95,6 +124,8 @@ def build(aosp, vendor, dest):
                 for offset, size in ((POSITION, LENGTH), (0xb6ea0, 4)):
                     stream.seek(43 * 4096 + offset)
                     stream.write(expected[offset:offset+size])
+            if bounded is not None:
+                replace_pipe(payload, bounded)
             check(call("debugfs", "-R", "cat " + HAL, payload) == expected, "Audio readback failed")
             call("e2fsck", "-fn", payload)
             call(avb, "add_hashtree_footer", "--image", payload, "--algorithm", "SHA256_RSA4096",
@@ -118,10 +149,12 @@ def build(aosp, vendor, dest):
                     check(out.read(name) == (payload.read_bytes() if name == "apex_payload.img" else src.read(name)),
                           "Unexpected APEX member " + name)
         print("Verified signed APEX", digest(new), flush=True)
-        check(digest(new) == NEW, "Unexpected paced audio archive")
+        check(digest(new) == (BOUNDED if bounded is not None else NEW), "Unexpected paced audio archive")
         new.rename(dest)
 
 
 if __name__ == "__main__":
     os.umask(0o077)
+    if len(sys.argv) not in (4, 5):
+        sys.exit("Expected AOSP ORIGINAL_H4_VENDOR NEW_APEX [BOUNDED_LIBRARY]")
     build(*(Path(p).absolute() for p in sys.argv[1:]))

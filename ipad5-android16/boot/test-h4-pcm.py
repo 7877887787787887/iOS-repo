@@ -239,6 +239,29 @@ class VolumeStartup(unittest.TestCase):
 
 
 class SilentPcm(unittest.TestCase):
+    def test_driver_counters_follow_the_exact_probe(self):
+        parse = pcm["counter_evidence"]
+        read = pcm["measured"]
+        valid = b"J72VM PCM pid=690 start=61000 stop=63300 queued=110592 advanced=106496 end"
+        row = (690, 61000, 63300, 110592, 106496)
+        self.assertEqual(parse(b"\xff\xff?" + valid + b"\0"), {row})
+        self.assertEqual(parse(b"\xff\xff?" + valid + b"nd\n\x04\xf3\xff"), {row})
+        self.assertFalse(parse(b"\xff\xff?" + valid + b"nd"))
+        self.assertFalse(parse(b"init: " + valid + b"\0"))
+        self.assertFalse(parse(b"\xff\xff?" + valid + b"0\0"))
+        clock = (2000, 2049, 11999, 4, b"request=60990 complete=61600")
+        self.assertEqual(read([row], 690, [app], [clock])["advanced"], 106496)
+        for bad in ([], [row, (690, 61100, 63400, 100000, 90000)],
+                    [(691, *row[1:])], [(690, 31000, 33000, 88000, 86000)],
+                    [(*row[:3], 23000, 23000)], [(*row[:3], 25000, 26000)],
+                    [(*row[:3], 220000, 210000)], [(690, 61500, *row[2:])]):
+            with self.assertRaises(ValueError):
+                read(bad, 690, [app], [clock])
+        for bad in ([], [(2000, 2050, *clock[2:])], [(*clock[:2], 13000, *clock[3:])],
+                    [(*clock[:4], b"request=61000 complete=61001")]):
+            with self.assertRaises(ValueError):
+                read([row], 690, [app], bad)
+
     def test_vorbis_profile_requires_matching_config_and_no_service_error(self):
         check = pcm["picture_profile"]
         tap = (2000, 2049, 12090, 4, b"SoundPool decoded Effect_Tick.ogg")

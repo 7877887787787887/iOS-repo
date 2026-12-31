@@ -1,0 +1,30 @@
+--- a/j72t-vm-pcm.c
++++ b/j72t-vm-pcm.c
+@@ -62,2 +62,4 @@
+     atomic_t running;
++    u64 started_ms;
++    pid_t opener;
+ };
+@@ -129,2 +131,4 @@
+         s->base = ktime_get();
++        s->started_ms = ktime_to_ms(ktime_get_boottime());
++        s->opener = current->tgid;
+         atomic_set(&s->running, 1);
+@@ -138,2 +142,7 @@
+     case SNDRV_PCM_TRIGGER_SUSPEND:
++        if (sub->stream == SNDRV_PCM_STREAM_PLAYBACK && atomic_read(&s->running))
++            pr_info("J72VM PCM pid=%d start=%llu stop=%llu queued=%lu advanced=%lu end\n",
++                    s->opener, s->started_ms, (u64)ktime_to_ms(ktime_get_boottime()),
++                    (unsigned long)READ_ONCE(sub->runtime->control->appl_ptr),
++                    (unsigned long)READ_ONCE(sub->runtime->status->hw_ptr));
+         atomic_set(&s->running, 0);
+--- a/H4PcmProbe.java
++++ b/H4PcmProbe.java
+@@ -70,2 +70,3 @@
+             }
++            final long requested = SystemClock.elapsedRealtime();
+             track.play();
+@@ -85,2 +86,3 @@
+             }
++            Log.i("J72TrackClock", "request=" + requested + " complete=" + SystemClock.elapsedRealtime());
+             Log.i("J72PCM", "speaker frames=" + advanced + " rate=" + track.getSampleRate()

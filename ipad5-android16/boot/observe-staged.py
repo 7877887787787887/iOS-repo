@@ -473,6 +473,7 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                             if os.getenv("J72T_VM_VOLUME_GROUPS") == "1":
                                 volume = runpy.run_path(str(Path(__file__).with_name("audit-h4-volume.py")))
                             audio = None
+                            audio_counts = set()
                             playing = False
                             if os.environ.get("J72T_VM_PCM"):
                                 audio = runpy.run_path(str(Path(__file__).with_name("check-h4-pcm.py")))
@@ -514,6 +515,7 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                                           len(early_volume[b"AHAL_Config"]), flush=True)
                                 if audio:
                                     playing |= audio["started"](ring(), audio_pid)
+                                    audio_counts.update(audio["counter_evidence"](ring()))
                                 if os.environ.get("J72T_VM_PACING", "off") != "off":
                                     current = ram[offset:end if end >= 0 else offset + 524288]
                                     navigation_evidence(current, seen, time.monotonic()-start,
@@ -600,10 +602,24 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                                                  decoder["text_entries"](ram, b"SoundPool::Sound"),
                                                  codec_clients)
                                 print("VM SoundPool decoded Effect_Tick.ogg", flush=True)
+                                alsa = list(decoder["text_entries"](ram, b"AHAL_StreamAlsa"))
+                                if os.getenv("J72T_VM_TAP") == "packaged-pcm":
+                                    warnings = {row for row in alsa if row[3] >= 5}
+                                    name = "bounded" if os.getenv("J72T_VM_BOUNDED_PCM") == "1" else "original"
+                                    print("VM", name, "audio retained warnings", len(warnings), flush=True)
+                                    for _, _, seq, level, message in sorted(warnings)[:5]:
+                                        print("VM", name, "audio diagnostic", seq, level, repr(message[:110]), flush=True)
                                 audio["verify"](playing, probe,
                                                 decoder["text_entries"](ram, b"AudioSystem"),
-                                                decoder["text_entries"](ram, b"AHAL_StreamAlsa"),
+                                                alsa,
                                                 audio_pid, *start_record[:2])
+                                if os.getenv("J72T_VM_BOUNDED_PCM") == "1":
+                                    audio_counts.update(audio["counter_evidence"](ring()))
+                                    clocks = set(decoder["text_entries"](ram, b"J72TrackClock"))
+                                    print("VM PCM clock records", sorted(clocks), flush=True)
+                                    print("VM PCM driver records", sorted(audio_counts), flush=True)
+                                    evidence = audio["measured"](audio_counts, audio_pid, probe, clocks)
+                                    print("VM PCM counters verified", json.dumps(evidence, sort_keys=True), flush=True)
                                 print("VM silent PCM playback verified", flush=True)
                                 if volume:
                                     if early_volume is None:

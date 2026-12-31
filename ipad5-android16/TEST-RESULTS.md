@@ -3105,6 +3105,75 @@ and the [unsigned checker build](https://github.com/7877887787787887/iOS-repo/ac
 passed for b105146. The downloaded IPA matched the workflow checksum.
 The checker verifies files in place and has no boot or installation function.
 
+### Tablet321 VM audio checks, 2026-12-31
+
+Trial 323 used the original packaged audio APEX and the virtual stereo
+card. Android reported playback and decoded Effect_Tick.ogg, yet the
+final scan found 411 retained ALSA warnings. A separate earlier sample
+contained 155 reports of 4096 dropped frames each and two reports of a
+position query without an open device. These samples overlap.
+
+Trial 324 added a deadline to MonoPipe writes and protected position
+queries in standby. Warnings disappeared from the retained sample.
+Trials 325 and 326 added driver counters and failed the stronger check.
+The raw printk buffer retained part of the log suffix after each record.
+After accounting for this layout, a live sample from 326 showed six
+separate 4096-frame playback intervals overlapping one 506 ms request.
+The writer slept about 98 ms after a full 85 ms period. Trial 327
+removed the full-write delay, but the app reported a 500 ms sample
+finished after only 179 ms. This failed the timing check. Trial 328
+caps full-write pacing at 80 ms for 4096 frames at 48 kHz and retries
+an incomplete write at 1 ms intervals until the deadline. One live
+sample advanced 24576 frames in 512 ms, but the session retained 16
+ALSA output errors and failed validation.
+
+Trial 329 sets the tinyalsa period size multiplier to two in the
+disposable guest. The tablet321 files and the audio test binaries
+used by 328 remain identical.
+
+The VM-only library and signed APEX each reproduced byte for byte on
+two builds. The module and DEX also reproduced. Nine compiled MonoPipe
+tests included a stalled reader and a partial write. The private
+tablet321 archive retained its original digest. The experimental files
+are separate and the installed iPad software was untouched.
+
+In trial 329 the ARM64 KVM guest reported boot complete at 20.555 s. The first
+confirmed Home frame arrived at 24.640 s and input focus at 25.683 s.
+The drawer matched at 27.0961 s. These times start at VM launch and
+exclude preparation. First Settings and Files targets took 2982.7 and
+2275.1 ms. The second Settings target took 1452.5 ms.
+
+The AudioTrack probe reported 24000 frames after 429 ms. One matching
+virtual driver stream queued and advanced 24576 frames between 57540
+and 58052 ms of guest elapsed time. This measures 512 ms of mixed
+output. The in-guest sleep audit found both power
+events but the independent log reader recovered only the off event.
+The run failed this second check before final audio validation.
+
+The counters cannot isolate an individual app or verify
+audibility. Other virtual streams still show short start and stop
+intervals. The test does not establish gapless playback across apps.
+
+The private VM fixture archive has SHA256
+`e3b9f5c216128bbb2012fb4a70b49a1b6e8819c3f9e6bb0e23ef500b325dc9dd`.
+It contains only the signed test APEX, counter module, probe and
+instructions. Use the trial 329 scripts with it. Keep it separate from
+the base package and all physical boot paths.
+
+Trial 330 repeated the configuration unchanged. Boot completed at
+20.711 s, Home appeared at 24.791 s, focus at 25.824 s and the drawer
+matched at 27.5815 s. The virtual card again advanced 24576 frames in
+512 ms. Android reported the 24000-frame sample complete in 404 ms.
+Both desktop and Pi passed 321 host tests across 21 suites.
+
+Trial 330 passed all 22 navigation actions. Both power snapshots
+and the Android sleep audit recorded off and on. Home matched
+1010.4 ms after wake. The final scan retained zero ALSA warnings
+and zero errors in the six monitored DRM categories. The desktop
+reproduced the Pi report byte for byte. These measurements cover a
+two-vCPU ARM64 VM with VKMS, software graphics, simulated touch and
+a silent audio sink. Physical iPad behavior remains unverified.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.

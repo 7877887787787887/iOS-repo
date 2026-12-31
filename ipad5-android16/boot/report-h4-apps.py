@@ -237,6 +237,10 @@ def clock_evidence(text):
 
 
 def tap_evidence(lines):
+    if any(line.startswith(("VM silent PCM original", "VM silent PCM bounded")) for line in lines):
+        # The combined probe decodes only after successful AudioTrack playback.
+        suite["vm"]["silent_pcm"]("\n".join(lines))
+        return None
     inputs = [line for line in lines if line.startswith(("VM tap ", "VM offline Codec2 ", "VM bound Codec2 "))]
     seen = [line for line in lines if "observed tap " in line]
     if not inputs and not seen:

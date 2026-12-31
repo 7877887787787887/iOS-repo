@@ -1,6 +1,7 @@
 """Read one J72t profile run. Report observed wall time including preinit."""
 import json
 import re
+import runpy
 from statistics import median
 import sys
 from pathlib import Path
@@ -203,6 +204,48 @@ def camera_guard(log):
 
 def silent_pcm(log):
     lines = log.splitlines()
+    if any(line.startswith(("VM silent PCM original", "VM original audio ", "VM silent PCM bounded",
+                            "VM bounded audio ")) for line in lines):
+        spec = runpy.run_path(str(Path(__file__).with_name("h4-tablet-codec.py")))
+        bounded = any(line.startswith("VM silent PCM bounded") for line in lines)
+        name = "bounded" if bounded else "original"
+        marker = "VM silent PCM original APEX verified"
+        if bounded:
+            audio = runpy.run_path(str(Path(__file__).with_name("build-h4-pcm-apex.py")))
+            marker = "VM silent PCM bounded APEX verified " + audio["BOUNDED"]
+        chain = ["VM H4 bound tablet required",
+                 "VM bound Codec2 initrd verified " + spec["INITRD"],
+                 "VM bound Codec2 vendor verified " + spec["PAIR"]["vendor.img"],
+                 marker,
+                 "PASS VM-only system.img 1409286144 bytes, clean header and matching bound digest",
+                 "VM H4 bound tablet unchanged system verified",
+                 "VM tablet PCM without camera replacement required",
+                 "VM silent PCM required", "VM silent PCM speaker route verified",
+                 "VM SoundPool decoded Effect_Tick.ogg", f"VM {name} audio retained warnings 0",
+                 "VM silent PCM playback verified"]
+        extra = {}
+        prefix = "VM PCM counters verified "
+        counters = [row for row in lines if row.startswith("VM PCM counters")]
+        if bounded:
+            if len(counters) != 1 or not counters[0].startswith(prefix):
+                raise ValueError("Missing or duplicate PCM counters")
+            data = json.loads(counters[0][len(prefix):])
+            if not isinstance(data, dict) or set(data) != {
+                    "start_ms", "stop_ms", "request_ms", "complete_ms", "queued", "advanced"}:
+                raise ValueError("Invalid PCM counter fields")
+            check = runpy.run_path(str(Path(__file__).with_name("check-h4-pcm.py")))
+            extra["counters"] = check["interval"](**data)
+            chain.insert(4, "VM silent PCM period multiplier verified 2")
+            chain.insert(-1, counters[0])
+        prefixes = ("VM silent PCM", "VM bound Codec2", "VM original audio", "VM bounded audio", "VM selected AIDL",
+                    "VM PCM counters",
+                    "VM H4 bound tablet ", "VM tablet PCM", "VM SoundPool", "VM Camera2",
+                    "VM tap ", "VM offline Codec2", "PASS VM-only system.img")
+        if ([line for line in lines if line.startswith(prefixes) or "observed tap " in line] != chain
+                or "home_commit_after_restore_us" not in (display_cycle(log) or {})):
+            raise ValueError("Missing or conflicting original audio evidence")
+        return dict(rate_hz=48000, channels=2, frames=24000, route="virtual speaker",
+                    audio_apex=name, decoder="Codec2 software", decoded_effect="Effect_Tick.ogg", **extra)
     tap = [line for line in lines if line.startswith(("VM selected AIDL", "VM SoundPool"))]
     rows = [line for line in lines if line.startswith("VM silent PCM")]
     tablet = any(line.startswith("VM tablet PCM") for line in lines)

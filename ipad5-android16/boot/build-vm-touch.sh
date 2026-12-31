@@ -2,7 +2,12 @@
 # Compile the input, power, CPU policy, event observer or PCM module for the disposable virt guest only.
 set -euo pipefail
 umask 077
-[[ $# == 4 || ($# == 5 && ( $5 == --power || $5 == --power-lights || $5 == --display-cycle || $5 == --freq || $5 == --event || $5 == --pcm )) || ($# == 6 && ( $5 == --classic || $5 == --pinch )) ]] || { echo "Usage: $0 CANDIDATE SAVED_BUILD AOSP NEW_OUTPUT [--power | --power-lights | --display-cycle | --freq | --event | --pcm | --classic|--pinch TOUCH_BUILD]" >&2; exit 2; }
+counters=0
+if [[ $# == 5 && $5 == --pcm-counters ]]; then
+    counters=1
+    set -- "$1" "$2" "$3" "$4" --pcm
+fi
+[[ $# == 4 || ($# == 5 && ( $5 == --power || $5 == --power-lights || $5 == --display-cycle || $5 == --freq || $5 == --event || $5 == --pcm )) || ($# == 6 && ( $5 == --classic || $5 == --pinch )) ]] || { echo "Usage: $0 CANDIDATE SAVED_BUILD AOSP NEW_OUTPUT [--power | --power-lights | --display-cycle | --freq | --event | --pcm | --pcm-counters | --classic|--pinch TOUCH_BUILD]" >&2; exit 2; }
 candidate=$(realpath -e "$1")
 old=$(realpath -e "$2")
 clang=$(realpath -e "$3/prebuilts/clang/host/linux-x86/clang-r547379/bin")
@@ -27,6 +32,12 @@ if [[ $# == 5 && $5 == --freq ]]; then module=j72t-vm-freq; fi
 if [[ $# == 5 && $5 == --event ]]; then module=j72t-vm-event; fi
 if [[ $# == 5 && $5 == --pcm ]]; then module=j72t-vm-pcm; fi
 cp "$(dirname "$0")/$module.c" "$d/module/"
+if [[ $module == j72t-vm-pcm ]]; then
+    cp "$(dirname "$0")/H4PcmProbe.java" "$d/module/"
+    if [[ $counters == 1 ]]; then
+        patch -d "$d/module" -p1 --batch --fuzz=0 < "$(dirname "$0")/h4-pcm-counters.patch"
+    fi
+fi
 echo "obj-m := $module.o" >"$d/module/Makefile"
 if [[ $module == j72t-vm-power && $5 != --power ]]; then
     cp "$(dirname "$0")/j72t-vm-lights.inc" "$d/module/"
@@ -52,7 +63,7 @@ if [[ $module == j72t-vm-pcm ]]; then
     sdk=$pre/sdk/36/public/android.jar
     mkdir "$d/probe"
     "$jdk/javac" -Xlint:-options -g:none -source 8 -target 8 -bootclasspath "$sdk" \
-        -d "$d/probe" "$(dirname "$0")/H4PcmProbe.java"
+        -d "$d/probe" "$d/module/H4PcmProbe.java"
     "$jdk/java" -cp "$pre/r8/r8.jar" com.android.tools.r8.D8 --release --min-api 36 \
         --lib "$sdk" --output "$d/probe" "$d/probe/H4PcmProbe.class"
     cp "$d/probe/classes.dex" "$d/module/h4-pcm.dex"

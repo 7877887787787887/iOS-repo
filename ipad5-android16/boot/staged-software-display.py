@@ -97,7 +97,8 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
             static_progress=None, service_check=False, power_probe=False, lights_probe=False, pcm_probe=None,
             video_probe=None, layer_probe=False, ui_sample=False, ui_driver=None, ui_control=False, ui_timing=False,
             ui_geometry=False, ui_spin=False, composer=None, yv12=None, format_service=None, wake_policy=None, input_policy=False,
-            volume_groups=False, sf_overlap=False, sleep_audit=False, tap=None, tap_dex=None):
+            volume_groups=False, sf_overlap=False, sleep_audit=False, tap=None, tap_dex=None,
+            bounded_pcm=False):
     def check(ok, detail):
         if not ok:
             raise ValueError(detail)
@@ -176,7 +177,9 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
           and image.stat().st_nlink == 1, "Expected a disposable guest copy")
     pin = digest(image.read_bytes())
     allowed = ("8aefed483b76bc23e75d1df80025a9ee9fb39cc7c013a138c6b5a1ce38debbad",) if packaged else (VENDOR, FIXED_VENDOR)
-    if tap == "packaged":
+    bound_pcm = tap == "packaged-pcm"
+    check(not bounded_pcm or bound_pcm, "Expected Tablet321 PCM")
+    if tap == "packaged" or bound_pcm:
         spec = runpy.run_path(str(Path(__file__).with_name("h4-tablet-codec.py")))
         allowed = (spec["PAIR"]["vendor.img"],)
         check(spec["c"]["manifest"](manifest) == spec["PAIR"]
@@ -185,8 +188,10 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
           "Unexpected native vendor")
     check(donor.is_file() and digest(donor.read_bytes()) == DONOR, "Unexpected VM donor")
     if tap is not None:
-        check(tap in ("stock", "aidl", "packaged") and packaged and sleep_audit and not pcm_probe
-              and not video_probe and tap_dex and tablet_style and pacing == "check",
+        check(packaged and sleep_audit and not video_probe and tablet_style and pacing == "check"
+              and ((tap in ("stock", "aidl", "packaged") and not pcm_probe and tap_dex)
+                   or (bound_pcm and pcm_probe and not tap_dex and not sf_overlap and not wake_policy
+                       and not format_service and not composer and not volume_groups)),
               "Expected an isolated tablet tap test")
         if tap == "aidl":
             candidate = runpy.run_path(str(Path(__file__).with_name("h4-codec-candidate.py")))
@@ -215,7 +220,7 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
         if tap:
             audio = runpy.run_path(str(Path(__file__).with_name("build-h4-pcm-apex.py")))
             original[audio["APEX"]] = audio["OLD"]
-            if tap == "packaged":
+            if tap == "packaged" or bound_pcm:
                 check(original["/build.prop"] == "49288292a170314691e9ad658ad1578002589245e531a8ba8cef676a7f2dfefb"
                       and read("/build.prop").splitlines().count(b"media.c2.hal.selection=aidl") == 1,
                       "Missing packaged Codec2 setting")
@@ -473,7 +478,7 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
                        b'    write /dev/kmsg J72VM-sf-trace-' + expected + b'\n\n'
                        b'on property:debug.j72vm.sftrace=failed\n'
                        b'    write /dev/kmsg J72VM-sf-trace-error\n')
-        if tap:
+        if tap and not bound_pcm:
             probe = Path(tap_dex)
             check(probe.is_absolute() and probe.is_file() and not probe.is_symlink()
                   and probe.stat().st_size < 65536, "Expected private tap probe")
@@ -510,7 +515,9 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
             check(lights_probe and probe.is_absolute() and probe.is_file() and not probe.is_symlink()
                   and probe.stat().st_size < 65536, "Expected the H4 silent PCM probe")
             data = probe.read_bytes()
-            check(digest(data) == "07c3b2126d5df911f3552176586fc3412de380c7fb074a3aa4ce5653729bebb0",
+            expected_probe = ("e32b9f22df771ea50fe62912bb5975f178f66888c2049bfe3b8e936bdba2a268" if bounded_pcm
+                              else "07c3b2126d5df911f3552176586fc3412de380c7fb074a3aa4ce5653729bebb0")
+            check(digest(data) == expected_probe,
                   "Unexpected H4 PCM probe DEX")
             files.append(("/etc/j72vm-pcm.dex", data, "vendor_configs_file"))
             marker += (b'\non property:sys.boot_completed=1\n'
@@ -675,7 +682,27 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
     run("debugfs", "-w", "-f", "display.commands", image)
     image.chmod(0o400)
     run("e2fsck", "-fn", image)
-    if pcm_probe:
+    if bounded_pcm:
+        package = Path(pcm_probe).with_name("h4-audio.apex")
+        check(package.is_file() and not package.is_symlink() and package.stat().st_size < 24 << 20,
+              "Expected private bounded audio archive")
+        replacement = package.read_bytes()
+        check(digest(replacement) == audio["BOUNDED"], "Unrecognized bounded audio archive")
+        audio["images"]["update"](image, audio["APEX"], "vendor_apex_file", audio["OLD"],
+                                    lambda _: replacement)
+        original[audio["APEX"]] = audio["BOUNDED"]
+        # The primary stream sends a full 4096-frame burst. Leave room
+        # for the next burst while the first drains on the virtual card.
+        prop = "/build.prop"
+        source = read(prop)
+        end = b"# end of file\n"
+        key = b"ro.hardware.audio.tinyalsa.period_size_multiplier"
+        check(source.endswith(end) and key not in source, "Unexpected tablet PCM settings")
+        updated = source[:-len(end)] + key + b"=2\n" + end
+        audio["images"]["update"](image, prop, "vendor_file", original[prop],
+                                    lambda _: updated, mode="0600")
+        original[prop] = digest(updated)
+    if pcm_probe and not bound_pcm:
         package = Path(pcm_probe).with_name("h4-audio.apex")
         audio = runpy.run_path(str(Path(__file__).with_name("build-h4-pcm-apex.py")))
         check(package.is_file() and not package.is_symlink() and package.stat().st_size < 24 << 20,
@@ -732,7 +759,12 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
     if packaged:
         check(all(digest(read(path)) == pin for path, pin in original.items()),
               "Packaged graphics, policy or properties changed")
-        if tap:
+        if bounded_pcm:
+            print("VM silent PCM bounded APEX verified", audio["BOUNDED"])
+            print("VM silent PCM period multiplier verified 2")
+        elif bound_pcm:
+            print("VM silent PCM original APEX verified")
+        elif tap:
             print(f"VM tap {tap} original audio APEX verified")
         print("PASS H4 conversion driver, companion graphics, policy and property digests"
               if dual_driver or ui_driver else "PASS packaged graphics, policy and property digests")

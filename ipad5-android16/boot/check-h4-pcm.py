@@ -4,6 +4,44 @@ import re
 PREFIX = rb"\xff\xff\?J72VM ALSA "
 CONTROL = re.compile(PREFIX + rb"control=(\d+) value=(\d+) uid=(\d+) pid=(\d+) end")
 PLAY = re.compile(PREFIX + rb"playback rate=(\d+) channels=(\d+) uid=(\d+) pid=(\d+) end")
+# printk removes the two-byte priority and the newline. The H4 raw ring
+# retains the final two characters and newline in the unused block tail.
+COUNTERS = re.compile(rb"\xff\xff\?J72VM PCM pid=(\d+) start=(\d+) stop=(\d+) queued=(\d+) advanced=(\d+) end(?:nd\n|\0)")
+
+
+def counter_evidence(kernel):
+    return {tuple(map(int, row)) for row in COUNTERS.findall(kernel)}
+
+
+def measured(rows, audio_pid, probe, clocks):
+    """Correlate the real AudioTrack request with one virtual PCM stream."""
+    clock, = set(clocks)
+    speaker, = set(probe)
+    match = re.fullmatch(rb"request=(\d+) complete=(\d+)", clock[4])
+    if (not match or clock[0] != 2000 or clock[:2] != speaker[:2] or
+            clock[2] >= speaker[2] or clock[3] != 4):
+        raise ValueError("Invalid AudioTrack clock sample")
+    request, complete = map(int, match.groups())
+    # Android and the kernel driver both use elapsed time including sleep.
+    matches = [(start, stop, queued, advanced) for pid, start, stop, queued, advanced in rows
+               if pid == audio_pid and start < complete and stop >= request]
+    if len(matches) != 1:
+        raise ValueError("Missing or ambiguous playback interval")
+    start, stop, queued, advanced = matches[0]
+    return interval(start_ms=start, stop_ms=stop, request_ms=request, complete_ms=complete,
+                    queued=queued, advanced=advanced)
+
+
+def interval(*, start_ms, stop_ms, request_ms, complete_ms, queued, advanced):
+    start, stop, request, complete = start_ms, stop_ms, request_ms, complete_ms
+    if any(type(value) is not int for value in (start, stop, request, complete, queued, advanced)):
+        raise ValueError("Invalid virtual PCM counter type")
+    if not (0 < request < complete and 400 <= complete - request <= 3500 and 0 < start < stop
+            and min(stop, complete) - max(start, request) >= 350
+            and 24000 <= advanced <= queued and advanced <= (stop - start + 2) * 48):
+        raise ValueError("Insufficient virtual ALSA playback")
+    return dict(start_ms=start, stop_ms=stop, request_ms=request, complete_ms=complete,
+                queued=queued, advanced=advanced)
 
 
 def route(kernel):

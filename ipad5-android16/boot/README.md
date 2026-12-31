@@ -174,6 +174,48 @@ to require tablet308.
 
     bash run-h4-reduced-motion.sh --bound-tablet --tap packaged "$TAP_DEX" "$CODEC" "$RESPONSIVE_VM" "$H4_FILES" "$CANVAS" "$CLASSIC" classic "$CYCLE_MODULE" --display-cycle
 
+### Bounded PCM test for tablet321 in ARM64 KVM
+
+This experiment changes the private audio APEX in the disposable vendor
+copy. It sets `ro.hardware.audio.tinyalsa.period_size_multiplier=2`
+there so that two mixer bursts fit in the device buffer. Keep the
+original tablet321 directory intact. The virtual ALSA
+card consumes silence. This test cannot verify speakers or microphones.
+
+On the build host, use a fresh WORK directory, the original tablet308
+vendor image as BASE_VENDOR and the same Android 16 and kernel trees
+used for H4. ALLOCATOR_BUILD supplies the saved vendor link libraries.
+SWIFTSHADER_BUILD supplies the matching Soong bionic objects. Build from
+the boot directory with the AOSP test keys available.
+
+    mkdir -m 700 "$WORK"
+    debugfs -R 'cat /apex/com.android.hardware.audio.apex' "$BASE_VENDOR" >"$WORK/source.apex"
+    unzip -p "$WORK/source.apex" apex_payload.img >"$WORK/apex_payload.img"
+    python3 -IB test-h4-monopipe.py "$AOSP"
+    bash build-h4-monopipe.sh "$AOSP" "$WORK/apex_payload.img" "$ALLOCATOR_BUILD" "$SWIFTSHADER_BUILD" "$WORK/mono"
+    bash build-vm-touch.sh "$KERNEL" "$TOUCH_BUILD" "$AOSP" "$WORK/pcm" --pcm-counters
+    python3 -IB build-h4-pcm-apex.py "$AOSP" "$BASE_VENDOR" "$WORK/pcm/module/h4-audio.apex" "$WORK/mono/libnbaio_mono.so"
+
+Copy h4-audio.apex, j72t-vm-pcm.ko and h4-pcm.dex from
+`$WORK/pcm/module` into a separate COUNTERS directory on the VM host.
+Use the tablet321 path for CODEC and the same display fixtures as above.
+
+    bash run-h4-reduced-motion.sh --bound-tablet --bounded-pcm "$COUNTERS/j72t-vm-pcm.ko" "$CODEC" "$RESPONSIVE_VM" "$H4_FILES" "$CANVAS" "$CLASSIC" classic "$CYCLE_MODULE" --display-cycle
+
+The writer caps its pacing delay at 15/16 of the accepted audio duration
+for a completed write. With data outstanding it retries at 1 ms intervals
+up to a monotonic deadline of 180 ms plus the duration of at most 8192
+requested frames. Scheduling can delay a return. A short
+write still fails the retained warning check. The test requires a single
+virtual playback interval from the verified HAL process overlapping at
+least 350 ms of the AudioTrack test, with at least 24000 frames advanced.
+The counters include all mixed frames in that interval. An app playback
+head or a successful SoundPool decode alone is insufficient.
+
+For a diagnostic baseline use --packaged-pcm with the ordinary --pcm
+module and its adjacent DEX. This leaves the packaged APEX intact and
+checks for retained warnings without requiring the new driver counters.
+
 ### Offline verification of the two-core H4 launch package
 
 Run from this directory in the Linux build environment. Use the trusted

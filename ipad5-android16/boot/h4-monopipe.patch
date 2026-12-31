@@ -1,0 +1,37 @@
+--- a/MonoPipe.cpp
++++ b/MonoPipe.cpp
+@@ -69,4 +69,15 @@
+         return NEGOTIATE;
+     }
++    // H4 VM only. Give the reader the requested audio duration plus
++    // two periods to catch up. Never wait indefinitely on a stopped sink.
++    const auto nowNs = []() -> int64_t {
++        timespec ts{};
++        if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) return -1;
++        return static_cast<int64_t>(ts.tv_sec) * 1000000000LL + ts.tv_nsec;
++    };
++    const int64_t startNs = mWriteCanBlock ? nowNs() : -1;
++    const int64_t deadlineNs = startNs + 180000000LL +
++            static_cast<int64_t>(count < 8192 ? count : 8192) * 1000000000LL /
++                    Format_sampleRate(mFormat);
+     size_t totalFramesWritten = 0;
+     while (count > 0) {
+@@ -145,4 +156,12 @@
+             }
+         }
++        const int64_t currentNs = nowNs();
++        if (startNs < 0 || currentNs < startNs || currentNs >= deadlineNs) break;
++        // Leave 1/16 of a period for scheduling. Keep pacing full writes
++        // so the mixed playback position cannot race ahead of the sink.
++        const uint64_t cap = written * 937500000ULL / Format_sampleRate(mFormat);
++        if (count) ns = 1000000;
++        else if (ns > cap) ns = static_cast<uint32_t>(cap);
++        if (ns > deadlineNs - currentNs) ns = static_cast<uint32_t>(deadlineNs - currentNs);
+         if (ns > 0) {
+             const struct timespec req = {0, static_cast<long>(ns)};
+@@ -158,4 +177,5 @@
+         }
+         mWriteTsValid = nowTsValid;
++        if (count != 0 && (mIsShutdown || nowNs() >= deadlineNs)) break;
+     }
+     mFramesWritten += totalFramesWritten;

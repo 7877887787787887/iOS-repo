@@ -433,6 +433,40 @@ log() { printf '%s\\n' "$*"; }
         ]
         ok = "\n".join(stages)
         self.assertEqual(check(ok)["decoded_effect"], "Effect_Tick.ogg")
+        spec = runpy.run_path(str(here / "h4-tablet-codec.py"))
+        original = [stages[0], "VM bound Codec2 initrd verified " + spec["INITRD"],
+                    "VM bound Codec2 vendor verified " + spec["PAIR"]["vendor.img"],
+                    "VM silent PCM original APEX verified", *stages[3:-1],
+                    "VM original audio retained warnings 0", stages[-1]]
+        sample = "\n".join(original)
+        self.assertEqual(check(sample)["audio_apex"], "original")
+        apex = runpy.run_path(str(here / "build-h4-pcm-apex.py"))["BOUNDED"]
+        counts = "VM PCM counters verified " + json.dumps(dict(start_ms=62000, stop_ms=64000,
+                  request_ms=61980, complete_ms=62600, queued=98304, advanced=94208))
+        bounded = [*original[:3], "VM silent PCM bounded APEX verified " + apex,
+                   "VM silent PCM period multiplier verified 2",
+                   *original[4:-2], "VM bounded audio retained warnings 0", counts, original[-1]]
+        combined = "\n".join(bounded)
+        self.assertEqual(check(combined)["counters"]["advanced"], 94208)
+        for invalid in (combined.replace(counts, ""), combined + "\n" + counts,
+                        combined.replace("multiplier verified 2", "multiplier verified 1"),
+                        combined.replace(apex, "0"*64), combined.replace("94208", "0"),
+                        combined.replace("98304", "true"), sample + "\n" + counts,
+                        combined.replace("warnings 0", "warnings 1")):
+            with self.assertRaises(ValueError):
+                check(invalid)
+        for row in original:
+            for invalid in (sample.replace(row, ""), sample + "\n" + row):
+                with self.assertRaises(ValueError):
+                    check(invalid)
+        for bad in (sample + "\n" + stages[1], sample + "\n" + stages[2],
+                    sample.replace("retained warnings 0", "retained warnings 1"),
+                    sample.replace(spec["INITRD"], spec["tablet"]["INITRD"]),
+                    sample.replace(spec["PAIR"]["vendor.img"], spec["tablet"]["PAIR"]["vendor.img"]),
+                    sample.replace("VM wake frame after restore us 127000", ""),
+                    sample + "\nVM Camera2 required", sample + "\nVM original audio diagnostic"):
+            with self.assertRaises(ValueError):
+                check(bad)
         for row in stages:
             for invalid in (ok.replace(row, ""), ok + "\n" + row):
                 with self.assertRaises(ValueError):

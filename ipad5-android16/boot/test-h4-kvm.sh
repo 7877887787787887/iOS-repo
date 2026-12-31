@@ -59,7 +59,7 @@ if [[ -n ${J72T_VM_PACKAGE:-} ]]; then
     fi
     if [[ ${J72T_VM_BOUND_TABLET:-0} == 1 ]]; then
         [[ ${J72T_VM_BOUND_LAUNCH:-0} == 1 ]] || exit 2
-        if [[ ${J72T_VM_TAP:-} == packaged ]]; then
+        if [[ ${J72T_VM_TAP:-} == packaged || ${J72T_VM_TAP:-} == packaged-pcm ]]; then
             python3 -IB "$src/test-h4-dual.py" --codec-tablet "$J72T_VM_PACKAGE/trial"
             pin=db8617831c863193bd0ee2405b3eb5c6a3e46894b844a2417de16f7963a7a02c
         else

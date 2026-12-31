@@ -213,9 +213,13 @@ packaged = package_home or (mode == "--vm-dual-service-failure" and
                             (direct_init == "1" or sys.argv[5] == "ea703e58237a08a473065a8c194cfe35e2b49a1d1d61d53c1730de595e138495"))
 tablet_package = os.getenv("J72T_VM_BOUND_TABLET", "0")
 tap = os.getenv("J72T_VM_TAP")
-require(tap is None or (tap in ("stock", "aidl", "packaged") and tablet_package == "1"
-        and os.getenv("J72T_VM_DISPLAY_CYCLE") == "1" and os.getenv("J72T_VM_TAP_DEX")
-        and not os.getenv("J72T_VM_PCM")), "Tap test requires bound tablet without VM audio")
+bounded_pcm = os.getenv("J72T_VM_BOUNDED_PCM", "0")
+require(bounded_pcm == "0" or (bounded_pcm == "1" and tap == "packaged-pcm"),
+        "Bounded PCM requires the packaged tablet audio profile")
+require(tap is None or (tablet_package == "1" and os.getenv("J72T_VM_DISPLAY_CYCLE") == "1" and (
+        (tap in ("stock", "aidl", "packaged") and os.getenv("J72T_VM_TAP_DEX") and not os.getenv("J72T_VM_PCM"))
+        or (tap == "packaged-pcm" and os.getenv("J72T_VM_PCM") and not os.getenv("J72T_VM_TAP_DEX")))),
+        "Expected an isolated tablet audio test")
 sf_overlap = os.getenv("J72T_VM_SF_OVERLAP", "0")
 require(sf_overlap in ("0", "1") and (sf_overlap == "0" or
         (tablet_package == "1" and os.getenv("J72T_VM_PCM") and os.getenv("J72T_VM_DISPLAY_CYCLE") == "1")),
@@ -229,7 +233,8 @@ if tablet_package == "1":
                 "UI_DRIVER", "DUAL_DRIVER", "HWC_TEST", "CAMERA", "AUDIO_WAKE", "DROPBOX",
                 "PRESS", "VIDEO_CODECS", "MEDIA_PROFILE", "SCHEDULER", "FREQ", "EVENT")),
             "Expected the dedicated tablet package test")
-    tablet_spec = runpy.run_path(str(src / ("h4-tablet-codec.py" if tap == "packaged" else "h4-tablet-package.py")))
+    bound_codec = tap in ("packaged", "packaged-pcm")
+    tablet_spec = runpy.run_path(str(src / ("h4-tablet-codec.py" if bound_codec else "h4-tablet-package.py")))
     print("VM H4 bound tablet required")
 if packaged:
     spec = runpy.run_path(str(src / "bind-h4-dual.py"))
@@ -358,7 +363,7 @@ for name in c["PARTS"]:
     (root/name).chmod(0o400)
     with (root/name).open("rb") as f:
         c["verify_image"](f, hashes[name], name)
-if tap == "packaged":
+if tap in ("packaged", "packaged-pcm"):
     print("VM bound Codec2 initrd verified", sha(initrd))
 dual_driver = os.environ.get("J72T_VM_DUAL_DRIVER")
 vk_setting = os.environ.get("J72T_VM_DIRECT_VK", "0")
@@ -515,6 +520,7 @@ if package_home and os.getenv("J72T_VM_PACKAGE_DEVICES") == "1":
                        sf_overlap=sf_overlap == "1",
                        sleep_audit=tablet_package == "1" and cycle == "1",
                        tap=tap, tap_dex=os.getenv("J72T_VM_TAP_DEX"),
+                       bounded_pcm=bounded_pcm == "1",
                        pcm_probe=os.getenv("J72T_VM_PCM"), video_probe=os.getenv("J72T_VM_VIDEO_PROBE"),
                        layer_probe=os.getenv("J72T_VM_LAYERS") == "1",
                        ui_sample=os.getenv("J72T_VM_UI_SAMPLE") == "1", ui_driver=os.getenv("J72T_VM_UI_DRIVER"),
@@ -802,10 +808,12 @@ if sys.argv[12] == "1":
         require(paired and cycle == "1" and (camera or tablet_spec) and service_check == "1" and
                 pcm.is_absolute() and pcm.is_file() and not pcm.is_symlink() and pcm.stat().st_size < 1048576,
                 "PCM requires a private combined H4 guest")
+        pcm_pin = ("09d6ed358392e7608bcaf4655424effae74bdc1b7a210afe2c1230617d7ca7e8" if bounded_pcm == "1"
+                   else "23429561d7346b9f75aad9a6c7e658850d435c3ccb53257d458150deee537972")
         for name, pin in (
                 ("snd-timer.ko", "259a49077d2f81a3bbd8840117fa472ce4bd31217e74d9d9ecde768474c60e98"),
                 ("snd-pcm.ko", "c4316c2d00fd9ea40365e4045b4c553e6b673936a09e79399e233f070714b4fb"),
-                ("j72t-vm-pcm.ko", "23429561d7346b9f75aad9a6c7e658850d435c3ccb53257d458150deee537972")):
+                ("j72t-vm-pcm.ko", pcm_pin)):
             data = pcm.read_bytes() if name == "j72t-vm-pcm.ko" else subprocess.check_output(
                 ["debugfs", "-R", "cat /lib/modules/" + name, pair / "vendor.img"])
             require(sha(data) == pin and b"vermagic=7.3.0-rc1-j72t-android-dev16k " in data,
