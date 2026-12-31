@@ -213,12 +213,13 @@ def silent_pcm(log):
         if bounded:
             audio = runpy.run_path(str(Path(__file__).with_name("build-h4-pcm-apex.py")))
             prefix = "VM silent PCM bounded APEX verified "
-            steady = prefix + audio["STEADY"] in lines
+            reprime = prefix + audio["REPRIME"] in lines
+            steady = reprime or prefix + audio["STEADY"] in lines
             submitted = steady or prefix + audio["SUBMITTED"] in lines
             resumed = submitted or prefix + audio["RESUMED"] in lines
             clocked = resumed or prefix + audio["CLOCKED"] in lines
             mode = "RESUMED" if resumed else "CLOCKED" if clocked else "BOUNDED"
-            archive = audio["STEADY" if steady else "SUBMITTED" if submitted else mode]
+            archive = audio["REPRIME" if reprime else "STEADY" if steady else "SUBMITTED" if submitted else mode]
             marker = prefix + archive
         chain = ["VM H4 bound tablet required",
                  "VM bound Codec2 initrd verified " + spec["INITRD"],
@@ -270,10 +271,13 @@ def silent_pcm(log):
             if resumed:
                 if not timed:
                     raise ValueError("Resume test requires measured refills")
-                extra["resume_credit_frames"] = 0 if steady else 4096
+                if reprime:
+                    extra["resume_credit_limit_frames"] = 1024
+                else:
+                    extra["resume_credit_frames"] = 0 if steady else 4096
                 if steady:
                     extra["priming_frames"] = 1024
-                    extra["monopipe_sha256"] = audio["STEADY_MONO"]
+                    extra["monopipe_sha256"] = audio["REPRIME_MONO" if reprime else "STEADY_MONO"]
             if timed and not clocked:
                 raise ValueError("Refill timing requires clocked playback")
             if fine and not timed and pin != "05824c482999cc2c861d1d20933274d19dc7daeb57895232e3c09b9b5bc62dfa":
@@ -291,6 +295,8 @@ def silent_pcm(log):
                     if sum(line.startswith(probe_tag) for line in lines) != 1:
                         raise ValueError("Missing or repeated PCM probe identity")
                     active = bool(matched)
+                    if reprime and matched != [check["ACTIVE_PROBE"]]:
+                        raise ValueError("Restart reserve requires the active probe")
                     if active and not steady:
                         raise ValueError("Unexpected probe for this audio package")
                     probe = matched[0] if active else (

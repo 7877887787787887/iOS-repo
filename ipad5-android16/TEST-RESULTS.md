@@ -4156,6 +4156,35 @@ and consecutive writes. The candidate APEX digest is
 c4b7cb983b7a22a22b8df8ed9cdce260a608e76bc5b2bd8c9f57cf47648b4424.
 It has not been booted. Both runs above used the steady APEX.
 
+### Restart reserve on the virtual panel, runs 428 and 429, 2026-12-31
+
+The two cold guests used the same new disk, the synchronized PCM
+module from 426 and 427, and the signed restart reserve APEX
+c4b7cb983b7a22a22b8df8ed9cdce260a608e76bc5b2bd8c9f57cf47648b4424.
+A private 6 GiB tmpfs in a user mount namespace held the temporary
+fixture. Preparation mounted the input tablet directory read-only.
+The namespace exited after both guests and released the temporary disk.
+
+| Run | Boot complete | Focus | Ready including setup | Minimum lead at refill | Longest refill gap |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 428 | 20.599 s | 25.131 s | 28.2940 s | 76.417 ms | 170.727 ms |
+| 429 | 20.756 s | 24.954 s | 29.1195 s | 57.875 ms | 204.248 ms |
+
+Setup took 1.92 and 1.96 s excluding one-time disk preparation.
+Both passed all 22 actions, display cycle and exit checks. All 128
+markers stayed in order on each long stream. Both reported zero
+underruns during feeding, final counter 1 after feeding, SETUP at
+synchronization, no XRUN then and zero callbacks over one period late.
+The prior two guests had minimum leads of 32.667 and 101.750 ms.
+The new results fall within that range. These trials do not establish
+a causal improvement or a fix for 424. Keep the candidate opt-in.
+
+The 18 Linux unittest suites passed 264 tests. The MonoPipe harness
+passed the partial, delayed and consecutive write cases. Replaying
+428 with altered APEX, probe or module digests failed as expected.
+The series verifier also rejected mixed audio components from 427
+and 428. No physical tablet or physical speaker was tested.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.

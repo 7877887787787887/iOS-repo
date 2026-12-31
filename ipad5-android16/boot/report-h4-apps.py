@@ -570,10 +570,30 @@ def classic_shortcuts(text):
             "under_30_seconds": max(home, opened, focus or 0) < 30}
 
 
+def pcm_metrics(pcm):
+    """Summarize verified stream timing in milliseconds, without merging fixtures."""
+    track = pcm["streaming"]
+    refill = pcm["refill_timing"]
+    # The first marker ends 6032 frames into the 1 s clip. All H4
+    # probes run at 48 kHz. This estimates the start on the virtual sink.
+    start = (pcm["stereo_markers"][1][3] - 6032) / 48 - pcm["active_before_request_ms"]
+    return {
+        "active_clip_start_ms": round(start, 3),
+        "minimum_refill_lead_ms": round(refill["min_lead_frames"] / 48, 3),
+        "maximum_refill_gap_ms": refill["longest_gap_us"] / 1000,
+        "last_frame_to_stop_ms": track["stop_ms"] - (track["drained_ms"] - track["age_ms"]),
+        "ordered_blocks": track["blocks"],
+        "feeding_underruns": track["underruns"],
+        "final_counter": track["final"],
+        **({"post_stop": pcm["post_stop"]} if "post_stop" in pcm else {}),
+    }
+
+
 def prepared_series(logs):
     """Include every supplied launch and require distinct cold guests."""
     guests, entries, fixtures = set(), set(), set()
-    times, setup = [], []
+    times, setup, playback = [], [], []
+    identity = None
     panel = None
     for text in logs:
         result = classic_shortcuts(text)
@@ -593,12 +613,21 @@ def prepared_series(logs):
         if times and panel != result.get("virtual_panel"):
             raise ValueError("Inconsistent virtual panel evidence")
         panel = result.get("virtual_panel")
+        pcm = result["silent_pcm"]
+        route = {key: pcm.get(key) for key in ("clocked_apex_sha256", "monopipe_sha256",
+                                                 "dma_module", "active_probe_sha256")}
+        if times and route != identity:
+            raise ValueError("Inconsistent prepared audio components")
+        identity = route
+        if all(route.values()):
+            playback.append(pcm_metrics(pcm))
         setup.append(result["host_preparation_s"])
         times.append(result["runner_to_ready_s"])
     if len(times) < 2 or len(fixtures) != 1:
         raise ValueError("Need at least two launches from the same fixture")
     return {"prepared_fixture_sha256": fixtures.pop(), "runner_to_ready_s": times,
             **({"virtual_panel": panel} if panel else {}),
+            **({"audio_components": identity, "playback": playback} if playback else {}),
             "host_preparation_s": setup,
             "minimum_margin_ms": round((30 - max(times)) * 1000, 3),
             "median_s": round(median(times), 5), "slowest_s": max(times),

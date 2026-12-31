@@ -4910,10 +4910,40 @@ The steady profile and its acceptance criteria remain unchanged.
     python3 -IB test-h4-monopipe.py "$AOSP"
     python3 -IB build-h4-pcm-apex.py "$AOSP" "$BASE_VENDOR" "$WORK/reprime/h4-audio.apex" "$WORK/reprime/libnbaio_mono.so" "$WORK/output/libalsautilsv2.so"
 
-The signed audio package is a separate build artifact. The prepared
-panel and sync fixtures keep their existing APEX. Do not substitute
-the new APEX under the steady digest or reuse a boot result from that
-profile to claim a runtime improvement.
+On the Pi, use a fresh directory for the candidate. Copy the original
+active PCM module and probe there with the newly built h4-audio.apex.
+The active profile still pins the steady package. The new flag verifies
+the candidate digest and requires the same active probe and full stream.
+The following Bash sequence uses a new disk and the instrumented driver
+described below. Run it with the same KVM and kernel prerequisites as
+the active profile. Keep the existing disk available for comparison.
+
+    set -eo pipefail
+    args=(--native-scan --bound-tablet --reprime-pcm "$REPRIME/j72t-vm-pcm.ko" "$CODEC" "$RESPONSIVE_VM" "$H4_FILES" "$CANVAS" "$CLASSIC" classic "$CYCLE_MODULE" --display-cycle)
+    results=$(mktemp -d "$RESPONSIVE_VM/reprime-XXXXXXXX")
+    token=
+    for step in boot init-log panel sync; do
+        bash run-h4-reduced-motion.sh --prepare-"$step" ${token:+"$token"} "${args[@]}" | tee "$results/$step.log"
+        token=$(awk '/^Prepared H4 digest / {print $4}' "$results/$step.log")
+        [[ $token =~ ^[0-9a-f]{64}$ ]] || exit 1
+    done
+    logs=()
+    for trial in 1 2; do
+        bash run-h4-reduced-motion.sh --boot-panel "$token" "${args[@]}" | tee "$results/runner-$trial.log"
+        logs+=("$(sed -n '1s/^Guest log //p' "$results/runner-$trial.log")")
+    done
+    python3 -IB report-h4-apps.py --prepared-series "${logs[@]}" | tee "$results/series.json"
+
+The report keeps the candidate and baseline series separate. It lists
+minimum queued audio at refill, maximum refill gap and an estimate of
+the one-second clip's start based on its first stereo marker. These
+are virtual audio timings. The 1024-frame limit is the maximum allowed
+credit on an eligible write. The timing report cannot establish how
+often the writer actually took credit.
+
+The staging scripts participate in the fixture hash. Prepare fresh
+digests after this update even for the previous active configuration.
+Keep earlier scripts with their own fixtures for historical retests.
 
 ### Trace a virtual PCM stop after ALSA has updated its state
 

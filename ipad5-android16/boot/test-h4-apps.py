@@ -104,6 +104,19 @@ python3() {
             with self.assertRaises(ValueError):
                 measure("\n".join(broken), 28)
 
+    def test_stream_timing_units(self):
+        pcm = dict(streaming=dict(stop_ms=36000, drained_ms=33400, age_ms=5,
+                                  blocks=128, underruns=0, final=1),
+                   refill_timing=dict(min_lead_frames=1568, longest_gap_us=180978),
+                   stereo_markers=[None, [0, 3, "456", 130832]], active_before_request_ms=2500)
+        timing = app["pcm_metrics"](pcm)
+        self.assertEqual(timing["minimum_refill_lead_ms"], 32.667)
+        self.assertEqual(timing["active_clip_start_ms"], 100)
+        self.assertEqual(timing["maximum_refill_gap_ms"], 180.978)
+        self.assertEqual(timing["last_frame_to_stop_ms"], 2605)
+        self.assertEqual(timing["feeding_underruns"], 0)
+        self.assertEqual(timing["final_counter"], 1)
+
     def test_prepared_series(self):
         from unittest.mock import patch
         series = app["prepared_series"]
@@ -132,7 +145,8 @@ python3() {
         for logs in (pair[:1], [log(1)]*2, [log(1), log(2).replace("2.00", "1.00")]):
             with self.assertRaises(ValueError):
                 run(iter([sample(28)]*2), logs)
-        for bad in (dict(prepared_fixture_sha256="b"*64), dict(startup_evidence_complete=False)):
+        for bad in (dict(prepared_fixture_sha256="b"*64), dict(startup_evidence_complete=False),
+                    dict(silent_pcm={"active_before_request_ms": 2500, "dma_module": "c"*64})):
             with self.assertRaises(ValueError):
                 run(iter([sample(28), {**sample(28), **bad}]), pair)
 
@@ -322,6 +336,22 @@ python3() {
                 measure([("drawer", dict(rows[0][1], **{field: value})), *rows[1:]])
         with self.assertRaises(ValueError):
             measure(rows[1:])
+
+    def test_reprime_keeps_active_probe_and_stream(self):
+        import subprocess
+        shell = Path(__file__).with_name("run-h4-reduced-motion.sh").read_text()
+        parse = shell[:shell.index('[[ $(uname -m)')] + """
+[[ $bound_tablet == 1 && $1 == tablet && $submitted == active &&
+   $bounded_pcm == stream && $timing_pcm == 1 && $reserve == 1 ]]
+echo "$reprime"
+"""
+        for flag, expected in (("--active-pcm", "0"), ("--reprime-pcm", "1")):
+            result = subprocess.run(["bash", "-c", parse, "test", "--bound-tablet", flag,
+                                     str(Path(__file__).resolve()), "tablet", "vm", "h4", "apps",
+                                     "touch", "classic", "module", "--display-cycle"],
+                                    capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stdout.strip(), expected)
 
     def test_tablet_power_cycle_preserves_dedicated_profile(self):
         import subprocess

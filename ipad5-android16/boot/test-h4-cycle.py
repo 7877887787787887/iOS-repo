@@ -572,7 +572,17 @@ log() { printf '%s\\n' "$*"; }
         warm = active.replace("68970", "66190").replace("68990", "68690").replace(
             "49152", "179200").replace("6032, 24032, 42032", "130832, 148832, 166832")
         self.assertEqual(check(warm)["active_before_request_ms"], 2500)
-        for broken in (active, warm.replace(audio["STEADY"], audio["SUBMITTED"]),
+        reprime = warm.replace(audio["STEADY"], audio["REPRIME"])
+        candidate = check(reprime)
+        self.assertEqual(candidate["resume_credit_limit_frames"], 1024)
+        self.assertNotIn("resume_credit_frames", candidate)
+        self.assertEqual(candidate["monopipe_sha256"], audio["REPRIME_MONO"])
+        self.assertEqual(candidate["clocked_apex_sha256"], audio["REPRIME"])
+        for broken in (reserve.replace(resume_pin, audio["REPRIME"]),
+                       reprime.replace(probe, stream_tag.split()[-1]),
+                       reprime.replace(probe, "0" * 64),
+                       reprime.replace(audio["REPRIME"], "0" * 64),
+                       active, warm.replace(audio["STEADY"], audio["SUBMITTED"]),
                        warm.replace("130832, 148832, 166832", "6032, 24032, 42032"),
                        resumed.replace(resume_pin, audio["STEADY"]),
                        resumed.replace(resume_pin, audio["SUBMITTED"]),

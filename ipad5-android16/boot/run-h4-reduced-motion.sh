@@ -40,9 +40,15 @@ timing_pcm=0
 resume_pcm=0
 reserve=0
 submitted=0
+reprime=0
 record=0
 if [[ ${1:-} == --bound-tablet ]]; then
     shift
+    if [[ ${1:-} == --reprime-pcm ]]; then
+        reprime=1
+        shift
+        set -- --active-pcm "$@"
+    fi
     if [[ ${1:-} == --submitted-pcm || ${1:-} == --steady-pcm || ${1:-} == --active-pcm ]]; then
         submitted=1
         if [[ $1 == --steady-pcm ]]; then submitted=steady; fi
@@ -269,7 +275,7 @@ if [[ $# -lt 6 || $# -gt 9 || ( $6 != classic && $6 != pinch ) ||
     echo "Optionally prepend --native-scan after building the VM host marker scanner." >&2
     echo "Usage: $0 --bound-tablet [--record] TABLET_PACKAGE RESPONSIVE_VM H4_FILES CANVAS_APPS_DIR TOUCH_DIR classic [POWER_MODULE --display-cycle]" >&2
     echo "Usage: $0 --bound-tablet --tap stock|aidl|packaged DEX TABLET_PACKAGE RESPONSIVE_VM H4_FILES CANVAS_APPS_DIR TOUCH_DIR classic POWER_MODULE --display-cycle" >&2
-    echo "Usage: $0 --bound-tablet --packaged-pcm|--bounded-pcm|--repeat-pcm|--pattern-pcm|--stream-pcm|--dma-pcm|--dma-fine-pcm|--clock-pcm|--timing-pcm|--resume-pcm|--reserve-pcm|--submitted-pcm|--steady-pcm|--active-pcm [--record] PCM_MODULE TABLET321 RESPONSIVE_VM H4_FILES CANVAS_APPS_DIR TOUCH_DIR classic POWER_MODULE --display-cycle" >&2
+    echo "Usage: $0 --bound-tablet --packaged-pcm|--bounded-pcm|--repeat-pcm|--pattern-pcm|--stream-pcm|--dma-pcm|--dma-fine-pcm|--clock-pcm|--timing-pcm|--resume-pcm|--reserve-pcm|--submitted-pcm|--steady-pcm|--active-pcm|--reprime-pcm [--record] PCM_MODULE TABLET321 RESPONSIVE_VM H4_FILES CANVAS_APPS_DIR TOUCH_DIR classic POWER_MODULE --display-cycle" >&2
     echo "Usage: $0 --bound-tablet [--sf-overlap] --pcm PCM_MODULE TABLET_PACKAGE RESPONSIVE_VM H4_FILES CANVAS_APPS_DIR TOUCH_DIR classic POWER_MODULE --display-cycle" >&2
     echo "Usage: $0 [--composer EXE] [--ui-sample] [--ui-driver SO | --ui-control SO | --ui-timing SO | --ui-geometry SO | --short-spin SO] [--format-service EXE] [--yv12 SO] [--decode-hevc DEX | --decode-layers DEX] [--video-codecs DIR | --codec-trace | --codec-guard LIB] [--media-profile LIB] [--clock-canvas APK] [--record | [--audio-wake DIR] --pcm PCM_MODULE] PACKAGE RESPONSIVE_VM H4_FILES CANVAS_APPS_DIR TOUCH_DIR classic|pinch [POWER_MODULE [--lights|--display-cycle [CAMERA_DIR]]]" >&2
     echo "Combined H4 options in order include [--boot-event MODULE | --event-control MODULE] [--init-log] [--press DIR | --immediate-taskbar DIR] --volume-groups --frequency MODULE --dropbox DIR --wake-policy FILE --scheduler KERNEL" >&2
@@ -302,6 +308,7 @@ if [[ $bound_tablet == 1 ]]; then
     if [[ -n $tap_mode ]]; then export J72T_VM_TAP="$tap_mode" J72T_VM_TAP_DEX="$tap_dex"; fi
     if [[ $packaged_pcm == 1 ]]; then export J72T_VM_TAP=packaged-pcm; fi
     if [[ $bounded_pcm != 0 ]]; then export J72T_VM_BOUNDED_PCM="$bounded_pcm"; fi
+    if [[ $reprime == 1 ]]; then export J72T_VM_REPRIME=1; fi
     if [[ $submitted != 0 ]]; then export J72T_VM_SUBMITTED_PCM="$submitted"; fi
     if [[ $resume_pcm == 1 ]]; then export J72T_VM_RESUME_PCM=1; fi
     if [[ $timing_pcm == 1 ]]; then export J72T_VM_TIMING_PCM=1; fi
@@ -546,7 +553,11 @@ if [[ -n $pcm ]]; then
         if [[ $submitted == active ]]; then grep -Fq '"active_before_request_ms":' "$result/report.json"; fi
         if [[ $submitted == steady || $submitted == active ]]; then
             grep -Fq '"priming_frames": 1024' "$result/report.json"
-            grep -Fq '"resume_credit_frames": 0' "$result/report.json"
+            if [[ $reprime == 1 ]]; then
+                grep -Fq '"resume_credit_limit_frames": 1024' "$result/report.json"
+            else
+                grep -Fq '"resume_credit_frames": 0' "$result/report.json"
+            fi
         elif [[ $resume_pcm == 1 ]]; then grep -Fq '"resume_credit_frames": 4096' "$result/report.json"; fi
         if [[ $timing_pcm == 1 ]]; then grep -Fq '"refill_timing": {' "$result/report.json"; fi
         if [[ $clock_pcm == 1 ]]; then grep -Fq '"clocked_writer": true' "$result/report.json"; fi

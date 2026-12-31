@@ -99,7 +99,8 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
             ui_geometry=False, ui_spin=False, composer=None, yv12=None, format_service=None, wake_policy=None, input_policy=False,
             volume_groups=False, sf_overlap=False, sleep_audit=False, tap=None, tap_dex=None,
             bounded_pcm=False, repeat_pcm=False, pattern_pcm=False, stream_pcm=False, dma_pcm=None,
-            clock_pcm=False, timing_pcm=False, resume_pcm=False, submitted_pcm=False, steady_pcm=False, active_pcm=False):
+            clock_pcm=False, timing_pcm=False, resume_pcm=False, submitted_pcm=False, steady_pcm=False, active_pcm=False,
+            reprime_pcm=False):
     def check(ok, detail):
         if not ok:
             raise ValueError(detail)
@@ -181,6 +182,7 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
     bound_pcm = tap == "packaged-pcm"
     check(not bounded_pcm or bound_pcm, "Expected Tablet321 PCM")
     check(not repeat_pcm or bounded_pcm, "Repeated playback requires the counter module")
+    check(not reprime_pcm or active_pcm, "Restart reserve requires active playback")
     check(not active_pcm or steady_pcm, "Active playback requires steady mode")
     check(not steady_pcm or submitted_pcm, "Steady playback requires submission tracking")
     check(not submitted_pcm or dma_pcm == "reserve", "Submission tracking requires reserved DMA")
@@ -708,7 +710,7 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
               "Expected private bounded audio archive")
         replacement = package.read_bytes()
         mode = "RESUMED" if resume_pcm else "CLOCKED" if clock_pcm else "BOUNDED"
-        audio_pin = audio["STEADY" if steady_pcm else "SUBMITTED" if submitted_pcm else mode]
+        audio_pin = audio["REPRIME" if reprime_pcm else "STEADY" if steady_pcm else "SUBMITTED" if submitted_pcm else mode]
         check(digest(replacement) == audio_pin, "Unrecognized bounded audio archive")
         audio["images"]["update"](image, audio["APEX"], "vendor_apex_file", audio["OLD"],
                                     lambda _: replacement)
