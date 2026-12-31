@@ -43,8 +43,15 @@ submitted=0
 reprime=0
 record=0
 check_motion=0
+layer_cache=default
 if [[ ${1:-} == --bound-tablet ]]; then
     shift
+    if [[ ${1:-} == --layer-cache ]]; then
+        [[ ${2:-} == on || ${2:-} == off ]] || exit 2
+        layer_cache=$2
+        shift 2
+        [[ ${1:-} == --reprime-pcm ]] || exit 2
+    fi
     if [[ ${1:-} == --check-motion ]]; then
         check_motion=1
         shift
@@ -319,6 +326,7 @@ if [[ $bound_tablet == 1 ]]; then
     if [[ $timing_pcm == 1 ]]; then export J72T_VM_TIMING_PCM=1; fi
     if [[ $clock_pcm == 1 ]]; then export J72T_VM_CLOCK_PCM=1; fi
     if [[ $dma != 0 ]]; then export J72T_VM_DMA_PCM="$dma"; fi
+    if [[ $layer_cache != default ]]; then export J72T_VM_LAYER_CACHE="$layer_cache"; fi
     if [[ $check_motion == 1 ]]; then export J72T_VM_CHECK_MOTION=1; fi
     if [[ $sf_overlap == 1 ]]; then export J72T_VM_SF_OVERLAP=1; fi
 fi

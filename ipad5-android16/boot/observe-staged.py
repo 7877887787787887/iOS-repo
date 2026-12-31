@@ -71,6 +71,8 @@ def property_events(log):
     # Restrict these markers to standalone kernel records. In particular,
     # never count an init diagnostic quoting a failed /dev/kmsg write.
     for label, marker in (("SurfaceFlinger", b"J72VM-surfaceflinger-running"),
+                          ("SF layer cache true", b"J72VM-layer-cache-true"),
+                          ("SF layer cache false", b"J72VM-layer-cache-false"),
                           ("SF GL backpressure disabled", b"J72VM-sf-no-gl-backpressure"),
                           ("boot completed", b"J72VM-boot-finished"),
                           ("tap decoded", b"J72VM-tap-decoded"),

@@ -62,21 +62,41 @@ def sf_offset(page):
     return prop + 128
 
 
-def sf_area(mem):
+def sf_area(mem, expected=None):
     found = []
+    headers = keyed = same_offset = running = 0
+    metadata = []
+    first_page = None
+    identical = True
     for base in range(0, len(mem) - PAGE + 1, PAGE):
         if mem[base+8:base+16] != SIGNATURE:
             continue
         page = mem[base:base+PAGE]
+        headers += 1
+        if SF_KEY + b"\0" in page:
+            keyed += 1
+            if expected is not None and page[expected+96:].startswith(SF_KEY + b"\0"):
+                same_offset += 1
+                running += int(page[expected:expected+12] == b"\0\0\0\x07running\0")
         offset = sf_offset(page)
         if offset is not None:
             if sf_offset(mem[base:base+PAGE]) != offset:
                 raise ValueError("Unstable SurfaceFlinger property location")
             found.append(offset)
+            # No property values or memory addresses in the diagnostic.
+            used, serial = struct.unpack_from("<II", page)
+            metadata.append((offset, used, serial))
+            if first_page is None:
+                first_page = page
+            else:
+                identical &= page == first_page
     if not found:
-        raise MissingProperty("No complete SurfaceFlinger property tree")
+        # Diagnostic counts only. Never accept a literal outside a verified tree.
+        raise MissingProperty(f"No complete SurfaceFlinger property tree, headers={headers}, "
+                              f"keyed={keyed}, expected_offset={same_offset}, running={running}")
     if len(found) != 1:
-        raise ValueError(f"Expected one complete SurfaceFlinger property tree, found {len(found)}")
+        raise ValueError(f"Expected one complete SurfaceFlinger property tree, found {len(found)}, "
+                         f"offset/used/serial={metadata[:4]}, identical_pages={identical}")
     return found[0]
 
 
@@ -137,7 +157,7 @@ def check(mem, decoder, *, panel=None):
 
 def check_retained(mem, decoder, live_ids, panel, *, sf_start=None):
     """Check every PID and property together after navigation."""
-    if sf_start is not None and sf_area(mem) != sf_start:
+    if sf_start is not None and sf_area(mem, expected=sf_start) != sf_start:
         raise ValueError("Changed SurfaceFlinger property tree after navigation")
     retained = check(mem, decoder, panel=panel)
     if live_ids != {name: pid for name, (pid, _) in retained.items()}:

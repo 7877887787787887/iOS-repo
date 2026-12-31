@@ -252,6 +252,10 @@ require(tap is None or (tablet_package == "1" and os.getenv("J72T_VM_DISPLAY_CYC
         (tap in ("stock", "aidl", "packaged") and os.getenv("J72T_VM_TAP_DEX") and not os.getenv("J72T_VM_PCM"))
         or (tap == "packaged-pcm" and os.getenv("J72T_VM_PCM") and not os.getenv("J72T_VM_TAP_DEX")))),
         "Expected an isolated tablet audio test")
+layer_cache = os.getenv("J72T_VM_LAYER_CACHE", "default")
+require(layer_cache == "default" or (layer_cache in ("on", "off") and tablet_package == "1"
+        and os.getenv("J72T_VM_REPRIME") == "1" and os.getenv("J72T_VM_DISPLAY_CYCLE") == "1"),
+        "Expected the bound tablet display cycle for layer caching")
 sf_overlap = os.getenv("J72T_VM_SF_OVERLAP", "0")
 require(sf_overlap in ("0", "1") and (sf_overlap == "0" or
         (tablet_package == "1" and os.getenv("J72T_VM_PCM") and os.getenv("J72T_VM_DISPLAY_CYCLE") == "1")),
@@ -557,7 +561,7 @@ if package_home and os.getenv("J72T_VM_PACKAGE_DEVICES") == "1":
                        server_probe=server_filter if server_trace == "1" else None, tablet_style=style is not None,
                        static_progress=static_progress, reduced_motion=no_anim == "1", service_check=service_check == "1",
                        power_probe=bool(power_probe), lights_probe=lights == "1",
-                       sf_overlap=sf_overlap == "1", check_motion=check_motion == "1",
+                       layer_cache=layer_cache, sf_overlap=sf_overlap == "1", check_motion=check_motion == "1",
                        sleep_audit=tablet_package == "1" and cycle == "1",
                        tap=tap, tap_dex=os.getenv("J72T_VM_TAP_DEX"),
                        bounded_pcm=bounded_pcm != "0", repeat_pcm=bounded_pcm in ("repeat", "pattern", "stream"),

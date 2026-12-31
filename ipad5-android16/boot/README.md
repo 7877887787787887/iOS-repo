@@ -148,6 +148,16 @@ first and last guest commits. It includes unchanged samples. Sequence
 gaps suppress rates and gap statistics. Older logs without any traces
 remain readable. New traces must cover all 22 actions.
 
+To compare SurfaceFlinger layer caching, use `--bound-tablet --layer-cache on --reprime-pcm`
+or `--bound-tablet --layer-cache off --reprime-pcm` with the same remaining
+arguments as the normal tablet display cycle. Prepare a separate fixture
+for each mode and repeat its flags for each launch. The default leaves
+the property untouched. Each explicit mode changes debug.sf.enable_layer_caching
+in the private vendor copy and requires Android init to confirm that
+property while SurfaceFlinger is running before Home. The report records
+sf_layer_cache as a boolean. This verifies configuration, without
+counting actual cache hits. Avoid mixing the modes in a single series.
+
 The optional SurfaceFlinger test adds --sf-overlap before --pcm.
 It sets `debug.sf.enable_gl_backpressure=false` in the disposable
 vendor copy. Init checks the property when SurfaceFlinger runs.

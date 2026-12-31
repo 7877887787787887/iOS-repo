@@ -483,6 +483,15 @@ class SilentPcm(unittest.TestCase):
             read(rows=split, marks=marks)
         with self.assertRaisesRegex(ValueError, "found 2$"):
             read(rows=split + split[:1], marks=marks)
+        three = [(688, 84067, 86713, 126976, 126976), (688, 86901, 87328, 20480, 20480),
+                 (688, 87592, 119000, 1527808, 1527808)]
+        blocks = {(688, 84067, 11, 0, 6032, 126032), (688, 86901, 1, 1, 11056, 11056),
+                  (688, 87592, 116, 116, 2576, 1382576)}
+        with self.assertRaisesRegex(ValueError, r"gap 188 ms.*gap 264 ms.*markers 11\+1\+116"):
+            read(rows=three, marks=blocks)
+        for broken in (three[1:], three + three[1:2], [*three[:1], (688,86901,88000,20480,20480), three[2]]):
+            with self.assertRaisesRegex(ValueError, "interval, found 3$"):
+                read(rows=broken, marks=blocks)
         for bad in (set(), {(687, 80100, 128, 0, 6032, 1530032)}):
             with self.assertRaises(ValueError):
                 read(marks=bad)

@@ -4422,6 +4422,56 @@ ready. The guest exited 83 and the host rejected the run.
 software producer in a private guest. No hardware kernel or image
 was replaced. Panel timing and native PowerVR remain unverified.
 
+### Explicit SurfaceFlinger layer caching and VM failures, 472-475
+
+Both experiments used the packaged tablet321 system and standard
+reprime PCM path. The two flags select opposite values of
+debug.sf.enable_layer_caching on a private vendor copy. Init observed
+SurfaceFlinger running with the requested value at 7.125 and 7.259 s.
+The default still leaves this property alone. No actual cache hit
+count was measured.
+
+| Trial | Cache | Raw drawer with setup (s) | Median swipe (ms) | Home (ms) | App from drawer (ms) | Shortcut (ms) |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 472 failed | On | 29.3645 | 709.2 | 1795.3 | 2566.2 | 1767.05 |
+| 473 failed | Off | 28.7921 | 720.9 | 1646.4 | 1896.0 | 1624.5 |
+
+All 22 destination samples matched in each. On was faster in seven
+actions with a median paired time difference of +55.3 ms. These are
+diagnostic samples only. Neither run belongs in a passing series.
+
+472 failed the continuous PCM check with marker groups 11, 1 and 116.
+The retained counters for HAL 679 show two empty queues at stop and
+gaps of 188 and 264 ms. Both post-stop states were XRUN, with peak
+callback lateness under 33 microseconds. AudioTrack reported zero
+feeding underruns. The revised diagnostic reports multiple gaps only
+when each interval matches one counter in order. It still rejects
+the split. These observations do not establish why refills stalled.
+
+Both runs missed the SurfaceFlinger property tree after sleep. 472
+failed audio before retry. 473 passed audio but missed the second
+property scan. 474 with default properties found two complete trees
+before sleep and was rejected. No exception was added for duplicates.
+New diagnostics distinguish identical from differing pages and count
+header, key and offset evidence when a complete tree is missing.
+
+A separate read-only observer in 475 found two 16 KiB pages before
+Home with the same SHA-256, used length 1180 and offset 900. A later
+sample found just one. The tablet321 init executable contains both
+appcompat_override paths. See system/core/init/property_service.cpp
+and bionic/libc/system_properties/system_properties.cpp in the local
+AOSP source. Mirroring is plausible. Memory bytes alone cannot prove
+which mapping owns a page or explain its disappearance.
+
+475 observed boot completion at 20.349 s and Home at 24.834 s. Both
+graphics checkpoints passed at offset 900. All 22 actions matched.
+The audio driver stopped at 86213 ms with no queued frames remaining
+and restarted at 86349 ms. The 136 ms gap split the markers 10+118.
+The final refill was 231183 us before the first stop. This default
+run failed and shows the split is possible without a cache override.
+The driver still needs a continuity fix. 383 host tests in 25 suites
+passed. These do not turn a failed guest into a pass.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.

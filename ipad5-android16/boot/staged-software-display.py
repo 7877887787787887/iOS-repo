@@ -97,7 +97,7 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
             static_progress=None, service_check=False, power_probe=False, lights_probe=False, pcm_probe=None,
             video_probe=None, layer_probe=False, ui_sample=False, ui_driver=None, ui_control=False, ui_timing=False,
             ui_geometry=False, ui_spin=False, composer=None, yv12=None, format_service=None, wake_policy=None, input_policy=False,
-            volume_groups=False, check_motion=False, sf_overlap=False, sleep_audit=False, tap=None, tap_dex=None,
+            volume_groups=False, layer_cache="default", check_motion=False, sf_overlap=False, sleep_audit=False, tap=None, tap_dex=None,
             bounded_pcm=False, repeat_pcm=False, pattern_pcm=False, stream_pcm=False, dma_pcm=None,
             clock_pcm=False, timing_pcm=False, resume_pcm=False, submitted_pcm=False, steady_pcm=False, active_pcm=False,
             reprime_pcm=False):
@@ -109,7 +109,10 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
     check(not power_probe or service_check, "VM power requires service checks")
     check(not sleep_audit or (packaged and lights_probe and not volume_groups),
           "Sleep log audit requires a dedicated tablet power sampler")
-    check(not sf_overlap or (packaged and pcm_probe and lights_probe and not ui_driver
+    cache_trial = layer_cache != "default"
+    check(not cache_trial or (layer_cache in ("on", "off") and not sf_overlap and not check_motion
+                               and tap == "packaged-pcm" and reprime_pcm and reduced_motion), "Invalid layer cache trial")
+    check(not (sf_overlap or cache_trial) or (packaged and pcm_probe and lights_probe and not ui_driver
                              and not composer and not dual_driver and pacing == "check"),
           "Expected the packaged graphics stack for SurfaceFlinger overlap")
     check(pacing == "off" or (pacing in ("check", "trace") and packaged and retain_system
@@ -392,6 +395,11 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
                   b"    write /dev/kmsg J72VM-surfaceflinger-running\n\n"
                   b"on property:sys.boot_completed=1\n"
                   b"    write /dev/kmsg J72VM-boot-finished\n")
+        if cache_trial:
+            value = b"true" if layer_cache == "on" else b"false"
+            marker += (b'\non property:init.svc.surfaceflinger=running && property:debug.sf.enable_layer_caching='
+                       + value + b'\n    write /dev/kmsg J72VM-layer-cache-' + value
+                       + b'\n\non property:sys.boot_completed=1\n')
         if sf_overlap:
             marker += (b'\non property:init.svc.surfaceflinger=running && property:debug.sf.enable_gl_backpressure=false\n'
                        b'    write /dev/kmsg J72VM-sf-no-gl-backpressure\n\n'
@@ -741,6 +749,10 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
         settings = key + f"={multiplier}\n".encode()
         if stream_pcm:
             settings += count + f"={periods}\n".encode()
+        if cache_trial:
+            check(b"debug.sf.enable_layer_caching" not in source, "Conflicting layer cache property")
+            settings += b"debug.sf.enable_layer_caching=" + value + b"\n"
+            print("VM SurfaceFlinger layer cache requested", value.decode())
         updated = source[:-len(end)] + settings + end
         audio["images"]["update"](image, prop, "vendor_file", original[prop],
                                     lambda _: updated, mode="0600")

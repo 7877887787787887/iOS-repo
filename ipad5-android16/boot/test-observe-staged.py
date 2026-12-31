@@ -78,6 +78,14 @@ class StartupTests(unittest.TestCase):
             "22.000s observed animator duration scale verified zero",
             "38.000s observed animator setting failed"])
 
+    def test_cache_mode_needs_exact_marker(self):
+        for state in (b"true", b"false"):
+            marker = b"\xff\xff?J72VM-layer-cache-" + state + b"\0"
+            self.assertEqual(list(observer["property_events"](marker)),
+                             ["SF layer cache " + state.decode()])
+            for bad in (marker[3:], marker[:-1], marker[:-1] + b"-changed\0"):
+                self.assertEqual(list(observer["property_events"](bad)), [])
+
     def test_separate_scale_evidence(self):
         mark = b"\xff\xff?J72VM-scales-zero\0"
         observe = observer["motion_evidence"]

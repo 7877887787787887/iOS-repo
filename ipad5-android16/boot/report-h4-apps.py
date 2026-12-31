@@ -304,6 +304,19 @@ def vm_options(text):
         if "bound_tablet_system" not in result:
             raise ValueError("Tap requires the unchanged tablet system")
         result["original_audio_apex"] = tap
+    cache = [s for s in lines if s.startswith("VM SurfaceFlinger layer cache requested")]
+    proof = [s for s in lines if "SF layer cache" in s]
+    if cache or proof:
+        if len(cache) != 1 or len(proof) != 1 or "bound_tablet_system" not in result:
+            raise ValueError("Incomplete layer cache test")
+        homes = [s for s in lines if "observed AR24 launcher frame" in s]
+        value = cache[0].split()[-1]
+        if (value not in ("true", "false") or cache[0] != "VM SurfaceFlinger layer cache requested " + value
+                or not re.fullmatch(r"\d+\.\d+s observed SF layer cache " + value, proof[0])
+                or len(homes) != 1 or not lines.index(cache[0]) < lines.index(proof[0]) < lines.index(homes[0])
+                or "VM SurfaceFlinger overlap required" in lines):
+            raise ValueError("Mismatched SurfaceFlinger layer cache mode")
+        result["sf_layer_cache"] = value == "true"
     requested = "VM SurfaceFlinger overlap required"
     observed = [line for line in lines if "SF GL backpressure" in line]
     if requested in lines or observed:
@@ -703,6 +716,7 @@ def prepared_series(logs):
     times, setup, playback = [], [], []
     identity = None
     panel = None
+    layer_cache = None
     for text in logs:
         result = classic_shortcuts(text)
         guest, = re.findall(r"^Private guest: (/dev/shm/j72t-staged-[A-Za-z0-9]{8})$", text, re.M)
@@ -718,6 +732,9 @@ def prepared_series(logs):
                 and text.splitlines().count("VM exit scan finished") == 1):
             raise ValueError("Expected a complete prepared tablet trial")
         fixtures.add(result["prepared_fixture_sha256"])
+        if times and layer_cache != result.get("sf_layer_cache"):
+            raise ValueError("Inconsistent SurfaceFlinger cache selection")
+        layer_cache = result.get("sf_layer_cache")
         if times and panel != result.get("virtual_panel"):
             raise ValueError("Inconsistent virtual panel evidence")
         panel = result.get("virtual_panel")
@@ -735,6 +752,7 @@ def prepared_series(logs):
         raise ValueError("Need at least two launches from the same fixture")
     return {"prepared_fixture_sha256": fixtures.pop(), "runner_to_ready_s": times,
             **({"virtual_panel": panel} if panel else {}),
+            **({"sf_layer_cache": layer_cache} if layer_cache is not None else {}),
             **({"audio_components": identity, "playback": playback} if playback else {}),
             "host_preparation_s": setup,
             "minimum_margin_ms": round((30 - max(times)) * 1000, 3),

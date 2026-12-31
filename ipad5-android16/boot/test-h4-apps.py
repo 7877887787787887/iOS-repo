@@ -134,6 +134,13 @@ python3() {
         pair = [log(1), log(2)]
         self.assertTrue(run(iter([sample(28), sample(29.99)]), pair)["all_runner_to_ready_under_30_seconds"])
         self.assertFalse(run(iter([sample(28), sample(30)]), pair)["all_runner_to_ready_under_30_seconds"])
+        cached = dict(sample(28), sf_layer_cache=True)
+        uncached = dict(sample(28), sf_layer_cache=False)
+        for row in (cached, uncached):
+            self.assertIs(run(iter([row, row]), pair)["sf_layer_cache"], row["sf_layer_cache"])
+        for other in (cached, sample(28)):
+            with self.assertRaises(ValueError):
+                run(iter([uncached, other]), pair)
         panel = dict(sample(28), virtual_panel={"hz": 60})
         data = run(iter([panel, dict(panel, runner_to_ready_s=29.8)]), pair)
         self.assertEqual(data["minimum_margin_ms"], 200)
@@ -450,6 +457,17 @@ echo "$reprime"
                  "7.200s observed SF GL backpressure disabled"]
         verify = lambda patch: options("\n".join(evidence[:-1] + patch + evidence[-1:]))
         self.assertIs(verify(extra)["sf_gl_backpressure"], False)
+        for state in ("false", "true"):
+            request = "VM SurfaceFlinger layer cache requested " + state
+            marker = "7.200s observed SF layer cache " + state
+            home = "24.000s observed AR24 launcher frame"
+            other = marker.replace(state, "false" if state == "true" else "true")
+            self.assertIs(verify([request, marker, home])["sf_layer_cache"], state == "true")
+            for bad in ([request], [marker], [request, other, home], [request, marker, marker, home],
+                        [request, home, marker], [request, marker], [marker, request, home],
+                        [request, marker, home] + extra):
+                with self.assertRaises(ValueError):
+                    verify(bad)
         candidate = ("VM offline Codec2 candidate verified "
                      "2e13bba179650c3f809623f92626dacf99a08cb11f9061a05b541cde79e2d1ae")
         tap = [candidate, "VM tap aidl original audio APEX verified",

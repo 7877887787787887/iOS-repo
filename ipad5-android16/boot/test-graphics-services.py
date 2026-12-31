@@ -52,6 +52,12 @@ class ServiceCheck(unittest.TestCase):
         page = self.page()
         self.assertEqual(find(bytes(16384) + page), 488)
         self.assertEqual(find(self.page(16136)), 16264)
+        other = self.page()
+        struct.pack_into("<I", other, 4, 2)
+        with self.assertRaisesRegex(ValueError, "found 2, .*identical_pages=True"):
+            find(page + page)
+        with self.assertRaisesRegex(ValueError, r"found 2, offset/used/serial=.*488, 16384, 2.*identical_pages=False"):
+            find(page + other)
         # Even if the bytes after the first page look like the rest of
         # a property, no physical adjacency can establish a virtual link.
         for broken in (page+page, self.page(16140) + bytes(16384),
@@ -65,6 +71,16 @@ class ServiceCheck(unittest.TestCase):
             struct.pack_into("<I", bad, at, value)
             with self.assertRaises(ValueError):
                 find(bad)
+
+    def test_missing_tree_diagnoses_orphan_without_accepting_it(self):
+        page = self.page()
+        struct.pack_into("<I", page, 128+16, 0)
+        for expected, count in ((488, 1), (492, 0), (None, 0)):
+            with self.assertRaisesRegex(audit["MissingProperty"],
+                    f"headers=1, keyed=1, expected_offset={count}, running={count}"):
+                audit["sf_area"](page, expected=expected)
+        with self.assertRaisesRegex(audit["MissingProperty"], "headers=0, keyed=0"):
+            audit["sf_area"](bytes(16384), expected=488)
 
     def test_post_stop_requires_same_tree_and_independent_service_checks(self):
         verify = audit["check_retained"]
