@@ -7,6 +7,7 @@ fixture=$(realpath "$1")
 pair=$(realpath "$2")
 probe=$(realpath "$3")
 buffers=
+buffer_hash=
 flip=
 module=
 if [[ $# == 6 ]]; then
@@ -59,11 +60,11 @@ if [[ -n "$buffers" ]]; then
     buffer_hash=$(sha256sum <"$buffers")
     buffer_hash=${buffer_hash%% *}
     case "$buffer_hash" in
-        26abcd64cc0ea85de27e02074857ab805e4e11450d63541ee04dd0bee62536ff|23dffd6dce812a1086cdec8b716f4cee418b1ef8df0f6c68f72fab50c5f1462a) ;;
+        26abcd64cc0ea85de27e02074857ab805e4e11450d63541ee04dd0bee62536ff|23dffd6dce812a1086cdec8b716f4cee418b1ef8df0f6c68f72fab50c5f1462a|ac7b5c3ac29e12b8d01ffb4a2856d91a35ab9b7f1e8036834764e1022b0b445a) ;;
         *) echo "Unexpected ADBE probe" >&2; exit 1 ;;
     esac
     install -m755 "$buffers" extra/adbe-buffers
-    if [[ "$buffer_hash" == 23dffd6dce812a1086cdec8b716f4cee418b1ef8df0f6c68f72fab50c5f1462a ]]; then
+    if [[ "$buffer_hash" == 23dffd6dce812a1086cdec8b716f4cee418b1ef8df0f6c68f72fab50c5f1462a || "$buffer_hash" == ac7b5c3ac29e12b8d01ffb4a2856d91a35ab9b7f1e8036834764e1022b0b445a ]]; then
         touch extra/adbe-diagnostic
     fi
 fi
@@ -102,7 +103,7 @@ status=0
     -no-reboot -kernel "$fixture/Image" -dtb virt.dtb -initrd trial.gz \
     -append 'rdinit=/j72t-ipc androidboot.hardware=j72t androidboot.fstab_suffix=j72t nr_cpus=2 j72t_return=420-dual console=null j72vm.ipc=1'"$fliparg" \
     "${disks[@]}" || status=$?
-python3 - "$#" "$here" <<'PY'
+python3 - "$#" "$here" "$buffer_hash" <<'PY'
 import mmap,re,sys,runpy,os
 with open('ram','rb') as f, mmap.mmap(f.fileno(),0,access=mmap.ACCESS_READ) as ram:
     reports=set(re.findall(rb'J72IPC_BEGIN\n([\x20-\x7e\n\t\r]{1,12050}\nRC=\d+\n)J72IPC_END\n',ram))
@@ -138,6 +139,17 @@ with open('ram','rb') as f, mmap.mmap(f.fileno(),0,access=mmap.ACCESS_READ) as r
     if len(metadata) != 7 or any("type=5 result=0" not in line or "modifier=00ffffffffffffff" not in line or "fd_match=1 offset=0" not in line or "actual_modifier=0000000000000000" not in line for line in metadata):
         raise SystemExit("Unexpected allocator metadata")
     print("PASS allocator fallback reports unknown modifier for 7 observed linear buffers")
+    if sys.argv[3] == "ac7b5c3ac29e12b8d01ffb4a2856d91a35ab9b7f1e8036834764e1022b0b445a":
+        expected_mapper = [
+            (1536,48,"34324241",6144,294912),
+            (128,128,"34324241",512,65536),
+            (1233,48,"34324241",5120,245760),
+            (1233,128,"34324241",5120,655360),
+        ] + [(1536,2048,"34325241",6144,12582912)] * 3
+        expected_lines = [f"MAPPER verified {w}x{h} fourcc={fmt} modifier=0000000000000000 planes=1 offset=0 stride={stride} size={size}" for w,h,fmt,stride,size in expected_mapper]
+        if [line for line in lines if line.startswith("MAPPER verified ")] != expected_lines:
+            raise SystemExit("Mapper metadata mismatch or missing records")
+        print("PASS Mapper 5 metadata matches all seven allocator records")
     if sys.argv[1] in ('4','5'):
         if (lines.count('PASS ADBE RGBA imports 128x128 1233x48 1233x128 released')!=1 or
             lines.count('PASS SystemUI 1536x48 import and three simultaneous ADBE 1536x2048 framebuffers released')!=1 or

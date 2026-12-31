@@ -58,8 +58,10 @@ this iPad remains unconfirmed.
 VM diagnostic 535 found that Mesa selected its generic fallback for seven
 real Android guest allocations. The allocator reported linear buffers, while
 Mesa reported an unknown modifier, so the experimental import correctly
-rejects them. A verified metadata path is still needed; physical J72t behavior
-has not been established. [Diagnostic and evidence](TEST-RESULTS.md#powervr-allocator-metadata-vm-diagnostic-535).
+rejects them. VM diagnostic 536 retrieved matching layout metadata through
+the vendor Mapper 5 library for all seven buffers. This diagnostic does not
+integrate Mapper 5 into the driver or prove physical J72t behavior.
+[Diagnostic and evidence](TEST-RESULTS.md#mapper-5-metadata-vm-diagnostic-536).
 
 ## Performance and next acceptance test
 

@@ -8550,3 +8550,32 @@ Next: evaluate a verified Android mapper metadata API or a strictly validated
 allocator-specific metadata reader. Do not interpret INVALID as LINEAR. Keep
 the experimental extension disabled until actual allocations and physical
 GPU presentation have both been verified.
+
+## Mapper 5 metadata VM diagnostic 536
+
+The same seven Android guest allocations from diagnostic 535 were imported
+into the tablet321 vendor image's actual mapper.minigbm.so using its
+AIMapper 5 stable-C interface. This isolated diagnostic directly dlopened the
+known VM vendor library; it did not test production service discovery.
+Mapper import and free succeeded for each allocation. Standard metadata
+fourcc, modifier and plane-layout records were decoded with bounds checks and
+compared to the allocator's cros handles, including plane count, offset,
+stride, size, dimensions, and subsampling. All seven matched, including three
+simultaneous full-screen BGRA buffers. Mapper reported modifier zero (linear)
+where Mesa's fallback reported INVALID. The final runner separately checks all
+seven result lines and the earlier IPC, credentials and HAL smoke results.
+[Guest output](boot/pvr-mapper5-metadata-vm536.txt).
+
+The [mapper probe patch](boot/pvr-mapper5-metadata-probe.patch) is applied by
+the existing build script with --mapper5. Its rebuilt binary SHA-256 is
+ac7b5c3ac29e12b8d01ffb4a2856d91a35ab9b7f1e8036834764e1022b0b445a.
+The mapper API requires an imported handle; the probe imports and frees it
+without giving ownership of the original buffer to the mapper. The diagnostic
+does not integrate Mapper 5 into the Vulkan driver, perform a Vulkan image
+import or demonstrate physical presentation. Its fixed direct library lookup
+is for this isolated experiment and is not a production discovery design.
+
+Next: integrate a supported mapper-discovery/metadata path into the
+experimental driver, account for imported-buffer lifetime and library
+dependencies, test rejection and ownership paths, then repeat on physical
+J72t. Keep the hardware-buffer extension disabled until this is validated.

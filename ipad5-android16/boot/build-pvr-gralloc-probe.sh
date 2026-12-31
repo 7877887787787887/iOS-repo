@@ -2,7 +2,7 @@
 # Build an isolated Android guest probe. These prepared trees are build inputs,
 # not device software to install. The probe is never linked into the driver.
 set -euo pipefail
-[[ $# == 4 ]] || { echo "Usage: $0 AOSP PREPARED_MINIGBM MESA_PRIVATE_ROOT OUTPUT_DIR" >&2; exit 64; }
+[[ $# == 4 || ( $# == 5 && $5 == --mapper5 ) ]] || { echo "Usage: $0 AOSP PREPARED_MINIGBM MESA_PRIVATE_ROOT OUTPUT_DIR [--mapper5]" >&2; exit 64; }
 a=$(realpath "$1")
 d=$(realpath "$2")
 p=$(realpath "$3")
@@ -11,6 +11,11 @@ out=$(realpath "$4")
 b=$(cd "$(dirname "$0")" && pwd)
 cp "$b/adbe-buffers.cpp" "$out/probe.cpp"
 patch -s "$out/probe.cpp" < "$b/pvr-gralloc-metadata-probe.patch"
+mapper_flags=()
+if [[ ${5:-} == --mapper5 ]]; then
+    patch -s "$out/probe.cpp" < "$b/pvr-mapper5-metadata-probe.patch"
+    mapper_flags=(-Ihardware/interfaces/graphics/mapper/stable-c/include)
+fi
 opaque=--adbe-local
 cd "$a"
 aidl=hardware/interfaces/graphics/common/aidl/aidl_api/android.hardware.graphics.common/6
@@ -46,5 +51,5 @@ cxx=(-std=gnu++20 -fvisibility-inlines-hidden
     -isystem "$tc/android_libc++/platform/aarch64/include/c++/v1"
     -isystem "$tc/include/c++/v1")
 
-"$cc" "${cxx[@]}" "${flags[@]}" -I"$p/mesa-ahb-prototype/src" -I"$p/mesa-ahb-prototype/include" -I"$p/mesa-ahb-build/src" -I"$b" -mno-outline-atomics -Wall -Werror -c "$out/probe.cpp" -o "$out/probe.o"
+"$cc" "${cxx[@]}" "${flags[@]}" "${mapper_flags[@]}" -I"$p/mesa-ahb-prototype/src" -I"$p/mesa-ahb-prototype/include" -I"$p/mesa-ahb-build/src" -I"$b" -mno-outline-atomics -Wall -Werror -c "$out/probe.cpp" -o "$out/probe.o"
 "$cc" -target aarch64-linux-android36 -fuse-ld=lld -nostdlib -pie -Wl,-z,max-page-size=16384,-z,now,-z,relro,--no-undefined,--dynamic-linker=/system/bin/linker64,--gc-sections  "$d/probe-crt.o" "$out/probe.o" "$d/libminigbm_gralloc.so"  -Wl,--start-group "$p/mesa-ahb-build/src/util/u_gralloc/lib_mesa_u_gralloc.a" "$p/mesa-ahb-build/src/util/libmesa_util.a" -Wl,--end-group  "$p/mesa-ahb-build/src/android_stub/libhardware.so" "$d/lib/"{libcutils,liblog,libc++,libc,libm,libdl}.so  "$tc/lib/clang/20/lib/linux/libclang_rt.builtins-aarch64-android.a" -o "$out/probe"

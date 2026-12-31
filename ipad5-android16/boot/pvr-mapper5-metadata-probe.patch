@@ -1,0 +1,86 @@
+--- a/probe.cpp
++++ b/probe.cpp
+@@ -10,6 +10,9 @@
+ #include <cerrno>
+ #include "adbe-layout.h"
+ #include "util/u_gralloc/u_gralloc.h"
++#include <android/hardware/graphics/mapper/IMapper.h>
++#include <dlfcn.h>
++#include <cstring>
+ 
+ struct Buffer {
+     native_handle_t *native = nullptr;
+@@ -60,6 +63,73 @@
+         info.fds[0] == h->fds[0], info.offsets[0], info.strides[0], h->format, h->strides[0],
+         static_cast<unsigned long long>(h->format_modifier));
+     u_gralloc_destroy(&g);
++    void *library = dlopen("/vendor/lib64/hw/mapper.minigbm.so", RTLD_NOW | RTLD_LOCAL);
++    if (!library) { fprintf(stderr, "MAPPER dlopen: %s\n", dlerror()); return false; }
++    auto load_mapper = reinterpret_cast<AIMapper_Error (*)(AIMapper**)>(dlsym(library, "AIMapper_loadIMapper"));
++    if (!load_mapper) { fprintf(stderr, "MAPPER symbol missing\n"); return false; }
++    AIMapper *mapper = nullptr;
++    if (load_mapper(&mapper) != AIMAPPER_ERROR_NONE || !mapper || mapper->version != AIMAPPER_VERSION_5) {
++        fprintf(stderr, "MAPPER load failed\n"); return false;
++    }
++    buffer_handle_t imported = nullptr;
++    if (mapper->v5.importBuffer(buf.native, &imported) != AIMAPPER_ERROR_NONE || !imported) {
++        fprintf(stderr, "MAPPER import failed\n"); return false;
++    }
++
++    constexpr char tag[] = "android.hardware.graphics.common.StandardMetadataType";
++    auto get_metadata = [&](int64_t type, unsigned char *data, size_t cap) -> int {
++        int n = mapper->v5.getStandardMetadata(imported, type, data, cap);
++        if (n < 69 || static_cast<size_t>(n) > cap) return -1;
++        uint64_t len = 0, encoded_type = 0;
++        memcpy(&len, data, 8);
++        memcpy(&encoded_type, data + 8 + sizeof(tag) - 1, 8);
++        if (len != sizeof(tag) - 1 || memcmp(data + 8, tag, sizeof(tag) - 1) ||
++            encoded_type != static_cast<uint64_t>(type)) return -1;
++        return n;
++    };
++    unsigned char metadata[1024]{};
++    int n = get_metadata(7, metadata, sizeof(metadata));
++    uint32_t fourcc = 0;
++    if (n != 73) return false;
++    memcpy(&fourcc, metadata + 69, 4);
++    if (fourcc != h->format) return false;
++    n = get_metadata(8, metadata, sizeof(metadata));
++    uint64_t modifier = UINT64_MAX;
++    if (n != 77) return false;
++    memcpy(&modifier, metadata + 69, 8);
++    if (modifier != h->format_modifier) return false;
++    n = get_metadata(15, metadata, sizeof(metadata));
++    if (n < 0) return false;
++    size_t pos = 69;
++    auto take64 = [&](uint64_t &v) -> bool {
++        if (pos > static_cast<size_t>(n) || static_cast<size_t>(n) - pos < 8) return false;
++        memcpy(&v, metadata + pos, 8); pos += 8; return true;
++    };
++    uint64_t planes = 0, components = 0, v = 0;
++    if (!take64(planes) || planes != 1 || !take64(components) || components > 4) return false;
++    constexpr char component_tag[] = "android.hardware.graphics.common.PlaneLayoutComponentType";
++    for (uint64_t i = 0; i < components; ++i) {
++        uint64_t len = 0;
++        if (!take64(len) || len != sizeof(component_tag) - 1 ||
++            pos > static_cast<size_t>(n) || static_cast<size_t>(n) - pos < len ||
++            memcmp(metadata + pos, component_tag, len)) return false;
++        pos += len;
++        if (!take64(v) || !take64(v) || !take64(v)) return false;
++    }
++    uint64_t offset = 0, bits = 0, stride = 0, width_samples = 0, height_samples = 0;
++    uint64_t size = 0, hsub = 0, vsub = 0;
++    if (!take64(offset) || !take64(bits) || !take64(stride) || !take64(width_samples) ||
++        !take64(height_samples) || !take64(size) || !take64(hsub) || !take64(vsub) ||
++        pos != static_cast<size_t>(n) || offset != h->offsets[0] ||
++        stride != h->strides[0] || size != h->sizes[0] ||
++        width_samples != width || height_samples != height || bits != 32 || hsub != 1 || vsub != 1)
++        return false;
++    printf("MAPPER verified %ux%u fourcc=%08x modifier=%016llx planes=%llu offset=%llu stride=%llu size=%llu\n",
++        width, height, fourcc, static_cast<unsigned long long>(modifier),
++        static_cast<unsigned long long>(planes), static_cast<unsigned long long>(offset),
++        static_cast<unsigned long long>(stride), static_cast<unsigned long long>(size));
++    if (mapper->v5.freeBuffer(imported) != AIMAPPER_ERROR_NONE) return false;
++    dlclose(library);
+     if (ret) return false;
+     if (!h || h->num_planes != 1 || h->format != desc.drm_format ||
+         h->width != width || h->height != height || h->fds[0] < 0 ||
