@@ -4857,3 +4857,11 @@ generate linkerconfig in this isolated test, so the linker warns about
 the missing configuration. This exercises Android Binder RPC over a
 socket pair and the virtual DRM driver. It skips framework startup,
 Android service identities, SELinux integration and physical scanout.
+
+For H4 framebuffer registration add the pinned adbe-buffers binary
+from build 385 as the fourth argument. The private guest aliases its
+single virtual card0 to the physical probe's card1 path. It checks four
+UI imports, three simultaneous full-size XR24 registrations, matching
+AR24 registrations on those handles and clean release. Acceptance
+requires every expected pitch and size. Registration does not page
+flip or measure panel refresh.

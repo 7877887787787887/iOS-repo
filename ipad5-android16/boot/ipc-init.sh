@@ -51,6 +51,13 @@ ro 3 "$r/apex/com.android.runtime"
 for d in dev proc sys; do
     "$bb" mount --bind "/$d" "$r/$d"
 done
+set +x
 "$bb" cp /gralloc-ipc "$r/data/"
 export LD_LIBRARY_PATH=/apex/com.android.runtime/lib64/bionic:/system/lib64:/vendor/lib64
 "$bb" chroot "$r" /system/bin/linker64 /data/gralloc-ipc
+if [ -x /adbe-buffers ]; then
+    # The physical probe opens card1. Only the VM has a single card0.
+    "$bb" ln -s card0 /dev/dri/card1
+    "$bb" cp /adbe-buffers "$r/data/"
+    "$bb" chroot "$r" /system/bin/linker64 /data/adbe-buffers
+fi

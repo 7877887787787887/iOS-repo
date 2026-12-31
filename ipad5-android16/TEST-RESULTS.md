@@ -3950,6 +3950,18 @@ configuration as expected in this minimal chroot. These tests use
 virtual DRM and explicit library paths. They do not test physical
 display hardware, Android service permissions or full boot time.
 
+### Android DRM imports and framebuffer registration, trials 397?400
+
+Three fresh H4 guests passed the combined Binder and framebuffer probes.
+The latter held three 1536x2048 targets with 6144-byte pitch and
+12582912 bytes each. Each registered as XR24 and AR24. The 1233-wide
+layers padded to 1280 pixels. Trial 397 characterized the results and
+398?399 enforced every layout and native AR24 success. Trial 400 passed
+the original Binder-only path. A replay accepted the original report and
+rejected four modified copies with AR24 EINVAL, bad pitch, nonzero exit
+or a failed BGRA transfer. The original physical Omarchy kernel previously
+rejected AR24. The new tests cover the H4 virtual card only.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.

@@ -2,10 +2,12 @@
 # Private ARM64 KVM guest. No network, host block devices or persistent writes.
 set -euo pipefail
 umask 077
-[[ $# == 3 ]] || { echo "Usage: $0 FIXTURE IMAGE_PAIR PROBE" >&2; exit 64; }
+[[ $# == 3 || $# == 4 ]] || { echo "Usage: $0 FIXTURE IMAGE_PAIR PROBE [ADBE_BUFFERS]" >&2; exit 64; }
 fixture=$(realpath "$1")
 pair=$(realpath "$2")
 probe=$(realpath "$3")
+buffers=
+if [[ $# == 4 ]]; then buffers=$(realpath "$4"); fi
 here=$(dirname "$(realpath "$0")")
 export PATH="/usr/sbin:$PATH"
 tmp=$(mktemp -d /dev/shm/ipc.XXXXXXXX)
@@ -27,10 +29,14 @@ with zipfile.ZipFile('runtime.apex') as z:
     z.extract('apex_payload.img')
 PY
 mkdir extra
+if [[ -n "$buffers" ]]; then
+    check 26abcd64cc0ea85de27e02074857ab805e4e11450d63541ee04dd0bee62536ff "$buffers"
+    install -m755 "$buffers" extra/adbe-buffers
+fi
 install -m755 "$here/ipc-init.sh" extra/j72t-ipc
 install -m755 "$probe" extra/gralloc-ipc
 gzip -dc "$fixture/guest.gz" > all
-(cd extra; printf '%s\n' j72t-ipc gralloc-ipc | cpio -o -H newc --owner=0:0 --quiet) >> all
+(cd extra; printf '%s\n' * | cpio -o -H newc --owner=0:0 --quiet) >> all
 gzip -1 < all >trial.gz
 cpu=(-smp 2 -m 2048 -nodefaults -display none -nic none -cpu host -accel kvm)
 machine=virt,gic-version=2,highmem=off
@@ -59,8 +65,8 @@ timeout -k 3 30 qemu-system-aarch64 -machine "$machine",memory-backend=ram \
     -no-reboot -kernel "$fixture/Image" -dtb virt.dtb -initrd trial.gz \
     -append 'rdinit=/j72t-ipc androidboot.hardware=j72t androidboot.fstab_suffix=j72t nr_cpus=2 j72t_return=420-dual console=null j72vm.ipc=1' \
     "${disks[@]}" || status=$?
-python3 - <<'PY'
-import mmap,re
+python3 - "$#" <<'PY'
+import mmap,re,sys
 with open('ram','rb') as f, mmap.mmap(f.fileno(),0,access=mmap.ACCESS_READ) as ram:
     reports=set(re.findall(rb'J72IPC_BEGIN\n([\x20-\x7e\n\t\r]{1,3050}\nRC=\d+\n)J72IPC_END\n',ram))
     if len(reports)!=1:
@@ -74,5 +80,15 @@ with open('ram','rb') as f, mmap.mmap(f.fileno(),0,access=mmap.ACCESS_READ) as r
         'PASS two-process Android Binder RPC RGBA BGRA 3145728 pixels each' not in report or
         not report.endswith('\nRC=0\n')):
         raise SystemExit("Incomplete guest test")
+    if sys.argv[1]=='4':
+        lines=report.splitlines()
+        if (lines.count('PASS ADBE RGBA imports 128x128 1233x48 1233x128 released')!=1 or
+            lines.count('PASS SystemUI 1536x48 import and three simultaneous ADBE 1536x2048 framebuffers released')!=1 or
+            [line for line in lines if line.startswith('ADBE native ')]!=['ADBE native AR24 registered 3/3']):
+            raise SystemExit("Missing DRM results or AR24 registration failed")
+        expected=[(1536,48,1536),(128,128,128),(1233,48,1280),(1233,128,1280)]+[(1536,2048,1536)]*3
+        layout=[f'ADBE {w}x{h} pitch={s*4} pixels={s} plane={s*h*4}' for w,h,s in expected]
+        if [line for line in lines if line.startswith('ADBE ') and 'pitch=' in line]!=layout:
+            raise SystemExit("Incorrect imported buffer layout")
 PY
 exit "$status"
