@@ -5451,6 +5451,29 @@ extension properties, features, modifiers, synchronization, real
 PowerVR compatibility and physical presentation remain unverified.
 The extension is disabled and the prototype must not be installed.
 
+### AHB properties error handling prototype 529
+
+The experimental Mesa Android buffer-properties routine now rejects
+missing buffers or handles, invalid or unseekable descriptors and
+nonpositive backing sizes. It rejects zero or more than 32 reported
+memory types and constructs the full 32-bit mask without an undefined
+32-bit shift. These checks happen before returning allocation size and
+memory type bits. The existing common format-property path remains.
+
+Host sanitizer tests exercise the actual patched properties function
+with mocked Android buffers and memory-property dispatch. They cover
+valid sizes, one and 32 memory types, zero and 33 types, missing handles,
+invalid and unseekable descriptors, empty storage, format-property
+copying and format-query failures. The format helper itself is mocked.
+The ARM64 ICD and Rogue libraries rebuilt, loaded in the no-PowerVR
+guest and passed the existing HAL instance and Binder checks. The
+guest did not call the AHB properties entry point on a real GPU.
+
+These changes do not enable the Android hardware-buffer extension.
+Real driver capability queries, format features, memory types, image
+layouts and GPU synchronization remain unverified. Do not install the
+prototype.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.

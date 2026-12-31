@@ -193,3 +193,43 @@
     case AHARDWAREBUFFER_FORMAT_R8G8B8_UNORM:
        return VK_FORMAT_R8G8B8_UNORM;
     case AHARDWAREBUFFER_FORMAT_R5G6B5_UNORM:
+@@ -702,6 +704,15 @@
+    VK_FROM_HANDLE(vk_device, device, device_h);
+    struct vk_physical_device *pdevice = device->physical;
+ 
++   if (!buffer || !pProperties)
++      return VK_ERROR_INVALID_EXTERNAL_HANDLE;
++   const native_handle_t *handle = AHardwareBuffer_getNativeHandle(buffer);
++   if (!handle || handle->numFds < 1 || handle->data[0] < 0)
++      return VK_ERROR_INVALID_EXTERNAL_HANDLE;
++   off_t size = lseek(handle->data[0], 0, SEEK_END);
++   if (size <= 0)
++      return VK_ERROR_INVALID_EXTERNAL_HANDLE;
++
+    VkResult result;
+ 
+    VkAndroidHardwareBufferFormatPropertiesANDROID *format_prop =
+@@ -736,17 +747,18 @@
+          return result;
+    }
+ 
+-   const native_handle_t *handle = AHardwareBuffer_getNativeHandle(buffer);
+-   assert(handle && handle->numFds > 0);
+-   pProperties->allocationSize = lseek(handle->data[0], 0, SEEK_END);
+-
+    VkPhysicalDeviceMemoryProperties mem_props;
+ 
+    device->physical->dispatch_table.GetPhysicalDeviceMemoryProperties(
+       (VkPhysicalDevice)pdevice, &mem_props);
+ 
+    /* All memory types. (Should we be smarter than this?) */
+-   pProperties->memoryTypeBits = (1u << mem_props.memoryTypeCount) - 1;
++   if (!mem_props.memoryTypeCount || mem_props.memoryTypeCount > 32)
++      return VK_ERROR_INVALID_EXTERNAL_HANDLE;
++   pProperties->allocationSize = (uint64_t)size;
++   pProperties->memoryTypeBits = mem_props.memoryTypeCount == 32
++                                   ? UINT32_MAX
++                                   : (1u << mem_props.memoryTypeCount) - 1;
+ 
+    return VK_SUCCESS;
+ }

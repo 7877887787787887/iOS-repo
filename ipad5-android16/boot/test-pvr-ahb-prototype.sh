@@ -21,9 +21,16 @@ source = (root / 'src/imagination/vulkan/pvr_device.c').read_text()
 start = source.index('static void free_memory(')
 end = source.index('VkResult pvr_GetMemoryFdKHR(', start)
 (root / 'pvr-ahb-functions.inc').write_text(source[start:end])
+source = (root / 'src/vulkan/runtime/vk_android.c').read_text()
+start = source.index('VkResult\nvk_common_GetAndroidHardwareBufferPropertiesANDROID(')
+end = source.index('\n}\n', start) + 3
+(root / 'pvr-ahb-properties.inc').write_text(source[start:end])
 PY
 cc -std=gnu11 -Wall -Wextra -Werror -Wno-unused-parameter \
     -fsanitize=address,undefined -fno-omit-frame-pointer -I"$tmp" \
     "$here/test-pvr-ahb-prototype.c" -o "$tmp/test"
 "$tmp/test"
-echo 'PASS AHB and file-descriptor ownership and failure paths with a simulated winsys'
+cc -std=gnu11 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-frame-pointer \
+    -I"$tmp" -I"$src/../vulkan-headers/include" "$here/test-pvr-ahb-properties.c" -o "$tmp/properties"
+"$tmp/properties"
+echo 'PASS AHB ownership, properties and failure paths with a simulated winsys'
