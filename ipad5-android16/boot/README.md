@@ -2392,6 +2392,27 @@ retained sound effect load failures. The tap is decoded without calling
 SoundPool.play. These checks cannot establish audible output, microphone
 performance, sample fidelity or glitch-free long playback.
 
+### Check primary audio standby in the J72t source
+
+After the J72s ALSA route changes have been applied, run the following
+against the paired Android tree. The host test uses scratch copies and
+a C++17 compiler. It compiles the actual primary stream methods before
+and after the patch with an ALSA test double.
+
+    python3 -IB "$BOOT/test-h4-pcm-standby.py" "$AOSP"
+    patch --dry-run --fuzz=0 -p1 -d "$AOSP" < "$BOOT/h4-pcm-standby.patch"
+
+The patch tracks successful PCM startup separately from the selected
+device. Position requests after standby, startup failure or shutdown
+return NO_INIT so the stream worker reports an unknown timestamp.
+When PCM is active the worker still asks ALSA and propagates errors.
+
+The pinned test APEX built by build-h4-pcm-apex.py includes the pacing
+change only. It does not include this source patch. To test standby in
+Android, build a separate AOSP audio service and test APEX with both
+patches. Verify the signed package and payload before updating the VM
+pins. Keep the ALSA warning gate in place for the full trial.
+
 ### Compare taskbar shadow drawing on the packaged launcher
 
 On the x86-64 build host, use the pinned Android 16 tree and a fresh

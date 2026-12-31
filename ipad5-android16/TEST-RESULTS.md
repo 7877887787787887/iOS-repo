@@ -1568,6 +1568,54 @@ The local checks covered 209 tests across 15 suites.
 passed for the audio test code. The VM logs, video and guest binaries
 remain private.
 
+### Codec2 software service and UI sound test, 2026-12-30
+
+The VM used the same J72t-profile H4 images as trial 245. The tap file
+was present at /product/media/audio/ui/Effect_Tick.ogg and its Ogg header
+described 48 kHz stereo Vorbis. The media APEX contained liboggextractor,
+and the software codec APEX contained libcodec2_soft_vorbisdec and its
+XML declaration. The vendor targets FCM 202504. The framework declares
+IComponentStore/software over AIDL and limits HIDL to level 8. Without
+a selection property the paired HalSelection.cpp defaults to HIDL.
+
+* Trial 246 reproduced the missing Codec2 service list and the SoundPool
+  failure. The observer missed the combined Zygote and SurfaceFlinger
+  marker, so this run failed the report checks.
+* Trial 247 selected media.c2.hal.selection=aidl in the private vendor
+  copy. Codec2 listed software, system_server created the Vorbis decoder
+  and the post-boot SoundPool probe decoded the original tap. This run
+  failed the focus check. Only the delivery event was retained. ALSA also
+  logged a position query with no open device.
+* Trial 248 included the events buffer in log retention and rechecked
+  the runtime trigger after sampling the launcher. Boot completed at
+  20.126 s, Home appeared at 23.981 s, focus was confirmed at 25.011 s
+  and the drawer matched at 27.3134 s. Measurements use elapsed host
+  time from guest launch and exclude image preparation.
+
+All 22 navigation actions ran. The virtual display recovered Home
+172.7 ms after wake. Synthetic power, backlight restore, zero-camera
+handling and the SoundPool tap test passed. The Android probe reported
+24,000 stereo frames. No retained ALSA drops or sound load failures
+were found. **Trial 248 failed the combined audio check.** It recorded
+two ALSA position requests with no device open. Retained messages
+also included three invalid volume ranges, two AudioFlinger moveEffects
+warnings and an invalid display wake-lock request. The strict observer
+did not issue a passing report.
+
+The J72t primary stream kept its selected PCM route after ALSA teardown.
+The new h4-pcm-standby.patch guards position reads until successful
+startup. The host test compiled the original and patched methods with a
+test double. The original queried closed handles after standby, a failed
+restart and shutdown. The patched version made zero closed queries and
+propagated active-stream errors. The ARM64 test APEX still needs a
+source rebuild and a fresh VM run before this change can be credited
+to Android. The physical tablet was unavailable.
+
+The 211 host tests across 15 suites passed. The temporary ext4 tests
+and both product audio policy checks passed. [Independent host checks](https://github.com/7877887787787887/iOS-repo/actions/runs/52884469823)
+passed for the Codec2 changes. The standby C++ test requires the paired
+AOSP tree and runs separately.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.
