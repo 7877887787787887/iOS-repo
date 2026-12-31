@@ -4819,6 +4819,42 @@ excerpt retained 15 and 13 visible changes. The guest still often
 took three 60 Hz periods between updates. Profiling rendering and
 composition is a higher priority than increasing host CPU priority.
 
+### SurfaceFlinger transaction tracing and scrolling 493 and 494
+
+493 aborted after the first swipe because two identical 16 KiB property
+pages persisted across the immediate retries. A live observer can now
+wait for the next navigation checkpoint. Conflicts fail immediately.
+An unchanged unique tree remains mandatory before sleep and the final
+retained check still requires a unique tree. Host validation passed
+398 tests in 25 suites, including changes and duplicates across checks.
+
+494 used --native-scan --sf-transaction-trace 0 --bound-tablet
+--six-burst-pcm --record with the same panel, images and CPU count
+as 491. Init observed the requested property at 7.433 s. This run
+checked the setting rather than the internal tracing state. Both
+property checks found a single tree at 900. All 22 actions passed,
+with zero errors in the six retained DRM categories.
+
+| Measure | 491 default | 494 requested off |
+| --- | ---: | ---: |
+| Guest boot completion | 20.027 s | 21.106 s |
+| First Home frame | 23.908 s | 25.056 s |
+| Launcher input focus | 24.133 s | 25.278 s |
+| Prepared runner to drawer | 27.8409 s | 28.7945 s |
+| Downward changes per guest second | 21.57 | 20.07 |
+| Upward changes per guest second | 19.46 | 18.42 |
+| Missing sequences during swipes | 1 | 3 |
+
+17 of 22 matched action times were shorter in 494, with a median
+difference of -62.75 ms. Settings and Search shortcuts improved while
+Files and Clock took longer. The independent header observer also
+missed sequences 1842, 1874 and 1880. The remaining gaps reached
+50.93 ms down and 51.67 ms up. No black frames were sampled.
+The eight-second 60 fps clip decoded to 480 frames with 14 and 12
+visible list changes. With only one completed recording per setting
+and different capture losses, keep the default. This comparison
+has no physical device measurements.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.
