@@ -8,6 +8,11 @@ pattern=0
 stream=0
 dma=0
 timing=0
+active=0
+if [[ $# == 5 && $5 == --pcm-active ]]; then
+    active=1
+    set -- "$1" "$2" "$3" "$4" --pcm-timing
+fi
 if [[ $# == 5 && $5 == --pcm-timing ]]; then
     timing=1
     set -- "$1" "$2" "$3" "$4" --pcm-dma
@@ -26,7 +31,7 @@ if [[ $# == 5 && ( $5 == --pcm-counters || $5 == --pcm-repeat || $5 == --pcm-pat
     counters=1
     set -- "$1" "$2" "$3" "$4" --pcm
 fi
-[[ $# == 4 || ($# == 5 && ( $5 == --power || $5 == --power-lights || $5 == --display-cycle || $5 == --freq || $5 == --event || $5 == --pcm )) || ($# == 6 && ( $5 == --classic || $5 == --pinch )) ]] || { echo "Usage: $0 CANDIDATE SAVED_BUILD AOSP NEW_OUTPUT [--power | --power-lights | --display-cycle | --freq | --event | --pcm | --pcm-counters | --pcm-repeat | --pcm-pattern | --pcm-stream | --pcm-dma | --pcm-timing | --classic|--pinch TOUCH_BUILD]" >&2; exit 2; }
+[[ $# == 4 || ($# == 5 && ( $5 == --power || $5 == --power-lights || $5 == --display-cycle || $5 == --freq || $5 == --event || $5 == --pcm )) || ($# == 6 && ( $5 == --classic || $5 == --pinch )) ]] || { echo "Usage: $0 CANDIDATE SAVED_BUILD AOSP NEW_OUTPUT [--power | --power-lights | --display-cycle | --freq | --event | --pcm | --pcm-counters | --pcm-repeat | --pcm-pattern | --pcm-stream | --pcm-dma | --pcm-timing | --pcm-active | --classic|--pinch TOUCH_BUILD]" >&2; exit 2; }
 candidate=$(realpath -e "$1")
 old=$(realpath -e "$2")
 clang=$(realpath -e "$3/prebuilts/clang/host/linux-x86/clang-r547379/bin")
@@ -92,6 +97,9 @@ fi
 make -s -C "$src" -j6 O="$d/build" M="$d/module" modules
 sha256sum "$d/module/$module.ko"
 if [[ $module == j72t-vm-pcm ]]; then
+    if [[ $active == 1 ]]; then
+        patch -d "$d/module" -p1 --batch --fuzz=0 < "$(dirname "$0")/h4-pcm-active.patch"
+    fi
     pre=$(realpath -e "$3/prebuilts")
     jdk=$pre/jdk/jdk21/linux-x86/bin
     sdk=$pre/sdk/36/public/android.jar

@@ -372,7 +372,7 @@ def check(work, output, origin=None, stream=None, ring=None, checkpoint=None, *,
         combined = (result is not None and os.getenv("J72T_VM_CAMERA") and os.getenv("J72T_VM_AUDIO_WAKE")
                     and os.getenv("J72T_VM_CLOCK_CANVAS") and os.getenv("J72T_VM_PCM"))
         submitted = (result is not None and os.getenv("J72T_VM_BOUND_TABLET") == "1"
-                     and os.getenv("J72T_VM_SUBMITTED_PCM") == "1" and os.getenv("J72T_VM_PCM"))
+                     and os.getenv("J72T_VM_SUBMITTED_PCM") in ("1", "steady", "active") and os.getenv("J72T_VM_PCM"))
         if not quick or len(stats) != 22 or (os.getenv("J72T_VM_POWER") and not (combined or submitted)):
             raise ValueError("Tour requires a standard shortcut run or completed combined checks")
         if checkpoint:

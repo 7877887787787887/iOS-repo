@@ -30,6 +30,7 @@ DMA = re.compile(rb"\xff\xff\?J72VM dma pid=(\d+) start=(\d+) buffer=(\d+) perio
                  rb"threshold=(\d+) primed=(\d+) end(?:nd\n|\0)")
 
 
+ACTIVE_PROBE = "42ea47e5b7928d02c63551ebc538c5bf059b547f6d9c4a8021df6c276a28f3f5"
 TIMING_MODULE = "4d6d7828e9b20722c055c5c987650e4a023ca0878bf994c8b8e2f12b2cfe3669"
 REFILL = re.compile(rb"\xff\xff\?J72VM refill pid=(\d+) start=(\d+) count=(\d+) gap=(\d+) "
                     rb"at=(\d+) min=(-?\d+) when=(\d+) tail=(\d+) end(?:nd\n|\0)")
@@ -101,6 +102,28 @@ def stream_evidence(kernel):
 
 PRESENT = re.compile(rb"frames=(\d+) request=(\d+) head=(\d+) atHead=(-?\d+) "
                      rb"complete=(\d+) presented=(-?\d+) age=(-?\d+)")
+
+
+def paired_presentations(primary, backup):
+    """Choose one complete sequence. Reject conflicting or interleaved copies."""
+    channels = [sorted(set(rows), key=lambda r: r[2]) for rows in (primary, backup)]
+    counts = [len(rows) for rows in channels]
+    if sorted(counts) not in ([2, 3], [3, 3]):
+        raise ValueError(f"Incomplete or excess presentation records {counts}")
+    complete = channels[counts.index(3)]
+    index = {row[4]: i for i, row in enumerate(complete)}
+    if len(index) != 3:
+        raise ValueError("Duplicate presentation payload")
+    merged = []
+    for channel, rows in enumerate(channels):
+        for uid, pid, seq, level, payload in rows:
+            if ((uid, pid) != complete[0][:2] or uid != 2000 or level != 4 or payload not in index):
+                raise ValueError("Conflicting presentation copies")
+            merged.append((seq, 2 * index[payload] + channel))
+    seqs, order = zip(*sorted(merged))
+    if len(set(seqs)) != len(seqs) or list(order) != sorted(set(order)):
+        raise ValueError("Reordered presentation copies")
+    return set(complete)
 
 
 def presentation_records(events, clocks, repeats):

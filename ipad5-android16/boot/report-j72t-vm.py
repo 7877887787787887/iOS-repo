@@ -213,10 +213,12 @@ def silent_pcm(log):
         if bounded:
             audio = runpy.run_path(str(Path(__file__).with_name("build-h4-pcm-apex.py")))
             prefix = "VM silent PCM bounded APEX verified "
-            submitted = prefix + audio["SUBMITTED"] in lines
+            steady = prefix + audio["STEADY"] in lines
+            submitted = steady or prefix + audio["SUBMITTED"] in lines
             resumed = submitted or prefix + audio["RESUMED"] in lines
             clocked = resumed or prefix + audio["CLOCKED"] in lines
-            archive = audio["SUBMITTED" if submitted else "RESUMED" if resumed else "CLOCKED" if clocked else "BOUNDED"]
+            mode = "RESUMED" if resumed else "CLOCKED" if clocked else "BOUNDED"
+            archive = audio["STEADY" if steady else "SUBMITTED" if submitted else mode]
             marker = prefix + archive
         chain = ["VM H4 bound tablet required",
                  "VM bound Codec2 initrd verified " + spec["INITRD"],
@@ -268,7 +270,10 @@ def silent_pcm(log):
             if resumed:
                 if not timed:
                     raise ValueError("Resume test requires measured refills")
-                extra["resume_credit_frames"] = 4096
+                extra["resume_credit_frames"] = 0 if steady else 4096
+                if steady:
+                    extra["priming_frames"] = 1024
+                    extra["monopipe_sha256"] = audio["STEADY_MONO"]
             if timed and not clocked:
                 raise ValueError("Refill timing requires clocked playback")
             if fine and not timed and pin != "05824c482999cc2c861d1d20933274d19dc7daeb57895232e3c09b9b5bc62dfa":
@@ -280,8 +285,13 @@ def silent_pcm(log):
             if patterned or any(row.startswith("VM silent PCM repeated") for row in lines):
                 if streaming:
                     chain.insert(5, f"VM silent PCM period count verified {multiplier * (4 if fine else 2)}")
-                    chain.insert(6, "VM silent PCM continuous stream required "
-                                 "60368418257cb13d418fd3d8dc58391395acca76ef406eed65fcd2d006c65b44")
+                    probe_tag = "VM silent PCM continuous stream required "
+                    active = probe_tag + check["ACTIVE_PROBE"] in lines
+                    if active and not steady:
+                        raise ValueError("Unexpected probe for this audio package")
+                    probe = check["ACTIVE_PROBE"] if active else (
+                        "60368418257cb13d418fd3d8dc58391395acca76ef406eed65fcd2d006c65b44")
+                    chain.insert(6, probe_tag + probe)
                     if dma:
                         chain.insert(6, "VM silent PCM DMA required " + pin)
                 elif patterned:
@@ -306,6 +316,18 @@ def silent_pcm(log):
                     extra["presentation"] = check["presentation"](
                         extra["counters"], extra["repeat_counters"], extra["stereo_markers"],
                         json.loads(timing[len(prefix):]))
+                    if active:
+                        second = extra["repeat_counters"][0]
+                        lead = second["request_ms"] - second["start_ms"]
+                        if lead < 2000 or second["stop_ms"] < second["complete_ms"]:
+                            raise ValueError("Expected an active driver across the one-second clip")
+                        # The marker ends 32 frames after the 1/8 point.
+                        # Reject stale audio even if a prior stream was open.
+                        offset = extra["stereo_markers"][1][3] - 6032
+                        if offset < (lead - 2) * 48:
+                            raise ValueError("Active clip would predate the request")
+                        extra["active_before_request_ms"] = lead
+                        extra["active_probe_sha256"] = probe
                     chain.insert(-1, timing)
                     label = "VM PCM stream verified "
                     sample, = [row for row in lines if row.startswith(label)]

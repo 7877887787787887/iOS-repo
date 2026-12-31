@@ -1,0 +1,36 @@
+--- a/MonoPipe.cpp
++++ b/MonoPipe.cpp
+@@ -97,5 +97,5 @@
+         count -= written;
+         buffer = (char *) buffer + (written * mFrameSize);
+-        // H4 virtual sink. A short initial ramp builds 1.5 bursts of reserve.
++        // H4 virtual sink. The ALSA start gate provides the initial reserve.
+         // Thereafter advance from the previous deadline, so a fast reader
+         // cannot consume the entire DMA buffer as extra write credit.
+@@ -120,18 +120,16 @@
+         const int64_t previous = mWriteTsValid ?
+                 mWriteTs.tv_sec * 1000000000LL + mWriteTs.tv_nsec : startNs;
+-        // A reused output pipe can resume after the ALSA ring has drained.
+-        // Let its first burst return immediately so the second one can
+-        // reach the two-burst start threshold without an 85 ms wait.
+-        // Preserve the sample clock through shorter scheduling gaps.
++        // H4 starts the device after three writes. Pay for each burst
++        // once, including on a reused output. A partial burst of extra
++        // lead protects against period jitter without filling the ring.
+         const int64_t burstNs = 4096000000000LL / rate;
+         const bool idle = mWriteTsValid && previous < startNs - 3 * burstNs;
+-        const int64_t credit = idle && mFramesWritten >= 98304 ? burstNs : 0;
+-        const int64_t origin = idle ? startNs - credit : previous;
+-        // Cap the interval to the per-call stall budget.
++        const int64_t origin = idle ? startNs : previous;
+         const int64_t frames = totalFramesWritten < 8192 ? totalFramesWritten : 8192;
+-        const int64_t priming = mFramesWritten >= 98304 ? 0 :
+-                (frames < 98304 - mFramesWritten ? frames : 98304 - mFramesWritten);
++        // Build 1024 frames of lead over the first eight 4096-frame writes.
++        const int64_t priming = mFramesWritten >= 32768 ? 0 :
++                (frames < 32768 - mFramesWritten ? frames : 32768 - mFramesWritten);
+         const int64_t target = origin +
+-                (frames * 1000000000LL - priming * 62500000LL) / rate;
++                (frames * 1000000000LL - priming * 31250000LL) / rate;
+         const int64_t due = target < deadlineNs ? target : deadlineNs;
+         int64_t current = now;

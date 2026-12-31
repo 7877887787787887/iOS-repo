@@ -555,7 +555,20 @@ log() { printf '%s\\n' "$*"; }
         submitted = check(reserve.replace(resume_pin, audio["SUBMITTED"]))
         self.assertTrue(submitted["submitted_frames"])
         self.assertEqual(submitted["output_library_sha256"], audio["OUTPUT_LIB"])
-        for broken in (resumed.replace(resume_pin, audio["SUBMITTED"]),
+        steady = check(reserve.replace(resume_pin, audio["STEADY"]))
+        self.assertTrue(steady["submitted_frames"])
+        self.assertEqual(steady["resume_credit_frames"], 0)
+        self.assertEqual(steady["priming_frames"], 1024)
+        self.assertEqual(steady["monopipe_sha256"], audio["STEADY_MONO"])
+        probe = runpy.run_path(str(here / "check-h4-pcm.py"))["ACTIVE_PROBE"]
+        active = reserve.replace(resume_pin, audio["STEADY"]).replace(stream_tag.split()[-1], probe)
+        warm = active.replace("68970", "66190").replace("68990", "68690").replace(
+            "49152", "179200").replace("6032, 24032, 42032", "130832, 148832, 166832")
+        self.assertEqual(check(warm)["active_before_request_ms"], 2500)
+        for broken in (active, warm.replace(audio["STEADY"], audio["SUBMITTED"]),
+                       warm.replace("130832, 148832, 166832", "6032, 24032, 42032"),
+                       resumed.replace(resume_pin, audio["STEADY"]),
+                       resumed.replace(resume_pin, audio["SUBMITTED"]),
                        reserve.replace(reserve_dma, fine_dma), reserve.replace(resume_pin, clock),
                        reserve.replace("multiplier verified 5", "multiplier verified 4"),
                        reserve.replace("period count verified 20", "period count verified 16"),

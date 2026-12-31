@@ -99,7 +99,7 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
             ui_geometry=False, ui_spin=False, composer=None, yv12=None, format_service=None, wake_policy=None, input_policy=False,
             volume_groups=False, sf_overlap=False, sleep_audit=False, tap=None, tap_dex=None,
             bounded_pcm=False, repeat_pcm=False, pattern_pcm=False, stream_pcm=False, dma_pcm=None,
-            clock_pcm=False, timing_pcm=False, resume_pcm=False, submitted_pcm=False):
+            clock_pcm=False, timing_pcm=False, resume_pcm=False, submitted_pcm=False, steady_pcm=False, active_pcm=False):
     def check(ok, detail):
         if not ok:
             raise ValueError(detail)
@@ -181,6 +181,8 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
     bound_pcm = tap == "packaged-pcm"
     check(not bounded_pcm or bound_pcm, "Expected Tablet321 PCM")
     check(not repeat_pcm or bounded_pcm, "Repeated playback requires the counter module")
+    check(not active_pcm or steady_pcm, "Active playback requires steady mode")
+    check(not steady_pcm or submitted_pcm, "Steady playback requires submission tracking")
     check(not submitted_pcm or dma_pcm == "reserve", "Submission tracking requires reserved DMA")
     check(dma_pcm != "reserve" or resume_pcm, "Reserved DMA requires timed resume")
     check(not resume_pcm or timing_pcm, "Resume test requires refill timing")
@@ -531,6 +533,8 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
                 expected_probe = "1e2b2a4c30c4274d42ce5934fc870927575946a912645dd928b995e3c2f63e62"
             if stream_pcm:
                 expected_probe = "60368418257cb13d418fd3d8dc58391395acca76ef406eed65fcd2d006c65b44"
+                if active_pcm:
+                    expected_probe = runpy.run_path(str(Path(__file__).with_name("check-h4-pcm.py")))["ACTIVE_PROBE"]
             elif pattern_pcm:
                 expected_probe = "cb36a36e60d6e33859c997c36f1043fa581cb5d99086fbe7d2ed8017a6379c5b"
             check(digest(data) == expected_probe,
@@ -703,7 +707,8 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
         check(package.is_file() and not package.is_symlink() and package.stat().st_size < 24 << 20,
               "Expected private bounded audio archive")
         replacement = package.read_bytes()
-        audio_pin = audio["SUBMITTED" if submitted_pcm else "RESUMED" if resume_pcm else "CLOCKED" if clock_pcm else "BOUNDED"]
+        mode = "RESUMED" if resume_pcm else "CLOCKED" if clock_pcm else "BOUNDED"
+        audio_pin = audio["STEADY" if steady_pcm else "SUBMITTED" if submitted_pcm else mode]
         check(digest(replacement) == audio_pin, "Unrecognized bounded audio archive")
         audio["images"]["update"](image, audio["APEX"], "vendor_apex_file", audio["OLD"],
                                     lambda _: replacement)

@@ -168,6 +168,47 @@ RESUME_TEST = r"""
 """
 
 
+STEADY_TEST = r"""
+    interrupt = false;
+    now = 0;
+    s = {};
+    const long burst = 4096L * 1000000000L / 48000;
+    const long ramp = 3968L * 1000000000L / 48000;
+    for (int i = 0; i < 375; ++i) {
+        s.mFifoWriter.offset = 0;
+        s.mFifoWriter.grants = {4096};
+        if (i == 95) now += 125000000L;
+        assert(s.write(buf, 4096) == 4096);
+        if (i < 8) assert(now == (i + 1) * ramp);
+        else if (i != 95) assert(now == 8 * ramp + (i - 7) * burst);
+    }
+    assert(s.mFramesWritten == 1536000);
+    now += 500000000L;
+    start = now;
+    for (int i = 0; i < 375; ++i) {
+        s.mFifoWriter.offset = 0;
+        s.mFifoWriter.calls = 0;
+        s.mFifoWriter.grants = {1024, 0, 3072};
+        assert(s.write(buf, 4096) == 4096 && now == start + (i + 1) * burst);
+        assert(s.mFifoWriter.calls == 3);
+    }
+    // Only the first quarter of the write that crosses 32768 is primed.
+    s = {};
+    now = 0;
+    for (int i = 0; i < 31; ++i) {
+        s.mFifoWriter.offset = 0;
+        s.mFifoWriter.grants = {1024};
+        assert(s.write(buf, 1024) == 1024);
+    }
+    s.mFifoWriter.offset = 0;
+    s.mFifoWriter.grants = {4096};
+    assert(s.write(buf, 4096) == 4096);
+    assert(now == 31 * (992L * 1000000000L / 48000) + 4064L * 1000000000L / 48000);
+    printf("PASS steady initial lead, catch-up, idle pacing and priming boundary\n");
+}
+"""
+
+
 def test(aosp):
     source = aosp / "frameworks/av/media/libnbaio/MonoPipe.cpp"
     body = source.read_bytes()
@@ -179,9 +220,11 @@ def test(aosp):
         clock_cases = TEST.rstrip()[:-1] + CLOCK_TEST
         resume_cases = clock_cases.replace(
             "now == start + burst);", "now == start + 2000000L);" + RESUME_TEST)
+        steady_cases = TEST.rstrip()[:-1].replace("now == 80000000L", "now == 82666666L") + STEADY_TEST
         for patch, cases in [("h4-monopipe.patch", TEST),
                              ("h4-monopipe-clock.patch", clock_cases + "}"),
-                             ("h4-monopipe-resume.patch", resume_cases + "}")]:
+                             ("h4-monopipe-resume.patch", resume_cases + "}"),
+                             ("h4-monopipe-steady.patch", steady_cases)]:
             subprocess.run(["patch", "-p1", "--batch", "--fuzz=0"], cwd=root, check=True,
                            input=Path(__file__).with_name(patch).read_bytes())
             data = (root / "MonoPipe.cpp").read_text()

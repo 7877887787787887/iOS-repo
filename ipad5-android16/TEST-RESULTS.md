@@ -3719,6 +3719,71 @@ and reopening. The desktop also passed the mock with undefined
 behavior sanitization. These tests cover a silent virtual device.
 Neither trial verified sound or startup on the physical iPad.
 
+### Steady PCM pacing and playback during an existing route, December 31
+
+The optional steady configuration keeps the 20480 frame ALSA buffer,
+1024 frame periods and 12288 frames queued at start. The writer
+builds 1024 frames of lead across eight bursts instead of 6144
+across 24. It no longer issues a free burst on resume. The output
+library from 362 still counts actual writes. The original tablet
+images, 30 s startup target and audio timing limits are unchanged.
+
+| ARM64 guest | Boot complete | Home | Focus | Drawer | One-second clip |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 364 | 20.704 s | 24.242 s | 24.606 s | 25.8679 s | 1290 ms |
+| 365 | 20.381 s | 24.755 s | 25.118 s | 26.5049 s | 1381 ms |
+| 366 | 20.834 s | 24.202 s | 24.563 s | 26.1268 s | 1399 ms |
+| 367 | 20.224 s | 24.484 s | 24.836 s | 26.1850 s | 1382 ms |
+
+Trials 364 and 365 passed all 22 actions, the wake cycle, all three
+short playbacks and all 128 stream markers. Android reported 1536000
+frames presented on each long stream, zero underruns while feeding
+and a final counter of one after feeding. In 364 the driver started
+168 ms after the middle request. In 365 the virtual card was already
+running for 2648 ms. The first stereo marker places the start of the
+new clip about 339 ms after the request. The final timestamp followed
+its estimated end by 42 ms. The same diagnostic reports the 7 ms early
+timestamp in 361 and rejects this record.
+
+Trial 366 used a second silent track to keep the route active
+through the one-second clip. It ran on the same driver interval,
+starting 3090 ms after that interval began. The host retained two
+of the required three presentation records. The 24000 frame record
+was missing. This trial failed even though the 48000 frame probe
+was within limits. The reason for the missing record is unknown.
+The revised active probe writes two copies. At least one must be
+complete, with all retained copies agreeing on sender, content and
+event order.
+
+The paired probe in trial 367 passed with both sets complete. The
+driver interval started 2608 ms before the one-second request. The
+first marker places playback 293 ms after the request and the final
+timestamp about 89 ms after the estimated end. All three short
+tracks, 128 stream markers, 22 actions and the power cycle passed.
+The long stream retained 1217 frames of minimum lead at refill,
+about 25.4 ms. It reported no underruns while feeding and one after
+feeding. The small margin warrants further stress testing.
+
+Reports 364, 365 and 367 replayed byte for byte. Each rejected 29
+modified audio records. The active test rejected six additional
+changes. Both log readers passed 339 tests in 22 suites on each of
+the desktop and Pi. The tests include missing, contradictory and
+reordered presentation copies.
+
+The ARM64 library rebuilt identically twice. The previous tracking
+APEX retained its original digest. Rebuilding the active probe with
+the driver from source produced the exact files used by the guest.
+The deterministic MonoPipe tests exercised a blocked output, a
+125 ms scheduling interruption, 375 writes before idle and 375
+partial writes after idle, and the end of priming.
+
+The offline tablet321 audit rechecked the original images, the kernel
+and initrd, 118 APK signatures, 38 APEX payloads, 3640 imports in
+43 modules and the simulated recovery paths. The contact replay
+verified 14336 position frames and eight releases. The AOSP package
+and hardware boot files are unchanged. This uses a test-only vendor
+copy and a silent virtual card. It provides no physical iPad result.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.

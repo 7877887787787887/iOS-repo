@@ -639,6 +639,11 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                                             refills.update(audio["refill_evidence"](pcm_ring))
                                     events = set(decoder["text_entries"](ram, b"J72Stream"))
                                     presentations = set(decoder["text_entries"](ram, b"J72Present"))
+                                    if os.getenv("J72T_VM_SUBMITTED_PCM") == "active":
+                                        backup = set(decoder["text_entries"](ram, b"J72Backup"))
+                                        print("VM paired presentation counts", len(presentations), len(backup),
+                                              flush=True)
+                                        presentations = audio["paired_presentations"](presentations, backup)
                                     print("VM PCM presentation samples", sorted(presentations), flush=True)
                                     print("VM PCM stream samples", sorted(events), sorted(stream_marks), flush=True)
                                     if dma_pcm:
@@ -673,12 +678,13 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                                     if pcm_mode in ("repeat", "pattern", "stream"):
                                         replay = set(decoder["text_entries"](ram, b"J72Repeat"))
                                         print("VM PCM repeat records", sorted(replay), flush=True)
+                                        if pcm_mode in ("pattern", "stream"):
+                                            audio_marks.update(audio["marker_evidence"](ring()))
+                                            print("VM PCM stereo records", sorted(audio_marks), flush=True)
                                         extra = audio["repeated"](audio_counts, audio_pid, probe, replay,
                                                                   tap_events, evidence)
                                         print("VM PCM repeat verified", json.dumps(extra, sort_keys=True), flush=True)
                                         if pcm_mode in ("pattern", "stream"):
-                                            audio_marks.update(audio["marker_evidence"](ring()))
-                                            print("VM PCM stereo records", sorted(audio_marks), flush=True)
                                             if any(row[0] != audio_pid for row in audio_marks):
                                                 raise ValueError("Unrelated stereo stream")
                                             marks = [list(row[1:]) for row in sorted(audio_marks)]

@@ -434,6 +434,59 @@ output_library_sha256 along with the playback results. This option is
 specific to the disposable VM vendor copy. It leaves the tablet package
 unchanged. The host tests use a C compiler and pthreads for the mock PCM.
 
+The optional --steady-pcm configuration uses the same driver and
+submission tracking with a different MonoPipe. The three-write ALSA
+start gate stays in place. The new writer gradually adds 1024 frames
+of lead over eight full writes and pays for every write after idle.
+Build the private directory as follows.
+
+    bash build-h4-monopipe.sh --steady "$AOSP" "$WORK/apex_payload.img" "$ALLOCATOR_BUILD" "$SWIFTSHADER_BUILD" "$WORK/steady-mono"
+    mkdir -m 700 "$WORK/steady"
+    cp "$WORK/resume/j72t-vm-pcm.ko" "$WORK/resume/h4-pcm.dex" "$WORK/steady/"
+    python3 -IB build-h4-pcm-apex.py "$AOSP" "$BASE_VENDOR" "$WORK/steady/h4-audio.apex" "$WORK/steady-mono/libnbaio_mono.so" "$WORK/output/libalsautilsv2.so"
+    python3 -IB test-h4-monopipe.py "$AOSP"
+
+Copy steady to the VM host. Substitute --steady-pcm and the module
+from this directory in the submitted command above. Expect 1024
+priming_frames, zero resume_credit_frames and the pinned MonoPipe hash.
+For the earlier profile use --submitted-pcm with its matching archive.
+
+To exercise a route that is already playing audio, build the second
+probe and copy the steady APEX into the same private directory.
+
+    bash build-vm-touch.sh "$KERNEL" "$TOUCH_BUILD" "$AOSP" "$WORK/active-build" --pcm-active
+    mkdir -m 700 "$WORK/active"
+    cp "$WORK/active-build/module/j72t-vm-pcm.ko" "$WORK/active-build/module/h4-pcm.dex" "$WORK/steady/h4-audio.apex" "$WORK/active/"
+
+Copy active to the VM host and set ACTIVE to its path.
+
+    bash run-h4-reduced-motion.sh --native-scan --bound-tablet --active-pcm "$ACTIVE/j72t-vm-pcm.ko" "$CODEC" "$RESPONSIVE_VM" "$H4_FILES" "$CANVAS" "$CLASSIC" classic "$CYCLE_MODULE" --display-cycle
+
+The extra silent track starts during the existing six-second gap.
+Its head must advance both before and during the one-second probe.
+The report checks that the same virtual device interval started at
+least two seconds before that request, extended through confirmation
+and contained the expected stereo positions. Both log tags carry
+the same three timestamps. The reader requires all three from one
+tag, at least two from the other, matching payloads, the same
+sender and consistent event ordering. It never combines two
+incomplete sequences. The original three clip limits, stream checks
+and startup deadline still apply.
+
+For a failed timing run, inspect the original guest log with
+
+    python3 -IB diagnose-h4-pcm.py "$LOG"
+
+This reads the short-track stereo positions, driver counters and
+Android timestamps. A negative driver_start_offset_ms means the
+driver was already running. estimated_first_frame_ms uses the
+first stereo marker and the sample rate to estimate when the new
+track reached that output. The value presentation_minus_estimated_tail_ms
+compares the Android timestamp against the estimated end. A negative
+difference means the timestamp was early. Missing, malformed or
+duplicate inputs fail, as do timing violations. This diagnostic
+cannot certify the boot, app, power or continuous stream checks.
+
 The power reader also checks for a split PowerManagerService tag
 at 16 KiB page boundaries. It accepts a reconstructed transition
 only with an intact header, a complete event, stable bytes and a

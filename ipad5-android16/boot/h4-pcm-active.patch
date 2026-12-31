@@ -1,0 +1,54 @@
+--- a/H4PcmProbe.java
++++ b/H4PcmProbe.java
+@@ -52,7 +52,36 @@
+         if (Looper.myLooper() == null) Looper.prepare();
+         play(24000);
+-        // Release each AudioTrack and allow the HAL to return to standby.
+-        SystemClock.sleep(6000);
+-        play(48000);
++        // Keep a second mixer track active while the marked 1 s clip plays.
++        // Retain the original 6 s minimum gap from the previous probe.
++        SystemClock.sleep(3200);
++        final int frames = 6 * 48000;
++        AudioTrack background = new AudioTrack.Builder()
++                .setAudioAttributes(new AudioAttributes.Builder()
++                        .setUsage(AudioAttributes.USAGE_MEDIA)
++                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
++                .setAudioFormat(new AudioFormat.Builder()
++                        .setSampleRate(48000).setEncoding(AudioFormat.ENCODING_PCM_16BIT)
++                        .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO).build())
++                .setBufferSizeInBytes(frames * 4)
++                .setTransferMode(AudioTrack.MODE_STATIC).build();
++        try {
++            byte[] bed = new byte[frames * 4];
++            if (background.write(bed, 0, bed.length) != bed.length) {
++                throw new IllegalStateException("Incomplete background buffer");
++            }
++            background.play();
++            SystemClock.sleep(2800);
++            int before = background.getPlaybackHeadPosition();
++            if (before < 2 * 48000 || before >= frames) {
++                throw new IllegalStateException("No active mixer track");
++            }
++            play(48000);
++            int after = background.getPlaybackHeadPosition();
++            if (after <= before || after >= frames) {
++                throw new IllegalStateException("Background track did not advance");
++            }
++        } finally {
++            background.release();
++        }
+         SystemClock.sleep(7000);
+         play(96000);
+@@ -189,7 +218,9 @@
+             }
+             final long complete = SystemClock.elapsedRealtime();
+-            Log.i("J72Present", "frames=" + frames + " request=" + requested + " head=" + head
++            String sample = "frames=" + frames + " request=" + requested + " head=" + head
+                     + " atHead=" + atHead + " complete=" + complete + " presented=" + presented
+-                    + " age=" + ageMs);
++                    + " age=" + ageMs;
++            Log.i("J72Present", sample);
++            Log.i("J72Backup", sample);
+             if (!speaker || advanced != frames) {
+                 throw new IllegalStateException("speaker=" + speaker + " frames=" + advanced);

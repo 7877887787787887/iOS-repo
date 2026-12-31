@@ -287,6 +287,56 @@ class SilentPcm(unittest.TestCase):
         with self.assertRaises(ValueError):
             check(samples)
 
+    def test_paired_presentation_records(self):
+        pair = pcm["paired_presentations"]
+        primary = [(2000, 2152, 10 * i, 4, bytes([i])) for i in (1, 2, 3)]
+        backup = [(uid, pid, seq + 1, level, msg) for uid, pid, seq, level, msg in primary]
+        self.assertEqual(pair(primary, backup), set(primary))
+        self.assertEqual(pair(primary[1:], backup), set(backup))
+        self.assertEqual(pair(primary, backup[1:]), set(primary))
+        for bad in (backup[:1], [*backup[1:], (2000, 2152, 11, 4, b"wrong")],
+                    [*backup[1:], (2000, 2152, 12, 4, backup[1][4])],
+                    [*backup[1:], (2000, 2152, 9, 4, backup[0][4])],
+                    [*backup[1:], (2000, 2153, 11, 4, backup[0][4])]):
+            with self.assertRaises(ValueError):
+                pair(primary, bad)
+        with self.assertRaises(ValueError):
+            pair(primary[:2], backup[1:])
+
+    def test_marker_latency_diagnostic(self):
+        diagnose = runpy.run_path(str(Path(__file__).with_name("diagnose-h4-pcm.py")))["diagnose"]
+        drivers, markers, stamps, ends = [], [], [], []
+        for i, n in enumerate((24000, 48000, 96000)):
+            req = 50000 + i * 10000
+            start = req - 800 if i == 1 else req + 100
+            offset = 48000 if i == 1 else 0
+            end = req + n // 48 + (250 if i == 1 else 150)
+            drivers.append((689, start, start + 3000, 120000, 115200))
+            markers.append((689, start, 3, ("123", "456", "789")[i],
+                            *(offset + n * k // 8 + 32 for k in (1, 4, 7))))
+            msg = (f"frames={n} request={req} head={end-200} atHead={n-4000} "
+                   f"complete={end} presented={n} age=10")
+            stamps.append((2000, 2100, 2*i+1, 4, msg.encode()))
+            msg = f"request={req} complete={end}"
+            if i:
+                msg += f" frames={n} rate=48000 channels=2"
+            ends.append((2000, 2100, 2*i+2, 4, msg.encode()))
+        log = "\n".join("VM PCM " + k + " " + repr(v) for k, v in (
+            ("driver records", drivers), ("stereo records", markers),
+            ("presentation samples", stamps), ("clock records", ends[:1]),
+            ("repeat records", ends[1:])))
+        actual = diagnose(log)
+        self.assertFalse(actual["timing_errors"])
+        active = actual["tracks"][1]
+        self.assertEqual(active["driver_start_offset_ms"], -800)
+        self.assertEqual(active["estimated_first_frame_ms"], 200)
+        self.assertEqual(active["presentation_minus_estimated_tail_ms"], 40)
+        self.assertTrue(diagnose(log.replace("61250", "61630"))["timing_errors"])
+        for bad in (log + "\n" + log, log.replace("456", "123"),
+                    log.replace("61250", "61630", 1), log.replace("driver records", "missing")):
+            with self.assertRaises(ValueError):
+                diagnose(bad)
+
     def test_stream_buffered_tail_uses_card_timestamp(self):
         # Run 344 reached the playback head 302 ms before presentation.
         previous = dict(stop_ms=75000, complete_ms=74390)
