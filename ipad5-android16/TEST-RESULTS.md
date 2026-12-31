@@ -5529,6 +5529,32 @@ mocked Android allocation and a simulated winsys. The ARM64 driver
 rebuilt and the no-GPU Android guest passed the HAL and Binder checks.
 No real AHB allocation or export was exercised on Android hardware.
 
+### Experimental AHB dedicated-image export 533
+
+The Mesa 25 prototype now allows the Vulkan zero-allocation-size form
+for a dedicated image requested for Android buffer export. It asks the
+common Mesa helper to allocate the Android buffer and validates that the
+imported backing is large enough for the PowerVR image requirement.
+It retains the earlier requirement that the image bind succeeds before
+the buffer is returned. Zero-sized non-image allocations still fail
+gracefully in this prototype.
+
+The experimental common mapping now converts VK_FORMAT_B8G8R8A8_UNORM
+back to Android BGRA format 5, complementing the earlier import
+mapping. Tests of Mesa's actual mapping functions passed in both
+directions. The simulated-winsys sanitizer test covered a dedicated
+BGRA image export, return before and after bind, too-small backing and
+zero image requirement, along with the existing import and BLOB tests.
+Android allocation, buffer metadata and the GPU were mocked.
+
+The ARM64 ICD rebuilt with stripped SHA-256
+87c969d3fdd348a7d4189dbf50e1b5677063467221078ea04f7a56c747541a15.
+The private no-GPU Android guest loaded it and passed the HAL lifecycle
+and Binder checks. No real dedicated AHB was allocated, bound or
+rendered. AHB layout, modifiers, feature reporting, synchronization,
+physical kernel compatibility and iPad presentation remain unverified.
+The extension stays disabled and the prototype must not be installed.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.

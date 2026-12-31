@@ -25,6 +25,7 @@ if not re.search(r'^\s*HAL_PIXEL_FORMAT_BGRA_8888\s*=\s*5\s*,', graphics, re.M):
     raise SystemExit('Unexpected Android BGRA format constant')
 chunks = []
 for start in ('VkFormat\nvk_ahb_format_to_image_format(',
+              'uint32_t\nvk_image_format_to_ahb_format(',
               'uint64_t\nvk_image_usage_to_ahb_usage('):
     if source.count(start) != 1:
         raise SystemExit('Unexpected Mesa mapping source')
