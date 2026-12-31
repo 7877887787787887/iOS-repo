@@ -81,5 +81,6 @@ else
         40e0d80b9fcfad1133544820d26e2f2ac60abb7d6cc5d5d8285616934709fa47 \
         "$panel/vkms.ko" vm-vendor.img 2>&1 | tee "$results/guest.log"
 fi
+if [[ ${J72T_VM_PREPARED:-} == create ]]; then exit 0; fi
 python3 -B "$src/report-j72t-vm.py" "$results/guest.log"
 }

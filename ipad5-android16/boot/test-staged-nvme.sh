@@ -180,6 +180,21 @@ trap 'rm -rf -- "$tmp"' EXIT
 cd "$tmp"
 if [[ -n ${J72T_VM_LAUNCH_START:-} ]]; then read -r stamp _ < /proc/uptime; echo "H4 host timing stage $stamp"; fi
 echo "Private guest: $tmp"
+prepared=${J72T_VM_PREPARED:-}
+if [[ -n $prepared ]]; then
+    [[ ${J72T_VM_SUBMITTED_PCM:-} == active && $accel == kvm && $ipad_vm == 1 &&
+       $cores == 2 && -n ${J72T_VM_H4_CHECK:-} && -n ${J72T_VM_PACKAGE:-} ]]
+fi
+if [[ -n $prepared && $prepared != create ]]; then
+    python3 -IB "$src/prepared-h4.py"
+    echo "H4 prepared input checks begin"
+    cat preparation.log
+    echo "H4 prepared input checks end"
+    extended+=(--portrait)
+    read -r stamp _ < /proc/uptime
+    echo "H4 host timing filesystem $stamp"
+else
+if [[ $prepared == create ]]; then exec 3>&1; exec >preparation.log; fi
 mkdir -p extra fs
 python3 -B - "$src" "$trial" "$pair" "$pci" "$4" "$display" "$donor" "$cores" "$recovery" "$dual_image" "$dual_sha" "$ipad_vm" <<'PY'
 import os, runpy, shutil, sys, uuid
@@ -981,10 +996,17 @@ if (( ${#extended[@]} || timed_entry )); then
     printf 'root=PARTUUID=%s ro rootflags=noload %s\n' "$guid" "$line" >args
     echo "VM-only entry simulation with synthetic partition and ${limit}s host deadline"
 fi
-if [[ -n ${J72T_VM_LAUNCH_START:-} ]]; then read -r stamp _ < /proc/uptime; echo "H4 host timing filesystem $stamp"; fi
+if [[ $prepared != create && -n ${J72T_VM_LAUNCH_START:-} ]]; then read -r stamp _ < /proc/uptime; echo "H4 host timing filesystem $stamp"; fi
 mkfs.ext4 -q -F -b 4096 -d fs -U "$(cat uuid)" -E offset=$((94799872*512)) disk1 524288
 # The filesystem image now owns an independent copy of both files.
 rm -- "$tmp"/fs/j72t-android-stage-*/system.img "$tmp"/fs/j72t-android-stage-*/vendor.img
+if [[ $prepared == create ]]; then
+    exec 1>&3 3>&-
+    cat preparation.log
+    python3 -IB "$src/prepared-h4.py"
+    exit 0
+fi
+fi
 if [[ -n ${J72T_VM_LAUNCH_START:-} ]]; then read -r stamp _ < /proc/uptime; echo "H4 host timing disk $stamp"; fi
 for n in {2..7}; do truncate -s 8M disk$n; done
 vcpus=2

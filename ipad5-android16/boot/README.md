@@ -462,6 +462,28 @@ Copy active to the VM host and set ACTIVE to its path.
 
     bash run-h4-reduced-motion.sh --native-scan --bound-tablet --active-pcm "$ACTIVE/j72t-vm-pcm.ko" "$CODEC" "$RESPONSIVE_VM" "$H4_FILES" "$CANVAS" "$CLASSIC" classic "$CYCLE_MODULE" --display-cycle
 
+For repeated cold boots, optionally prefix the same command's arguments
+with --prepare-boot. This builds the disk once and prints a digest without
+starting QEMU. Use Python 3.11 or later and a private account on Linux with
+tmpfs space for both staging and the guest. For example, in Bash
+
+    args=(--native-scan --bound-tablet --active-pcm "$ACTIVE/j72t-vm-pcm.ko" "$CODEC" "$RESPONSIVE_VM" "$H4_FILES" "$CANVAS" "$CLASSIC" classic "$CYCLE_MODULE" --display-cycle)
+    bash run-h4-reduced-motion.sh --prepare-boot "${args[@]}"
+    # Set DIGEST to the 64 hex digits printed by the successful preparation.
+    bash run-h4-reduced-motion.sh --boot-prepared "$DIGEST" "${args[@]}"
+
+This mode requires the active PCM profile above without video recording.
+It pins the prepared bytes, including the sparse disk layout, kernel,
+initramfs, command line and input checks. Each launch verifies the digest,
+creates new guest RAM and writes to temporary QEMU overlays. The marked
+input checks come from preparation. All runtime observations are new.
+The report includes per-launch verification time in runner_to_ready_s.
+Budget separately for the initial preparation and about 1.42 GiB of
+resident tmpfs storage under /dev/shm/h4-boot-DIGEST until reboot.
+Rebuild after changing inputs, including files replaced at the same
+paths. The digest identifies the saved copy and cannot establish that
+it reflects subsequent edits. Omit both options for fresh staging.
+
 The extra silent track starts during the existing six-second gap.
 Its head must advance both before and during the one-second probe.
 The report checks that the same virtual device interval started at

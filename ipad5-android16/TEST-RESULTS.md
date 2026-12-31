@@ -3806,6 +3806,28 @@ stream markers arrived in one interval. The report replay matched
 byte for byte and rejected 35 altered audio records. Both readers
 passed 341 tests in 22 suites on the desktop and the Pi.
 
+### Prepared read-only H4 cold boot on ARM64 KVM, run 370
+
+Preparing the private tmpfs disk once took 19.76 seconds. Run 370
+started with new guest RAM and temporary QEMU snapshots. The host
+opened disk1 read-only and a second digest check after exit confirmed
+the original files were unchanged. Setup dropped from 19.24 seconds
+in run 368 to 3.32 seconds, including 1.32 seconds for the original
+archive and 1.31 seconds to verify and attach the fixture.
+
+Android reported boot complete at 20.793 seconds, showed Home at
+25.063, gained input focus at 25.444 and matched the first drawer
+at 26.8346. Including host setup the drawer took 30.1546 seconds,
+154.6 ms over 30. The one-time preparation is separate. This is one
+VM measurement and gives no physical J72t boot or latency guarantee.
+
+All 22 actions matched, including Settings at 3.3081 seconds on its
+first drawer launch. The display restored Home, drawer and return.
+The silent stream presented 1,536,000 frames with zero underruns or
+errors. The six retained DRM error counters were zero. Desktop replay
+matched the Pi report byte for byte and rejected 35 altered cases.
+Both scan modes passed 343 tests across 22 suites on both hosts.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.

@@ -426,8 +426,16 @@ def response_times(rows):
 
 
 def preparation(text, ready):
+    fixture = {}
+    lines = text.splitlines()
+    markers = [s for s in lines if s.startswith(("Verified H4 digest", "H4 prepared input"))]
+    if markers:
+        match = re.fullmatch(r"Verified H4 digest ([a-f0-9]{64})", markers[0])
+        if not match or markers[1:] != ["H4 prepared input checks begin", "H4 prepared input checks end"]:
+            raise ValueError("Invalid H4 fixture evidence")
+        fixture["prepared_fixture_sha256"] = match[1]
     rows = [line for line in text.splitlines() if line.startswith("H4 host timing")]
-    if not rows:
+    if not rows and not fixture:
         return {}
     times = []
     names = ("entry", "verify", "verified", "stage", "filesystem", "disk", "launch")
@@ -439,9 +447,15 @@ def preparation(text, ready):
     if sorted(times) != times or times[-1] == times[0]:
         raise ValueError("Nonmonotonic H4 host timing")
     stages = ("runner", "archive", "preflight", "staging", "filesystem", "configuration")
+    if fixture:
+        order = [rows[3], *markers, rows[4], rows[5], "VM exit scan required", rows[6]]
+        indices = [lines.index(s) for s in order]
+        if indices != sorted(indices) or any(" observed " in s for s in lines[indices[2]:indices[3]]):
+            raise ValueError("Misplaced H4 fixture checks")
+        stages = (*stages[:3], "prepared_verification", "post_verification", "configuration")
     parts = {k: (b-a)/100 for k, a, b in zip(stages, times[:-1], times[1:], strict=True)}
     elapsed = (times[-1] - times[0])/100
-    return {"host_phases_s": parts, "host_preparation_s": elapsed,
+    return {**fixture, "host_phases_s": parts, "host_preparation_s": elapsed,
             "runner_to_ready_s": round(elapsed + ready, 4) if ready is not None else None}
 
 

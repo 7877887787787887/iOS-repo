@@ -3,6 +3,11 @@
 set -euo pipefail
 umask 077
 read -r launch_start _ < /proc/uptime
+prepared=
+case ${1:-} in
+    --prepare-boot) prepared=create; shift ;;
+    --boot-prepared) [[ ${2:-} =~ ^[0-9a-f]{64}$ ]] || exit 2; prepared=$2; shift 2 ;;
+esac
 native_scan=0
 if [[ ${1:-} == --native-scan ]]; then
     native_scan=1
@@ -264,6 +269,10 @@ apps=$(realpath -e "$4")
 touch=$(realpath -e "$5")
 # Never inherit another experiment's options.
 for key in "${!J72T_VM_@}"; do unset "$key"; done
+if [[ -n $prepared ]]; then
+    [[ $submitted == active && $bound_tablet == 1 && $native_scan == 1 && $record == 0 ]] || exit 2
+    export J72T_VM_PREPARED="$prepared"
+fi
 if [[ $native_scan == 1 ]]; then
     export J72T_VM_NATIVE_SCAN=1
     if ! scan_check=$(python3 -IB "$boot/test-h4-scan.py" 2>&1); then
@@ -367,6 +376,13 @@ status=0
 export J72T_VM_LAUNCH_START="$launch_start"
 bash "$boot/test-h4-kvm.sh" "$vm" "$files" > "$result/guest.log" 2>&1 || status=$?
 tail -5 "$result/guest.log"
+if [[ $prepared == create ]]; then
+    [[ $status == 0 ]]
+    grep -Eq '^Prepared H4 digest [0-9a-f]{64}$' "$result/guest.log"
+    exit 0
+elif [[ -n $prepared ]]; then
+    grep -Fxq "Verified H4 digest $prepared" "$result/guest.log"
+fi
 if [[ $bound_tablet == 1 ]]; then
     grep -Fxq 'VM H4 bound tablet unchanged system verified' "$result/guest.log"
     grep -Fxq 'VM software press feedback verified' "$result/guest.log"

@@ -61,6 +61,57 @@ class TestApps(unittest.TestCase):
             with self.assertRaises(ValueError):
                 measure("\n".join(broken), 28)
 
+    def test_fixture_timing(self):
+        phases = "entry verify verified stage filesystem disk launch".split()
+        rows = [f"H4 host timing {name} {i}.01" for i, name in enumerate(phases)]
+        token = "a"*64
+        markers = ["Verified H4 digest " + token, "H4 prepared input checks begin",
+                   "H4 prepared input checks end"]
+        lines = rows[:4] + markers + rows[4:6] + ["VM exit scan required", rows[-1]]
+        data = app["preparation"]("\n".join(lines), 22)
+        self.assertEqual(data["prepared_fixture_sha256"], token)
+        self.assertEqual(data["host_phases_s"]["prepared_verification"], 1)
+        for bad in (lines[:-2], lines + markers, lines[1:], markers + rows,
+                    lines[:6] + ["1s observed fake"] + lines[6:]):
+            with self.assertRaises(ValueError):
+                app["preparation"]("\n".join(bad), 22)
+
+    @unittest.skipUnless(Path("/dev/shm").is_dir(), "Linux tmpfs")
+    def test_prepared_disk(self):
+        helper = runpy.run_path(str(Path(__file__).with_name("prepared-h4.py")))
+        with tempfile.TemporaryDirectory(dir="/dev/shm") as temp:
+            root = Path(temp)
+            work = root / "work"
+            work.mkdir()
+            for name in helper["FILES"]:
+                (work / name).write_bytes(b"start")
+            with (work / "disk1").open("ab") as f:
+                f.truncate(1 << 25)
+                f.write(b"end")
+            token = helper["prepare"](work, root)
+            def check(i):
+                dest = root / str(i)
+                dest.mkdir()
+                helper["attach"](dest, token, root)
+                self.assertTrue((dest / "disk1").samefile(work / "disk1"))
+            check(1)
+            check(2)
+            disk = work / "disk1"
+            disk.chmod(0o600)
+            with self.assertRaises(ValueError):
+                check(3)
+            with disk.open("r+b") as f:
+                f.seek(-1, 2)
+                f.write(b"x")
+            disk.chmod(0o400)
+            with self.assertRaises(ValueError):
+                check(4)
+            folder = root / ("h4-boot-" + token)
+            (folder / "Image").unlink()
+            (folder / "Image").symlink_to(work / "Image")
+            with self.assertRaisesRegex(ValueError, "read-only"):
+                check(5)
+
     def test_archive_hashes(self):
         from hashlib import sha256
         verify = runpy.run_path(str(Path(__file__).with_name("verify-h4-archive.py")))["verify"]
