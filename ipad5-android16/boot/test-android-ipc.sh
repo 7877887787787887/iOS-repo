@@ -53,7 +53,12 @@ fi
 cc -O2 -Wall -Wextra -Werror -static -Wl,-z,max-page-size=16384 -o extra/ipc-user "$here/ipc-user.c"
 chmod 755 extra/ipc-user
 if [[ -n "$buffers" ]]; then
-    check 26abcd64cc0ea85de27e02074857ab805e4e11450d63541ee04dd0bee62536ff "$buffers"
+    buffer_hash=$(sha256sum <"$buffers")
+    buffer_hash=${buffer_hash%% *}
+    case "$buffer_hash" in
+        26abcd64cc0ea85de27e02074857ab805e4e11450d63541ee04dd0bee62536ff|3bc6b57954f5134f436d0ab3cb4f08bada94d388818b80fc344bf4ded18b890d) ;;
+        *) echo "Unexpected ADBE probe" >&2; exit 1 ;;
+    esac
     install -m755 "$buffers" extra/adbe-buffers
 fi
 install -m755 "$here/ipc-init.sh" extra/j72t-ipc

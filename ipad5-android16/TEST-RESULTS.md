@@ -5053,6 +5053,21 @@ probe. The host suite passed 401 tests in 25 suites and the runner
 passed bash syntax validation. This is improved failure evidence for a
 future physical trial. The updated probe was not run on the iPad.
 
+### ARM64 VM execution of diagnostic probe 503
+
+The improved probe from 502 ran in a private ARM64 KVM guest with
+tablet321 system and vendor images mounted read-only. The Binder
+gralloc import probe and diagnostic buffer probe both returned zero.
+The 128x128, 1233x48, 1233x128 and 1536x48 buffers imported.
+Three full-screen framebuffers registered as XR24 and AR24 and were
+released. The runner now accepts the original and diagnostic probe
+digests. A one-byte modification was rejected before launching QEMU.
+The runner passed bash syntax validation.
+
+This guest uses virtual DRM. It does not reproduce the physical
+PowerVR hardware, Android compositor service or the iPad's card
+numbering. The native failure and physical Home screen remain unverified.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.
