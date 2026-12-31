@@ -5036,6 +5036,23 @@ archive integrity and architecture only. They do not establish that
 either binary works with the current physical kernel, SELinux policy,
 driver or Android images. The iPad was unavailable for a native test.
 
+### Physical graphics probe diagnostics 502
+
+The private adbe-buffers probe now distinguishes unsupported descriptors,
+allocation errors, invalid returned layouts and failure to open the
+display card. Invalid layout reports include dimensions, format, plane
+count, stride, size, offset and use flags. Existing ioctl errors continue
+to report errno. Successful test behavior is unchanged.
+
+Two independent ARM64 builds produced identical probe SHA-256
+3bc6b57954f5134f436d0ab3cb4f08bada94d388818b80fc344bf4ded18b890d.
+The allocator build passed the existing ABI and image checks. Both
+gralloc-ipc and ipc-flip retained their pinned digests. The Orchard
+probe runner accepts this exact diagnostic digest alongside the earlier
+probe. The host suite passed 401 tests in 25 suites and the runner
+passed bash syntax validation. This is improved failure evidence for a
+future physical trial. The updated probe was not run on the iPad.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.

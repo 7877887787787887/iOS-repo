@@ -151,7 +151,12 @@ test "$(stat -c %s "$1")" -lt 1048576
 install -m 0555 "$1" "$root/data/allocator-init"
 pin=697884b56951755b9fb5ff7047b43392a1d979369a3f926b2e79a0130624e78c
 if [[ $2 == adbe ]]; then
-    pin=26abcd64cc0ea85de27e02074857ab805e4e11450d63541ee04dd0bee62536ff
+    actual=$(sha256sum "$root/data/allocator-init")
+    actual=${actual%% *}
+    case "$actual" in
+        26abcd64cc0ea85de27e02074857ab805e4e11450d63541ee04dd0bee62536ff|3bc6b57954f5134f436d0ab3cb4f08bada94d388818b80fc344bf4ded18b890d) pin=$actual ;;
+        *) echo "Unrecognized ADBE probe" >&2; exit 1 ;;
+    esac
 elif [[ $2 == ipc ]]; then
     if [[ $3 == staged-adbe ]]; then
         pin=ca2bddf528e77f6c47d43089b3a4cb115d5eaa7256d2e457b8edec5e5069c057

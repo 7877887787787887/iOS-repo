@@ -31,15 +31,42 @@ static bool allocate(cros_gralloc_driver &drv, int display, Buffer &buf, uint32_
 #endif
     desc.enable_metadata_fd = true;
     desc.name = "j72t-adbe-private";
+#ifdef J72_VM_FLIP
     if (!drv.is_supported(&desc) || drv.allocate(&desc, &buf.native) || !buf.native) return false;
+#else
+    if (!drv.is_supported(&desc)) {
+        fprintf(stderr, "ADBE unsupported descriptor %ux%u target=%d format=0x%x use=0x%llx\n",
+                width, height, target, desc.drm_format,
+                static_cast<unsigned long long>(desc.use_flags));
+        return false;
+    }
+    int allocation = drv.allocate(&desc, &buf.native);
+    if (allocation || !buf.native) {
+        fprintf(stderr, "ADBE allocate %ux%u target=%d result=%d handle=%d\n",
+                width, height, target, allocation, buf.native != nullptr);
+        return false;
+    }
+#endif
     auto h = cros_gralloc_convert_handle(buf.native);
     if (!h || h->num_planes != 1 || h->format != desc.drm_format ||
         h->width != width || h->height != height || h->fds[0] < 0 ||
         h->total_size < h->reserved_region_size ||
         !adbe_layout_ok(width, height, h->strides[0], h->pixel_stride, h->sizes[0],
                         h->total_size - h->reserved_region_size, h->offsets[0], target) ||
-        !!(h->use_flags & BO_USE_SCANOUT) != target)
+        !!(h->use_flags & BO_USE_SCANOUT) != target) {
+#ifndef J72_VM_FLIP
+        fprintf(stderr, "ADBE layout validation failed %ux%u target=%d converted=%d\n",
+                width, height, target, h != nullptr);
+        if (h) fprintf(stderr,
+            "ADBE layout actual=%ux%u planes=%u format=0x%x fd=%d pitch=%u pixels=%u plane=%u total=%llu reserved=%llu offset=%u flags=0x%llx\n",
+            h->width, h->height, h->num_planes, h->format, h->fds[0],
+            h->strides[0], h->pixel_stride, h->sizes[0],
+            static_cast<unsigned long long>(h->total_size),
+            static_cast<unsigned long long>(h->reserved_region_size), h->offsets[0],
+            static_cast<unsigned long long>(h->use_flags));
+#endif
         return false;
+    }
     printf("ADBE %ux%u pitch=%u pixels=%u plane=%u\n", width, height,
            h->strides[0], h->pixel_stride, h->sizes[0]);
     // Import using a different DRM file, as the hardware composer does.
@@ -78,7 +105,7 @@ int main() {
     auto drv = cros_gralloc_driver::get_instance();
     if (!drv) return 2;
     int display = open("/dev/dri/card1", O_RDWR | O_CLOEXEC);
-    if (display < 0) return 3;
+    if (display < 0) { perror("ADBE open display card"); return 3; }
     struct Case { uint32_t width, height; bool target; };
     constexpr Case cases[] = {
         {1536, 48, false}, {128, 128, false}, {1233, 48, false}, {1233, 128, false},
