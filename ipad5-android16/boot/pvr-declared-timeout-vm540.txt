@@ -1,0 +1,4 @@
+debugfs 1.47.0 (5-Feb-2023)
+qemu-system-aarch64: info: dtb dumped to virt.dtb. Exiting.
+qemu-system-aarch64: terminating on signal 15 from pid 680281 (timeout)
+Missing or conflicting guest reports

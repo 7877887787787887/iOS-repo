@@ -63,9 +63,11 @@ the vendor Mapper 5 library for all seven buffers. A bounds-checked layout
 decoder and imported-handle adapter passed malformed-input and cleanup
 tests. The experimental driver can now call a device-specific provider when
 Mesa reports an unknown layout. Host mock and Android VM diagnostics passed;
-end-to-end Vulkan import and physical J72t behavior remain unproven. The AHB
-extension remains unadvertised.
-[Diagnostic and evidence](TEST-RESULTS.md#experimental-powervr-mapper-5-provider-vm-diagnostic-539).
+end-to-end Vulkan import and physical J72t behavior remain unproven. A
+declared-HAL discovery provider builds and fails closed when Binder is absent;
+successful service discovery remains untested. The AHB extension remains
+unadvertised.
+[Diagnostic and evidence](TEST-RESULTS.md#declared-mapper-5-discovery-experiment-540).
 
 ## Performance and next acceptance test
 

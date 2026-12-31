@@ -8671,3 +8671,35 @@ vendor-library path to test this image; Android declared-HAL discovery,
 linker namespace access, production packaging, buffer synchronization and
 physical GPU behavior remain unverified. The AHB extension remains
 unadvertised. Do not install the provider or experimental driver on the iPad.
+
+## Declared Mapper 5 discovery experiment 540
+
+Built a separate [declared-HAL provider](boot/pvr-mapper5-declared.cpp) against
+the tablet321 Android 16 allocator V2 NDK library and Binder NDK library. It
+checks that the allocator service is declared and currently available,
+obtains its interface version and mapper suffix through generated AIDL, and
+asks Android's service manager to open that declared mapper. A missing service,
+unsupported allocator version, invalid suffix, missing mapper, failed metadata
+or failed cleanup rejects the import. This provider is an experimental
+alternative to the fixed-path provider, not installed on the device. Its
+builder generates the AIDL headers and verifies the system image digest.
+The binary SHA-256 is
+55cfa846c148f09efd3a3fac13416ccecea5157f8cf4752e2a76740016b7e10f.
+
+The first service-free VM trial exceeded its 30-second deadline after
+introducing service-manager lookup; it did not produce a complete guest
+report. [Timeout log](boot/pvr-declared-timeout-vm540.txt). Adding a missing
+/dev/binder guard allowed the same VM to complete, rejecting seven buffer
+queries when no Binder device was available.
+[Passing VM output](boot/pvr-declared-vm540.txt). The test also verified the
+separate diagnostic Mapper 5 path, the no-GPU ICD smoke and IPC checks.
+The --mapper5 --provider --no-service diagnostic probe was rebuilt with
+SHA-256 ad29631f29d61af5a4f13387eaec8598194d02f430f0dcdadfe1afbe88337197.
+
+This test does not establish successful declared discovery: the isolated VM
+has no Binder service manager or allocator service. It also does not prove
+lookup is bounded if /dev/binder exists but the service manager has not
+started. Service-manager startup, service declaration, linker namespace,
+positive discovery, synchronization and physical GPU presentation remain
+open. Do not deploy the provider or advertise the AHB extension until those
+cases have been tested.

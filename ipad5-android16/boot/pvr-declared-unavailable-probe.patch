@@ -1,0 +1,15 @@
+--- a/probe.cpp
++++ b/probe.cpp
+@@ -100,10 +100,10 @@
+     if (!provider) { fprintf(stderr, "PROVIDER dlopen: %s\n", dlerror()); return false; }
+     auto query = reinterpret_cast<int (*)(const native_handle_t *, uint32_t, uint32_t, uint32_t, uint64_t)>(
+         dlsym(provider, "j72_pvr_mapper5_query"));
+-    if (!query || !query(buf.native, h->format, width, height, h->strides[0]) ||
++    if (!query || query(buf.native, h->format, width, height, h->strides[0]) ||
+         query(buf.native, h->format, width, height, h->strides[0] + 4)) return false;
+     dlclose(provider);
+-    printf("PROVIDER verified %ux%u\n", width, height);
++    printf("PROVIDER no-service rejected %ux%u\n", width, height);
+     if (ret) return false;
+     if (!h || h->num_planes != 1 || h->format != desc.drm_format ||
+         h->width != width || h->height != height || h->fds[0] < 0 ||
