@@ -4884,6 +4884,38 @@ Android rendering, composition, scheduling and any remaining driver
 cleanup. The probe cannot identify the exact source within that gap.
 These are guest measurements. Physical display timing remains unknown.
 
+### VM compositor phase comparison 496
+
+Trial 496 kept the timing module, touch script, display, memory and
+virtual CPUs from 495. Android init observed the 6 ms phase property
+while SurfaceFlinger was running at 7.246 s. Trial 495 left it unset.
+Both passed 22 actions and reported zero retained DRM errors in the
+six monitored categories. 400 host tests passed in 25 suites.
+
+| Metric | 495 default | 496 requested 6 ms |
+| --- | ---: | ---: |
+| Prepared runner through drawer | 28.9289 s | 28.0794 s |
+| Guest boot completion | 20.928 s | 20.802 s |
+| First Home frame | 25.545 s | 24.761 s |
+| Launcher focus | 25.773 s | 24.983 s |
+| Down / up median submission interval (ms) | 49.240 / 49.348 | 43.531 / 43.731 |
+| Down / up median flip return to next submission (ms) | 33.555 / 33.300 | 32.603 / 32.461 |
+| Captured list changes down / up | 15 / 14 | 14 / 13 |
+| Missed captures down / up | 0 / 0 | 2 / 2 |
+
+The four missing preview sequences 1860, 1866, 1902 and 1914 all had
+long intervals from the preview stamp to return from the sampling
+function (34.53, 35.56, 35.03 and 38.25 ms). Wall time includes any
+preemption. The next preview began less than 0.7 ms after each copy
+returned. A recorder polling every 3 ms can miss these frames. Pixel
+changes during those commits remain unknown. All 480 encoded frames
+decoded. The clip retained the 14 and 13 captured changes.
+
+Nine actions were faster with the experimental setting, with a paired
+median delay of 72.3 ms across all 22 actions. Keep the default.
+The two individual trials cannot establish an overall speed gain.
+The physical iPad was not part of this comparison.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.
