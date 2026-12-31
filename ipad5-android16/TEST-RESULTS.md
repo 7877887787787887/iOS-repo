@@ -8944,3 +8944,29 @@ Rebuilt experimental provider SHA-256:
 db1f052f2829b03f999f6b60b06bf5b7c32abced14af0f1fe961c50174632115.
 The reproducible hung-allocator probe SHA-256 is
 ccbe24a21d727819dcbe9bb28ac9ba742cf6441cca6741966162ac3e45a3b42e.
+
+## Full Android boot and mapper diagnostic in the VM
+
+An isolated Android VM booted with SELinux enforcing. Android init started a
+VM-only probe in the SurfaceFlinger security domain after boot completion. The
+probe obtained the declared allocator and mapper through Android's service
+manager, allocated a real minigbm buffer, accepted its valid pitch, rejected an
+incorrect pitch, released the buffer, and exited successfully. Its Android log
+record matched the service process ID. The same boot recorded an
+ActivityTaskManager event that Launcher3 was displayed. The host first observed
+the boot-complete action at approximately 22 seconds; this is an observation
+on virtual hardware, not an iPad boot-time measurement.
+
+[Recorded verification](boot/pvr-full-android-boot-vm553.txt),
+[probe](boot/pvr-android-boot-probe.cpp),
+[VM-only init service](boot/pvr-android-boot-probe.rc),
+[build script](boot/build-pvr-android-boot-probe.sh), and
+[verification script](boot/verify-pvr-full-vm.py).
+The disposable VM image was modified for the probe; production images and the
+iPad were not modified by this test. The probe binary SHA-256 was
+ee36c81083b88454f3c7f309eb1dc6208db9d6a16d784cd53aee38dfc405825e.
+
+The test exercises Android allocator and mapper integration, not PowerVR Vulkan
+image import. It does not demonstrate a physical iPad home screen, physical
+touch input, GPU acceleration, or a boot under 30 seconds on the iPad. The
+experimental Android hardware-buffer extension remains unadvertised.

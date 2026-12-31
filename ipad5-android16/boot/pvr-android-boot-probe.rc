@@ -1,0 +1,10 @@
+# VM-only diagnostic; never install this init service on the iPad.
+service j72t_vm_mapper_probe /vendor/bin/j72t-mapper-probe
+    class late_start
+    user system
+    group graphics drmrpc
+    disabled
+    oneshot
+
+on property:sys.boot_completed=1
+    start j72t_vm_mapper_probe

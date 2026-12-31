@@ -1,0 +1,96 @@
+#!/usr/bin/env python3
+"""Verify the VM-only Android-init mapper probe against captured guest RAM.
+
+This checks log provenance and process identity. It does not validate an iPad,
+GPU rendering, input interaction, frame rate or a physical boot deadline.
+"""
+import mmap
+import os
+from pathlib import Path
+import re
+import struct
+import sys
+
+HEADER = struct.Struct("<IIIQIIH")
+PROBE = b"\x04J72Mapper\0BOOT PASS real allocator and declared mapper\0"
+LAUNCHER = re.compile(
+    rb"\x04ActivityTaskManager\0Displayed com\.android\.launcher3/"
+    rb"[^\x00\r\n]{1,250} for user 0: \+[^\x00\r\n]{1,40}\0"
+)
+
+
+def log_record(ram, offset, size):
+    if offset < HEADER.size:
+        return None
+    uid, pid, tid, seq, seconds, nanos, length = HEADER.unpack_from(ram, offset - HEADER.size)
+    if uid != 1000 or not pid or not tid or not seq or not seconds or nanos >= 1_000_000_000 or length != size:
+        return None
+    return pid, seq, seconds, nanos
+
+
+def main():
+    if len(sys.argv) != 2:
+        raise SystemExit("Usage: verify-pvr-full-vm.py RAM")
+    path = Path(sys.argv[1]).resolve(strict=True)
+    if not path.is_relative_to(Path("/dev/shm")) or path.name != "ram" or not path.is_file():
+        raise SystemExit("Expected a VM RAM file under /dev/shm")
+    info = path.stat()
+    if info.st_uid != os.getuid() or info.st_size != 2 << 30:
+        raise SystemExit("Expected the current user's 2 GiB VM RAM file")
+    with path.open("rb") as stream, mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS_READ) as ram:
+        anchor = ram.find(b"Run /j72t-preinit as init process")
+        if anchor < 0:
+            raise SystemExit("Missing VM preinit")
+        log = ram[max(0, anchor - 200_000):anchor + 1_000_000]
+        if (b"J72t Android: image-mounts" not in log or
+            b"enforcing=1 old_enforcing=0" not in log or
+            b"processing action (sys.boot_completed=1)" not in log):
+            raise SystemExit("Missing enforcing SELinux or Android boot-complete evidence")
+        start = log.find(b"init: starting service 'j72t_vm_mapper_probe'")
+        if start < 0:
+            raise SystemExit("Probe service did not start")
+        end = log.find(b"init: Sending signal 9 to service 'j72t_vm_mapper_probe'", start)
+        if end < 0:
+            raise SystemExit("Probe service did not exit")
+        service = log[start:end]
+        started = re.search(rb"started service 'j72t_vm_mapper_probe' has pid ([0-9]+)", service)
+        exited = re.search(rb"Service 'j72t_vm_mapper_probe' \(pid ([0-9]+)\) exited with status ([0-9]+)", service)
+        if not started or not exited or started.group(1) != exited.group(1) or exited.group(2) != b"0":
+            raise SystemExit("Probe did not exit successfully")
+        pid = started.group(1)
+        caller = b"Caller(pid=" + pid + b",uid=1000,sid=u:r:surfaceflinger:s0) Found "
+        if caller + b"android.hardware.graphics.allocator.IAllocator/default" not in service:
+            raise SystemExit("Missing declared allocator evidence")
+        if caller + b"mapper/minigbm" not in service:
+            raise SystemExit("Missing declared mapper evidence")
+        denials = re.findall(rb"[^\x00\n]*avc:  denied[^\x00\n]*", service)
+        if any(b"j72t-mapper-pro" in denial for denial in denials):
+            raise SystemExit("Probe received an SELinux denial")
+        probe_records = []
+        offset = 0
+        while (offset := ram.find(PROBE, offset)) >= 0:
+            record = log_record(ram, offset, len(PROBE))
+            if record and record[0] == int(pid):
+                probe_records.append(record)
+            offset += len(PROBE)
+        if not probe_records:
+            raise SystemExit("Missing matching Android logd probe result")
+        homes = []
+        for match in LAUNCHER.finditer(ram):
+            record = log_record(ram, match.start(), len(match.group()))
+            if record and abs(record[2] - probe_records[0][2]) < 120:
+                homes.append((record, match.group()[1:].replace(b"\0", b" ").decode().strip()))
+                break
+        if not homes:
+            raise SystemExit("Missing Launcher3 displayed event")
+        print("PASS Android init reached boot-complete with SELinux enforcing")
+        print("PASS VM-only probe used surfaceflinger domain and declared allocator/mapper")
+        print(f"PASS probe pid={pid.decode()} exited 0 and emitted a matching logd record")
+        print("LOG J72Mapper: BOOT PASS real allocator and declared mapper")
+        print("PASS Launcher3 displayed event was recorded in the same VM boot")
+        print("LOG " + homes[0][1])
+        print("LIMIT: virtual hardware; no physical GPU import or touch interaction tested")
+
+
+if __name__ == "__main__":
+    main()

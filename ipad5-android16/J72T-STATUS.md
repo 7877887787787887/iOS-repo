@@ -110,3 +110,12 @@ and recovery outcome for that trial.
 - [Prepared VM trial 491](TEST-RESULTS.md#prepared-panel-recording-491)
 - [VM comparison 495 and 496](TEST-RESULTS.md#vm-compositor-phase-comparison-496)
 - [J72Check source](ipad-app/J72Check.swift)
+# Latest VM integration result
+
+The full Android VM reached boot completion with SELinux enforcing, and a
+VM-only diagnostic passed with the declared graphics allocator and mapper.
+Launcher3 was reported displayed in that same VM boot. Details and limitations:
+[full boot test](TEST-RESULTS.md#full-android-boot-and-mapper-diagnostic-in-the-vm).
+This does not establish working PowerVR acceleration, touch interaction, or a
+usable Android home screen on the physical iPad. Those remain to be tested and
+fixed when the iPad is available.
