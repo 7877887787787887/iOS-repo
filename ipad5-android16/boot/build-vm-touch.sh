@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Compile the input, power or PCM module for the disposable virt guest only.
+# Compile the input, power, CPU policy or PCM module for the disposable virt guest only.
 set -euo pipefail
 umask 077
-[[ $# == 4 || ($# == 5 && ( $5 == --power || $5 == --power-lights || $5 == --display-cycle || $5 == --pcm )) || ($# == 6 && ( $5 == --classic || $5 == --pinch )) ]] || { echo "Usage: $0 CANDIDATE SAVED_BUILD AOSP NEW_OUTPUT [--power | --power-lights | --display-cycle | --pcm | --classic|--pinch TOUCH_BUILD]" >&2; exit 2; }
+[[ $# == 4 || ($# == 5 && ( $5 == --power || $5 == --power-lights || $5 == --display-cycle || $5 == --freq || $5 == --pcm )) || ($# == 6 && ( $5 == --classic || $5 == --pinch )) ]] || { echo "Usage: $0 CANDIDATE SAVED_BUILD AOSP NEW_OUTPUT [--power | --power-lights | --display-cycle | --freq | --pcm | --classic|--pinch TOUCH_BUILD]" >&2; exit 2; }
 candidate=$(realpath -e "$1")
 old=$(realpath -e "$2")
 clang=$(realpath -e "$3/prebuilts/clang/host/linux-x86/clang-r547379/bin")
@@ -23,6 +23,7 @@ make -s -C "$src" -j6 O="$d/build" modules_prepare
 cmp "$old/.config" "$d/build/.config"
 module=j72t-vm-touch
 if [[ $# == 5 ]]; then module=j72t-vm-power; fi
+if [[ $# == 5 && $5 == --freq ]]; then module=j72t-vm-freq; fi
 if [[ $# == 5 && $5 == --pcm ]]; then module=j72t-vm-pcm; fi
 cp "$(dirname "$0")/$module.c" "$d/module/"
 echo "obj-m := $module.o" >"$d/module/Makefile"

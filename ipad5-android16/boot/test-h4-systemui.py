@@ -14,6 +14,32 @@ def record(tag, text, seq, pid=65, uid=1000):
 
 
 class SystemUI(unittest.TestCase):
+    def test_camera_identity_survives_eviction_but_conflicts_fail(self):
+        start = record(b"ActivityManager", b"Start proc 171:com.android.camera2/u0a9 for activity", 21)
+        event = record(b"J72Camera", b"no camera devices", 24, 171, 10009)
+        early = probe["camera_sample"](start + event, 65, 5)
+        guard = probe["camera_guard"]
+        for final in (b"", start, event, start + event):
+            got = guard(final, 65, 5, early)
+            self.assertEqual((got["uid"], got["pid"], got["start"], got["handled"]),
+                             (10009, 171, 21, 24))
+        for final in (record(b"ActivityManager", b"Process com.android.camera2 has died", 28),
+                      record(b"ActivityManager", b"ANR in com.android.camera2", 27),
+                      start.replace(b"171:", b"175:"),
+                      record(b"J72Camera", b"no camera devices", 25, 171, 10009)):
+            with self.assertRaises(ValueError):
+                guard(final, 65, 5, early)
+
+    def test_camera_rejects_cross_sample_join_and_wrong_uid(self):
+        start = record(b"ActivityManager", b"Start proc 171:com.android.camera2/u0a9 for activity", 21)
+        event = record(b"J72Camera", b"no camera devices", 24, 171, 10009)
+        for first, last in ((start, event), (event, start),
+                            (start.replace(b"u0a9", b"u0a8") + event, b""),
+                            (b"", start.replace(b"u0a9", b"u1a9") + event)):
+            with self.assertRaises(ValueError):
+                sample = probe["camera_sample"](first, 65, 5)
+                probe["camera_guard"](last, 65, 5, sample)
+
     def test_camera_requires_guard_from_the_launched_process(self):
         check = probe["camera_guard"]
         start = record(b"ActivityManager", b"Start proc 171:com.android.camera2/u0a9 for activity", 21)

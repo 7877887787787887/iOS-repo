@@ -8,8 +8,17 @@ package contains trial/ and pair/ as described below. Keep the package
 and raw test results private. No connected iPad is required.
 
     python3 -I -B test-audit-h4.py
+    python3 -IB test-h4-operating-points.py "$PACKAGE/trial/s8003-j72t.dtb"
     python3 -I -B audit-h4-package.py "$PACKAGE" "$AOSP/prebuilts"
     python3 -B ../test-j72t-touch.py --launch "$PACKAGE" --touch-build "$TOUCH_BUILD"
+
+The operating point test modifies temporary copies and rejects incorrect
+CPU and GPU tables, disabled cores, incorrect firmware references and
+VM policy markers. The audit checks the embedded Apple frequency driver,
+statistics configuration and both CPU references. The saved spin-table
+release addresses are zero. A physical boot must still supply the correct
+runtime configuration. This offline audit cannot establish driver binding,
+CPU bring-up or acceleration.
 
 Include /usr/sbin on PATH. The audit uses Linux e2fsprogs, fdtget,
 modinfo, readelf, OpenSSL, the AOSP JDK 21, apksigner and external/avb.
@@ -2694,6 +2703,38 @@ converter. The service message alone cannot distinguish the callers.
 Missing records do not prove that a format works.
 
     python3 -IB "$BOOT/audit-h4-gralloc.py" "$GUEST"
+
+### Check the H4 virtual CPU policy and Android monitor
+
+The optional fixed policy test is for a four-core Pi KVM host with one
+shared cpufreq-dt policy, performance governor and working time_in_state.
+It reads the active Linux frequency policy and does not write any host
+setting. Power and thermal controls remain with the host. Readings describe
+the host policy. They cannot establish an iPad clock or instantaneous
+silicon frequency.
+
+    bash "$BOOT/build-vm-touch.sh" "$CANDIDATE" "$SAVED_BUILD" "$AOSP" "$NEW_OUTPUT" --freq
+
+Transfer the private module to the KVM host, then insert the following
+option immediately before --dropbox in the combined input test below.
+
+    --frequency "$NEW_OUTPUT/module/j72t-vm-freq.ko"
+
+The VM checks the module digest and passes the host policy in its temporary
+device tree. The driver requires the J72t, dummy-virt and VM touch markers,
+two present vCPUs and an explicit frequency. Its single operating point
+lets Linux account for CPU residency. The test fails if the host transition
+counter changes, lower frequencies accrue time or residency does not cover
+the run. The final guest check also requires CPU monitor boot completion
+in the Android process that launched SystemUI. Omit --frequency and its
+argument to restore the no-policy guest. Use audit-h4-dropbox.py only in
+that control guest since it specifically requires a CPU startup failure.
+
+The display cycle now takes a Camera2 log sample when the drawer returns,
+then checks it against a second sample after navigation. A single sample
+must include both the app launch and no-device event in the right order.
+ActivityManager's app UID and PID must match the event. A contradictory
+record, crash or ANR in either sample fails the run.
 
 ### Test USB input labels and early error reporting on the H4 VM
 

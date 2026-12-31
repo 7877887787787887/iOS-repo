@@ -741,6 +741,18 @@ if sys.argv[12] == "1":
             (Path("extra") / name).write_bytes(data)
             script = script.replace(hook, b'    "$bb" insmod /' + name.encode() + b'\n' + hook)
         print("VM silent PCM required")
+    if os.getenv("J72T_VM_FREQ"):
+        module = Path(os.environ["J72T_VM_FREQ"])
+        require(input_policy and paired and cycle == "1" and camera and os.getenv("J72T_VM_DROPBOX")
+                and os.getenv("J72T_VM_SPLIT_CPUS") == "1" and service_check == "1"
+                and module.is_absolute() and module.is_file() and not module.is_symlink()
+                and module.stat().st_size < 1048576, "Expected a paired H4 KVM CPU test")
+        data = module.read_bytes()
+        require(sha(data) == "ee7d44a8b2e3a3f5d00abdbf8ad7e30a9b56ded7e7074eda7d3cfc94eba42508"
+                and b"vermagic=7.3.0-rc1-j72t-android-dev16k " in data, "Unexpected VM frequency module")
+        Path("extra/j72t-vm-freq.ko").write_bytes(data)
+        script = script.replace(hook, b'    "$bb" insmod /j72t-vm-freq.ko\n' + hook)
+        print("VM fixed policy module staged")
     if power_probe:
         Path("extra/j72t-vm-power.ko").write_bytes(power_module)
         script = script.replace(hook, b'    "$bb" insmod /j72t-vm-power.ko\n'+hook)
@@ -972,6 +984,13 @@ if [[ ${J72T_VM_PIN_WORKERS:-0} == 1 ]]; then
     [[ ${J72T_VM_SPLIT_CPUS:-0} == 1 && -f "$src/pin-h4-kvm.py" ]] || exit 2
     guest_affinity+=(python3 -B "$src/pin-h4-kvm.py")
 fi
+if [[ -n ${J72T_VM_FREQ:-} ]]; then
+    [[ -f touch-enabled && -f h4-selftest && $vcpus == 2 && $ipad_vm == 1 ]]
+    khz=$(python3 -IB "$src/h4-vm-frequency.py" start)
+    fdtput -t i virt.dtb / j72t-vm-policy-khz "$khz"
+    [[ $(fdtget -t i virt.dtb / j72t-vm-policy-khz) == "$khz" ]]
+    echo "VM host policy sampled $khz kHz"
+fi
 # Parse the entire wait and cleanup path before starting the long guest.
 # The Windows checkout may be replaced while WSL is waiting for QEMU.
 {
@@ -995,6 +1014,9 @@ if [[ ${J72T_VM_HOME:-0} == 1 ]]; then
     scan=--check-exit
     if (( observed )); then scan=--failed-boot; fi
     python3 -B "$src/read-vm-logd.py" "$scan" ram
+fi
+if [[ -n ${J72T_VM_FREQ:-} && $observed == 0 ]]; then
+    python3 -IB "$src/h4-vm-frequency.py" end
 fi
 if (( observed )); then exit "$observed"; fi
 if [[ $ipad_vm == 1 ]]; then

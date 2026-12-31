@@ -366,6 +366,62 @@ def inspect(root, initrd, prebuilts):
     subprocess.run([*verify, "--inner", *sorted(originals.glob("*.apex"))], check=True)
 
 
+def check_operating_points(blob):
+    # Inspect the packaged template, never the host or QEMU's generated tree.
+    def get(node, key):
+        return cmd("fdtget", blob, node, key).split()
+
+    def cells(node, key):
+        return tuple(map(int, cmd("fdtget", "-tu", blob, node, key).split()))
+
+    def enabled(node):
+        props = cmd("fdtget", "-p", blob, node).split()
+        require("status" not in props or get(node, "status") in (["ok"], ["okay"]),
+                "Disabled hardware node " + node)
+
+    def table(node, names, rates):
+        enabled(node)
+        require(get(node, "compatible") == ["operating-points-v2"]
+                and sorted(cmd("fdtget", "-l", blob, node).split()) == names,
+                "Wrong J72t operating point table " + node)
+        for index, (name, mhz) in enumerate(zip(names, rates, strict=True), 1):
+            child = node + "/" + name
+            enabled(child)
+            require(cells(child, "opp-level") == (index,)
+                    and cells(child, "opp-hz") == (0, mhz * 1000000), "Wrong operating point " + child)
+        return cells(node, "phandle")
+
+    require(get("/", "compatible") == ["apple,j72t", "apple,s8003", "apple,arm-platform"]
+            and "j72t-vm-policy-khz" not in cmd("fdtget", "-p", blob, "/").split(),
+            "Expected native J72t template")
+    cluster = "/soc/performance-controller@202220000"
+    gpu = "/soc/gpu@201000000"
+    enabled(cluster)
+    enabled(gpu)
+    require("apple,t8103-cluster-cpufreq" in get(cluster, "compatible")
+            and cells(cluster, "reg") == (2, 0x2220000, 0, 0x1000)
+            and cells(cluster, "#performance-domain-cells") == (0,), "Wrong cluster controller")
+    controller = cells(cluster, "phandle")
+    cpu_table = table("/opp-table", [f"opp0{i}" for i in range(1, 8)], [300, 396, 600, 912, 1200, 1512, 1800])
+    gpu_table = table("/opp-table-gpu", [f"opp{i}" for i in range(1, 5)], [340, 474, 550, 723])
+    handles = {controller, cpu_table, gpu_table}
+    require(len(handles) == 3 and all(len(h) == 1 and 0 < h[0] < 0xffffffff for h in handles),
+            "Invalid operating point references")
+    require(sorted(n for n in cmd("fdtget", "-l", blob, "/cpus").split() if n.startswith("cpu@"))
+            == ["cpu@0", "cpu@1"], "Wrong J72t CPU count")
+    for index in range(2):
+        node = f"/cpus/cpu@{index}"
+        enabled(node)
+        require(get(node, "compatible") == ["apple,twister"] and cells(node, "reg") == (0, index)
+                and get(node, "enable-method") == ["spin-table"]
+                and cells(node, "performance-domains") == controller
+                and cells(node, "operating-points-v2") == cpu_table, "Wrong CPU table or controller " + node)
+    require(get(gpu, "compatible") == ["apple,s8003-gpu"]
+            and get(gpu, "firmware-name") == ["apple/gfx-s8003.bin"]
+            and cells(gpu, "operating-points-v2") == gpu_table, "Wrong GPU table or firmware reference")
+    print("PASS native J72t template, two Twister cores, seven CPU and four GPU operating points")
+
+
 def audit(package, prebuilts):
     trial = package / "trial"
     listing = (trial / "SHA256SUMS").read_bytes()
@@ -374,6 +430,7 @@ def audit(package, prebuilts):
         pin, name = line.split()
         require(not (trial / name).is_symlink() and d["sha"]((trial / name).read_bytes()) == pin,
                 "Wrong trial file " + name)
+    check_operating_points(trial / "s8003-j72t.dtb")
     kernel = (trial / "linux").read_bytes()
     hashes, initrd, _ = c["verify_inputs"](kernel, (trial / "initrd").read_bytes(),
                                           d["KERNEL"], d["LAUNCH_INITRD"])

@@ -100,6 +100,15 @@ def property_events(log):
             yield label
 
 
+def motion_evidence(log, seen, elapsed):
+    # The activity scan can take longer than the asynchronous settings write.
+    # Read the ring again before sampling Home without waiting for the marker.
+    for event in property_events(log):
+        if event.startswith("animator ") and event not in seen:
+            print(f"{elapsed:.3f}s observed {event}", flush=True)
+            seen.add(event)
+
+
 def recheck_runtime(log, seen, elapsed):
     # Boot completion can be observed just before init handles the compound
     # runtime trigger. Read a fresh snapshot after the launcher frame scan.
@@ -116,6 +125,7 @@ def navigation_evidence(log, observed, elapsed, classic):
             and b"J72VM classic Z2 tracked upward swipe and release" in log):
         print("VM classic Z2 swipe verified", flush=True)
         observed.add("classic Z2 swipe")
+    motion_evidence(log, observed, elapsed)
     for event in property_events(log):
         if event.startswith(("display pacing ", "Settings ART ", "fallback overlay ")) and event not in observed:
             print(f"{elapsed:.3f}s observed {event}", flush=True)
@@ -268,6 +278,10 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
     durations = {}
     offset = -1
     service_anchor = -1
+    frequency = None
+    if os.getenv("J72T_VM_FREQ"):
+        frequency = runpy.run_path(str(Path(__file__).with_name("h4-vm-frequency.py")))
+        policy_khz = json.loads((path.parent / "frequency.json").read_text())[0]
     while time.monotonic() - start < timeout:
         if path.is_file() and path.stat().st_size == 2 << 30:
             break
@@ -297,6 +311,9 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                 end = ram.find(START, offset + 1, offset + 524288)
                 log = ram[offset:end if end >= 0 else offset + 524288]
                 orchard = not entry and orchard_log(log)
+                if frequency and "policy registered" not in seen and frequency["registered"](log, policy_khz):
+                    print(f"VM guest policy registered {policy_khz} kHz", flush=True)
+                    seen.add("policy registered")
                 if timed_home:
                     for name in property_events(log):
                         if name not in seen:
@@ -353,6 +370,8 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                 if recovery.endswith("-failure") and seen.intersection(("first stage", "second stage")):
                     raise SystemExit("Injected failure did not stop Android startup")
                 if required <= seen:
+                    if frequency and "policy registered" not in seen:
+                        raise ValueError("Missing virtual policy registration at boot")
                     if entry and follow_home and "Launcher3 activity displayed" not in seen:
                         if home_deadline is None:
                             home_deadline = min(start + timeout - 5, time.monotonic() + 600)
@@ -365,6 +384,9 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                     if preview:
                         deadline = min(start + timeout - 3, time.monotonic() + 10)
                         while time.monotonic() < deadline:
+                            if os.getenv("J72T_VM_NO_ANIM") == "1":
+                                motion_evidence(ram[offset:end if end >= 0 else offset + 524288],
+                                                seen, time.monotonic() - start)
                             _, _, fmt, _, rgb = preview["snapshot"](path.parent)
                             if preview["launcher_sample"](fmt, rgb):
                                 print(f"{time.monotonic()-start:.3f}s observed AR24 launcher frame", flush=True)
@@ -420,8 +442,16 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                                 audio = runpy.run_path(str(Path(__file__).with_name("check-h4-pcm.py")))
                                 audio_pid = audio["route"](ring())
                                 print("VM silent PCM speaker route verified", flush=True)
-                            def checkpoint():
-                                nonlocal playing
+                            camera_early = None
+                            def checkpoint(*, camera=False):
+                                nonlocal playing, camera_early
+                                if camera:
+                                    if camera_early is not None:
+                                        raise ValueError("Repeated camera checkpoint")
+                                    camera_early = check["camera_sample"](ram, *start_record[:2])
+                                    print("VM early camera records", len(camera_early[0]),
+                                          len(camera_early[1]), flush=True)
+                                    return
                                 if audio:
                                     playing |= audio["started"](ring(), audio_pid)
                                 if os.environ.get("J72T_VM_PACING", "off") != "off":
@@ -453,7 +483,10 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                                     print("VM AudioService startup wake check passed", flush=True)
                                 print("VM display cycle verified", json.dumps(timing, sort_keys=True), flush=True)
                             if os.getenv("J72T_VM_CAMERA"):
-                                check["camera_guard"](ram, *start_record[:2])
+                                if camera_early is None:
+                                    raise ValueError("Missing camera checkpoint")
+                                evidence = check["camera_guard"](ram, *start_record[:2], early=camera_early)
+                                print("VM camera identity", json.dumps(evidence, sort_keys=True), flush=True)
                                 print("VM Camera2 zero devices handled", flush=True)
                             if audio:
                                 playing |= audio["started"](ring(), audio_pid)

@@ -327,6 +327,8 @@ def check(work, output, origin=None, stream=None, ring=None, checkpoint=None):
             measure(work, 118, 89, 65, 6, None, origin=origin)
             # Allow a short Toast to clear before checking the underlying launcher.
             seq = expect("cameraReturn", drawer, seq)
+            if checkpoint:
+                checkpoint(camera=True)
             measure(work, 302, 498, 65, 4, None, origin=origin)
             expect("cameraHome", vk["launcher_sample"], seq)
             print("VM Camera2 launcher restored", flush=True)

@@ -97,24 +97,45 @@ def launcher_focused(mem, server, after):
                     for seq, event in events.items()))
 
 
-def camera_guard(mem, server, after):
+def camera_sample(mem, server, after):
+    # Keep only complete, attributable records from this guest. A camera
+    # returning to the drawer alone does not prove the guard executed.
     starts = set()
     for uid, pid, seq, _, msg in entries(mem, b"ActivityManager"):
         if uid != 1000 or pid != server or seq <= after:
             continue
         match = re.match(rb"Start proc ([1-9][0-9]{0,6}):com\.android\.camera2/", msg)
         if match:
-            starts.add((int(match[1]), seq))
+            owner = re.match(rb"u0a([0-9]{1,5})(?: |$)", msg[match.end():])
+            if not owner or int(match[1]) >= 4194304:
+                raise ValueError("Unexpected Camera2 process identity")
+            starts.add((10000 + int(owner[1]), int(match[1]), seq))
         if b"com.android.camera2" in msg and (b"has died" in msg or b"ANR in" in msg):
             raise ValueError("Camera2 died or stopped responding")
     handled = {(uid, pid, seq) for uid, pid, seq, level, msg in entries(mem, b"J72Camera")
                if uid >= 10000 and level == 4 and msg == b"no camera devices"}
+    return frozenset(starts), frozenset(handled)
+
+
+def camera_guard(mem, server, after, early=None):
+    current = camera_sample(mem, server, after)
+    starts, handled = current
+    if early is not None:
+        starts = starts | early[0]
+        handled = handled | early[1]
+    counts = f"starts={len(starts)} events={len(handled)}"
     if len(starts) != 1 or len(handled) != 1:
-        raise ValueError("Missing unique Camera2 start and zero-device event")
-    camera, start = starts.pop()
-    _, pid, end = handled.pop()
-    if camera != pid or pid == server or end <= start:
+        raise ValueError("Missing unique Camera2 start and zero-device event " + counts)
+    # Never splice two incomplete observations together. Require both
+    # records in a single scan and reject contradictions in either scan.
+    if not all(current) and (early is None or not all(early)):
+        raise ValueError("No complete Camera2 sample")
+    (owner, camera, start), = starts
+    (uid, pid, end), = handled
+    if owner != uid or camera != pid or pid == server or end <= start:
         raise ValueError("Wrong Camera2 process or log sequence")
+    return dict(uid=uid, pid=pid, start=start, handled=end,
+                final_starts=len(current[0]), final_events=len(current[1]))
 
 
 def service_record(mem):

@@ -115,6 +115,46 @@ code += r'''
 static void pos(u8 *p,int x,int y) {
     p[4]=x; p[5]=(uint16_t)x>>8; p[6]=y; p[7]=(uint16_t)y>>8;
 }
+// Sweep every logical row and column in both directions through the same
+// parser and orientation code used above. Report order alternates each
+// frame so tracking must follow the contact IDs, including at crossings.
+static void touch_sweep(struct apple_z2 *d) {
+    struct input_dev *input=d->input_dev;
+    unsigned frames=input->frames;
+    u8 report[62]={0x43,0,22,[16]=2,[17]=20};
+    for (unsigned pass=0;pass<8;pass++) {
+        unsigned length=(pass&2) ? W : H;
+        for (unsigned i=0;i<length;i++) {
+            unsigned p=(pass&1) ? length-1-i : i;
+            unsigned x=(pass&2) ? p : W/2;
+            unsigned y=(pass&2) ? H/2 : p;
+            report[0]=i ? 0x44 : 0x43;
+            for (unsigned n=0;n<2;n++) {
+                u8 *contact=report+22+20*(n^(i&1));
+                int col=n ? W-1-x : x;
+                int row=n ? H-1-y : y;
+                contact[0]=n ? 7 : 3;
+                contact[1]=i ? APPLE_Z2_TOUCH_MOVED : APPLE_Z2_TOUCH_STARTED;
+                pos(contact,-7500+(col*15000+(W-1)/2)/(W-1),
+                    -10000+((H-1-row)*20000+(H-1)/2)/(H-1));
+            }
+            apple_z2_parse_classic_touches(d,report,sizeof report);
+            frames++;
+            assert(input->frames==frames && input->active[3] && input->active[7]);
+            assert(input->axes[3][ABS_MT_POSITION_X]==(int)x);
+            assert(input->axes[3][ABS_MT_POSITION_Y]==(int)y);
+            assert(input->axes[7][ABS_MT_POSITION_X]==(int)(W-1-x));
+            assert(input->axes[7][ABS_MT_POSITION_Y]==(int)(H-1-y));
+        }
+        report[0]=0x45;
+        report[23]=report[43]=0;
+        apple_z2_parse_classic_touches(d,report,sizeof report);
+        frames++;
+        assert(input->frames==frames && !input->active[3] && !input->active[7]);
+    }
+    printf("PASS two-contact sweeps: %d position frames and eight releases across %d x %d\n",
+           4*(W+H),W,H);
+}
 int main(void) {
     struct input_dev input={0};
     // Synthetic descriptor endpoints cover the full panel including negative coordinates.
@@ -142,6 +182,9 @@ int main(void) {
     b[0]=3; d.surface_descriptor_valid=false;
     apple_z2_parse_classic_touches(&d,buf,sizeof buf);
     assert(input.frames==3 && input.active[7]);
+    d.surface_descriptor_valid=true;
+    input=(struct input_dev){0};
+    touch_sweep(&d);
     puts("PASS J72t touch parser: corners, center, two IDs, motion, release, bounds and rejected frames");
 }
 '''

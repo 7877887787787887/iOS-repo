@@ -52,6 +52,21 @@ class StartupTests(unittest.TestCase):
             "230.000s observed fallback overlay failed"})
         self.assertEqual(len(out.getvalue().splitlines()), 3)
 
+    def test_motion_during_home_scan_and_late_failure(self):
+        observe = observer["motion_evidence"]
+        seen = {"boot completed"}
+        confirmed = b"\xff\xff?J72VM-animator-zero\0"
+        failed = b"\xff\xff?J72VM-animator-error\0"
+        with redirect_stdout(io.StringIO()) as out:
+            observe(confirmed[3:], seen, 20)
+            observe(confirmed[:-1], seen, 21)
+            observe(confirmed, seen, 22)
+            observe(confirmed, seen, 23)
+            observer["navigation_evidence"](confirmed + failed, seen, 38, False)
+        self.assertEqual(out.getvalue().splitlines(), [
+            "22.000s observed animator duration scale verified zero",
+            "38.000s observed animator setting failed"])
+
     def test_runtime_trigger_after_boot_snapshot(self):
         observe = observer["recheck_runtime"]
         seen = {"boot completed"}
