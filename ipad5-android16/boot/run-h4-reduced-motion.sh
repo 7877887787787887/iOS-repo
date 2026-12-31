@@ -5,8 +5,15 @@ umask 077
 read -r launch_start _ < /proc/uptime
 prepared=
 expanded_boot=0
+panel_boot=0
 case ${1:-} in
     --prepare-boot) prepared=create; shift ;;
+    --prepare-panel)
+        [[ ${2:-} =~ ^[0-9a-f]{64}$ ]] || exit 2
+        prepared=panel-$2; expanded_boot=1; shift 2 ;;
+    --boot-panel)
+        [[ ${2:-} =~ ^[0-9a-f]{64}$ ]] || exit 2
+        prepared=$2; expanded_boot=1; panel_boot=1; shift 2 ;;
     --prepare-init-log|--boot-init-log)
         [[ ${2:-} =~ ^[0-9a-f]{64}$ ]] || exit 2
         if [[ $1 == --prepare-init-log ]]; then prepared=init-$2
@@ -382,7 +389,7 @@ status=0
 export J72T_VM_LAUNCH_START="$launch_start"
 bash "$boot/test-h4-kvm.sh" "$vm" "$files" > "$result/guest.log" 2>&1 || status=$?
 tail -5 "$result/guest.log"
-if [[ $prepared == create || $prepared == init-* ]]; then
+if [[ $prepared == create || $prepared == init-* || $prepared == panel-* ]]; then
     [[ $status == 0 ]]
     grep -Eq '^Prepared H4 digest [0-9a-f]{64}$' "$result/guest.log"
     exit 0
@@ -406,6 +413,9 @@ fi
 if [[ $init_log == 1 ]]; then
     grep -Fxq 'VM init kernel logging requested' "$result/guest.log"
     grep -Fxq 'VM expanded init log verified' "$result/guest.log"
+    if [[ $panel_boot == 1 ]]; then
+        grep -Eq '^VM panel AR24 composer verified [1-9][0-9]*$' "$result/guest.log"
+    fi
     if [[ $expanded_boot == 1 ]]; then
         grep -Fxq 'VM graphics domains matched init properties and logd' "$result/guest.log"
     fi

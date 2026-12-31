@@ -46,6 +46,23 @@ class ServiceCheck(unittest.TestCase):
             with self.assertRaises(ValueError):
                 check(bad)
 
+    def test_panel_evidence(self):
+        meta = b"\xff\xff?J72VM panel EDID 148x197 mm normal 60 Hz"
+        prepared = b"\xff\xff?J72VM H4 AR24 prepared uid=1000 pid=661 end"
+        self.assertEqual(audit["panel_pid"](meta + prepared), 661)
+        for raw in (meta, prepared, meta+prepared*2, meta+prepared.replace(b"1000", b"0"),
+                    meta+prepared+b"pixel format with alpha exposed but blend mode not setup"):
+            with self.assertRaises(ValueError):
+                audit["panel_pid"](raw)
+        quiet = fixture().replace(b"drmhwc", b"quiet!")
+        self.assertEqual(audit["check"](quiet, decoder, panel=661)["vendor.hwcomposer-3"][0], 661)
+        with self.assertRaises(ValueError):
+            audit["check"](quiet, decoder)
+        with self.assertRaises(ValueError):
+            audit["check"](quiet, decoder, panel=662)
+        with self.assertRaises(ValueError):
+            audit["check"](fixture().replace(b"\x04drmhwc", b"\x05drmhwc"), decoder, panel=661)
+
     def test_matching_copies(self):
         data = fixture(extra=bytes(96) + b"init.svc.surfaceflinger\0")
         data += bytes(-len(data) % 4)

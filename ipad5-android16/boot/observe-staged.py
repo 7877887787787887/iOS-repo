@@ -18,6 +18,7 @@ EVENTS = (
     ("two processors", b"SMP: Total of 2 processors activated."),
     ("interactive modeset", b"J72VM active 768x1024 by "),
     ("portrait modeset", b"J72VM active 1536x2048 by "),
+    ("virtual panel dimensions", b"J72VM panel EDID 148x197 mm normal 60 Hz"),
     ("virtual display", b"Initialized vkms"),
     ("virtual display", b"Initialized adbe 1.0.0 for vkms on minor "),
     ("Android kernel", b"rdinit=/j72t-preinit androidboot.hardware=j72t"),
@@ -604,9 +605,14 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                                     raise ValueError("SystemUI process evidence changed")
                                 print("VM SystemUI startup record rechecked after navigation", flush=True)
                                 if verify_graphics:
-                                    retained = graphics["check"](ram, decoder)
+                                    panel = None
+                                    if "virtual panel dimensions" in seen:
+                                        panel = graphics["panel_pid"](ring())
+                                    retained = graphics["check"](ram, decoder, panel=panel)
                                     if live_ids != {name: pid for name, (pid, _) in retained.items()}:
                                         raise ValueError("Graphics PID changed during navigation")
+                                    if panel is not None:
+                                        print("VM panel AR24 composer verified", panel, flush=True)
                                     print("VM graphics domains matched init properties and logd", flush=True)
                                 if os.getenv("J72T_VM_UI_DRIVER"):
                                     jit_rows = decoder["text_entries"](ram, b"J72UiJit")

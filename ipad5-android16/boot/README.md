@@ -4865,6 +4865,32 @@ The direct VM init script and its kernel arguments are for emulation only.
 Use the private QEMU monitor socket android.sock in the output directory for
 diagnostics and issue quit to stop the VM. Treat memory dumps as sensitive.
 
+### H4 virtual panel metadata
+
+The optional J72t VM panel uses Orchard's 148 by 197 mm dimensions,
+portrait orientation and a 1536 by 2048 mode. Its 60 Hz timing and
+EDID are synthetic. The driver advertises the premultiplied blend
+operation implemented by VKMS. It does not change physical ADBE.
+
+    bash build-vkms-test.sh "$BASE" "$SAVED" "$NEW" --j72t-h4-panel
+
+On the KVM host put the resulting vkms.ko beside derive-h4-panel.py as
+vkms-panel.ko. Keep the original H4 files intact. With the expanded
+logging fixture and args from the preparation example above, run
+
+    bash run-h4-reduced-motion.sh --prepare-panel "$LOG_DIGEST" "${args[@]}"
+    # Set PANEL_DIGEST to the new digest from preparation.
+    bash run-h4-reduced-motion.sh --boot-panel "$PANEL_DIGEST" "${args[@]}"
+
+The derived fixture shares the original disk and kernel. The overlay
+builder verifies both driver hashes and replaces one vkms.ko entry.
+The observer checks the guest panel marker and matches the UID 1000
+AR24 plane preparation PID against init, service manager and Android
+properties. This avoids requiring a warning from a quiet composer.
+Retained drmhwc warnings or errors fail this profile. The standalone
+audit-graphics-services.py accepts --panel before the staging path.
+The older profiles still require their original logd evidence.
+
 ### Graphics service identity and policy
 
     bash check-graphics-transitions.sh TABLET321_PAIR

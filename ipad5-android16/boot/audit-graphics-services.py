@@ -8,7 +8,18 @@ SERVICES = {
 }
 
 
-def check(mem, decoder):
+def panel_pid(log):
+    if (log.count(b"\xff\xff?J72VM panel EDID 148x197 mm normal 60 Hz") != 1 or
+            b"pixel format with alpha exposed but blend mode not setup" in log or
+            b"J72VM panel metadata error" in log):
+        raise ValueError("Missing or invalid panel metadata")
+    rows = re.findall(rb"\xff\xff\?J72VM H4 AR24 prepared uid=1000 pid=([1-9]\d{0,6}) end", log)
+    if len(rows) != 1 or int(rows[0]) >= 4194304:
+        raise ValueError("Missing or duplicate AR24 plane preparation")
+    return int(rows[0])
+
+
+def check(mem, decoder, *, panel=None):
     # bionic/libc/system_properties/include/system_properties/prop_info.h
     # Four-byte serial, 92-byte value area, then the NUL-terminated name.
     states = {}
@@ -37,8 +48,14 @@ def check(mem, decoder):
         if (state != b"running" or not re.fullmatch(rb"[1-9][0-9]{0,6}", pid)
                 or not 1 < int(pid) < 4194304 or not re.fullmatch(rb"[1-9][0-9]{0,12}", started)):
             raise ValueError(f"Invalid service state {name!r}")
-        rows = {(uid, proc) for uid, proc, _, _, _ in decoder["text_entries"](mem, tag)}
-        if (1000, int(pid)) not in rows:
+        entries = list(decoder["text_entries"](mem, tag))
+        rows = {(uid, proc) for uid, proc, _, _, _ in entries}
+        if panel is not None and tag == b"drmhwc":
+            # A healthy composer may produce no logd entries. Require the
+            # kernel to identify this process preparing an AR24 framebuffer.
+            if panel != int(pid) or any(record[3] >= 5 for record in entries):
+                raise ValueError("Composer PID mismatch or DRM warning")
+        elif (1000, int(pid)) not in rows:
             raise ValueError(f"No matching UID 1000 service log for {name!r}")
         states[name.decode()] = (int(pid), int(started))
     if len({pid for pid, _ in states.values()}) != 3:
@@ -81,9 +98,10 @@ if __name__ == "__main__":
     import stat
     import sys
 
-    if len(sys.argv) != 2:
-        raise SystemExit("Usage: audit-graphics-services.py /dev/shm/j72t-staged-XXXXXXXX")
-    folder = Path(sys.argv[1])
+    panel_mode = len(sys.argv) == 3 and sys.argv[1] == "--panel"
+    if not panel_mode and len(sys.argv) != 2:
+        raise SystemExit("Usage: audit-graphics-services.py [--panel] /dev/shm/j72t-staged-XXXXXXXX")
+    folder = Path(sys.argv[-1])
     info = folder.lstat()
     if (not re.fullmatch(r"/dev/shm/j72t-staged-[A-Za-z0-9]{8}", str(folder))
             or not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid()
@@ -96,4 +114,17 @@ if __name__ == "__main__":
                 or info.st_mode & 0o077 or info.st_size != 2 << 30):
             raise SystemExit("Unexpected H4 RAM file")
         with mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as mem:
-            print(json.dumps(check(mem, decoder), sort_keys=True))
+            pid = None
+            if panel_mode:
+                observer = runpy.run_path(str(Path(__file__).with_name("observe-staged.py")))
+                offset = observer["find_boot_log"](mem, False, True, f.fileno())
+                if offset < 0:
+                    raise ValueError("No expanded Android boot log")
+                end = mem.find(observer["START"], offset + 1, offset + 524288)
+                log = mem[offset:end if end >= 0 else offset + 524288]
+                pid = panel_pid(log)
+                ids = live_domains(log)
+            services = check(mem, decoder, panel=pid)
+            if panel_mode and ids != {name: row[0] for name, row in services.items()}:
+                raise ValueError("Inconsistent panel service identities")
+            print(json.dumps(services, sort_keys=True))

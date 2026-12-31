@@ -5,6 +5,11 @@ umask 077
 base=$(realpath "${1:?Android workspace containing aosp and native-e136b3f}")
 saved=$(realpath "${2:?saved development kernel directory}")
 dest=$(realpath -m "${3:?new directory for vkms.ko}")
+panel_metadata=0
+if [[ $# == 4 && $4 == --j72t-h4-panel ]]; then
+    panel_metadata=1
+    set -- "$1" "$2" "$3" --j72t-h4
+fi
 [[ $# == 3 || ( $# == 4 && ( $4 == --j72t || $4 == --j72t-preview || $4 == --j72t-xrgb || $4 == --j72t-h4 || $4 == --j72t-interactive ) ) ]]
 [[ ! -e $dest && ! -L $dest ]]
 src="$base/native-e136b3f/candidate/src"
@@ -119,6 +124,9 @@ insert("vkms_drv.c", "vkms_device->faux_dev = fdev;",
 insert("vkms_drv.c", "drm_atomic_helper_commit_modeset_enables(dev, old_state);",
        "\tj72vm_sample(old_state);")
 PATCH
+fi
+if (( panel_metadata )); then
+    python3 -IB "$(dirname "$(realpath "$0")")/vkms-panel.py" "$out/vkms/vkms_connector.c"
 fi
 make -s -C "$src" O="$out" M="$out/vkms" CONFIG_DRM_VKMS=m -j6 modules
 mkdir "$dest"

@@ -77,6 +77,11 @@ if [[ -n ${J72T_VM_PACKAGE:-} ]]; then
             pin=23ea92c3363d922199275c1a667fff0d4f1c74eac262a79dcc6437de9f613c85
         fi
     fi
+    if [[ ${J72T_VM_PREPARED:-} == panel-* ]]; then
+        [[ ${J72T_VM_SUBMITTED_PCM:-} == active && ${J72T_VM_BOUND_TABLET:-} == 1 ]]
+        python3 -IB "$src/derive-h4-panel.py"
+        exit 0
+    fi
     if [[ ${J72T_VM_PREPARED:-} == init-* ]]; then
         [[ ${J72T_VM_SUBMITTED_PCM:-} == active && ${J72T_VM_BOUND_TABLET:-} == 1 ]]
         python3 -IB "$src/derive-h4-init.py"

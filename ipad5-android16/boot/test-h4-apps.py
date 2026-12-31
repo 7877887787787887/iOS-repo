@@ -509,6 +509,10 @@ class TestApps(unittest.TestCase):
         log = "\n".join(lines)
         self.assertEqual(report(log)["graphics_service_pids"],
                          dict(allocator=672, composer=683, surfaceflinger=707))
+        panel = log + "\n1.011s observed virtual panel dimensions\nVM panel AR24 composer verified 683"
+        self.assertEqual(report(panel)["virtual_panel"]["hz"], 60)
+        with self.assertRaises(ValueError):
+            report(panel.replace("verified 683", "verified 707"))
         for bad in (log.replace("683", "672"), log.replace("707", "4194304"),
                     "\n".join(lines[:-1]), "\n".join(lines[:3] + lines[4:]),
                     "\n".join(lines[:4]+lines[4:][::-1]), log+"\n"+lines[3]):

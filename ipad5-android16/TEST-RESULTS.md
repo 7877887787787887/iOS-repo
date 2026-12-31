@@ -4062,6 +4062,35 @@ before power testing. Replay matched the saved JSON and separately
 rejected removal of either graphics marker, animation exit, SoundPool
 success or expanded log verification. This was a virtual display test.
 
+### H4 virtual panel metadata, trials 420-422
+
+The separate panel variant uses the Orchard s8000 1536x2048 entry
+(148x197 mm), normal orientation, synthetic 60 Hz detailed timing and
+a premultiplied plane. It changes only vkms.ko in the VM overlay.
+The original kernel and sparse disk were shared read-only. Clean
+rebuilds of the 422 module matched SHA-256
+7dedc9e40ba491a9304557bda4ac8d4a93f5437a4bfd8aeefd5898b2b7899452.
+libdisplay-info on the Pi parsed the embedded EDID as J72t Virtual
+with no conformance failures.
+
+420 fell back to 1024x768 and was stopped. Virtual connectors require
+explicit EDID property attachment. 421 restored the portrait mode and
+eliminated the bounds and orientation warnings, but failed the prior
+composer log check because the composer emitted no messages. 422
+requires a kernel record of the actual UID 1000 AR24 preparation,
+rejects retained drmhwc warnings/errors and checks the composer PID
+against init, the service manager and service properties. PID 679
+matched. The DRM alpha-format blend property warning also disappeared.
+SurfaceFlinger still warned about dispatch thread naming and legacy
+IDisplayService registration.
+
+422 passed with Android boot complete at 20.520 s, Home at 25.134 s,
+focus at 25.355 s and drawer at 27.2864 s. With 2.14 s host overhead
+the total was 29.4264 s excluding one-time preparation. All 22 actions
+passed. Wake took 949682 us. There were zero retained DRM error counts
+and zero audio underruns. The mode is a virtual timing, not measured
+frame throughput or evidence of physical panel support.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.

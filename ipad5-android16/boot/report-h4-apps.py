@@ -355,6 +355,13 @@ def vm_options(text):
             raise ValueError("Invalid graphics identities or ordering")
         result["graphics_service_pids"] = dict(zip(("allocator", "composer", "surfaceflinger"),
                                                    map(int, match.groups())))
+    panels = [s for s in lines if s.endswith(" observed virtual panel dimensions")]
+    frames = [s for s in lines if s.startswith("VM panel AR24 composer verified ")]
+    if panels or frames:
+        pid = result.get("graphics_service_pids", {}).get("composer")
+        if not pid or len(panels) != 1 or frames != [f"VM panel AR24 composer verified {pid}"]:
+            raise ValueError("Panel metadata and composer evidence disagree")
+        result["virtual_panel"] = dict(width_mm=148, height_mm=197, hz=60, orientation="normal")
     required = "VM H4 RGB10_A2 windows required"
     verified = "VM H4 window pixels and queues verified"
     if required in lines or verified in lines:
