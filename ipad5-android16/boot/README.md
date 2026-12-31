@@ -2958,6 +2958,44 @@ frame records. It cannot establish an average frame rate, the cause
 of a scheduling delay or physical input latency. Inspect the individual
 phase durations before choosing a performance change.
 
+### Measure SystemUI startup on the H4 VM
+
+Use a fresh guest for each run. Start from the classic press feedback
+command with --volume-groups, --init-log and --decode-layers. For a
+scheduler trace prepend --ui-sample before --init-log. While the guest
+is still running, after direct shortcuts have been verified, use its
+private working directory (the parent of guest.log).
+
+    python3 -IB "$BOOT/audit-h4-ui.py" "$GUEST"
+    python3 -IB "$BOOT/audit-h4-frames.py" "$GUEST"
+
+The first audit verifies the SystemUI process and log writers and
+selects the longest complete render swap. It sums thread counters
+only between consecutive scans inside that swap. Runnable wait is
+summed over threads, so it can exceed wall time. The second audit
+uses retained frame timings. Do not add overlapping frame times.
+Tracing can slow startup. Keep diagnostics separate from timing runs.
+
+To compare software shader compilation without tracing, follow
+**Private CPU Vulkan experiment** in two different BUILD directories.
+Use --jit 1 --swizzle for the control and --jit 1 --swizzle --ui-codegen
+for the experiment. Both use the same queue and color conversion
+changes. The experiment changes LLVM target optimization only for the
+exact SystemUI process. Other processes retain the control setting.
+Run these checks on each linked ARM64 library from the AOSP root.
+
+    for t in 0 1 reverse draw; do
+        J72T_BLIT="$t" bash "$BOOT/test-h4-queues.sh" "$BUILD" "$RUNTIME" \
+            "$ORIGINAL" "$BUILD/vulkan.pastel.so" || exit 1
+    done
+
+Prepend either --ui-control "$CONTROL/vulkan.pastel.so" or
+--ui-driver "$EXPERIMENT/vulkan.pastel.so" before --init-log.
+The runner accepts only pinned inputs for the selected mode. Check
+systemui_driver_control or systemui_fast_codegen in report.json.
+Omit both flags for the original software driver. These experiments
+do not select a native PowerVR driver or change the tablet image.
+
 ### Check press feedback and retain early VM diagnostics
 
 The optional H4 Canvas build replaces the patterned taskbar button

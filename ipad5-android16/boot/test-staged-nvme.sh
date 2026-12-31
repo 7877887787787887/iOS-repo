@@ -483,6 +483,8 @@ if package_home and os.getenv("J72T_VM_PACKAGE_DEVICES") == "1":
                        power_probe=bool(power_probe), lights_probe=lights == "1",
                        pcm_probe=os.getenv("J72T_VM_PCM"), video_probe=os.getenv("J72T_VM_VIDEO_PROBE"),
                        layer_probe=os.getenv("J72T_VM_LAYERS") == "1",
+                       ui_sample=os.getenv("J72T_VM_UI_SAMPLE") == "1", ui_driver=os.getenv("J72T_VM_UI_DRIVER"),
+                       ui_control=os.getenv("J72T_VM_UI_CONTROL") == "1",
                        yv12=os.getenv("J72T_VM_YV12"), format_service=os.getenv("J72T_VM_FORMAT_SERVICE"),
                        wake_policy=wake_policy, input_policy=input_policy,
                        volume_groups=os.getenv("J72T_VM_VOLUME_GROUPS") == "1")

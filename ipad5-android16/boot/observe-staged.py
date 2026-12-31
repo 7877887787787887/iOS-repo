@@ -493,6 +493,15 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                                 if check["service_record"](ram) != start_record:
                                     raise ValueError("SystemUI process evidence changed")
                                 print("VM SystemUI startup record rechecked after navigation", flush=True)
+                                if os.getenv("J72T_VM_UI_DRIVER"):
+                                    jit_rows = decoder["text_entries"](ram, b"J72UiJit")
+                                    if os.getenv("J72T_VM_UI_CONTROL") == "1":
+                                        if any(jit_rows):
+                                            raise ValueError("Unexpected JIT marker on control driver")
+                                        print("VM SystemUI control verified", flush=True)
+                                    else:
+                                        check["codegen"](start_record, jit_rows)
+                                        print("VM SystemUI codegen verified", flush=True)
                             if os.environ.get("J72T_VM_POWER"):
                                 power = runpy.run_path(str(Path(__file__).with_name("check-h4-power.py")))
                                 power_samples = power["paired"](decoder["text_entries"](ram, b"J72VMPower"),

@@ -46,6 +46,51 @@ class FrameTiming(unittest.TestCase):
             analyze(self.identity, [ok, self.frame(40, range(2, 12))])
 
 
+class UiDiagnostic(unittest.TestCase):
+    def test_sampler_hash_matches_the_guest_builder(self):
+        import hashlib
+        here = Path(__file__).parent
+        body = (here / "sample-h4-ui.sh").read_bytes().replace(b"\r\n", b"\n")
+        self.assertEqual((here / "staged-software-display.py").read_text().count(
+            hashlib.sha256(body).hexdigest()), 1)
+
+    diagnostic = runpy.run_path(str(Path(__file__).with_name("audit-h4-ui.py")))
+
+    @staticmethod
+    def rows(lines):
+        return [(2000, 321, i, 4, line.encode()) for i, line in enumerate(lines, 1)]
+
+    def test_swap_window_excludes_partial_scans_and_dropped_records(self):
+        cpu = self.rows([f"cpu 123 {i} {i}.00 {i}.04" + " 1 1.500 2.500" * 6
+                         for i in (1, 2, 3, 4, 6, 7, 8)])
+        spans = self.rows(["span 123 render swap 1.500000 8.020000", "end 123 1 1"])
+        analyze = self.diagnostic["analyze"]
+        report = analyze(123, cpu, spans)
+        self.assertEqual(report["intervals"], [3, 4, 7])
+        self.assertEqual(report["groups"]["render"]["runnable_wait_ms"], 7.5)
+        self.assertEqual(report["groups"]["main"]["cpu_ms"], 4.5)
+        self.assertEqual(report["sample_elapsed_ms"], 3000)
+        for invalid in (spans[:-1], spans[::-1][:1], spans + [(2000, 322, 6, 4, b"end 123 1 1")]):
+            with self.assertRaises(ValueError):
+                analyze(123, cpu, invalid)
+        for invalid in (cpu[:1], [(1000, 321, 1, 4, b"bad")], [cpu[1], cpu[3]]):
+            with self.assertRaises(ValueError):
+                analyze(123, invalid, spans)
+        with self.assertRaises(ValueError):
+            analyze(122, cpu, spans)
+
+    def test_codegen_needs_exact_systemui_process(self):
+        identity = (65, 20, 171, 32, 500)
+        check = probe["codegen"]
+        row = (10042, 171, 22, 4, b"local codegen none")
+        check(identity, [row, row])
+        for rows in ([], [(10042, 172, *row[2:])], [(1000, *row[1:])],
+                     [(*row[:2], 18, *row[3:])], [(*row[:3], 6, row[4])],
+                     [row, (*row[:2], 23, *row[3:])], [(*row[:4], b"wrong")]):
+            with self.assertRaises(ValueError):
+                check(identity, rows)
+
+
 class SystemUI(unittest.TestCase):
     def test_camera_identity_survives_eviction_but_conflicts_fail(self):
         start = record(b"ActivityManager", b"Start proc 171:com.android.camera2/u0a9 for activity", 21)

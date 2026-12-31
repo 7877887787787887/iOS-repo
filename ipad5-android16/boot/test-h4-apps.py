@@ -47,6 +47,21 @@ def log(frame=29.8, driver="packaged", late=None):
 
 
 class TestApps(unittest.TestCase):
+    def test_systemui_variants_are_identified_separately(self):
+        lines = [app["converted"], *app["conversion"],
+                 "VM only: Launcher3 tablet Canvas with matched ART",
+                 "PASS VM-only system.img 1409286144 bytes, clean header and matching bound digest",
+                 "VM H4 window pixels and queues verified"]
+        for label, field in (("control", "systemui_driver_control"), ("codegen", "systemui_fast_codegen")):
+            marks = [f"VM SystemUI {label} required", f"VM SystemUI {label} verified"]
+            self.assertEqual(app["profile"](lines + marks), "tablet-canvas")
+            self.assertTrue(app["vm_options"]("\n".join(marks))[field])
+            for invalid in (lines + marks[:1], lines + marks[::-1], lines[:-1] + marks,
+                            lines + marks + [app["stock"]], lines + marks * 2,
+                            lines + marks + ["VM SystemUI control required"]):
+                with self.assertRaises(ValueError):
+                    app["profile"](invalid)
+
     def test_drawing_measurements(self):
         draw = runpy.run_path(str(Path(__file__).with_name("h4-draw-test.py")))
         report = "".join(f"Draw {i} submit to idle {10-i}.123 ms, mismatched pixels 0\n" for i in range(3))

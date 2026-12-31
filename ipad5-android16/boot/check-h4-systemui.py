@@ -165,6 +165,16 @@ def service_record(mem):
     return (server, start, ui, *finishes.pop())
 
 
+def codegen(identity, rows):
+    records = set(rows)
+    if len(records) != 1:
+        raise ValueError("Missing or duplicate SystemUI JIT evidence")
+    uid, pid, seq, level, msg = records.pop()
+    if (uid < 10000 or pid != identity[2] or seq <= identity[1]
+            or level != 4 or msg != b"local codegen none"):
+        raise ValueError("Unexpected SystemUI JIT process or setting")
+
+
 def confirm(mem):
     return service_record(mem)[-1]
 

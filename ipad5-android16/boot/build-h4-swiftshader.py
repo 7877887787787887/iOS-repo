@@ -177,6 +177,31 @@ def small_pixel_source():
         insert, "routineCache->add(key, routine);")
 
 
+def ui_codegen_source():
+    llvm = verified(Path("external/swiftshader/src/Reactor/LLVMJIT.cpp"),
+                    "e0b7f58cc4a9b387bcc34bef7d9f1dd457b4505d7b8a0e37cd097934fabe1691")
+    old = "out.setCodeGenOptLevel(toLLVM(rr::getPragmaState(rr::OptimizationLevel)));"
+    check(llvm.count(old) == 1, "Unexpected LLVM JIT policy")
+    # Identify the current process once, without enumerating peers or logging arguments.
+    # Only alter the local machine-code builder. Preserve all shader IR passes.
+    policy = """static const bool systemUI = []() {
+        constexpr char expected[] = "com.android.systemui";
+        char name[sizeof(expected)] = {};
+        int fd = open("/proc/self/cmdline", O_RDONLY | O_CLOEXEC);
+        if(fd < 0) return false;
+        auto n = read(fd, name, sizeof(name));
+        close(fd);
+        if(n != sizeof(name) || std::memcmp(expected, name, sizeof(name)) != 0) return false;
+        __android_log_print(4, "J72UiJit", "local codegen none");
+        return true;
+    }();
+    out.setCodeGenOptLevel(systemUI ? llvm::CodeGenOpt::None :
+                           toLLVM(rr::getPragmaState(rr::OptimizationLevel)));"""
+    return ('#include <fcntl.h>\n#include <unistd.h>\n#include <cstring>\n'
+            'extern "C" int __android_log_print(int, const char *, const char *, ...);\n'
+            + llvm.replace(old, policy))
+
+
 def geometry_source(small=False):
     llvm = verified(Path("external/swiftshader/src/Reactor/LLVMJIT.cpp"),
                     "e0b7f58cc4a9b387bcc34bef7d9f1dd457b4505d7b8a0e37cd097934fabe1691")
@@ -200,7 +225,8 @@ def geometry_source(small=False):
 
 
 def generate(commands, out, jit=2, short_spin=False, all_queues=False, swizzle=False, fair_workers=False,
-             fast_codegen=False, two_clusters=False, sf_workers=None, timing=False, geometry=False, small=False):
+             fast_codegen=False, two_clusters=False, sf_workers=None, timing=False, geometry=False, small=False,
+             ui_codegen=False):
     check(not (geometry and small), "Select only one geometry profile")
     geometry = geometry or small
     if timing or geometry:
@@ -219,6 +245,11 @@ def generate(commands, out, jit=2, short_spin=False, all_queues=False, swizzle=F
     check(out.stat().st_uid == os.getuid() and not out.stat().st_mode & 0o077, "Private build required")
     driver_sources(out, all_queues)
     measured = time_sources(out) if timing else set()
+    if ui_codegen:
+        check(jit == 1 and swizzle and sf_workers is None and not
+              (short_spin or all_queues or fair_workers or fast_codegen or two_clusters or timing or geometry or small),
+              "SystemUI test requires the standard swizzle driver")
+        write(out / "LLVMJIT.cpp", ui_codegen_source())
     if geometry:
         write(out / "LLVMJIT.cpp", geometry_source(small))
     if small:
@@ -311,7 +342,7 @@ def generate(commands, out, jit=2, short_spin=False, all_queues=False, swizzle=F
         # Produce native objects and bound link memory on a 16 GiB host.
         if source in measured or source.name in ("VkDeviceMemoryExternalAndroid.cpp", "VkPhysicalDevice.cpp", "VkSemaphore.cpp") or (
                 source.name == "SwiftConfig.cpp" and (fair_workers or sf_workers is not None)) or (
-                source.name == "LLVMJIT.cpp" and (fast_codegen or geometry)) or (
+                source.name == "LLVMJIT.cpp" and (fast_codegen or geometry or ui_codegen)) or (
                 source == Path("external/swiftshader/src/Device/Renderer.cpp") and two_clusters) or (
                 source.name == "Blitter.cpp" and swizzle) or (
                 source.name == "Pragma.cpp" and jit != 2) or (
@@ -350,7 +381,8 @@ if __name__ == "__main__":
     parser.add_argument("--sf-workers", type=int, choices=(1, 2))
     parser.add_argument("--timing", action="store_true")
     parser.add_argument("--geometry", action="store_true")
+    parser.add_argument("--ui-codegen", action="store_true")
     parser.add_argument("--small", action="store_true")
     args = parser.parse_args()
     generate(args.commands, args.build, args.jit, args.short_spin, args.all_queues, args.swizzle,
-             args.fair_workers, args.fast_codegen, args.two_clusters, args.sf_workers, args.timing, args.geometry, args.small)
+             args.fair_workers, args.fast_codegen, args.two_clusters, args.sf_workers, args.timing, args.geometry, args.small, args.ui_codegen)

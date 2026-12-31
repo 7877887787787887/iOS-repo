@@ -50,6 +50,20 @@ def profile(lines):
                 "VM only: Launcher3 tablet software shadows with matched ART": "tablet-cpu-icons",
                 "VM only: Launcher3 tablet style with matched ART": "tablet-style"}
     shadow = [s for s in lines if s.startswith("VM only: Launcher3 ")]
+    control = any(line.startswith("VM SystemUI control ") for line in lines)
+    ui = "VM SystemUI control required" if control else "VM SystemUI codegen required"
+    verified = "VM SystemUI control verified" if control else "VM SystemUI codegen verified"
+    if control and any(line.startswith("VM SystemUI codegen ") for line in lines):
+        raise ValueError("Mixed SystemUI experiment evidence")
+    if ui in lines or verified in lines:
+        if (lines.count(ui) == lines.count(verified) == 1 and lines.index(ui) < lines.index(verified)
+                and len(shadow) == 1 and variants.get(shadow[0]) == "tablet-canvas"
+                and evidence == (0, 0, 1) and not found and not art and not sf and not server
+                and off not in lines and staged[0] not in lines and lines.count(staged[1]) == 1
+                and lines.count("VM H4 window pixels and queues verified") == 1
+                and all(lines.count(s) == 1 for s in conversion)):
+            return "tablet-canvas"
+        raise ValueError("Inconsistent SystemUI driver evidence")
     pairing = "VM only: verified tablet style geometry pairing"
     if pairing in lines:
         if (lines.count(pairing) == 1 and len(shadow) == 1 and variants.get(shadow[0]) == "tablet-style"
@@ -222,7 +236,10 @@ def clock_evidence(text):
 def vm_options(text):
     lines = text.splitlines()
     result = {}
-    for label, field in (("VM software press feedback verified", "software_press_feedback"),
+    for label, field in (("VM SystemUI timing diagnostic requested", "systemui_diagnostic"),
+                         ("VM SystemUI codegen verified", "systemui_fast_codegen"),
+                         ("VM SystemUI control verified", "systemui_driver_control"),
+                         ("VM software press feedback verified", "software_press_feedback"),
                          ("VM init kernel logging requested", "init_kernel_logging_requested")):
         if label in lines:
             if lines.count(label) != 1:
@@ -322,6 +339,9 @@ def summarize(paths, *, require_drawer=False):
     failed = False
     for path in paths:
         text = path.read_text()
+        if any(s in text for s in ("VM SystemUI timing diagnostic requested", "VM SystemUI codegen required",
+                                    "VM SystemUI control required")):
+            raise ValueError("Use the single-guest report for SystemUI experiments")
         guest, driver, home, row = read(text, phases=phases)
         opened = drawer_time(text, home, row)
         drawers.setdefault(driver, []).append(opened)

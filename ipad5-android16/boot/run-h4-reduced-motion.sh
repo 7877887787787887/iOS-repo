@@ -2,6 +2,19 @@
 # Fresh ARM64 KVM guest from extracted private H4 and Canvas add-ons.
 set -euo pipefail
 umask 077
+ui_sample=0
+if [[ ${1:-} == --ui-sample ]]; then
+    ui_sample=1
+    shift
+fi
+ui_driver=
+ui_control=0
+if [[ ${1:-} == --ui-driver || ${1:-} == --ui-control ]]; then
+    [[ $# -ge 3 && -f $2 && ! -L $2 ]] || exit 2
+    if [[ $1 == --ui-control ]]; then ui_control=1; fi
+    ui_driver=$(realpath -e "$2")
+    shift 2
+fi
 record=0
 usage=
 video=
@@ -121,7 +134,7 @@ fi
 if [[ $# -lt 6 || $# -gt 9 || ( $6 != classic && $6 != pinch ) ||
       ( $# -ge 8 && $8 != --lights && $8 != --display-cycle ) ||
       ( $# == 9 && ( $6 != classic || $8 != --display-cycle ) ) ]]; then
-    echo "Usage: $0 [--format-service EXE] [--yv12 SO] [--decode-hevc DEX | --decode-layers DEX] [--video-codecs DIR | --codec-trace | --codec-guard LIB] [--media-profile LIB] [--clock-canvas APK] [--record | [--audio-wake DIR] --pcm PCM_MODULE] PACKAGE RESPONSIVE_VM H4_FILES CANVAS_APPS_DIR TOUCH_DIR classic|pinch [POWER_MODULE [--lights|--display-cycle [CAMERA_DIR]]]" >&2
+    echo "Usage: $0 [--ui-sample] [--ui-driver SO | --ui-control SO] [--format-service EXE] [--yv12 SO] [--decode-hevc DEX | --decode-layers DEX] [--video-codecs DIR | --codec-trace | --codec-guard LIB] [--media-profile LIB] [--clock-canvas APK] [--record | [--audio-wake DIR] --pcm PCM_MODULE] PACKAGE RESPONSIVE_VM H4_FILES CANVAS_APPS_DIR TOUCH_DIR classic|pinch [POWER_MODULE [--lights|--display-cycle [CAMERA_DIR]]]" >&2
     echo "Combined H4 options in order include [--init-log] [--press DIR] --volume-groups --frequency MODULE --dropbox DIR --wake-policy FILE --scheduler KERNEL" >&2
     echo "For a combined recording use --clock-canvas APK --record --audio-wake DIR --pcm PCM_MODULE" >&2
     exit 2
@@ -147,6 +160,14 @@ if [[ -n $format_service ]]; then export J72T_VM_FORMAT_SERVICE="$format_service
 if [[ -n $yv12 ]]; then export J72T_VM_YV12="$yv12"; fi
 if [[ -n $decode ]]; then export J72T_VM_VIDEO_PROBE="$decode"; fi
 if [[ $layers == 1 ]]; then export J72T_VM_LAYERS=1; fi
+if [[ -n $ui_driver ]]; then
+    [[ $layers == 1 && $groups == 1 ]] || exit 2
+    export J72T_VM_UI_DRIVER="$ui_driver" J72T_VM_UI_CONTROL="$ui_control"
+fi
+if [[ $ui_sample == 1 ]]; then
+    [[ $layers == 1 && $groups == 1 ]] || exit 2
+    export J72T_VM_UI_SAMPLE=1
+fi
 if [[ -n $video ]]; then export J72T_VM_VIDEO_CODECS="$video"; fi
 if [[ -n $usage ]]; then export J72T_VM_CODEC_USAGE="$usage"; fi
 if [[ -n $clock ]]; then export J72T_VM_CLOCK_CANVAS="$clock"; fi
@@ -216,6 +237,13 @@ fi
 if [[ -n $media ]]; then
     grep -Fxq 'VM MediaCodec audio profile library verified' "$result/guest.log"
     grep -Fxq 'VM MediaCodec Vorbis profile check passed' "$result/guest.log"
+fi
+if [[ -n $ui_driver ]]; then
+    if [[ $ui_control == 1 ]]; then
+        grep -Fxq 'VM SystemUI control verified' "$result/guest.log"
+    else
+        grep -Fxq 'VM SystemUI codegen verified' "$result/guest.log"
+    fi
 fi
 if [[ -n $format_service ]]; then
     grep -Fxq "VM H4 format service verified" "$result/guest.log"
