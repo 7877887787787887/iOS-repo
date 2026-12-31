@@ -42,8 +42,23 @@ def capture(work, output, stream):
         raise ValueError("Tour did not return Home")
 
 
+def save_capture(dest, data, pixels):
+    # Finalize the index only once all raw frames are present.
+    if len(data["frames"]) != len(pixels) or len(pixels) > 1600:
+        raise ValueError("Unexpected frame count")
+    for (_, seq), rgb in zip(data["frames"], pixels, strict=True):
+        if len(rgb) != 384 * 512 * 3 or type(seq) is not int or seq <= 0 or seq % 2:
+            raise ValueError("Invalid buffered preview")
+        with (dest / f"{seq}.rgb").open("xb") as file:
+            file.write(rgb)
+    with (dest / "tour.json").open("x") as file:
+        json.dump(data, file)
+
+
 def record(window, stream, dest):
-    frames, events = [], []
+    # SD storage can pause for seconds. Keep the original 1600-frame cap
+    # (900 MiB of RGB at most), and write only after the last input.
+    frames, events, pixels = [], [], []
     start = time.monotonic()
 
     def send(items):
@@ -65,8 +80,7 @@ def record(window, stream, dest):
                     seq = sample[0] * 2
                     if len(frames) >= 1600:
                         raise RuntimeError("Capture size limit")
-                    with (dest / f"{seq}.rgb").open("xb") as file:
-                        file.write(sample[-1])
+                    pixels.append(sample[-1])
                     frames.append((t - start, seq))
             time.sleep(.003)
 
@@ -88,5 +102,6 @@ def record(window, stream, dest):
         events.append((label, points, time.monotonic() - start))
         until(stamp + duration)
     data = dict(duration=time.monotonic() - start, frames=frames, events=events)
-    with (dest / "tour.json").open("x") as file:
-        json.dump(data, file)
+    save_capture(dest, data, pixels)
+    skipped = sum((b-a)//2 - 1 for (_, a), (_, b) in zip(frames, frames[1:]))
+    print(f"VM buffered tour frames={len(frames)} skipped={skipped}", flush=True)

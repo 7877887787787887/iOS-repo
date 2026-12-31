@@ -2295,7 +2295,10 @@ The optional tour starts after the 22 timed actions. It adds a drawer
 swipe, a Settings launch, two opposing list swipes, Files, Clock and
 Home presses. Keep the result private. The capture stores only the
 384 by 512 preview and the tour's input coordinates and times.
-It never reads the physical display.
+It never reads the physical display. Frames are buffered in host RAM
+until the last gesture (up to 1600 frames or 900 MiB of RGB). The recorder
+reports skipped preview updates from sequence gaps and publishes the
+index after writing the raw frames. A sequence gap is not an app timing.
 
     bash "$BOOT/run-h4-reduced-motion.sh" --record "$PACKAGE" "$RESPONSIVE_VM" "$H4_FILES" "$REDUCED/canvas" "$REDUCED/classic" classic
 
@@ -2700,12 +2703,51 @@ and use this alternative kernel only in the disposable QEMU guest.
 
     bash "$BOOT/build-h4-panel.sh" --vm-scheduling "$BASE" "$ORIGINAL_SERVICE" "$NEW_OUTPUT"
 
-Copy `$NEW_OUTPUT/build/arch/arm64/boot/Image.gz` to the VM host. The
-launcher requires the compressed digest
-`6cc665d2b00e6a77dd1daa7b6195aad537031289bc7875387ec4994f2ea415c7`.
-Prepend `--scheduler "$PRIVATE_KERNEL"` to the `--format-service`
-arguments. Omit the scheduler option to revert. The wrapper verifies
-the original private package first and changes only the temporary Image.
+Copy `$NEW_OUTPUT/build/arch/arm64/boot/Image.gz` to the VM host as
+`$PRIVATE_KERNEL`. The current compressed digest is
+`aee29c8d811224a75d48012c44c612913eb46d6dc6292eb7751ed787a4db6973`.
+Use the wakeup policy below with this build. The original scheduler-only
+kernel `6cc665d2b00e6a77dd1daa7b6195aad537031289bc7875387ec4994f2ea415c7`
+still accepts just `--scheduler "$PRIVATE_KERNEL"` before `--format-service`.
+Omit both new options to revert. The wrapper always verifies the original
+package before changing the disposable guest.
+
+#### Wakeup sources and Android suspend statistics
+
+Use the private split policy directory from the service build. This runs
+the paired ARM64 Android compiler twice. The first compilation must
+reproduce the packaged policy exactly. The second adds exactly four sysfs
+labels for the measured VM paths and must match the reviewed binary hash.
+
+    python3 -IB "$BOOT/h4-wakeup-policy.py" "$SERVICE_POLICY" "$QEMU_AARCH64" "$LINKER64" "$BIONIC_LIB64" "$NEW_POLICY"
+
+Copy `$NEW_POLICY/compiled.wake` to the guest host as `$WAKE_POLICY`.
+Prepend these arguments to the recorded format-service and display-cycle run.
+
+    --wake-policy "$WAKE_POLICY" --scheduler "$PRIVATE_KERNEL"
+
+The guest builder verifies both original policy files, changes only the
+VM copies, checks the new digests and reads back the data and file labels.
+The four paths use Android's existing sysfs_wakeup type. No allow rule
+is added. Keep the policy and kernel private. Never install them on a tablet.
+
+In another shell, set GUEST_LOG to the runner's guest log and GUEST to the
+directory after Private guest. As soon as the log contains
+`VM classic Z2 swipe verified`, run this alongside the placement audit.
+
+    python3 -IB "$BOOT/audit-h4-wakeup.py" --sleep "$GUEST" "$GUEST_LOG"
+
+Keep the reader open through the Camera2 return. It preserves early kernel
+records in memory before they wrap. It checks the paths, Android process
+identity, all five name callbacks and both statistics reads. The guest-only
+sysfs attributes expose a measured time pair and Linux's first reported
+wake IRQ. An unavailable IRQ remains unknown and fails the positive check.
+The sleep duration must agree within 5 ms with the separate backlight clocks.
+The statistics interface requires the VM display-cycle property. For the
+labels-only control kernel `5cd0c1de28efa01db3d69b5c7b6a2bd1f40b697a82b6676950b8d032ee008545`
+omit `--sleep`. That control does not implement the statistics interface.
+
+#### Process placement
 
 [Android's v1 write path](https://android.googlesource.com/kernel/common/+/refs/heads/android16-6.12/kernel/cgroup/cgroup-v1.c)
 checks CAP_SYS_NICE for scheduling across UIDs. The experimental path
@@ -2722,12 +2764,14 @@ aggregate audit without `--placements` after Camera2 to count late errors.
 
     python3 -IB "$BOOT/audit-h4-scheduling.py" --placements "$GUEST"
 
-The kernel records the first change and first unsuccessful check per
-controller and destination on the new path. This is bounded evidence.
+The kernel records the first change, exiting target and failure separately
+per controller and destination. This is bounded evidence.
 The audit requires the same system_server target across the CPU and cpuset
 top-app moves, and a matching set across all three background moves.
 It fails on retained process-group errors, invalid records or unconfirmed
-membership, including a zero return with the target absent. Use the
+membership. A zero return with the target absent remains unconfirmed
+unless PF_EXITING was observed before the attempted move. Such requests
+are reported separately and never count as a successful move. Use the
 aggregate report below for earlier kernels.
 
 ### Count process-group scheduling errors

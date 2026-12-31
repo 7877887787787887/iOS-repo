@@ -43,12 +43,12 @@ def summarize(server, rows):
 
 PREFIX = b"\xff\xff?J72VM sched "
 MOVE = re.compile(rb"(cpu|cpuset|blkio) (foreground|background|root|top-app|restricted) "
-                  rb"writer=([1-9]\d{0,6}) target=([1-9]\d{0,6}) from=0 to=([01]) result=0 end")
+                  rb"writer=([1-9]\d{0,6}) target=([1-9]\d{0,6}) from=0 to=([01])(?: exiting=([01]))? result=0 end")
 
 
 def placements(server, ram):
     # Require a kernel-ring prefix, exclude the format string in rodata.
-    changed, unconfirmed = {}, {}
+    changed, unconfirmed, exiting = {}, {}, {}
     pos = 0
     while (pos := ram.find(PREFIX, pos)) != -1:
         pos += len(PREFIX)
@@ -56,7 +56,9 @@ def placements(server, ram):
         if not row or not 1 < int(row[3]) < 4194304 or not 1 < int(row[4]) < 4194304:
             raise ValueError("Failed or invalid kernel scheduling record")
         key = row[1].decode() + ":" + row[2].decode()
-        bucket = changed if row[5] == b"1" else unconfirmed
+        if row[6] == b"1" and row[5] == b"1":
+            raise ValueError("Exiting leader counted as moved")
+        bucket = changed if row[5] == b"1" else exiting if row[6] == b"1" else unconfirmed
         if key in bucket or row[3] == row[4]:
             raise ValueError("Duplicate or self-directed placement")
         bucket[key] = (int(row[3]), int(row[4]))
@@ -65,7 +67,9 @@ def placements(server, ram):
         entries = [changed.get(c + ":" + group) for c in controllers]
         if not entries[0] or len(set(entries)) != 1 or entries[0][0] != server:
             raise ValueError("Missing coordinated system_server move to " + group)
-    return dict(changed_groups=sorted(changed), unconfirmed_groups=sorted(unconfirmed))
+    return dict(changed_groups=sorted(changed), unconfirmed_groups=sorted(unconfirmed),
+                exiting_targets={key: dict(writer=pair[0], target=pair[1])
+                                 for key, pair in sorted(exiting.items())})
 
 
 def audit(ram, verify=False):

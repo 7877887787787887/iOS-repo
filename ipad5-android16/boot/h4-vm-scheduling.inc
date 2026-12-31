@@ -60,19 +60,19 @@ static bool h4_member(struct task_struct *task, struct cgroup *cgrp)
 }
 
 // The v1 write path holds cgroup_mutex here. Bound messages to one actual
-// change and one failure per controller and group. Ignore no-op placements.
+// change, one exiting target and one failure per controller and group.
 static void h4_record(int ctl, int group, struct task_struct *task,
-		      struct cgroup *cgrp, bool before, int result)
+		      struct cgroup *cgrp, bool before, bool exiting, int result)
 {
 	static const char *const names[] = { "cpu", "cpuset", "blkio" };
-	static bool seen[ARRAY_SIZE(names)][ARRAY_SIZE(h4_groups)][2];
+	static bool seen[ARRAY_SIZE(names)][ARRAY_SIZE(h4_groups)][3];
 	bool after = h4_member(task, cgrp);
-	bool failure = result || !after;
+	int kind = result ? 2 : after ? 0 : exiting ? 1 : 2;
 
-	if ((!failure && before) || seen[ctl][group][failure])
+	if ((!kind && before) || seen[ctl][group][kind])
 		return;
-	seen[ctl][group][failure] = true;
-	pr_info("J72VM sched %s %s writer=%d target=%d from=%d to=%d result=%d end\n",
+	seen[ctl][group][kind] = true;
+	pr_info("J72VM sched %s %s writer=%d target=%d from=%d to=%d exiting=%d result=%d end\n",
 		names[ctl], h4_groups[group], task_tgid_nr(current),
-		task_tgid_nr(task), before, after, result);
+		task_tgid_nr(task), before, after, exiting, result);
 }

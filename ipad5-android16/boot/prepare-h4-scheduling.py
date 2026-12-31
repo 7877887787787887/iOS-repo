@@ -27,13 +27,16 @@ def adapt(source):
     end = source.index(END, start)
     body = source[start:end]
     for old, new in (
-        ("lock_mode;", "lock_mode;\n\tint ctl = -1, group = -1;\n\tbool before = false;"),
+        ("lock_mode;", "lock_mode;\n\tint ctl = -1, group = -1;\n\tbool before = false, exiting = false;"),
         ("tcred->suid))\n\t\tret = -EACCES;", "tcred->suid)) {" + ALLOW),
         ("\tif (ret)\n\t\tgoto out_finish;\n\n\tret = cgroup_attach_task(cgrp, task, threadgroup);",
-         """	if (!ret)
+         """	if (!ret) {
+		if (ctl >= 0 && group >= 0)
+			exiting = !!(READ_ONCE(task->flags) & PF_EXITING);
 		ret = cgroup_attach_task(cgrp, task, threadgroup);
+	}
 	if (ctl >= 0 && group >= 0)
-		h4_record(ctl, group, task, cgrp, before, ret);"""),
+		h4_record(ctl, group, task, cgrp, before, exiting, ret);"""),
         ("\nout_finish:\n", "\n"),
     ):
         if body.count(old) != 1:

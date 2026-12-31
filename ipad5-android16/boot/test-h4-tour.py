@@ -1,6 +1,8 @@
 """Check the timing and order of captions independently of FFmpeg."""
 from pathlib import Path
+import json
 import runpy
+import tempfile
 import unittest
 
 render = runpy.run_path(str(Path(__file__).with_name("render-h4-tour.py")))
@@ -51,6 +53,24 @@ class TourAudit(unittest.TestCase):
         rows[2][1][5] = (3.1, 182, 400)
         with self.assertRaises(ValueError):
             self.audit["timings"](data)
+
+    def test_buffered_frames_preserve_source_and_fail_before_index(self):
+        save = runpy.run_path(str(Path(__file__).with_name("record-h4-tour.py")))["save_capture"]
+        data = dict(duration=1, frames=[[0.0, 2], [0.75, 8]], events=[])
+        pixels = [bytes(384 * 512 * 3), b"rgb" * (384 * 512)]
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            save(root, data, pixels)
+            self.assertEqual((root / "8.rgb").read_bytes(), pixels[1])
+            self.assertEqual(json.loads((root / "tour.json").read_text()), data)
+            self.assertFalse((root / "4.rgb").exists())
+            with self.assertRaises(FileExistsError):
+                save(root, data, pixels)
+        for invalid in (pixels[:1], [pixels[0], b"short"]):
+            with tempfile.TemporaryDirectory() as d:
+                with self.assertRaises(ValueError):
+                    save(Path(d), data, invalid)
+                self.assertFalse((Path(d) / "tour.json").exists())
 
     def test_clock_grid_detection(self):
         measure = runpy.run_path(str(Path(__file__).with_name("measure-vm-tap.py")))

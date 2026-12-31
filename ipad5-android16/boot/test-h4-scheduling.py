@@ -20,7 +20,13 @@ class Scheduling(unittest.TestCase):
         missed = rows[0].replace(b"to=1", b"to=0")
         report = audit["placements"](800, data + missed)
         self.assertEqual(report["unconfirmed_groups"], ["cpu:top-app"])
-        for bad in (data + rows[0], data[len(rows[0]):], data.replace(b"1400", b"800"),
+        stopped = missed.replace(b"to=0", b"to=0 exiting=1").replace(b"1400", b"1550")
+        marked = data.replace(b"to=1", b"to=1 exiting=0")
+        late = audit["placements"](800, marked + stopped)
+        self.assertEqual(late["exiting_targets"], {"cpu:top-app": {"writer": 800, "target": 1550}})
+        self.assertEqual(late["unconfirmed_groups"], [])
+        self.assertEqual(len(late["changed_groups"]), 5)
+        for bad in (marked.replace(b"exiting=0", b"exiting=1"), data + rows[0], data[len(rows[0]):], data.replace(b"1400", b"800"),
                     data.replace(b"800", b"801"), data.replace(b"1400", b"1456", 1),
                     data.replace(b"from=0", b"from=1"), data.replace(b"to=1", b"to=0"),
                     data.replace(b"result=0", b"result=-13"), data.replace(audit["PREFIX"], b"")):

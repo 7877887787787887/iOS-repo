@@ -78,6 +78,8 @@ DUAL
     reboot="$out/reboot.c"
 fi
 if ((sched)); then
+    python3 -IB "$here/prepare-h4-wakeup.py" "$src/drivers/base/power/wakeup_stats.c" "$out/wakeup_stats.c" \
+        "$src/kernel/power/suspend.c" "$out/suspend.c"
     python3 -IB "$here/prepare-h4-scheduling.py" "$src/kernel/cgroup/cgroup-v1.c" "$out/cgroup-v1.c"
 fi
 export old out src h4 reboot sched
@@ -90,7 +92,11 @@ mount --bind "$old/fw/firmware" /opt/j72t
 mount --bind "$reboot" "$src/kernel/reboot.c"
 mount --bind "$old/udc.c" "$src/drivers/usb/gadget/udc/core.c"
 mount --bind "$out/adbe_h4.c" "$h4"
-if ((sched)); then mount --bind "$out/cgroup-v1.c" "$src/kernel/cgroup/cgroup-v1.c"; fi
+if ((sched)); then
+    mount --bind "$out/cgroup-v1.c" "$src/kernel/cgroup/cgroup-v1.c"
+    mount --bind "$out/suspend.c" "$src/kernel/power/suspend.c"
+    mount --bind "$out/wakeup_stats.c" "$src/drivers/base/power/wakeup_stats.c"
+fi
 make -C "$src" O="$out/build" -j"$(nproc)" Image.gz
 BUILD
 cd "$out/build"
@@ -107,5 +113,9 @@ if ((dual)); then
     grep -aFq 'J72t dual timed trial enabled for 420 seconds' arch/arm64/boot/Image
     grep -aFq '420-dual' arch/arm64/boot/Image
 fi
-if ((sched)); then grep -aqF 'J72VM sched ' arch/arm64/boot/Image; fi
+if ((sched)); then
+    grep -aqF 'J72VM sched ' arch/arm64/boot/Image
+    grep -aqF 'J72VM wake ' arch/arm64/boot/Image
+    grep -aqF 'J72VM sleep ' arch/arm64/boot/Image
+fi
 sha256sum arch/arm64/boot/Image.gz

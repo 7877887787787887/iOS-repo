@@ -276,14 +276,33 @@ if mode.startswith("--vm-dual-") or service_path:
         for module in ("nvme-core.ko", "nvme.ko"):
             shutil.copyfile(modules / module, storage / module)
         print("VM only: replacing both storage modules with the paired kernel build")
+wake_policy = os.getenv("J72T_VM_WAKE_POLICY")
+if wake_policy:
+    require(os.getenv("J72T_VM_SCHEDULER") and os.getenv("J72T_VM_DISPLAY_CYCLE") == "1"
+            and os.getenv("J72T_VM_PACKAGE_DEVICES") == "1", "Expected H4 wake trace kernel and display cycle")
 if os.getenv("J72T_VM_SCHEDULER"):
     path = Path(os.environ["J72T_VM_SCHEDULER"])
     require(package_home and bound_launch == "1" and not mode and not service_path
             and os.getenv("J72T_VM_H4_CHECK") and os.getenv("J72T_VM_FORMAT_SERVICE")
             and path.is_absolute() and not path.is_symlink() and path.is_file()
             and 0 < path.stat().st_size < 16 << 20, "Expected H4 scheduler VM profile")
-    pin = "6cc665d2b00e6a77dd1daa7b6195aad537031289bc7875387ec4994f2ea415c7"
-    variant = c["verified_bytes"](path.read_bytes(), pin, "scheduling")
+    data = path.read_bytes()
+    traced = "5cd0c1de28efa01db3d69b5c7b6a2bd1f40b697a82b6676950b8d032ee008545"
+    stats = "aee29c8d811224a75d48012c44c612913eb46d6dc6292eb7751ed787a4db6973"
+    pin = sha(data)
+    require(pin in ("6cc665d2b00e6a77dd1daa7b6195aad537031289bc7875387ec4994f2ea415c7", traced, stats),
+            "Unreviewed H4 scheduling kernel")
+    variant = c["verified_bytes"](data, pin, "scheduling")
+    if wake_policy:
+        require(pin in (traced, stats), "Wake labels need the companion tracing kernel")
+    if pin == stats:
+        require(wake_policy and b"J72VM sleep active=" in variant and b"last_resume_reason" in variant,
+                "Incomplete wakeup statistics profile")
+        print("VM H4 suspend statistics kernel verified")
+    if pin in (traced, stats):
+        require(b"J72VM wake node=" in variant and b"exiting=%d result=" in variant,
+                "Incomplete H4 wake or exit tracing")
+        print("VM H4 wake tracing verified")
     require(variant[56:60] == b"ARMd" and b"420-dual" in variant
             and b"J72t dual timed trial enabled for 420 seconds" in variant
             and b"Linux version 7.3.0-rc1-j72t-android-dev16k " in variant
@@ -453,7 +472,8 @@ if package_home and os.getenv("J72T_VM_PACKAGE_DEVICES") == "1":
                        static_progress=static_progress, reduced_motion=no_anim == "1", service_check=service_check == "1",
                        power_probe=bool(power_probe), lights_probe=lights == "1",
                        pcm_probe=os.getenv("J72T_VM_PCM"), video_probe=os.getenv("J72T_VM_VIDEO_PROBE"),
-                       yv12=os.getenv("J72T_VM_YV12"), format_service=os.getenv("J72T_VM_FORMAT_SERVICE"))
+                       yv12=os.getenv("J72T_VM_YV12"), format_service=os.getenv("J72T_VM_FORMAT_SERVICE"),
+                       wake_policy=wake_policy)
     if shadow is not None:
         experiment = runpy.run_path(str(src / ("h4-tablet-style.py" if style else "h4-launcher-shadow.py")))
         require(hashes["system.img"] == experiment["art"]["SYSTEM"], "Wrong launcher baseline")
