@@ -4954,6 +4954,19 @@ Keep prefetch experimental. Investigate guest scheduling of the preview
 work separately from the 32 ms median gap after flip return. A missing
 preview does not establish a dropped physical frame. No iPad was used.
 
+### Follow-up analysis of trial 497 scheduling
+
+The retained commit and scheduler histories matched for all 1,124
+commits. Of 635 samples with no guest switch, median copy time was
+0.667 ms and none exceeded 10 ms. Of 489 samples with an involuntary
+switch, median copy time was 0.962 ms and median recorded runnable
+delay was 0.228 ms. All 12 copies over 10 ms were in the latter group.
+The largest recorded runnable delay was 82.489 ms. A guest switch is
+therefore associated with the long tail but most switched samples were
+short. Scheduling changes need an A/B trial with the same capture and
+full navigation checks before they can be considered an improvement.
+These observations concern the instrumented VM preview path.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.
