@@ -3367,6 +3367,41 @@ releases. These checks cover the archive and test harness. The PCM
 card, adapted audio service, VKMS display and power events are virtual.
 No physical J72t was accessed.
 
+### Repeat of the VM presentation and navigation trial, 2026-12-31
+
+Trial 343 repeated the two-vCPU, 2 GiB ARM64 KVM test on the same
+tablet321 system image with the paired VM audio and display fixtures.
+Both times start at VM launch after staging. The physical iPad was
+unavailable. The desktop reproduced both reports byte for byte.
+
+| VM milestone | Trial 342 | Trial 343 |
+| --- | ---: | ---: |
+| Android boot complete | 20.974 s | 20.509 s |
+| First matching Home frame | 24.595 s | 24.292 s |
+| Confirmed input focus | 25.635 s | 25.343 s |
+| First matching drawer | 27.3837 s | 27.0904 s |
+| First Settings launch | 2286.7 ms | 2970.3 ms |
+| Second Settings launch | 1466.9 ms | 1551.6 ms |
+| First Files launch | 2477.2 ms | 2432.1 ms |
+| Second Files launch | 1741.0 ms | 1923.1 ms |
+| First complete Home frame after brightness restore | 796.075 ms | 763.747 ms |
+
+Both guests passed all 22 navigation targets. A separate frame sampler
+in trial 343 observed seven updates after brightness restoration before
+all three navigation buttons appeared with Home. Their white pixel
+counts matched the pre-sleep reference and no preview updates were
+skipped during the sample. Both early and late power observations
+and the Android system log agreed on sleep and wake.
+
+In trial 343 the short tracks reached their presentation timestamps in
+631, 1156 and 2260 ms. The long track reached the end of mixer
+consumption after 31.896 s and final presentation after 32.164 s.
+The virtual driver saw 128 markers in one interval with no sequence
+or spacing errors. There were no underruns during feeding and one
+at the end of the finite stream. There were no retained ALSA warnings
+or errors in the six monitored DRM categories. No physical output was
+measured.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.
