@@ -5009,6 +5009,23 @@ Keep the option experimental. A controlled repeated baseline is needed
 before attributing changed preview counts to priority. The observations
 are from the VM and do not measure the physical iPad.
 
+### Baseline VM scheduling repeat 500
+
+A second run of the prefetch timing driver without the temporary nice
+change passed 22 navigation actions and the offline timing replay.
+Android boot completion took 20.876 s. The drawer opened in 28.8533 s
+including preparation. The down swipe captured 15 changes with one
+missed preview and the up swipe captured 13 with two missed. Maximum
+copy intervals were 35.419 and 34.437 ms.
+
+The previous baseline took 28.158 s and captured 13 and 12 changes.
+The priority runs took 29.3152 and 28.973 s and captured 14/13 and
+15/13. The second baseline overlaps the priority results in captured
+changes. Median submission intervals stayed near 44 ms across all
+four runs. These small samples do not show a clear priority benefit.
+The default remains unchanged. Physical Android performance remains
+unmeasured.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.
