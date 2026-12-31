@@ -85,7 +85,7 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
             settings_probe=False, cpu_trace=False, fallback=None, retain_system=False, packaged=False,
             pacing="off", app_art=None, sf_trace=None, server_probe=None, tablet_style=False,
             static_progress=None, service_check=False, power_probe=False, lights_probe=False, pcm_probe=None,
-            video_probe=None, yv12=None, format_service=None, wake_policy=None):
+            video_probe=None, yv12=None, format_service=None, wake_policy=None, input_policy=False):
     def check(ok, detail):
         if not ok:
             raise ValueError(detail)
@@ -122,6 +122,8 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
     if service_check:
         check(packaged and reduced_motion and pacing == "check" and static_progress and tablet_style,
               "Expected packaged tablet service timing")
+    if input_policy:
+        check(wake_policy and tablet and home, "HID labels require the wake and touchscreen guest")
     if wake_policy:
         check(packaged and format_service and power_probe and lights_probe,
               "Wake labels require the packaged VM power and backlight profiles")
@@ -170,7 +172,7 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
             wake = runpy.run_path(str(Path(__file__).with_name("h4-wakeup-policy.py")))
             cil = "/etc/selinux/vendor_sepolicy.cil"
             binary = "/etc/selinux/precompiled_sepolicy"
-            changes = wake["replacement"](read(cil), read(binary), Path(wake_policy))
+            changes = wake["replacement"](read(cil), read(binary), Path(wake_policy), hid=input_policy)
             for path, data in zip((cil, binary), changes, strict=True):
                 original[path] = digest(data)
                 cmds.append("rm " + path)
@@ -587,6 +589,8 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
     check(all(not read(path) for path in unsupported), "Unexpected VM Bluetooth hardware")
     if wake_policy:
         print("VM H4 four wakeup labels verified")
+        if input_policy:
+            print("VM H4 two HID country labels verified")
     if yv12:
         print("VM H4 YV12 allocator verified")
     return manifest.replace(pin.encode(), digest(image.read_bytes()).encode())

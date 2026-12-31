@@ -4,6 +4,8 @@ set -euo pipefail
 umask 077
 dual=0
 sched=0
+hid=0
+if [[ ${1:-} == --vm-input ]]; then dual=1; sched=1; hid=1; shift; fi
 if [[ ${1:-} == --vm-scheduling ]]; then dual=1; sched=1; shift; fi
 if [[ ${1:-} == --vm-dual ]]; then dual=1; shift; fi
 [[ $# == 3 ]] || { echo "Expected WORKSPACE ORIGINAL_SERVICE_BUILD NEW_OUTPUT" >&2; exit 2; }
@@ -82,7 +84,10 @@ if ((sched)); then
         "$src/kernel/power/suspend.c" "$out/suspend.c"
     python3 -IB "$here/prepare-h4-scheduling.py" "$src/kernel/cgroup/cgroup-v1.c" "$out/cgroup-v1.c"
 fi
-export old out src h4 reboot sched
+if ((hid)); then
+    python3 -IB "$here/prepare-h4-hid.py" "$src/drivers/hid/hid-core.c" "$out/hid-core.c"
+fi
+export old out src h4 reboot sched hid
 unshare -Ur -m bash -se <<'BUILD'
 set -eo pipefail
 mount --make-rprivate /
@@ -97,6 +102,7 @@ if ((sched)); then
     mount --bind "$out/suspend.c" "$src/kernel/power/suspend.c"
     mount --bind "$out/wakeup_stats.c" "$src/drivers/base/power/wakeup_stats.c"
 fi
+if ((hid)); then mount --bind "$out/hid-core.c" "$src/drivers/hid/hid-core.c"; fi
 make -C "$src" O="$out/build" -j"$(nproc)" Image.gz
 BUILD
 cd "$out/build"
@@ -118,4 +124,5 @@ if ((sched)); then
     grep -aqF 'J72VM wake ' arch/arm64/boot/Image
     grep -aqF 'J72VM sleep ' arch/arm64/boot/Image
 fi
+if ((hid)); then grep -aqF 'J72VM HID read=' arch/arm64/boot/Image; fi
 sha256sum arch/arm64/boot/Image.gz

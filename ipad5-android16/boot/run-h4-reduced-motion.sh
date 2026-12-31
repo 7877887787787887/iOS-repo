@@ -5,6 +5,12 @@ umask 077
 record=0
 usage=
 video=
+dropbox=
+if [[ ${1:-} == --dropbox ]]; then
+    [[ $# -ge 3 && -d $2 && ! -L $2 && $3 == --wake-policy ]] || exit 2
+    dropbox=$(realpath -e "$2")
+    shift 2
+fi
 wake_policy=
 if [[ ${1:-} == --wake-policy ]]; then
     [[ $# -ge 3 && -f $2 && ! -L $2 && $3 == --scheduler ]] || exit 2
@@ -100,6 +106,7 @@ touch=$(realpath -e "$5")
 # Never inherit another experiment's options.
 for key in "${!J72T_VM_@}"; do unset "$key"; done
 if [[ -n $media ]]; then export J72T_VM_MEDIA_PROFILE="$media"; fi
+if [[ -n $dropbox ]]; then export J72T_VM_DROPBOX="$dropbox"; fi
 if [[ -n $wake_policy ]]; then export J72T_VM_WAKE_POLICY="$wake_policy"; fi
 if [[ -n $scheduler ]]; then export J72T_VM_SCHEDULER="$scheduler"; fi
 if [[ -n $format_service ]]; then export J72T_VM_FORMAT_SERVICE="$format_service"; fi
@@ -144,6 +151,10 @@ echo "Guest log $result/guest.log"
 status=0
 bash "$boot/test-h4-kvm.sh" "$vm" "$files" > "$result/guest.log" 2>&1 || status=$?
 tail -5 "$result/guest.log"
+if [[ -n $dropbox ]]; then
+    grep -Fxq 'VM early error reporting readiness guard verified' "$result/guest.log"
+    grep -Fxq 'VM H4 USB HID tracing verified' "$result/guest.log"
+fi
 if [[ -n $wake_policy ]]; then
     grep -Fxq 'VM H4 wake tracing verified' "$result/guest.log"
     grep -Fxq 'VM H4 four wakeup labels verified' "$result/guest.log"

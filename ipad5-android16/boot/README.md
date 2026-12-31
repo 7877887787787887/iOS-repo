@@ -2695,6 +2695,49 @@ Missing records do not prove that a format works.
 
     python3 -IB "$BOOT/audit-h4-gralloc.py" "$GUEST"
 
+### Test USB input labels and early error reporting on the H4 VM
+
+Use the same original inputs as the dual H4 build and wakeup policy
+below. Choose new empty output paths. The USB variant retains suspend
+statistics and labels exactly two QEMU HID country files. The guest
+policy grants system_server open, read and getattr on their dedicated
+type. It retains enforcing mode. The kernel records registration and
+reads only on this QEMU profile.
+
+    bash "$BOOT/build-h4-panel.sh" --vm-input "$BASE" "$ORIGINAL_SERVICE" "$NEW_OUTPUT"
+    python3 -IB "$BOOT/h4-wakeup-policy.py" --vm-input "$SERVICE_POLICY" "$QEMU_AARCH64" "$LINKER64" "$BIONIC_LIB64" "$NEW_POLICY"
+    python3 -IB "$BOOT/h4-audio-wake.py" --dropbox "$H4_SYSTEM_IMG" "$AOSP" "$NEW_SERVICES"
+
+The last command optionally rebuilds the five ARM64 services files from
+the original H4 system. ActivityManager normally skips an error report
+if DropBox is absent. An attempted lookup before publication can raise
+another error through the same reporting path. The optional guard first
+calls ServiceManager.checkService and logs a warning if unavailable.
+Early submissions are skipped, with no retry. The initial error stays
+in logd. When available, the original submission code runs. This leaves
+the guest's missing CPU frequency statistics unresolved.
+
+Copy the new Image.gz, compiled.input and optional services folder to
+the ARM64 VM host. For the full display-cycle test, keep the existing
+audio wake and codec inputs. Insert these options before --format-service
+on the run-h4-reduced-motion.sh command.
+
+    --dropbox "$NEW_SERVICES" --wake-policy "$NEW_POLICY/compiled.input" --scheduler "$NEW_OUTPUT/build/arch/arm64/boot/Image.gz"
+
+Omit --dropbox and its directory for the input-only test. To revert,
+omit all three pairs. The wrapper checks the original package and stages
+changes only in its temporary guest. During the recorded tour, use
+the private guest directory printed in guest.log for these checks.
+
+    python3 -IB "$BOOT/audit-h4-hid.py" "$GUEST_DIR"
+    python3 -IB "$BOOT/audit-h4-dropbox.py" "$GUEST_DIR"
+
+Run the second audit only with the guard and after the display pacing
+check. It needs the original CPU monitor error, a readiness warning,
+the service startup markers and a later enabled submission. Retained
+records can disappear. A missing record makes the evidence incomplete.
+These files are VM test inputs and must never be flashed to an iPad.
+
 ### Test Android process placement on the dual H4 VM
 
 Build a separate private variant with the same inputs as the dual timer.

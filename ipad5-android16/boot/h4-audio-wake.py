@@ -27,11 +27,23 @@ PINS = {
 }
 
 
-def inventory(folder):
+READY = {
+    "services.art": "dc1a1f891e5854f186f9c7ced351b665c732361d2a3959a1a77a0d2d542cf1ae",
+    "services.jar": "72889305fafa1d8ec3946d8c11fd25c79cc026d845db9e684bbe528a382d74cf",
+    "services.jar.prof": "854ced2c5610af380aad725e29a4dfde760ec1ccb948b060bde1ab39b7a5b04b",
+    "services.odex": "6d510971d434efd19823d33e09f5cef71d075f6b5e3efa7fb675bee054554e0b",
+    "services.vdex": "fee2e70df4ba636204665f8ff84b048ef9152887862760d3bd5fda6a0006e6ed",
+}
+READY_SYSTEM = "51623603aaec2904ec7497a63d763ced3666b577431f1bb3c839cec1d822aa60"
+
+
+def inventory(folder, *, dropbox=False):
     check(folder.is_absolute() and not folder.is_symlink() and folder.is_dir()
           and {p.name for p in folder.iterdir()} == set(PINS), "Expected only five wake test files")
     files = {}
     for name, (old, new) in PINS.items():
+        if dropbox:
+            old, new = new, READY[name]
         p = folder / name
         check(p.is_file() and not p.is_symlink() and p.stat().st_size < 24 << 20, "Invalid " + name)
         data = p.read_bytes()
@@ -51,7 +63,17 @@ def stage(image, folder):
     return SYSTEM
 
 
-def compile_bundle(system, aosp, bundle):
+def stage_ready(image, folder):
+    video = runpy.run_path(str(here / "h4-video-codecs.py"))
+    art["check_copy"](image, video["SYSTEM"])
+    for path, (old, data) in inventory(folder, dropbox=True).items():
+        art["images"]["update"](image, path, "system_file", old, lambda _, data=data: data)
+    check(digest(image) == READY_SYSTEM, "Unexpected DropBox guard system")
+    print("VM early error reporting readiness guard verified")
+    return READY_SYSTEM
+
+
+def compile_bundle(system, aosp, bundle, *, dropbox=False):
     compiler = aosp / "prebuilts/module_sdk/art/current/host-exports/x86_64/bin/dex2oat64"
     compile_app = runpy.run_path(str(here / "build-vm-settings-art.py"))["compile_app"]
     audit = runpy.run_path(str(here / "audit-h4-package.py"))
@@ -68,12 +90,12 @@ def compile_bundle(system, aosp, bundle):
             if path.suffix in (".apex", ".capex"):
                 audit["unpack_apex"](path, root / "apex", avb, root / "originals")
         compile_app(compiler, sysroot, root / "apex", sysroot / "framework/oat/arm64/services.odex",
-                    bundle / "services.jar", root / "compiled", "framework/services", wake=True)
+                    bundle / "services.jar", root / "compiled", "framework/services", wake=True, dropbox=dropbox)
         for p in (root / "compiled").iterdir():
             shutil.copyfile(p, bundle / p.name)
 
 
-def build(system, aosp, dest):
+def build(system, aosp, dest, *, dropbox=False):
     check(digest(system) == art["SYSTEM"] and dest.parent.is_dir()
           and not os.path.lexists(dest), "Expected H4 and an unused output directory")
     pre = aosp / "prebuilts"
@@ -97,10 +119,12 @@ def build(system, aosp, dest):
                   "2c29baf3acbb9bdc48427c4137aacf0e1bf6e8b68b3cd402d593c29029ec06ae", "Wrong service DEX")
             subprocess.run([jdk / "javac", "-cp", cp, "-d", ".", here / "AudioEventWake.java"],
                            cwd=tmp, check=True)
-            subprocess.run([jdk / "java", "-cp", cp + ":.", "AudioEventWake", "classes.dex", "updated.dex"],
+            subprocess.run([jdk / "java", "-cp", cp + ":.", "AudioEventWake", "classes.dex", "updated.dex",
+                            *(["--dropbox"] if dropbox else [])],
                            cwd=tmp, check=True)
-            check(digest(tmp / "updated.dex") ==
-                  "bbfe50b7f94f5a2baf83987e51615ea24afb061821ebf94d4fe8361590aa8091", "Wrong rebuilt DEX")
+            expected = ("6754eb160b4bc57eeb062c90f862583e5353a4dbf89a8fa2e8697e0ac9dc6a42" if dropbox
+                        else "bbfe50b7f94f5a2baf83987e51615ea24afb061821ebf94d4fe8361590aa8091")
+            check(digest(tmp / "updated.dex") == expected, "Wrong rebuilt DEX")
             with zipfile.ZipFile(tmp / "raw.jar", "x") as dst:
                 for item in src.infolist():
                     data = (tmp / "updated.dex").read_bytes() if item.filename == "classes.dex" else src.read(item)
@@ -119,14 +143,18 @@ def build(system, aosp, dest):
         profile(bundle, "--create-profile-from=../service-prof.txt", "--reference-profile-file=services.jar.prof")
         check(len(original.splitlines()) == 4491 and profile(bundle, *dump) == original,
               "Profile changed during service rebuild")
-        compile_bundle(system, aosp, bundle)
-        inventory(bundle)
+        compile_bundle(system, aosp, bundle, dropbox=dropbox)
+        inventory(bundle, dropbox=dropbox)
         check(not os.path.lexists(dest), "Output path appeared during build")
         bundle.rename(dest)
     print("Verified 4491 profile entries and all five compiled file hashes")
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 4:
-        sys.exit("Usage: h4-audio-wake.py H4_SYSTEM_IMG AOSP NEW_OUTPUT_DIR")
-    build(*(Path(p).absolute() for p in sys.argv[1:]))
+    args = sys.argv[1:]
+    ready = args[:1] == ["--dropbox"]
+    if ready:
+        args.pop(0)
+    if len(args) != 3:
+        sys.exit("Usage: h4-audio-wake.py [--dropbox] H4_SYSTEM_IMG AOSP NEW_OUTPUT_DIR")
+    build(*(Path(p).absolute() for p in args), dropbox=ready)

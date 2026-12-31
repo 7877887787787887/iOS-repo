@@ -16,6 +16,14 @@ command = runpy.run_path(str(here / "capture-vm-frame.py"))["command"]
 DRAWER = "d32fd465c78d516a573a6b672cbca90ee156a0454cbc8dea91f88199cba6a59c"
 
 
+def waiting_for_status(name, rgb):
+    # Exact first-Home wallpaper before either the clock or battery is drawn.
+    # This frame cannot satisfy the power test or trigger a touch.
+    return (name == "home" and len(rgb) == 384 * 512 * 3 and
+            hashlib.sha256(rgb[:14 * 1152]).hexdigest() ==
+            "d77814960c7458025282e0a274783a527d615791873b3c0a4bb24ef4d596b111")
+
+
 def check_power_icon(name, rgb):
     # Home frames from the fixed H4 Canvas wallpaper. Keep samples clear of edges
     # where the 46, 76 and 106 second source transitions could race navigation.
@@ -219,6 +227,10 @@ def check(work, output, origin=None, stream=None, ring=None, checkpoint=None):
         while time.monotonic() < deadline:
             seq, _, fmt, _, rgb = vk["snapshot"](work)
             if seq > previous and match(fmt, rgb):
+                if os.environ.get("J72T_VM_POWER") and waiting_for_status(name, rgb):
+                    previous = seq
+                    time.sleep(.04)
+                    continue
                 with (output / (name + ".png")).open("xb") as out:
                     out.write(vk["png"](rgb))
                 if os.environ.get("J72T_VM_POWER"):

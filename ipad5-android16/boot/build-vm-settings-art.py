@@ -20,7 +20,7 @@ def build(compiler, system, payloads, reference, apk, output):
     print("PASS verified Android 16 ARM64 Settings ART pair")
 
 
-def compile_app(compiler, system, payloads, reference, apk, output, relative, *, wake=False):
+def compile_app(compiler, system, payloads, reference, apk, output, relative, *, wake=False, dropbox=False):
     check(digest(compiler) == "65bcf721ca8a4b7eea753f1110829d05cd79d00232d9df9a2abd308ae779ac96",
           "Expected the Android 16 host dex2oat64")
     service = relative == "framework/services"
@@ -33,12 +33,16 @@ def compile_app(compiler, system, payloads, reference, apk, output, relative, *,
     context = re.sub(r"\*\d+", "", context)
     local = [p.lstrip("/") for p in bcp.split(":")]
     check(not wake or service, "Wake-lock change requires the H4 services jar")
+    check(not dropbox or wake, "DropBox guard requires the wake variant")
     filter_name = "speed-profile" if wake else "speed"
     if service:
         jar = ("277623c4138d9ced216656ba0cde449a87f668c9c81ab8d403b2587e5e4ac8cb" if wake
                else "06b8a41c4f434e3ca99c2c4d7898dcd4f7929a4397eaeb06a2599a87d588513f")
         profile = ("4cec6c847d7438e6af3d850e7b77c0082db3b43bfc5e078f71c789e1fa4107bb" if wake
                    else "9e5417f5f5031c7da905c48a7e8981c2f32e531ae10c4d0ab672eef1b7c48788")
+        if dropbox:
+            jar = "72889305fafa1d8ec3946d8c11fd25c79cc026d845db9e684bbe528a382d74cf"
+            profile = "854ced2c5610af380aad725e29a4dfde760ec1ccb948b060bde1ab39b7a5b04b"
         check(digest(reference) == "8f6ea644042194a502c90cd3d9e76661ce04e04f33b806ad6dd342edfe0e22d1"
               and digest(apk) == jar and digest(apk.with_suffix(".jar.prof")) == profile,
               "Unexpected system server input")
