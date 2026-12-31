@@ -248,7 +248,7 @@ and print a proposed J72t boot entry. It checks the pinned Orchard boot
 reader against a simulated root and payload inventory. For an offline test,
 use a synthetic PARTUUID rather than a device identifier:
 
-    python3 -B plan-tablet321-entry.py "$CODEC" "$BOOT_READER" 00000000-0000-4000-8000-000000000001
+    python3 -B plan-tablet321-entry.py "$CODEC" "$BOOT_READER" "$(python3 -c 'import uuid; print(uuid.UUID(int=1))')"
 
 The synthetic UUID must never be used to boot the iPad. The planner does not
 check the live boot volume, install an entry, stage images, establish recovery,

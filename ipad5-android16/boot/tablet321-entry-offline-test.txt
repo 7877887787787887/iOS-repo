@@ -4,6 +4,7 @@ PASS simulated Orchard reader; wrong board, root and missing initrd rejected
 PASS synthetic Omarchy default remains selected
 Stage path: /j72t-android-stage-7158b701-2e13bba1
 OFFLINE ONLY: no volume checked or modified; no boot or recovery demonstrated
+The synthetic test PARTUUID below is redacted in this saved copy.
 title Android 16 J72t tablet321 trial
 version 7.3.0-rc1-j72t-android-dev16k
 sort-key zz-j72t-trial
@@ -11,7 +12,7 @@ architecture aa64
 linux /dev-j72t-android-db861783/linux
 initrd /dev-j72t-android-db861783/initrd
 devicetree /dev-j72t-android-db861783/s8003-j72t.dtb
-options root=PARTUUID=00000000-0000-4000-8000-000000000001 ro rootflags=noload rdinit=/j72t-preinit androidboot.hardware=j72t androidboot.fstab_suffix=j72t nr_cpus=2 j72t_return=420-dual console=null j72t.usbtrace=1
+options root=PARTUUID=[synthetic-test-value] ro rootflags=noload rdinit=/j72t-preinit androidboot.hardware=j72t androidboot.fstab_suffix=j72t nr_cpus=2 j72t_return=420-dual console=null j72t.usbtrace=1
 PASS rejection of modified preinit and incorrect system or vendor
 PASS dual H4 packaged CPU and timer checks 17 cases
 PASS armed and unarmed recovery with absent, busy and bound USB
