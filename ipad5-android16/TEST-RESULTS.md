@@ -5109,6 +5109,17 @@ The check passed with the four existing selection tests. This confirms
 that the runner and package builder name the same staged image pair.
 It does not establish that either image is present on the iPad.
 
+### Tablet321 two-core configuration audit
+
+The package's pinned J72t tree describes two Apple Twister CPUs. Its
+required boot arguments select nr_cpus=2 and j72t_return=420-dual.
+The full Tablet321 offline audit passed with a new argument check.
+Negative tests rejected a one-core value, the wrong recovery timer,
+duplicate CPU or timer arguments, maxcpus and invalid text. The package
+audit still verifies the device tree, images and manifest separately.
+This confirms package configuration, not physical second-core startup
+or a successful automatic return after every possible failure.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.

@@ -23,6 +23,19 @@ def cmd(*args):
     return subprocess.run(args, capture_output=True, check=True).stdout.decode()
 
 
+def check_dual_boot_arguments(raw):
+    try:
+        args = raw.decode("ascii").split()
+    except (AttributeError, UnicodeDecodeError) as exc:
+        raise ValueError("Invalid boot arguments") from exc
+    for key, expected in (("nr_cpus", "2"), ("j72t_return", "420-dual")):
+        values = [x.split("=", 1)[1] for x in args if x.startswith(key + "=")]
+        require(values == [expected], "Wrong or duplicate " + key)
+    require(not any(x == "maxcpus" or x.startswith("maxcpus=") for x in args),
+            "Unexpected maxcpus restriction")
+    print("PASS two-core boot arguments and timed recovery selection")
+
+
 def extract(image, dest):
     dest.mkdir()
     p = subprocess.run(["debugfs", "-R", f"rdump / {dest}", image], capture_output=True,
@@ -639,6 +652,7 @@ def audit(package, prebuilts, *, tablet=False, codec=False):
         require(not (trial / name).is_symlink() and d["sha"]((trial / name).read_bytes()) == pin,
                 "Wrong trial file " + name)
     check_operating_points(trial / "s8003-j72t.dtb")
+    check_dual_boot_arguments((trial / "required-args.txt").read_bytes())
     kernel = (trial / "linux").read_bytes()
     hashes, initrd, _ = c["verify_inputs"](kernel, (trial / "initrd").read_bytes(),
                                           d["KERNEL"], initrd_pin)

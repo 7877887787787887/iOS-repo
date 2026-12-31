@@ -26,6 +26,22 @@ class Package(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
 
+    def test_dual_boot_args_reject_cpu_and_timer_changes(self):
+        check = audit["check_dual_boot_arguments"]
+        good = b"rdinit=/j72t-preinit nr_cpus=2 j72t_return=420-dual console=null\n"
+        with redirect_stdout(io.StringIO()):
+            check(good)
+        for bad in (
+            good.replace(b"nr_cpus=2", b"nr_cpus=1"),
+            good.replace(b"j72t_return=420-dual", b"j72t_return=420"),
+            good + b" nr_cpus=1",
+            good + b" maxcpus=1",
+            good + b" j72t_return=0",
+            b"\xff",
+        ):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                check(bad)
+
     def test_graphics_import_versions(self):
         parse, provides = audit["graphics_symbols"], audit["provides"]
         imports, exports = parse("""
