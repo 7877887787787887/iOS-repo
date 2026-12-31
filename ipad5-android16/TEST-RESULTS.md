@@ -2408,6 +2408,52 @@ configuration remain, along with delayed frames. The VM used ANGLE
 on SwiftShader. Physical FP16 rendering, display gamut and PowerVR
 acceleration remain unverified.
 
+### Android window and client buffer verification, 2026-12-31
+
+Two independent builds of the new allocator and final test DEX matched.
+Rebuilding the previous FP16 library and HEVC-only DEX also reproduced
+their prior digests. The driver test used the real minigbm lookup code
+to check render and texture access, 4-byte RGB10_A2 stride, YV12, FP16,
+and rejection of direct scanout and unsupported use flags.
+
+Trial 289 stopped during staging. The runner cleared its own layer
+option when removing inherited options. Trial 290 exported it after
+the reset and verified two window formats. The FP16 query requested
+the default fixed-point component type and failed. The shell recorded
+a launch failure after the successful HEVC decode, which also caused
+the combined HEVC check to reject the run. Both remain failures.
+
+Trial 291 explicitly chose floating-point components for FP16 and
+fixed-point components for RGBA8 and RGB10_A2. The shell process read
+six expected pixels across three offscreen windows, acquired matching
+64 by 32 hardware buffers from ImageReader, and released all windows.
+The 10-bit client format is RGBA_1010102. A separate allocator audit saw
+16 negative RGBA_10101010 queries and ten negative YCBCR_P210 queries,
+no attempts to allocate either format and no retained client errors at
+the three monitored allocator and decoder tags.
+
+The timing check matched two retained slow SystemUI frames before
+the display wake cycle. They covered 5384 ms of guest time together.
+A 3919 ms swap interval coincided with 3725 ms of the traversal interval on a
+second frame. This timing indicates overlap without establishing which
+operation or thread was blocking. The guest used SwiftShader. Physical
+graphics, driver performance and boot time on the iPad remain unverified.
+
+From guest launch after staging, Android boot completed in 20.561 s,
+SystemUI readiness was observed at 22.123 s, Home at 24.736 s, input
+focus at 25.816 s and the drawer at 27.971 s. All 22 actions passed.
+The first opens of Settings and Files matched at 2415 ms and 2364 ms.
+The display cycle, wake navigation, virtual power and lighting, camera
+absence handling, silent PCM and HEVC checks passed. The runner returned
+zero. This trial omitted the optional tour recording.
+
+The retained 101010-2 HWUI configuration warning count fell from seven
+in trial 288 to zero. The wide-gamut, DRM and SELinux denial counts
+remained zero. Four composer messages at error severity and nine
+skipped-frame reports remained. This comparison cannot establish
+a general speedup. All 274 host tests in 21 suites passed on both
+the desktop and Pi.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.
