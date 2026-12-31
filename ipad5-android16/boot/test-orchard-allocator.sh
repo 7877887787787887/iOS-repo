@@ -30,11 +30,14 @@ esac
 [[ $# == 1 ]] || { echo "Usage: $0 [--fixed-composer|--linear-image|--linear-vendor|--linear-xrgb|--linear-fb|--linear-bgra|--linear-padded|--linear-scanout|--renderengine|--vulkan|--offscreen|--sync|--shader|--loader|--shared|--export|--pvr-bo|--panel-size|--allocator-size|--packaged-size|--gralloc-roundtrip|--gralloc-ipc|--adbe-buffers] TRUSTED_INIT_PROBE" >&2; exit 2; }
 probe=$(realpath -e "$1")
 candidate=
-if [[ ${J72T_TEST_VENDOR:-} == staged-adbe ]]; then
+if [[ ${J72T_TEST_VENDOR:-} == staged-tablet321 ]]; then
+    [[ $variant == adbe ]]
+    candidate=staged-tablet321
+elif [[ ${J72T_TEST_VENDOR:-} == staged-adbe ]]; then
     [[ $variant == roundtrip || $variant == ipc || $variant == adbe ]]
     candidate=staged-adbe
 elif [[ $variant == adbe ]]; then
-    echo "Use the separate staged-adbe images for this test" >&2
+    echo "Use staged-adbe or staged-tablet321 images for this test" >&2
     exit 2
 elif [[ ${J72T_TEST_VENDOR:-} == staged-xrgb ]]; then
     [[ $variant == linear-vendor ]]
@@ -67,7 +70,11 @@ elif [[ $3 == staged-pvr ]]; then
     vendor=5584243cb3a261ca2e71c10063d1681e9a9adf1c645f4507d2d05697a2e3238a
 fi
 system_pin=5a8935f7c48250e65c362e7b33e062870f3a35d2e1ef2145f644b4015259bfae
-if [[ $3 == staged-adbe ]]; then
+if [[ $3 == staged-tablet321 ]]; then
+    system_pin=7158b7019d01b9c8684a20b19664f1162bb77652cc158324b492270d4560a774
+    vendor=2e13bba179650c3f809623f92626dacf99a08cb11f9061a05b541cde79e2d1ae
+    cd "/j72t-android-stage-${system_pin:0:8}-${vendor:0:8}"
+elif [[ $3 == staged-adbe ]]; then
     system_pin=ef78dcf8b103b7d1103d892acce0c7a4e282a580db9ecb6eb2df3b2dbb8eb969
     vendor=8aefed483b76bc23e75d1df80025a9ee9fb39cc7c013a138c6b5a1ce38debbad
     cd "/j72t-android-stage-${system_pin:0:8}"
@@ -111,7 +118,7 @@ if [[ $2 == linear-vendor ]]; then
     allocator_pin=0c50872d79cde53217ab7d2f3bf4b7e727d0a54b232e06ee69838a1281ec71b0
 fi
 attach system.img "$root"
-if [[ $3 == staged-adbe ]]; then
+if [[ $3 == staged-adbe || $3 == staged-tablet321 ]]; then
     allocator_pin=56d08ffbb9427607b9da0586e6e608f5cda6abe6ea918780d2f1fd54d9e555cd
     attach vendor.img "$root/vendor"
 elif [[ $3 == staged-pvr || $3 == staged-xrgb ]]; then

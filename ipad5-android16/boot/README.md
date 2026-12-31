@@ -5028,6 +5028,21 @@ The direct VM init script and its kernel arguments are for emulation only.
 Use the private QEMU monitor socket android.sock in the output directory for
 diagnostics and issue quit to stop the VM. Treat memory dumps as sensitive.
 
+### Test the Tablet321 allocator on the physical J72t
+
+The Orchard allocator probe accepts J72T_TEST_VENDOR=staged-tablet321
+with --adbe-buffers. It expects root-owned mode 0700 directory
+/j72t-android-stage-7158b701-2e13bba1 containing mode 0400 root-owned
+system.img and vendor.img from the verified Tablet321 pair. It verifies
+both complete image digests, the allocator digest, J72t device tree and
+the Apple ADBE and PowerVR driver bindings before running the isolated
+probe. Supplying this option does not stage or install the images.
+
+Use the diagnostic probe built by build-pvr-vendor.sh --adbe-local.
+The probe is isolated and its output is not proof of Android display
+composition or boot. This Tablet321 runner path has not yet been run
+on the physical iPad.
+
 ### H4 virtual panel metadata
 
 The optional J72t VM panel uses Orchard's 148 by 197 mm dimensions,

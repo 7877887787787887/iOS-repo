@@ -5078,6 +5078,18 @@ runner. The negative test is enabled only for the diagnostic probe
 digest. These tests exercised virtual DRM. No physical display was
 disconnected and the iPad was not tested.
 
+### Tablet321 physical probe selection
+
+The isolated Orchard ADBE probe runner now accepts the exact Tablet321
+system and vendor image digests through the staged-tablet321 selection.
+The allocator extracted from that vendor matched the pinned ADBE
+allocator digest 56d08ffbb9427607b9da0586e6e608f5cda6abe6ea918780d2f1fd54d9e555cd.
+The image hashes matched the existing Tablet321 package checks and the
+runner passed shell syntax validation. The selection preserves the J72t
+board, Apple driver, image ownership and digest checks. It does not
+stage images or alter the iPad. The new physical path has not been
+exercised on-device, so probe compatibility remains unverified.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.
