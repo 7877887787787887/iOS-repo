@@ -61,6 +61,30 @@ class TestApps(unittest.TestCase):
             with self.assertRaises(ValueError):
                 measure("\n".join(broken), 28)
 
+    def test_prepared_series(self):
+        from unittest.mock import patch
+        series = app["prepared_series"]
+        def log(i):
+            return (f"Private guest: /dev/shm/j72t-staged-0000000{i}\n"
+                    f"H4 host timing entry {i}.00\nVM exit scan finished\n")
+        def sample(time):
+            return dict(prepared_fixture_sha256="a"*64, bound_tablet_system=True,
+                        startup_evidence_complete=True, display_cycle=True,
+                        silent_pcm={"active_before_request_ms": 2500},
+                        host_phases_s={"archive_and_fixture": 1.45}, runner_to_ready_s=time)
+        def run(rows, logs):
+            with patch.dict(series.__globals__, classic_shortcuts=lambda _: next(rows)):
+                return series(logs)
+        pair = [log(1), log(2)]
+        self.assertTrue(run(iter([sample(28), sample(29.99)]), pair)["all_runner_to_ready_under_30_seconds"])
+        self.assertFalse(run(iter([sample(28), sample(30)]), pair)["all_runner_to_ready_under_30_seconds"])
+        for logs in (pair[:1], [log(1)]*2, [log(1), log(2).replace("2.00", "1.00")]):
+            with self.assertRaises(ValueError):
+                run(iter([sample(28)]*2), logs)
+        for bad in (dict(prepared_fixture_sha256="b"*64), dict(startup_evidence_complete=False)):
+            with self.assertRaises(ValueError):
+                run(iter([sample(28), {**sample(28), **bad}]), pair)
+
     def test_fixture_timing(self):
         phases = "entry verify verified stage filesystem disk launch".split()
         rows = [f"H4 host timing {name} {i}.01" for i, name in enumerate(phases)]
@@ -71,10 +95,48 @@ class TestApps(unittest.TestCase):
         data = app["preparation"]("\n".join(lines), 22)
         self.assertEqual(data["prepared_fixture_sha256"], token)
         self.assertEqual(data["host_phases_s"]["prepared_verification"], 1)
+        pair = "H4 archive verification paired with prepared disk"
+        combined = [pair] + lines[:4] + ["SHA256SUMS: OK"] + lines[4:]
+        data = app["preparation"]("\n".join(combined), 22)
+        self.assertEqual(data["host_phases_s"]["archive_and_fixture"], 1)
+        for invalid in ([pair] + lines, combined + ["SHA256SUMS: OK"],
+                        [pair] + lines + ["SHA256SUMS: OK"]):
+            with self.assertRaises(ValueError):
+                app["preparation"]("\n".join(invalid), 22)
         for bad in (lines[:-2], lines + markers, lines[1:], markers + rows,
                     lines[:6] + ["1s observed fake"] + lines[6:]):
             with self.assertRaises(ValueError):
                 app["preparation"]("\n".join(bad), 22)
+
+    @unittest.skipUnless(Path("/dev/shm").is_dir(), "Linux tmpfs")
+    def test_paired_verification(self):
+        from hashlib import sha256
+        helper = runpy.run_path(str(Path(__file__).with_name("prepared-h4.py")))
+        with tempfile.TemporaryDirectory(dir="/dev/shm") as temp:
+            root = Path(temp).resolve()
+            fixture = root / "fixture"
+            fixture.mkdir()
+            for name in helper["FILES"]:
+                (fixture / name).write_bytes(b"sample")
+            token = helper["prepare"](fixture, root)
+            archive = root / "archive"
+            archive.mkdir()
+            entry = archive / "content"
+            entry.write_bytes(b"good")
+            listing = sha256(b"good").hexdigest().encode() + b"  content\n"
+            (archive / "SHA256SUMS").write_bytes(listing)
+            def check(name):
+                dest = root / name
+                dest.mkdir()
+                return helper["verify_pair"](dest, token, archive, root, sha256(listing).hexdigest())
+            self.assertEqual(check("valid"), 1)
+            entry.write_bytes(b"bad")
+            with self.assertRaisesRegex(ValueError, "archive digest"):
+                check("bad-archive")
+            entry.write_bytes(b"good")
+            (fixture / "args").chmod(0o600)
+            with self.assertRaisesRegex(ValueError, "read-only"):
+                check("bad-fixture")
 
     @unittest.skipUnless(Path("/dev/shm").is_dir(), "Linux tmpfs")
     def test_prepared_disk(self):

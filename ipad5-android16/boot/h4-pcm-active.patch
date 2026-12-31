@@ -7,8 +7,8 @@
 -        SystemClock.sleep(6000);
 -        play(48000);
 +        // Keep a second mixer track active while the marked 1 s clip plays.
-+        // Retain the original 6 s minimum gap from the previous probe.
-+        SystemClock.sleep(3200);
++        // Allow the previous output to enter standby before starting the bed.
++        SystemClock.sleep(6000);
 +        final int frames = 6 * 48000;
 +        AudioTrack background = new AudioTrack.Builder()
 +                .setAudioAttributes(new AudioAttributes.Builder()

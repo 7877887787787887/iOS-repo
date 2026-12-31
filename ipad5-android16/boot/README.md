@@ -484,7 +484,31 @@ Rebuild after changing inputs, including files replaced at the same
 paths. The digest identifies the saved copy and cannot establish that
 it reflects subsequent edits. Omit both options for fresh staging.
 
-The extra silent track starts during the existing six-second gap.
+Prepared launches check the pinned archive and the saved disk concurrently.
+The launcher waits for both checks to succeed before starting QEMU.
+The host_phases_s field archive_and_fixture measures their combined wall
+time. To check repeatability, pass at least two complete guest logs in
+launch order from the same preparation and host session.
+
+    python3 -IB report-h4-apps.py --prepared-series "$FIRST_LOG" "$SECOND_LOG"
+
+This command checks each full trial, rejects duplicate guest directories
+or start times, and counts a launch at exactly 30 seconds as a miss.
+It includes host preparation on every launch. The single-run field
+verified_startup_under_30_seconds still measures guest startup alone.
+
+The exit scan also prints retained Android ActivityTaskManager display
+durations for Settings and Files. These start inside Android, while
+actions_ms starts at input and ends at a matching guest screen. Do not
+subtract the two to infer driver latency. Records may disappear before
+the exit scan and a warm activity may not emit a new display event.
+
+The new probe waits six seconds after the first clip before playing
+the background track. It then waits 2.8 seconds before the marked
+one-second clip. This leaves time for the previous driver interval
+to close while still testing a clip played over an active background.
+Rebuild the probe and disk together. Older active probe logs remain
+readable for comparisons.
 Its head must advance both before and during the one-second probe.
 The report checks that the same virtual device interval started at
 least two seconds before that request, extended through confirmation
@@ -494,6 +518,15 @@ tag, at least two from the other, matching payloads, the same
 sender and consistent event ordering. It never combines two
 incomplete sequences. The original three clip limits, stream checks
 and startup deadline still apply.
+
+For a timestamp spanning two 16 KiB pages the log reader can recover
+the tail using a unique following record from the same UID, PID and
+thread with the next sequence number, expected tag and a timestamp
+within 200 ms. It rechecks the bytes before using them. The tail
+comes from the original record. The other copy remains an independent
+check. On disagreement the observer records both sets of sender IDs,
+sequence numbers, priorities, lengths, format checks and payload hashes
+before failing the trial.
 
 For a failed timing run, inspect the original guest log with
 

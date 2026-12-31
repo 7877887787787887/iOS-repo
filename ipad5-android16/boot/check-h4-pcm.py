@@ -30,7 +30,8 @@ DMA = re.compile(rb"\xff\xff\?J72VM dma pid=(\d+) start=(\d+) buffer=(\d+) perio
                  rb"threshold=(\d+) primed=(\d+) end(?:nd\n|\0)")
 
 
-ACTIVE_PROBE = "42ea47e5b7928d02c63551ebc538c5bf059b547f6d9c4a8021df6c276a28f3f5"
+ACTIVE_PROBE = "0ed5553ea550e4790488a36b471b902a2fb8ca9f2f043350ff7d26c68bc1e9ce"
+LEGACY_ACTIVE_PROBE = "42ea47e5b7928d02c63551ebc538c5bf059b547f6d9c4a8021df6c276a28f3f5"
 TIMING_MODULE = "4d6d7828e9b20722c055c5c987650e4a023ca0878bf994c8b8e2f12b2cfe3669"
 REFILL = re.compile(rb"\xff\xff\?J72VM refill pid=(\d+) start=(\d+) count=(\d+) gap=(\d+) "
                     rb"at=(\d+) min=(-?\d+) when=(\d+) tail=(\d+) end(?:nd\n|\0)")

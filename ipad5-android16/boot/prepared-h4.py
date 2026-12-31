@@ -1,5 +1,8 @@
 """Keep a verified, private H4 cold-boot fixture on tmpfs. No running guest state."""
+from concurrent.futures import ThreadPoolExecutor
 import errno
+import runpy
+import sys
 import hashlib
 import json
 import os
@@ -90,6 +93,16 @@ def attach(work, token, root=ROOT):
         raise ValueError("Changed boot files or launch configuration")
 
 
+def verify_pair(work, token, archive, root=ROOT, pin=None):
+    # The immutable fixture has no dependency on the archive's contents.
+    # Join both checks before returning control to the launcher.
+    verifier = runpy.run_path(str(Path(__file__).with_name("verify-h4-archive.py")))
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        check = pool.submit(verifier["verify"], archive, verifier["PIN"] if pin is None else pin)
+        attach(work, token, root)
+        return check.result()
+
+
 if __name__ == "__main__":
     work = Path.cwd()
     if work.parent != ROOT or not work.name.startswith("j72t-staged-"):
@@ -98,5 +111,7 @@ if __name__ == "__main__":
     if mode == "create":
         print("Prepared H4 digest", prepare(work))
     else:
-        attach(work, mode)
+        archive, = sys.argv[1:]
+        verify_pair(work, mode, Path(archive).resolve(strict=True))
+        print("SHA256SUMS: OK")
         print("Verified H4 digest", mode)

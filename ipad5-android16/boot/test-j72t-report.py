@@ -216,6 +216,48 @@ class ExitScan(unittest.TestCase):
             with self.assertRaises(ValueError):
                 report([bad])
 
+    def test_presentation_page_split(self):
+        page = 16384
+        sample = b"frames=48000 request=64498 head=65528 atHead=35840 complete=65928 presented=48000 age=0"
+        for tag, following in ((b"J72Present", b"J72Backup"), (b"J72Backup", b"J72Repeat"),
+                               (b"J72Backup", b"J72TrackClock")):
+            record = entry(sample, tag, 4, 2000, 15)
+            after = entry(b"request=64498 complete=65928" if tag == b"J72Backup" else sample,
+                          following, 4, 2000, 16)
+            mem = bytearray(4*page)
+            tail = 15
+            start = page - len(record) + tail
+            mem[start:page] = record[:-tail]
+            # A plausible but unrelated tail in the adjacent physical page.
+            mem[page:page+tail] = b"X"*(tail-1) + b"\0"
+            def read():
+                return [row[-1] for row in decoder["text_entries"](bytes(mem), tag)]
+            adjacent = read()
+            self.assertNotEqual(adjacent, [sample])
+            split = record[-tail:] + after
+            mem[2*page:2*page+len(split)] = split
+            self.assertEqual(read(), [sample])
+            # A distinct valid payload must remain different from the backup.
+            mem[2*page+tail-2] = ord("1")
+            self.assertEqual(read(), [sample[:-1] + b"1"])
+            # No unique successor. Preserve the original conflict.
+            mem[3*page:3*page+len(split)] = split
+            self.assertEqual(read(), adjacent)
+
+    def test_activity_display_times(self):
+        read = decoder["app_display_times"]
+        tag = b"ActivityTaskManager"
+        start = b"Displayed com.android.settings/.Settings for user 0: +"
+        files = b"Displayed com.android.documentsui/.files.FilesActivity for user 0: +"
+        good = entry(start + b"2s325ms", tag, 4, seq=10)
+        later = entry(files + b"760ms", tag, 4, seq=20)
+        self.assertEqual(list(read(later + good + good)), [(10, "Settings", 2325), (20, "Files", 760)])
+        self.assertEqual(list(read(good + entry(start + b"2s", tag, 4, seq=10))), [])
+        for bad in (good[:-1], entry(start + b"1s", tag, 4, uid=2000), entry(start, tag, 4),
+                    entry(start + b"1234ms", tag, 4), entry(start + b"1s private", tag, 4),
+                    entry(start.replace(b".Settings", b".FallbackHome") + b"1s", tag, 4)):
+            self.assertEqual(list(read(bad)), [])
+
     def test_retained_display_phase(self):
         detect = decoder["last_display_event"]
         tag = b"SystemServerTiming"

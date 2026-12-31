@@ -17,7 +17,11 @@ ad08da87c17c9432e673c81bd472b041ed0f77a23221190abb1a4066ba08d1eb  vkms.ko
 HASH
 cd "$base"
 read -r verify_begin _ < /proc/uptime
-python3 -IB "$src/verify-h4-archive.py"
+if [[ ${J72T_VM_PREPARED:-} =~ ^[0-9a-f]{64}$ ]]; then
+    echo "H4 archive verification paired with prepared disk"
+else
+    python3 -IB "$src/verify-h4-archive.py"
+fi
 read -r verify_end _ < /proc/uptime
 if [[ ${J72T_VM_BOUND_TABLET:-0} == 1 && ${J72T_VM_RECORD_TOUR:-0} == 1 ]]; then
     results=$(mktemp -d /dev/shm/h4-result-XXXXXXXX)

@@ -286,10 +286,14 @@ def silent_pcm(log):
                 if streaming:
                     chain.insert(5, f"VM silent PCM period count verified {multiplier * (4 if fine else 2)}")
                     probe_tag = "VM silent PCM continuous stream required "
-                    active = probe_tag + check["ACTIVE_PROBE"] in lines
+                    active_pins = [check["ACTIVE_PROBE"], check["LEGACY_ACTIVE_PROBE"]]
+                    matched = [pin for pin in active_pins if probe_tag + pin in lines]
+                    if sum(line.startswith(probe_tag) for line in lines) != 1:
+                        raise ValueError("Missing or repeated PCM probe identity")
+                    active = bool(matched)
                     if active and not steady:
                         raise ValueError("Unexpected probe for this audio package")
-                    probe = check["ACTIVE_PROBE"] if active else (
+                    probe = matched[0] if active else (
                         "60368418257cb13d418fd3d8dc58391395acca76ef406eed65fcd2d006c65b44")
                     chain.insert(6, probe_tag + probe)
                     if dma:

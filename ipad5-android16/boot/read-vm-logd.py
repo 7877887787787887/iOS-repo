@@ -164,15 +164,30 @@ def native_faults(mem):
 
 
 def codec_continuation(mem, start, fields):
-    # Consecutive Codec2 decisions can span nonadjacent guest pages.
+    return tagged_continuation(mem, start, fields, b"\x03J72Codec\0", (b"\x03J72Codec\0",))
+
+
+def presentation_continuation(mem, start, fields):
+    # Require a unique next record from the same thread. Never substitute
+    # the other copy's payload, even if the two samples disagree.
+    if fields[0] != 2000:
+        return None
+    primary, backup = b"\x04J72Present\0", b"\x04J72Backup\0"
+    if mem[start:start+len(primary)] == primary:
+        return tagged_continuation(mem, start, fields, primary, (backup,))
+    return tagged_continuation(mem, start, fields, backup, (b"\x04J72TrackClock\0", b"\x04J72Repeat\0"))
+
+
+def tagged_continuation(mem, start, fields, tag, successors):
+    # Consecutive records can span nonadjacent guest pages.
     # Match the next complete entry before reading any continuation bytes.
     uid, pid, tid, seq, seconds, ns, length = fields
     edge = (start // 16384 + 1) * 16384
     remaining = start + length - edge
-    if remaining <= 0 or edge - start < 10 or length > 160:
+    if remaining <= 0 or edge - start < len(tag) or length > 160:
         return None
     prefix = mem[start:edge]
-    if not prefix.startswith(b"\x03J72Codec\0"):
+    if not prefix.startswith(tag):
         return None
     matches = []
     for page in range(0, len(mem)-remaining-HEADER.size, 16384):
@@ -186,7 +201,7 @@ def codec_continuation(mem, start, fields):
                 and 11 <= size <= 160 and body+size <= len(mem)):
             continue
         other = mem[body:body+size]
-        if other.startswith(b"\x03J72Codec\0") and other.endswith(b"\0"):
+        if other.startswith(successors) and other.endswith(b"\0"):
             matches.append((pos, following, other, mem[page:pos]))
     if len(matches) != 1:
         return None
@@ -288,6 +303,8 @@ def text_entries(mem, tag, *, continuation=None):
             continue
         payload = mem[start:start + length]
         repair = codec_continuation if tag == b"J72Codec" else continuation
+        if tag in (b"J72Present", b"J72Backup") and continuation is None:
+            repair = presentation_continuation
         if repair is not None and start // 16384 != (start+length-1) // 16384:
             recovered = repair(mem, start, fields)
             if recovered is not None:
@@ -400,11 +417,33 @@ def drm_counts(mem):
     return {label: len(rows) for label, rows in seen.items()}
 
 
+def app_display_times(mem):
+    # ActivityTaskManager measures activity launch. It cannot establish
+    # when the touch arrived or when the final pixels reached the guest.
+    names = {b"com.android.settings/.Settings": "Settings",
+             b"com.android.documentsui/.files.FilesActivity": "Files"}
+    records = {}
+    for uid, pid, seq, priority, msg in text_entries(mem, b"ActivityTaskManager"):
+        if uid != 1000 or priority != 4:
+            continue
+        match = re.fullmatch(rb"Displayed (\S+) for user 0: \+(?:([1-9]\d?)s)?(?:([1-9]\d{0,2})ms)?", msg)
+        if not match or match[1] not in names or not (match[2] or match[3]):
+            continue
+        ms = int(match[2] or 0)*1000 + int(match[3] or 0)
+        records.setdefault(seq, set()).add((pid, names[match[1]], ms))
+    for seq, group in sorted(records.items()):
+        if len(group) == 1:
+            _, name, ms = next(iter(group))
+            yield seq, name, ms
+
+
 def check_exit(mem):
     # The earlier observer stops when Home appears. Check the retained guest
     # records again after input tests, before the temporary RAM file is removed.
     faults = set(native_faults(mem))
     faults.update(java_faults(mem))
+    for seq, name, ms in app_display_times(mem):
+        print(f"VM retained activity display {name} {ms}ms sequence {seq}")
     counts = drm_counts(mem)
     print("VM retained DRM error counts", ", ".join(f"{k}={v}" for k, v in counts.items()))
     for label, n in counts.items():

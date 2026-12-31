@@ -186,7 +186,7 @@ if [[ -n $prepared ]]; then
        $cores == 2 && -n ${J72T_VM_H4_CHECK:-} && -n ${J72T_VM_PACKAGE:-} ]]
 fi
 if [[ -n $prepared && $prepared != create ]]; then
-    python3 -IB "$src/prepared-h4.py"
+    python3 -IB "$src/prepared-h4.py" "$OLDPWD"
     echo "H4 prepared input checks begin"
     cat preparation.log
     echo "H4 prepared input checks end"

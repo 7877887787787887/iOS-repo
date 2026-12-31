@@ -1,4 +1,5 @@
 """Report fixed milestones from the isolated guest's kernel and Android logs."""
+import hashlib
 import json
 import mmap
 import re
@@ -643,7 +644,15 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                                         backup = set(decoder["text_entries"](ram, b"J72Backup"))
                                         print("VM paired presentation counts", len(presentations), len(backup),
                                               flush=True)
-                                        presentations = audio["paired_presentations"](presentations, backup)
+                                        try:
+                                            presentations = audio["paired_presentations"](presentations, backup)
+                                        except ValueError:
+                                            for label, rows in (("primary", presentations), ("backup", backup)):
+                                                for uid, pid, seq, level, body in sorted(rows):
+                                                    print("VM PCM mismatch", label, uid, pid, seq, level, len(body),
+                                                          bool(audio["PRESENT"].fullmatch(body)),
+                                                          hashlib.sha256(body).hexdigest(), flush=True)
+                                            raise
                                     print("VM PCM presentation samples", sorted(presentations), flush=True)
                                     print("VM PCM stream samples", sorted(events), sorted(stream_marks), flush=True)
                                     if dma_pcm:

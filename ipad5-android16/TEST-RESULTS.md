@@ -3828,6 +3828,35 @@ errors. The six retained DRM error counters were zero. Desktop replay
 matched the Pi report byte for byte and rejected 35 altered cases.
 Both scan modes passed 343 tests across 22 suites on both hosts.
 
+### Parallel archive and disk checks, active playback trials 372?378
+
+All measurements here use the ARM64 KVM tablet guest on the Pi. No
+physical iPad boot, touchscreen, PowerVR or speaker test is implied.
+One-time disk preparation for the final pair took 19.45 seconds.
+Every row includes verification and a new VM with a temporary overlay.
+
+| Trial | Launch setup (s) | Guest drawer (s) | Combined (s) | Outcome |
+| --- | ---: | ---: | ---: | --- |
+| 372 | 2.24 | 26.4198 | 28.6598 | Passed |
+| 373 | 2.14 | 26.7104 | 28.8504 | Conflicting audio presentation copies |
+| 375 | 2.12 | 25.7437 | 27.8637 | First two clips shared a driver interval |
+| 377 | 2.19 | 28.2422 | 30.4322 | Guest passed, combined deadline missed |
+| 378 | 2.13 | 26.9557 | 29.0857 | Passed |
+
+The first three boots used the older probe. Trial 373 retained no
+conflicting payloads, so the cause remains unknown. A synthetic split
+across nonadjacent pages reproduced a reader failure. The new reader
+requires a unique following record for recovery and prints diagnostic
+hashes on disagreement. Trial 375 passed the copy check but recorded
+one set of stereo IDs 1234 where two separate sets were required.
+
+The revised probe waits six seconds before starting background playback.
+Both final runs passed the guest checks, including 22 navigation actions,
+display wake and all three separate stereo patterns. The silent stream
+presented 1,536,000 frames per run without underruns. The combined timing
+report correctly failed the pair because run 377 exceeded the deadline.
+Both hosts passed 347 tests across 22 suites in each scan mode.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.

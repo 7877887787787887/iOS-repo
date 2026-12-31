@@ -434,6 +434,10 @@ def preparation(text, ready):
         if not match or markers[1:] != ["H4 prepared input checks begin", "H4 prepared input checks end"]:
             raise ValueError("Invalid H4 fixture evidence")
         fixture["prepared_fixture_sha256"] = match[1]
+    pair = "H4 archive verification paired with prepared disk"
+    paired = pair in lines
+    if paired and (not fixture or lines.count(pair) != 1 or lines.count("SHA256SUMS: OK") != 1):
+        raise ValueError("Missing paired archive verification")
     rows = [line for line in text.splitlines() if line.startswith("H4 host timing")]
     if not rows and not fixture:
         return {}
@@ -453,6 +457,11 @@ def preparation(text, ready):
         if indices != sorted(indices) or any(" observed " in s for s in lines[indices[2]:indices[3]]):
             raise ValueError("Misplaced H4 fixture checks")
         stages = (*stages[:3], "prepared_verification", "post_verification", "configuration")
+        if paired:
+            if not (lines.index(pair) < indices[0] < lines.index("SHA256SUMS: OK") < indices[1]):
+                raise ValueError("Misplaced archive check")
+            stages = ("runner", "dispatch", "preflight", "archive_and_fixture",
+                      "post_verification", "configuration")
     parts = {k: (b-a)/100 for k, a, b in zip(stages, times[:-1], times[1:], strict=True)}
     elapsed = (times[-1] - times[0])/100
     return {**fixture, "host_phases_s": parts, "host_preparation_s": elapsed,
@@ -532,6 +541,33 @@ def classic_shortcuts(text):
             "under_30_seconds": max(home, opened, focus or 0) < 30}
 
 
+def prepared_series(logs):
+    """Include every supplied launch and require distinct cold guests."""
+    guests, entries, fixtures = set(), set(), set()
+    times = []
+    for text in logs:
+        result = classic_shortcuts(text)
+        guest, = re.findall(r"^Private guest: (/dev/shm/j72t-staged-[A-Za-z0-9]{8})$", text, re.M)
+        entry, = re.findall(r"^H4 host timing entry ([0-9]+\.[0-9]{2})$", text, re.M)
+        if guest in guests or entry in entries:
+            raise ValueError("Duplicate guest or launch time")
+        guests.add(guest)
+        entries.add(entry)
+        if not (result.get("prepared_fixture_sha256") and result.get("bound_tablet_system")
+                and result.get("startup_evidence_complete") and result.get("display_cycle")
+                and result.get("silent_pcm", {}).get("active_before_request_ms", 0) >= 2000
+                and "archive_and_fixture" in result["host_phases_s"]
+                and text.splitlines().count("VM exit scan finished") == 1):
+            raise ValueError("Expected a complete prepared tablet trial")
+        fixtures.add(result["prepared_fixture_sha256"])
+        times.append(result["runner_to_ready_s"])
+    if len(times) < 2 or len(fixtures) != 1:
+        raise ValueError("Need at least two launches from the same fixture")
+    return {"prepared_fixture_sha256": fixtures.pop(), "runner_to_ready_s": times,
+            "median_s": round(median(times), 5), "slowest_s": max(times),
+            "all_runner_to_ready_under_30_seconds": max(times) < 30}
+
+
 def summarize(paths, *, require_drawer=False):
     phases = {}
     groups = {}
@@ -588,6 +624,10 @@ def summarize(paths, *, require_drawer=False):
 
 
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["--prepared-series"]:
+        report = prepared_series(Path(s).read_text() for s in sys.argv[2:])
+        print(json.dumps(report, indent=2))
+        sys.exit(int(not report["all_runner_to_ready_under_30_seconds"]))
     if sys.argv[1:2] == ["--classic-shortcuts"]:
         if len(sys.argv) != 3:
             raise SystemExit("Expected --classic-shortcuts LOG")
