@@ -5120,6 +5120,26 @@ audit still verifies the device tree, images and manifest separately.
 This confirms package configuration, not physical second-core startup
 or a successful automatic return after every possible failure.
 
+### PowerVR Android buffer source comparison
+
+The local AOSP Mesa checkout is commit
+1ab807486dbc8cd2a1bb6c10d2ebebc5e545faca. Its PowerVR
+pvr_device.c advertises EXT_external_memory_dma_buf and accepts
+VK_STRUCTURE_TYPE_IMPORT_MEMORY_FD_INFO_KHR in pvr_AllocateMemory.
+The same source file contains no Android hardware-buffer import case.
+The checkout's shared vk_android.c provides common Android buffer
+property handling, and its lavapipe implementation recognizes the
+Android import structure. These references identify potential integration
+work but do not demonstrate that the common implementation can be
+enabled for PowerVR without driver-specific lifetime, format and
+synchronization handling.
+
+This checkout has not been established as the exact source of the
+PowerVR binary used in the physical trial. The earlier physical result
+reported that Android hardware-buffer support and its properties entry
+point were absent. Do not advertise the extension or select PowerVR
+for Android composition based on this source inspection alone.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.
