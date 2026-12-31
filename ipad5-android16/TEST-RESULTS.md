@@ -2174,6 +2174,93 @@ The source preview is 384 by 512 pixels. Playback follows the original
 timing with repeated frames at 30 fps. A physical J72t boot, its touch
 latency, GPU acceleration, charging and audible output remain unverified.
 
+### H4 CPU policy, Camera2 identity and native package checks, 2026-12-31
+
+These ARM64 KVM trials used two virtual CPUs, 2 GiB RAM, 16 KiB pages
+and enforcing SELinux. Times start at the VM launch clock after staging.
+They do not include physical bootloader time.
+
+| Trial | Boot complete | First Home frame | Launcher input focus |
+| --- | ---: | ---: | ---: |
+| 275 | 20.718 s | 23.345 s | 24.403 s |
+| 276 | 20.660 s | 24.626 s | 25.677 s |
+| 277 | 21.242 s | 25.754 s | 26.788 s |
+
+Trial 275 confirmed the Camera2 launch at sequence 18444 and its no-device
+message at 18561, both from app UID 10059 and PID 2472. The final sample
+retained the same pair. The run failed the motion setting readback gate.
+It did not establish the reason for the missing evidence in 274.
+
+Trial 276 sampled init markers while waiting for the first Home frame.
+The independent ring sample saw zero animator scale by 21.042 seconds.
+The observer confirmed it at 23.765 seconds before the frame. The
+reporting threshold and 30 second requirement were unchanged. Both
+Camera2 samples agreed on UID 10060, PID 2498 and sequences 18480
+and 18593. The test exercised the no-device behavior only.
+
+The VM-only fixed policy module built twice with identical SHA-256
+ee7d44a8b2e3a3f5d00abdbf8ad7e30a9b56ded7e7074eda7d3cfc94eba42508.
+The Apple driver attempted a cluster lookup on the virtual CPUs and
+returned ENOENT. QEMU does not supply those physical domains. The new
+module then registered a single virtual operating point derived from
+the Pi host's 2500000 kHz Linux policy. Android's CpuMonitorService
+started monitoring at log sequence 3432 and handled boot completion at
+9481. It reused one recent sample taken within the 500 ms minimum interval.
+The host did not receive clock requests from this driver.
+
+Trial 276 captured registration in the running VM, but the marker was
+missing from retained RAM after the tour. It failed the final policy
+audit. Trial 277 instead checks the complete kernel registration during
+boot, then verifies Android service evidence and host policy counters
+at exit. It still requires a matching frequency, an unchanged transition
+counter, clock residency covering the test and the CPU monitor's boot
+handler in system_server. Motion readback was confirmed at 24.221 seconds.
+
+Trial 277 passed all combined VM gates. The guest registered the
+2500000 kHz policy, the host reported a stable frequency policy for 255.87
+seconds and Android's monitor reached the boot handler at sequence
+9524. Launcher input focus was verified at 26.788 seconds and the first
+app drawer opened at 29.0284 seconds. The two camera samples matched
+UID 10060, PID 2519 and sequences 18572 and 18682. Display restoration
+took 155.2 ms after 2023 ms of virtual suspend. Silent playback and HEVC
+decoding passed. The retained display scan recorded zero DRM errors.
+The VM uses software rendering. The original vendor selects pastel
+even though its separate Mesa PowerVR library is present.
+
+The navigation recording contained 271 preview updates with 13 skipped
+updates, ten distinct views scrolling down and nine scrolling up. No
+sampled black frames were found. First Settings and Files drawer
+actions took 3458.4 and 2658.6 ms. The later direct taps measured
+1446.5 and 1650.5 ms. No physical latency or performance gain is implied.
+The audio probe found 12 volume curve errors and two effect warnings
+before stream setup, with none in either category during or after setup.
+There are unresolved system warnings. This run does not establish
+error-free operation or repeated success for this new VM profile.
+
+All 261 checks across 21 host suites passed on the desktop and the Pi.
+GitHub runs 52910116020 and 52910359559 passed.
+
+The separate offline audit used the original H4 launch package, including
+both ext4 digests, filesystem checks, 118 APK signatures, 38 APEX payloads,
+41 indexed kernel modules, 11854 ELF references and 5848 aligned segments.
+Of 501 guest links, 16 had expected runtime or optional targets absent.
+Both Twister cores referenced the shared controller and seven CPU levels
+from 300 to 1800 MHz. The S8003 GPU referenced its firmware and four levels
+from 340 to 723 MHz. All eight temporary device tree mutations were rejected.
+Both CPU release addresses are zero in this template. Runtime bootloader
+fixups, storage isolation and physical device operation remain unverified.
+No iPad or original package was changed.
+
+The saved kernel matched the packaged Image.gz and all 11885 vmlinux
+exports matched the corresponding rows in the pinned module build.
+All 3640 imported symbol versions matched across 41 vendor modules and
+the two initrd NVMe modules. Native verification rejected the KVM test
+kernel. Both saved Z2 builds matched the packaged module and passed the
+address and undefined behavior sanitizer runs. Each run checked 14336
+synthetic two-contact position frames and eight releases covering all
+rows and columns of the 1536 by 2048 touch coordinate space. Contact
+order alternated on each frame. These tests do not measure physical lag.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.
