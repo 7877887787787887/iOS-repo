@@ -3,7 +3,7 @@ import sys
 import subprocess
 import shutil
 from pathlib import Path
-import os, runpy, hashlib
+import os, runpy, hashlib, uuid
 def digest(path):
     with open(path,"rb") as stream:
         return hashlib.file_digest(stream,"sha256").hexdigest()
@@ -222,10 +222,18 @@ def launch_files(files, root, profile='launch104'):
         require(set(files) == set(LAUNCH_NAMES), 'Unexpected tablet321 files')
         listing = ''.join(f"{hashlib.sha256(files[name]).hexdigest()}  {name}\n" for name in LAUNCH_NAMES).encode('ascii')
         require(hashlib.sha256(listing).hexdigest() == LAUNCH_PROFILES[profile][0], 'Wrong tablet321 payloads')
-        plan = runpy.run_path(str(Path(__file__).with_name('plan-tablet321-entry.py')))
-        tag = plan['TAG']
-        text = plan['make_entry'](root, files['required-args.txt'].decode('ascii'))
-        return tag, {f"/{tag}/{n}": files[n] for n in ('linux', 'initrd', plan['BOARD'])}, text
+        root = str(uuid.UUID(root))
+        require(root != str(uuid.UUID(int=0)), 'Root PARTUUID must not be nil')
+        tag = 'dev-j72t-android-db861783'
+        board = 's8003-j72t.dtb'
+        text = (f'title Android 16 J72t tablet321 trial\n'
+                f'version 7.3.0-rc1-j72t-android-dev16k\n'
+                f'sort-key zz-j72t-trial\narchitecture aa64\n'
+                f'linux /{tag}/linux\ninitrd /{tag}/initrd\n'
+                f'devicetree /{tag}/{board}\n'
+                f'options root=PARTUUID={root} ro rootflags=noload '
+                + files['required-args.txt'].decode('ascii').strip() + '\n')
+        return tag, {f'/{tag}/{n}': files[n] for n in ('linux', 'initrd', board)}, text
     tag = "dev-j72t-android-65acc02e"
     board = "s8003-j72t.dtb"
     text = (f"title Android 16 J72t H4 dual 420s\nversion 7.3.0-rc1-j72t-android-dev16k\n"
@@ -293,20 +301,23 @@ def read_launch(stream, profile='launch104'):
     return files
 
 
-def simulate_launch(stream):
+def simulate_launch(stream, profile='launch104'):
     """Validate new payloads in memory. This path never calls the entry writer."""
-    files = read_launch(stream)
+    files = read_launch(stream, profile)
     # The installed single-core H4 trial and every existing sibling must still verify.
     main("--verify", "h4")
     disk = subprocess.check_output(["findmnt", "-nro", "SOURCE", "/"], text=True).strip()
     original, entries, roots, pattern = read_boot(Path(disk).name.removesuffix("p3"), details=True)
     require(original and original.id.startswith("omarchy-a-") and original.root in roots
             and not any(e.problems for e in entries), "Unexpected live boot inventory")
-    tag, blobs, text = launch_files(files, original.root)
+    tag, blobs, text = launch_files(files, original.root, profile)
+    entry = boot / 'loader/entries' / (tag + '.conf')
     require(len(entries) < r["MAX_ENTRIES"] and all(e.id.lower() != tag for e in entries)
-            and not os.path.lexists(boot / tag) and not os.path.lexists(boot / "loader/entries" / (tag + ".conf")),
+            and not os.path.lexists(boot / tag) and not os.path.lexists(entry)
+            and not os.path.lexists(entry.with_suffix('.pending')),
             "Launch entry collision")
-    stage = Path("/j72t-android-stage-65f9956e")
+    stage = Path({'launch104': '/j72t-android-stage-65f9956e',
+                  'tablet321': '/j72t-android-stage-7158b701-2e13bba1'}[profile])
     needed = 1409286144 + 134217728
     if os.path.lexists(stage):
         require(stage.is_dir() and stage.resolve() == stage and stage.stat().st_uid == 0
@@ -321,6 +332,8 @@ def simulate_launch(stream):
                     and info.st_mode & 0o777 == 0o400 and digest(image) == pin, "Invalid launch " + name)
         needed = 0
         print("PASS independent staged launch images on the live root")
+    else:
+        print("NOTE launch images are not staged; installation and boot are not ready")
     require(shutil.disk_usage(boot).free > sum(map(len, files.values())) + (64 << 20)
             and shutil.disk_usage("/").free > needed + (256 << 20), "Storage headroom")
     board = "s8003-j72t.dtb"
@@ -347,8 +360,8 @@ def simulate_launch(stream):
     print("PASS board, root, missing payload controls and storage space. No install or boot.")
 
 if __name__=='__main__':
-    if sys.argv[1:] == ['--simulate-launch']:
-        simulate_launch(sys.stdin.buffer)
+    if sys.argv[1:] in (['--simulate-launch'], ['--simulate-tablet321']):
+        simulate_launch(sys.stdin.buffer, 'tablet321' if sys.argv[1] == '--simulate-tablet321' else 'launch104')
         sys.exit(0)
     import argparse
     parser = argparse.ArgumentParser(description=__doc__)

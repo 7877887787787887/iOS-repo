@@ -135,3 +135,6 @@ the real trial payloads and a synthetic Omarchy entry. [Results](TEST-RESULTS.md
 The writer now recognizes tablet321 as a separate pinned profile, tested on a
 disposable FAT volume. It has no live installation command or registered
 entry. [Results](TEST-RESULTS.md#tablet321-entry-writer-profile).
+The Pi-side read-only H4 preflight now supports tablet321; its tests simulated
+the device and SSH. The actual iPad preflight remains outstanding.
+[Results](TEST-RESULTS.md#tablet321-read-only-live-preflight-preparation).

@@ -275,6 +275,19 @@ the entry writer, not a physical GPT or installed boot configuration.
 The writer now recognizes the pinned tablet321 trial as an explicit callable
 profile; the existing live command-line modes do not install that profile.
 
+When the J72t is again reachable through the Pi's `ipad` SSH alias, the
+existing read-only H4 preflight also accepts the tablet321 package:
+
+    python3 -B test-h4-live.py --codec-tablet "$CODEC" "$LIVE_H4_TRIAL"
+
+`LIVE_H4_TRIAL` must name the previously installed private H4 validation
+workspace matching the script's accepted path. The check verifies the local
+package, then reads board, storage and boot state and simulates the proposed
+entry. It reports if the tablet321 images have not been staged. It does not
+write an entry, stage images, reboot or guarantee physical recovery. This
+tablet321 mode has only been tested with simulated device state and mocked
+SSH; the actual J72t preflight remains outstanding.
+
     python3 -IB h4-tablet-codec.py "$TABLET" "$CODEC"
     python3 -IB test-h4-dual.py --codec-tablet "$CODEC/trial"
 

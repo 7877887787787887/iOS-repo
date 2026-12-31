@@ -9073,3 +9073,22 @@ other profile's stream. [Captured FAT result](boot/tablet321-fat-profile-test.tx
 This adds a callable writer profile for controlled tests; it does not add a
 live tablet321 installation command or register an entry on the iPad. The FAT
 test used a synthetic volume and does not establish physical boot or recovery.
+
+## Tablet321 read-only live-preflight preparation
+
+The existing Pi-side H4 preflight now accepts the pinned tablet321 package.
+It verifies the kernel, initrd, image binding and both local image digests
+before connecting. On a reachable J72t it is designed to check the runtime
+device tree, storage binding, CPU state, installed H4 entries and default,
+available space and proposed entry without writing or rebooting. Missing
+tablet321 staged images are reported explicitly. The simulation also rejects
+an occupied pending-entry name, matching the writer's collision check.
+
+[Host tests](boot/tablet321-preflight-test.txt) used real local launch104 and
+tablet321 inputs with simulated boot state and mocked SSH. Both preflight
+profiles passed; collisions, a wrong default, inadequate space, a simulated
+device failure and a mismatched profile were rejected. The test also checked
+that stdin-loaded remote code constructs the same entry and that the wrong
+local package is rejected before SSH. The tablet321 writer and rollback tests
+were rerun on disposable FAT after the changes. These are not observations of
+the physical iPad: this new live-preflight mode has not been run on it.
