@@ -8,6 +8,7 @@
 #include <unistd.h>
 #include <cstdio>
 #include <cerrno>
+#include "adbe-layout.h"
 
 struct Buffer {
     native_handle_t *native = nullptr;
@@ -15,10 +16,10 @@ struct Buffer {
     drm_mode_fb_cmd2 fb{}, native_fb{};
 };
 
-static bool allocate(cros_gralloc_driver &drv, int display, Buffer &buf, bool target) {
+static bool allocate(cros_gralloc_driver &drv, int display, Buffer &buf, uint32_t width, uint32_t height, bool target) {
     cros_gralloc_buffer_descriptor desc{};
-    desc.width = 1536;
-    desc.height = target ? 2048 : 48;
+    desc.width = width;
+    desc.height = height;
     desc.droid_format = target ? HAL_PIXEL_FORMAT_BGRA_8888 : HAL_PIXEL_FORMAT_RGBA_8888;
     desc.droid_usage = GRALLOC_USAGE_HW_RENDER | GRALLOC_USAGE_HW_COMPOSER | GRALLOC_USAGE_HW_TEXTURE;
     desc.drm_format = target ? DRM_FORMAT_ARGB8888 : DRM_FORMAT_ABGR8888;
@@ -28,9 +29,14 @@ static bool allocate(cros_gralloc_driver &drv, int display, Buffer &buf, bool ta
     if (!drv.is_supported(&desc) || drv.allocate(&desc, &buf.native) || !buf.native) return false;
     auto h = cros_gralloc_convert_handle(buf.native);
     if (!h || h->num_planes != 1 || h->format != desc.drm_format ||
-        h->strides[0] != desc.width * 4 || h->offsets[0] != 0 ||
-        h->sizes[0] < h->strides[0] * desc.height || !!(h->use_flags & BO_USE_SCANOUT) != target)
+        h->width != width || h->height != height || h->fds[0] < 0 ||
+        h->total_size < h->reserved_region_size ||
+        !adbe_layout_ok(width, height, h->strides[0], h->pixel_stride, h->sizes[0],
+                        h->total_size - h->reserved_region_size, h->offsets[0], target) ||
+        !!(h->use_flags & BO_USE_SCANOUT) != target)
         return false;
+    printf("ADBE %ux%u pitch=%u pixels=%u plane=%u\n", width, height,
+           h->strides[0], h->pixel_stride, h->sizes[0]);
     // Import using a different DRM file, as the hardware composer does.
     buf.dma.fd = h->fds[0];
     if (ioctl(display, DRM_IOCTL_PRIME_FD_TO_HANDLE, &buf.dma) || !buf.dma.handle) {
@@ -67,10 +73,17 @@ int main() {
     if (!drv) return 2;
     int display = open("/dev/dri/card1", O_RDWR | O_CLOEXEC);
     if (display < 0) return 3;
-    Buffer buffers[4]{};
+    struct Case { uint32_t width, height; bool target; };
+    constexpr Case cases[] = {
+        {1536, 48, false}, {128, 128, false}, {1233, 48, false}, {1233, 128, false},
+        {1536, 2048, true}, {1536, 2048, true}, {1536, 2048, true},
+    };
+    constexpr int count = sizeof(cases) / sizeof(cases[0]);
+    Buffer buffers[count]{};
     bool ok = true;
-    for (int i = 0; i < 4; ++i) {
-        if (!allocate(*drv, display, buffers[i], i != 0)) {
+    for (int i = 0; i < count; ++i) {
+        const auto &c = cases[i];
+        if (!allocate(*drv, display, buffers[i], c.width, c.height, c.target)) {
             fprintf(stderr, "Buffer %d failed\n", i);
             ok = false;
             break;
@@ -99,5 +112,6 @@ int main() {
     if (accepted == 3) puts("ADBE native AR24 registered 3/3");
     else if (accepted == 0) puts("ADBE native AR24 rejected 3/3 EINVAL");
     else return 5;
+    puts("PASS ADBE RGBA imports 128x128 1233x48 1233x128 released");
     puts("PASS SystemUI 1536x48 import and three simultaneous ADBE 1536x2048 framebuffers released");
 }

@@ -3891,6 +3891,27 @@ Both passed all 22 actions, screen wake and the silent stream with
 both exits. Both scan modes passed 350 tests across 22 suites on
 the desktop and Pi. Physical iPad performance remains unmeasured.
 
+### J72t ADBE buffer layout checks on the build host
+
+The earlier physical failure included a 128 by 128 shader warmup
+texture and imports 1233 pixels wide. The expanded ARM64 probe adds
+private RGBA buffers at 128 by 128 and two test heights (48 and 128)
+for width 1233. It preserves the SystemUI import and both AR24 and
+XR24 registration checks for the three 1536 by 2048 display targets.
+The matching host test uses the pinned minigbm code and simulates DRM
+allocation and destruction. It passed 269 buffer lifetimes including
+widths 1216 through 1281 and rejected short planes, short storage,
+bad pixel strides, offsets and unpadded odd widths. At width 1233
+both a 5120-byte pitch and 5376-byte pitch passed for textures.
+
+Two Android 16 builds produced identical ARM64 probes with SHA256
+26abcd64cc0ea85de27e02074857ab805e4e11450d63541ee04dd0bee62536ff.
+The local ADBE allocator matched the existing library byte for byte.
+All 23 required dynamic symbols matched exports from the four paired
+libraries. The expanded probe has not run on the physical device.
+A successful host test does not establish PRIME import, SurfaceFlinger
+stability, hardware acceleration or presentation on the tablet.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.

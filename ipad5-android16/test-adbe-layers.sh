@@ -34,6 +34,12 @@ git apply --reverse --check "$stage/minigbm-adbe-layers.patch"
 git apply --reverse --check "$stage/minigbm-adbe-bgra.patch"
 host_test
 "$tmp/layers"
+# Exercise the local backend before switching to experimental PVR allocations.
+nice -n 18 cc -std=gnu11 -D_GNU_SOURCE= -D_FILE_OFFSET_BITS=64 -I. \
+    -I"$libdrm" -I"$libdrm/include/drm" -I"$stage" -fsanitize=undefined \
+    -fno-sanitize-recover=all ./*.c "$product/../boot/test-adbe-layout.c" \
+    -l:libdrm.so.2 -lpthread -ldl -o "$tmp/layout"
+"$tmp/layout"
 bash "$product/scripts/stage-pvr-allocator.sh" "$PWD" 0 j72t_ui
 for mode in j72t_ui j72t_desktop; do
     bash "$product/scripts/stage-pvr-allocator.sh" "$PWD" 1 "$mode"

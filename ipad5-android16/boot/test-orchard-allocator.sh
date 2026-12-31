@@ -151,7 +151,7 @@ test "$(stat -c %s "$1")" -lt 1048576
 install -m 0555 "$1" "$root/data/allocator-init"
 pin=697884b56951755b9fb5ff7047b43392a1d979369a3f926b2e79a0130624e78c
 if [[ $2 == adbe ]]; then
-    pin=6db581d2a27f11453f8f10971a5486082398833053fb9837d0ef4976ba9b82aa
+    pin=26abcd64cc0ea85de27e02074857ab805e4e11450d63541ee04dd0bee62536ff
 elif [[ $2 == ipc ]]; then
     pin=c50b31244347105f6d6018e9815704e38ae59e087aaf63ed8eba76d0f47bce78
     lib=/apex/com.android.runtime/lib64/bionic:/system/lib64:/vendor/lib64
@@ -284,6 +284,7 @@ elif [[ $2 == adbe ]]; then
     # A successful XR24 control alone must never pass the native-format gate.
     grep -Fx 'ADBE native AR24 rejected 3/3 EINVAL' "$dir/result" || :
     grep -Fx 'ADBE native AR24 registered 3/3' "$dir/result"
+    grep -Fx 'PASS ADBE RGBA imports 128x128 1233x48 1233x128 released' "$dir/result"
     grep -Fx 'PASS SystemUI 1536x48 import and three simultaneous ADBE 1536x2048 framebuffers released' "$dir/result"
 elif [[ $2 == ipc ]]; then
     grep -Fx 'PASS two-process Android Binder RPC RGBA BGRA 3145728 pixels each' "$dir/result"

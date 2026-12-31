@@ -917,6 +917,14 @@ mount namespace, read-only images and a short-lived low-privilege process.
     J72T_TEST_VENDOR=staged-adbe bash test-orchard-allocator.sh --gralloc-ipc GRALLOC_IPC
     J72T_TEST_VENDOR=staged-adbe bash test-orchard-allocator.sh --adbe-buffers LOCAL_GRAPHICS/adbe-buffers
 
+Rebuild LOCAL_GRAPHICS with build-pvr-vendor.sh --adbe-local before
+using the updated probe. The pinned test binary imports private RGBA
+buffers at 1536 by 48, 128 by 128, 1233 by 48 and 1233 by 128. The
+last two heights are test cases for a previously observed width. The
+test checks visible dimensions, byte pitch, pixel stride, plane size
+and backing storage separately. Run ../test-adbe-layers.sh with the
+AOSP root for a host test with simulated DRM allocation and release.
+
 The last test compares XR24 and the allocator's native AR24 on the same
 three private buffers. It fails if any native registration is rejected.
 The stock XR24-only Omarchy kernel is expected to fail this check.
