@@ -231,8 +231,10 @@ def classic_shortcuts(text):
             raise ValueError("Focus outside Home to drawer interval")
     focus = service["input_focus_s"] if service else None
     power = suite["vm"]["synthetic_power"](text)
+    lights = suite["vm"]["virtual_backlight"](text)
     return {**({"startup_services": service} if service else {}),
             **({"synthetic_power": power} if power else {}),
+            **({"virtual_backlight": lights} if lights else {}),
             "profile": profile_name, "boot_completed_s": startup(text)[0],
             "home_s": home, "drawer_open_s": round(opened, 4), "actions_ms": actions,
             "under_30_seconds": max(home, opened, focus or 0) < 30}

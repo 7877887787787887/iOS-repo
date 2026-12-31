@@ -84,11 +84,12 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
             interactive=False, motion=False, adbe=None, panel_props=False, dual_driver=None, reduced_motion=False,
             settings_probe=False, cpu_trace=False, fallback=None, retain_system=False, packaged=False,
             pacing="off", app_art=None, sf_trace=None, server_probe=None, tablet_style=False,
-            static_progress=None, service_check=False, power_probe=False):
+            static_progress=None, service_check=False, power_probe=False, lights_probe=False):
     def check(ok, detail):
         if not ok:
             raise ValueError(detail)
 
+    check(not lights_probe or power_probe, "Backlight exercise requires VM power")
     check(not power_probe or service_check, "VM power requires service checks")
     check(pacing == "off" or (pacing in ("check", "trace") and packaged and retain_system
           and settings_probe and panel_props and adbe and home), "Unexpected H4 timing probe")
@@ -353,6 +354,14 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
                        b'    write /dev/kmsg J72VM-sf-trace-' + expected + b'\n\n'
                        b'on property:debug.j72vm.sftrace=failed\n'
                        b'    write /dev/kmsg J72VM-sf-trace-error\n')
+        if lights_probe:
+            sample = Path(__file__).with_name("sample-h4-lights.sh").read_bytes().replace(b"\r\n", b"\n")
+            check(digest(sample) == "216d79d6b40a366af45da75f4a230471f39d33d29ee10142c96a48a61aef328b",
+                  "Unexpected VM backlight sampler")
+            files.append(("/etc/j72vm-lights.sh", sample, "vendor_configs_file"))
+            marker += (b'\non property:sys.boot_completed=1\n'
+                       b'    exec_background u:r:shell:s0 shell shell log readproc -- /system/bin/sh '
+                       b'/vendor/etc/j72vm-lights.sh j72t-kvm-lights\n')
         if power_probe:
             sample = Path(__file__).with_name("sample-h4-power.sh").read_bytes().replace(b"\r\n", b"\n")
             check(digest(sample) == "96adbfbc227a91ea336e3a392fec709565863fec46379d3533ff05708c0981ce",

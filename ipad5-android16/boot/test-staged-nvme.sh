@@ -318,15 +318,25 @@ require(no_anim in ("0", "1"), "Invalid VM animator option")
 service_check = os.getenv("J72T_VM_SERVICE_CHECK", "0")
 require(service_check in ("0", "1"), "Invalid VM service check option")
 power_probe = os.getenv("J72T_VM_POWER")
+lights = os.getenv("J72T_VM_LIGHTS", "0")
+require(lights in ("0", "1") and (lights == "0" or power_probe), "VM lights require VM power")
 if power_probe:
     require(service_check == "1" and sys.argv[12] == "1", "VM power requires H4 service checks")
     power_path = Path(power_probe)
     require(power_path.is_absolute() and power_path.is_file() and not power_path.is_symlink()
             and power_path.stat().st_size < 1048576, "Invalid VM power module path")
     power_module = power_path.read_bytes()
-    require(sha(power_module) == "12052411058446c7540e9f0a3527f89a041b5077b15e94ca9af31dd7eda9d661",
+    expected_power = ("25ceb5b5b238375dfbef584d73cd1575608f8b908db0da3e1b10bfc305e3b47a"
+                      if lights == "1" else "12052411058446c7540e9f0a3527f89a041b5077b15e94ca9af31dd7eda9d661")
+    require(sha(power_module) == expected_power,
             "Unexpected QEMU power module")
     print("VM synthetic power required")
+    if lights == "1":
+        import subprocess
+        maximum = subprocess.check_output(["fdtget", "-t", "u", str(trial / "s8003-j72t.dtb"),
+                                           "/soc/backlight@20e200080", "max-brightness"])
+        require(maximum.strip() == b"1973", "Unexpected J72t backlight range")
+        print("VM virtual backlight required")
 if service_check == "1":
     require(no_anim == "1" and paired and os.getenv("J72T_VM_SHORTCUT_TEST") == "1"
             and os.getenv("J72T_VM_APP_CANVAS") and os.getenv("J72T_VM_CLASSIC_TOUCH"),
@@ -410,7 +420,7 @@ if package_home and os.getenv("J72T_VM_PACKAGE_DEVICES") == "1":
                        app_art=app_art, sf_trace=sf_trace,
                        server_probe=server_filter if server_trace == "1" else None, tablet_style=style is not None,
                        static_progress=static_progress, reduced_motion=no_anim == "1", service_check=service_check == "1",
-                       power_probe=bool(power_probe))
+                       power_probe=bool(power_probe), lights_probe=lights == "1")
     if shadow is not None:
         experiment = runpy.run_path(str(src / ("h4-tablet-style.py" if style else "h4-launcher-shadow.py")))
         require(hashes["system.img"] == experiment["art"]["SYSTEM"], "Wrong launcher baseline")
@@ -778,6 +788,7 @@ if [[ ${J72T_VM_INPUT:-0} == 1 ]]; then
     if [[ -n ${J72T_VM_TOUCH:-} ]]; then
         fdtput virt.dtb / j72t-vm-touch
         if [[ -n ${J72T_VM_POWER:-} ]]; then fdtput virt.dtb / j72t-vm-power; fi
+        if [[ ${J72T_VM_LIGHTS:-0} == 1 ]]; then fdtput virt.dtb / j72t-vm-lights; fi
         touch touch-enabled
     fi
     touch input-enabled

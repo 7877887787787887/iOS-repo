@@ -88,10 +88,17 @@ static void advance(struct work_struct *work)
         schedule_delayed_work(&transition, 30 * HZ);
 }
 
+#ifdef J72T_VM_LIGHTS
+#include "j72t-vm-lights.inc"
+#endif
+
 // Busless parents reproduce the existing vendor file_contexts patterns.
 static const char *const path[] = {
     "w1_bus_master99", "01-000000000000",
     "soc", "20a110000.i2c", "i2c-99", "99-003c", "vm-charger",
+#ifdef J72T_VM_LIGHTS
+    DWI_NAME,
+#endif
 };
 static struct device *nodes[ARRAY_SIZE(path)];
 
@@ -104,6 +111,9 @@ static void remove_fixture(void)
 {
     int i;
     cancel_delayed_work_sync(&transition);
+#ifdef J72T_VM_LIGHTS
+    remove_panel();
+#endif
     if (!IS_ERR_OR_NULL(lightning))
         power_supply_unregister(lightning);
     if (!IS_ERR_OR_NULL(battery))
@@ -122,6 +132,10 @@ static int __init install_fixture(void)
         !of_device_is_compatible(of_root, "apple,j72t") ||
         !of_property_read_bool(of_root, "j72t-vm-power"))
         return -ENODEV;
+#ifdef J72T_VM_LIGHTS
+    if (!of_property_read_bool(of_root, "j72t-vm-lights"))
+        return -ENODEV;
+#endif
     for (i = 0; i < 2; ++i) {
         struct power_supply *existing = power_supply_get_by_name(i ? port.name : gauge.name);
         if (existing) {
@@ -138,6 +152,10 @@ static int __init install_fixture(void)
         device_initialize(node);
         node->release = release_node;
         node->parent = i == 2 ? &platform_bus : parent;
+#ifdef J72T_VM_LIGHTS
+        if (i == 7)
+            node->parent = nodes[2]; // Backlight and I2C are siblings below soc.
+#endif
         err = dev_set_name(node, "%s", path[i]);
         if (!err)
             err = device_add(node);
@@ -152,11 +170,19 @@ static int __init install_fixture(void)
         err = PTR_ERR(battery);
         goto fail;
     }
+#ifdef J72T_VM_LIGHTS
+    parent = nodes[6];
+#endif
     lightning = power_supply_register(parent, &port, NULL);
     if (IS_ERR(lightning)) {
         err = PTR_ERR(lightning);
         goto fail;
     }
+#ifdef J72T_VM_LIGHTS
+    err = install_panel(nodes[7]);
+    if (err)
+        goto fail;
+#endif
     pr_info("J72VM synthetic power step 0\n");
     schedule_delayed_work(&transition, 46 * HZ);
     return 0;

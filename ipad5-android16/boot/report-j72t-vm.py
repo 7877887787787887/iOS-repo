@@ -91,7 +91,22 @@ def synthetic_power(log):
     return ["offline", "USB", "AC", "unplugged"]
 
 
+def virtual_backlight(log):
+    lines = [line for line in log.splitlines() if line.startswith("VM virtual backlight")]
+    if not lines:
+        return None
+    if (len(lines) != 2 or lines[0] != "VM virtual backlight required"
+            or not synthetic_power(log)):
+        raise ValueError("Missing virtual backlight or power evidence")
+    match = re.fullmatch(r"VM virtual backlight writer verified ([1-9][0-9]{0,3}) 402 1578 \1", lines[1])
+    if not match or int(match[1]) > 1973 or int(match[1]) in (402, 1578):
+        raise ValueError("Incorrect backlight levels or restoration")
+    return dict(writer="android.hardware.light-service.j72s", maximum=1973,
+                initial=int(match[1]), low=402, high=1578, restored=int(match[1]))
+
+
 def service_timing(log):
+    virtual_backlight(log)
     lines = log.splitlines()
     names = ("Zygote and SurfaceFlinger running", "boot animation finished", "SystemUI services ready")
     requested = lines.count("VM startup services required")

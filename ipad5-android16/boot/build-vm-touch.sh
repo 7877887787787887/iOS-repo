@@ -2,7 +2,7 @@
 # Compile the input or power module for the disposable virt guest only.
 set -euo pipefail
 umask 077
-[[ $# == 4 || ($# == 5 && $5 == --power) || ($# == 6 && ( $5 == --classic || $5 == --pinch )) ]] || { echo "Usage: $0 CANDIDATE SAVED_BUILD AOSP NEW_OUTPUT [--power | --classic|--pinch TOUCH_BUILD]" >&2; exit 2; }
+[[ $# == 4 || ($# == 5 && ( $5 == --power || $5 == --power-lights )) || ($# == 6 && ( $5 == --classic || $5 == --pinch )) ]] || { echo "Usage: $0 CANDIDATE SAVED_BUILD AOSP NEW_OUTPUT [--power | --power-lights | --classic|--pinch TOUCH_BUILD]" >&2; exit 2; }
 candidate=$(realpath -e "$1")
 old=$(realpath -e "$2")
 clang=$(realpath -e "$3/prebuilts/clang/host/linux-x86/clang-r547379/bin")
@@ -25,6 +25,10 @@ module=j72t-vm-touch
 if [[ $# == 5 ]]; then module=j72t-vm-power; fi
 cp "$(dirname "$0")/$module.c" "$d/module/"
 echo "obj-m := $module.o" >"$d/module/Makefile"
+if [[ $# == 5 && $5 == --power-lights ]]; then
+    cp "$(dirname "$0")/j72t-vm-lights.inc" "$d/module/"
+    echo 'ccflags-y += -DJ72T_VM_LIGHTS' >>"$d/module/Makefile"
+fi
 if [[ $# == 6 ]]; then
     here=$(dirname "$(realpath "$0")")
     cp "$here/j72t-vm-classic.inc" "$d/module/"

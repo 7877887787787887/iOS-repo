@@ -2186,6 +2186,52 @@ The report includes synthetic_power only for this diagnostic.
 Omit the module argument to return to the ordinary guest. The
 original disk images and reduced-motion archive remain unchanged.
 
+### Exercise Android display brightness with the virtual J72t backlight
+
+Use the combined module for this optional VM diagnostic. Keep the
+original battery-only module available for comparisons. From the
+same kernel build environment as the previous section run
+
+    bash "$BOOT/build-vm-touch.sh" "$CANDIDATE" "$SAVED_BUILD" "$AOSP" "$NEW_OUTPUT" --power-lights
+    sha256sum "$NEW_OUTPUT/module/j72t-vm-power.ko"
+
+The combined module has SHA256
+25ceb5b5b238375dfbef584d73cd1575608f8b908db0da3e1b10bfc305e3b47a.
+On the KVM host, copy this module into a separate directory and set
+LIGHTS_MODULE to the absolute path of the copy. Verify the extracted
+reduced-motion bundle. Run from the H4 shell with the classic touch
+module and an idle VM host.
+
+    (cd "$REDUCED" && sha256sum -c SHA256SUMS)
+    bash "$BOOT/run-h4-reduced-motion.sh" "$PACKAGE" "$RESPONSIVE_VM" "$H4_FILES" "$REDUCED/canvas" "$REDUCED/classic" classic "$LIGHTS_MODULE" --lights
+
+Before staging, the runner checks max-brightness in the packaged
+s8003-j72t.dtb at /soc/backlight@20e200080. The module also requires
+a separate j72t-vm-lights flag on the virtual tree. It registers a
+Linux backlight class device with the expected name and range. The
+H4 guest uses its own ueventd permissions, SELinux labels, Android
+Lights service and display framework. No HAL or policy is replaced.
+
+At 95 s the guest saves the current display setting. At 102 and
+118 s it asks Android for brightness 0.2 and 0.8. At 134 s it restores
+the saved value. A shell exit trap attempts restoration on early
+script failure. The runner discards the temporary guest on exit.
+The helper samples Android's readback and the PID of the packaged
+light service. The kernel records the last write in each time window
+and emits four diagnostic records near 140 s. check-h4-lights.py
+compares the UID, PID, time and brightness of each write. The light
+service must have made all four writes as system. The final write
+must match the initial one. Reported levels use the device tree
+range of 0 to 1973 after Android rounds to 8-bit grayscale.
+
+Require virtual_backlight in report.json along with synthetic_power,
+startup_services, all 22 gesture times and under_30_seconds. The
+brightness cycle is a separate post-boot check. Use a fresh guest
+with neither optional argument to return to the normal VM.
+The virtual sink has no DWI register access. Tests do not measure
+actual screen luminance, power draw, panel wake or hardware flicker.
+Never load the module on a physical device.
+
 ### Compare taskbar shadow drawing on the packaged launcher
 
 On the x86-64 build host, use the pinned Android 16 tree and a fresh

@@ -396,6 +396,11 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                                 power = runpy.run_path(str(Path(__file__).with_name("check-h4-power.py")))
                                 power["verify"](decoder["text_entries"](ram, b"J72VMPower"))
                                 print("VM synthetic power verified offline USB AC unplugged", flush=True)
+                            if os.getenv("J72T_VM_LIGHTS") == "1":
+                                lights = runpy.run_path(str(Path(__file__).with_name("check-h4-lights.py")))
+                                levels = lights["verify"](decoder["text_entries"](ram, b"J72VMLight"),
+                                                          ram[max(0, offset-131072):offset+131072])
+                                print("VM virtual backlight writer verified", *levels, flush=True)
                             if trace:
                                 events = timeline["wake_report"](ram, marks, samples)
                                 for line in events or ["VM Launcher trace unavailable or incomplete"]:
