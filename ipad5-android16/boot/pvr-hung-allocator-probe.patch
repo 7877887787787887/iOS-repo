@@ -1,0 +1,102 @@
+--- a/probe.cpp
++++ b/probe.cpp
+@@ -13,6 +13,8 @@
+ #include <android/hardware/graphics/mapper/IMapper.h>
+ #include <dlfcn.h>
+ #include <cstring>
++#include <time.h>
++#include <dirent.h>
+ #include "pvr-mapper5-adapter.h"
+ 
+ static int mapper_import(void *ctx, const void *native, void **out) {
+@@ -96,14 +98,55 @@
+         width, height, layout.fourcc, 0ULL,
+         static_cast<unsigned long long>(layout.stride), static_cast<unsigned long long>(layout.size));
+     dlclose(library);
+-    void *provider = dlopen("/data/libj72t_mapper5.so", RTLD_NOW | RTLD_LOCAL);
++    void *provider = dlopen("/data/libj72t_mapper5.so", RTLD_NOW | RTLD_LOCAL | RTLD_NODELETE);
+     if (!provider) { fprintf(stderr, "PROVIDER dlopen: %s\n", dlerror()); return false; }
+     auto query = reinterpret_cast<int (*)(const native_handle_t *, uint32_t, uint32_t, uint32_t, uint64_t)>(
+         dlsym(provider, "j72_pvr_mapper5_query"));
+-    if (!query || !query(buf.native, h->format, width, height, h->strides[0]) ||
+-        query(buf.native, h->format, width, height, h->strides[0] + 4)) return false;
++    if (!query) return false;
++    int phase = open("/data/j72t-cache-phase", O_RDWR | O_CLOEXEC);
++    if (phase < 0) return false;
++    auto mark = [&](char value) { return pwrite(phase, &value, 1, 0) == 1; };
++    auto wait_for = [&](char wanted) {
++        for (int i=0;i<500;i++) {
++            char value=0;
++            if (pread(phase,&value,1,0)!=1) return false;
++            if (value==wanted) return true;
++            timespec delay{0, 10000000};
++            nanosleep(&delay,nullptr);
++        }
++        return false;
++    };
++    int first=query(buf.native,h->format,width,height,h->strides[0]);
++    if (!mark('1') || !wait_for('2')) { close(phase); return false; }
++    auto thread_count = []() {
++        DIR *dir=opendir("/proc/self/task");
++        if (!dir) return -1;
++        int count=0;
++        while (auto *entry=readdir(dir)) if (entry->d_name[0]!='.') ++count;
++        closedir(dir);
++        return count;
++    };
++    int before=thread_count(), rejected=0;
++    long long max_ns=0;
++    for (int i=0;i<12;i++) {
++        timespec a{},b{};
++        if (clock_gettime(CLOCK_MONOTONIC,&a)) return false;
++        int result=query(buf.native,h->format,width,height,h->strides[0]);
++        if (clock_gettime(CLOCK_MONOTONIC,&b)) return false;
++        long long ns=(static_cast<long long>(b.tv_sec)-a.tv_sec)*1000000000LL+b.tv_nsec-a.tv_nsec;
++        if(ns>max_ns) max_ns=ns;
++        if(result==0) ++rejected;
++    }
++    int after=thread_count();
++    if (!mark('3') || !wait_for('4')) { close(phase); return false; }
++    int resumed=query(buf.native,h->format,width,height,h->strides[0]);
++    close(phase);
++    printf("CACHE_HUNG first=%d rejected=%d max_ns=%lld threads_before=%d threads_after=%d resumed=%d\n",
++           first,rejected,max_ns,before,after,resumed);
+     dlclose(provider);
+-    printf("PROVIDER verified %ux%u\n", width, height);
++    if(first!=1 || rejected!=12 || max_ns<=0 || max_ns>500000000LL || before<1 || after>before+1 || resumed!=1)
++        return false;
++    puts("PASS hung allocator queries return and recover with bounded worker");
+     if (ret) return false;
+     if (!h || h->num_planes != 1 || h->format != desc.drm_format ||
+         h->width != width || h->height != height || h->fds[0] < 0 ||
+@@ -159,14 +202,14 @@
+ 
+ #ifndef J72_VM_FLIP
+ int main() {
++    setvbuf(stdout, nullptr, _IONBF, 0);
+     auto drv = cros_gralloc_driver::get_instance();
+     if (!drv) return 2;
+     int display = open("/dev/dri/card1", O_RDWR | O_CLOEXEC);
+     if (display < 0) { perror("ADBE open display card"); return 3; }
+     struct Case { uint32_t width, height; bool target; };
+     constexpr Case cases[] = {
+-        {1536, 48, false}, {128, 128, false}, {1233, 48, false}, {1233, 128, false},
+-        {1536, 2048, true}, {1536, 2048, true}, {1536, 2048, true},
++        {1536, 48, false},
+     };
+     constexpr int count = sizeof(cases) / sizeof(cases[0]);
+     Buffer buffers[count]{};
+@@ -199,10 +242,8 @@
+     }
+     close(display);
+     if (!ok) return 4;
+-    if (accepted == 3) puts("ADBE native AR24 registered 3/3");
+-    else if (accepted == 0) puts("ADBE native AR24 rejected 3/3 EINVAL");
+-    else return 5;
+-    puts("PASS ADBE RGBA imports 128x128 1233x48 1233x128 released");
+-    puts("PASS SystemUI 1536x48 import and three simultaneous ADBE 1536x2048 framebuffers released");
++    (void)accepted;
++    puts("PASS hung allocator diagnostic released");
++
+ }
+ #endif

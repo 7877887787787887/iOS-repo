@@ -5,6 +5,12 @@
 #include <aidl/android/hardware/graphics/allocator/IAllocator.h>
 #include <dlfcn.h>
 #include <cstring>
+#include <algorithm>
+#include <chrono>
+#include <condition_variable>
+#include <deque>
+#include <new>
+#include <pthread.h>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -39,66 +45,155 @@ struct MapperState {
     AIMapper *mapper = nullptr;
     ~MapperState() { if (library) dlclose(library); }
 };
-static std::mutex mapper_mutex;
-static std::shared_ptr<MapperState> cached_mapper;
+
+/* All Binder operations run on one process-lifetime worker. The graphics
+ * caller has a bounded wait; a permanently hung service consumes at most
+ * one worker and later callers fail rather than spawning more threads.
+ * This does not bound time spent inside the vendor mapper itself. */
+struct ResolveRequest {
+    std::condition_variable done;
+    bool complete = false;
+    bool cancelled = false;
+    std::shared_ptr<MapperState> state;
+};
+
+struct MapperResolver {
+    std::mutex mutex;
+    std::condition_variable work;
+    std::deque<std::shared_ptr<ResolveRequest>> queue;
+    std::shared_ptr<MapperState> cached; /* worker thread only */
+
+    std::shared_ptr<MapperState> resolve_on_worker() {
+        constexpr char service[] = "android.hardware.graphics.allocator.IAllocator/default";
+        if (cached && (!AIBinder_isAlive(cached->binder.get()) ||
+                       AIBinder_ping(cached->binder.get()) != STATUS_OK))
+            cached.reset();
+        if (cached) return cached;
+        if (!AServiceManager_isDeclared(service)) return {};
+        ndk::SpAIBinder binder(AServiceManager_checkService(service));
+        if (!binder.get()) return {};
+        auto allocator = IAllocator::fromBinder(binder);
+        if (!allocator) return {};
+        int32_t version = 0;
+        std::string suffix;
+        if (!allocator->getInterfaceVersion(&version).isOk() || version < 2 ||
+            !allocator->getIMapperLibrarySuffix(&suffix).isOk() ||
+            suffix.empty() || suffix.size() > 64)
+            return {};
+        for (unsigned char c : suffix) {
+            if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+                  (c >= '0' && c <= '9') || c == '_' || c == '-' || c == '.')) return {};
+        }
+        void *lib = AServiceManager_openDeclaredPassthroughHal("mapper", suffix.c_str(),
+                                                                RTLD_NOW | RTLD_LOCAL);
+        if (!lib) return {};
+        auto load = reinterpret_cast<AIMapper_Error (*)(AIMapper **)>(dlsym(lib, "AIMapper_loadIMapper"));
+        AIMapper *mapper = nullptr;
+        if (!load || load(&mapper) != AIMAPPER_ERROR_NONE || !mapper ||
+            mapper->version != AIMAPPER_VERSION_5 || !mapper->v5.importBuffer ||
+            !mapper->v5.getStandardMetadata || !mapper->v5.freeBuffer) {
+            dlclose(lib);
+            return {};
+        }
+        auto candidate = std::make_shared<MapperState>();
+        candidate->binder = binder;
+        candidate->allocator = allocator;
+        candidate->library = lib;
+        candidate->mapper = mapper;
+        cached = candidate;
+        return candidate;
+    }
+
+    static void *thread_main(void *opaque) {
+        auto *self = static_cast<MapperResolver *>(opaque);
+        for (;;) {
+            std::shared_ptr<ResolveRequest> request;
+            {
+                std::unique_lock<std::mutex> lock(self->mutex);
+                self->work.wait(lock, [&] { return !self->queue.empty(); });
+                request = self->queue.front();
+                self->queue.pop_front();
+                if (request->cancelled) continue;
+            }
+            auto result = self->resolve_on_worker();
+            {
+                std::lock_guard<std::mutex> lock(self->mutex);
+                if (!request->cancelled) {
+                    request->state = std::move(result);
+                    request->complete = true;
+                    request->done.notify_one();
+                }
+            }
+        }
+        return nullptr;
+    }
+
+    bool start() {
+        pthread_attr_t attr;
+        if (pthread_attr_init(&attr) != 0) return false;
+        int status = pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+        pthread_t thread;
+        if (!status) status = pthread_create(&thread, &attr, thread_main, this);
+        pthread_attr_destroy(&attr);
+        return status == 0;
+    }
+
+    std::shared_ptr<MapperState> resolve() {
+        auto request = std::make_shared<ResolveRequest>();
+        std::unique_lock<std::mutex> lock(mutex);
+        queue.erase(std::remove_if(queue.begin(), queue.end(),
+                                   [](const auto &item) { return item->cancelled; }), queue.end());
+        if (queue.size() >= 32) return {};
+        queue.push_back(request);
+        work.notify_one();
+        if (!request->done.wait_for(lock, std::chrono::milliseconds(50),
+                                    [&] { return request->complete; })) {
+            request->cancelled = true;
+            return {};
+        }
+        return request->state;
+    }
+};
+
+extern "C" __attribute__((visibility("default")))
+int j72_pvr_mapper5_query(const native_handle_t *native, uint32_t format,
+                          uint32_t width, uint32_t height, uint64_t pitch);
+
+static MapperResolver *get_resolver() {
+    static std::mutex init_mutex;
+    static MapperResolver *resolver = nullptr;
+    std::lock_guard<std::mutex> lock(init_mutex);
+    if (resolver) return resolver;
+    /* Keep this library mapped while its detached worker can execute. */
+    Dl_info info{};
+    if (!dladdr(reinterpret_cast<void *>(&j72_pvr_mapper5_query), &info) || !info.dli_fname)
+        return nullptr;
+    void *self = dlopen(info.dli_fname, RTLD_NOW | RTLD_LOCAL | RTLD_NOLOAD | RTLD_NODELETE);
+    if (!self) return nullptr;
+    auto *candidate = new (std::nothrow) MapperResolver;
+    if (!candidate || !candidate->start()) {
+        delete candidate;
+        dlclose(self);
+        return nullptr;
+    }
+    /* Intentional process-lifetime references: callbacks may be stuck in
+     * Binder and must not access unloaded code or destroyed synchronization. */
+    resolver = candidate;
+    return resolver;
+}
 
 extern "C" __attribute__((visibility("default")))
 int j72_pvr_mapper5_query(const native_handle_t *native, uint32_t format,
                           uint32_t width, uint32_t height, uint64_t pitch)
 {
-    constexpr char service[] = "android.hardware.graphics.allocator.IAllocator/default";
     char ready[PROP_VALUE_MAX] = {};
     if (!native || access("/dev/binder", F_OK) != 0 ||
         __system_property_get("servicemanager.ready", ready) <= 0 || std::strcmp(ready, "true"))
         return 0;
-
-    std::shared_ptr<MapperState> state;
-    {
-        std::lock_guard<std::mutex> lock(mapper_mutex);
-        /* isAlive alone can remain true after a remote process dies when the
-         * client has not registered a death recipient. Ping to observe death
-         * before using the cached mapper. This synchronous call can block if
-         * the remote process is hung; the path remains experimental. */
-        if (cached_mapper && (!AIBinder_isAlive(cached_mapper->binder.get()) ||
-                              AIBinder_ping(cached_mapper->binder.get()) != STATUS_OK))
-            cached_mapper.reset();
-        if (!cached_mapper) {
-            if (!AServiceManager_isDeclared(service)) return 0;
-            ndk::SpAIBinder binder(AServiceManager_checkService(service));
-            if (!binder.get()) return 0;
-            auto allocator = IAllocator::fromBinder(binder);
-            if (!allocator) return 0;
-            int32_t version = 0;
-            std::string suffix;
-            if (!allocator->getInterfaceVersion(&version).isOk() || version < 2 ||
-                !allocator->getIMapperLibrarySuffix(&suffix).isOk() ||
-                suffix.empty() || suffix.size() > 64)
-                return 0;
-            for (unsigned char c : suffix) {
-                if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
-                      (c >= '0' && c <= '9') || c == '_' || c == '-' || c == '.')) return 0;
-            }
-            void *lib = AServiceManager_openDeclaredPassthroughHal("mapper", suffix.c_str(),
-                                                                    RTLD_NOW | RTLD_LOCAL);
-            if (!lib) return 0;
-            auto load = reinterpret_cast<AIMapper_Error (*)(AIMapper **)>(dlsym(lib, "AIMapper_loadIMapper"));
-            AIMapper *mapper = nullptr;
-            if (!load || load(&mapper) != AIMAPPER_ERROR_NONE || !mapper ||
-                mapper->version != AIMAPPER_VERSION_5 || !mapper->v5.importBuffer ||
-                !mapper->v5.getStandardMetadata || !mapper->v5.freeBuffer) {
-                dlclose(lib);
-                return 0;
-            }
-            auto candidate = std::make_shared<MapperState>();
-            candidate->binder = binder;
-            candidate->allocator = allocator;
-            candidate->library = lib;
-            candidate->mapper = mapper;
-            cached_mapper = std::move(candidate);
-        }
-        state = cached_mapper;
-    }
-
+    auto *resolver = get_resolver();
+    if (!resolver) return 0;
+    auto state = resolver->resolve();
+    if (!state) return 0;
     j72_m5_ops ops{state->mapper, import_buffer, metadata, free_buffer};
     j72_m5_layout layout{};
     return j72_m5_query(&ops, native, format, width, height, pitch, &layout) ? 1 : 0;

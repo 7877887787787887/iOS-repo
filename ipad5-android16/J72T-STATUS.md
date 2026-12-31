@@ -65,12 +65,11 @@ tests. The experimental driver can now call a device-specific provider when
 Mesa reports an unknown layout. Host mock and Android VM diagnostics passed;
 end-to-end Vulkan import and physical J72t behavior remain unproven. A
 declared-HAL provider passed VM tests using Android's real Binder service
-manager, allocator and mapper. A real allocator restart exposed a stale
-cache bug, which a Binder liveness ping corrected in the VM. The ping is
-synchronous and can block on a hung service. Property startup, enforcing
-policy and physical GPU behavior remain unverified. The AHB extension remains
-unadvertised.
-[Diagnostic and evidence](TEST-RESULTS.md#real-allocator-restart-and-cache-correction-vm-diagnostic-551).
+manager, allocator and mapper. A bounded resolver passed real VM allocator
+restart and paused-service tests, as well as concurrent metadata queries.
+Vendor mapper calls, Android property startup, enforcing policy and physical
+GPU behavior remain unverified. The AHB extension remains unadvertised.
+[Diagnostic and evidence](TEST-RESULTS.md#bounded-binder-resolver-and-real-hung-allocator-vm-diagnostic-552).
 
 ## Performance and next acceptance test
 

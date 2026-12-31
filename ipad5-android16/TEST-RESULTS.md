@@ -8904,3 +8904,43 @@ The corrected provider SHA-256 is
 b1879240ef86a60dd40934a78c75a423ff6b77a155160c47d08f41b235904d69.
 The restart-test probe SHA-256 is
 3c01281dbbb14b087754257dd4f31fd869a2f8fb04cac85c4b9e167629253a00.
+
+## Bounded Binder resolver and real hung-allocator VM diagnostic 552
+
+The experimental declared-mapper provider now runs Binder liveness and
+service-discovery operations on one process-lifetime resolver thread. A
+graphics caller waits up to 50 ms for the resolver result; timed-out requests
+are cancelled, the waiting queue is limited to 32 entries, and a hung Binder
+operation does not create replacement workers. The provider keeps itself
+mapped while its detached worker may execute. A timed-out resolver result
+does not retain the caller's native buffer pointer. Subsequent requests fail
+closed until the worker can make progress again.
+
+In a private Android VM with a real Binder service manager and minigbm
+allocator, the test sent SIGSTOP to the actual allocator and confirmed it was
+stopped. Twelve provider lookups of the same valid buffer all failed rather
+than waiting for the stopped service. The slowest observed lookup was about
+50.1 ms and the test process remained at two threads before and after. After
+SIGCONT, the allocator resumed and the next lookup succeeded.
+[Hung-service result](boot/pvr-hung-allocator-vm552.txt),
+[VM runner](boot/test-pvr-hung-allocator-vm.sh). The real allocator
+stop/restart test, seven-buffer/672-concurrent-query test, and simulated
+service-loss and success cases also passed.
+[Restart](boot/pvr-bounded-resolver-restart-vm552.txt),
+[stress](boot/pvr-bounded-resolver-stress-vm552.txt).
+
+The 50-ms wait is a configured timeout, not a hard real-time guarantee:
+scheduler delays can make elapsed time longer. It covers Binder liveness and
+service discovery only. Calls into the vendor Mapper 5 library, process
+library loading, and other Android boot steps are not bounded by it. A hung
+Binder worker may remain blocked until the service recovers or the process
+exits; the implementation intentionally retains one worker rather than
+spawning replacements. The VM uses a test-created ready property, permissive
+SELinux and a manually extended library search path. It has no real PowerVR
+GPU. The extension remains unadvertised and this code has not been deployed
+to the iPad.
+
+Rebuilt experimental provider SHA-256:
+db1f052f2829b03f999f6b60b06bf5b7c32abced14af0f1fe961c50174632115.
+The reproducible hung-allocator probe SHA-256 is
+ccbe24a21d727819dcbe9bb28ac9ba742cf6441cca6741966162ac3e45a3b42e.
