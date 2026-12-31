@@ -310,8 +310,51 @@ For this track complete_ms is the playback head time. drained_ms is
 the first observed final presentation. Both must fall within the time
 limit. The 31.75 second minimum overlap with the virtual driver uses
 the presentation timestamp (drained_ms minus age_ms) because the
-playback head can advance while data is still buffered. The 32-second test includes navigation load. Its timing measures
-a virtual route and cannot establish speaker latency.
+playback head can advance while data is still buffered. The 32-second
+test includes navigation load. Its timing measures a virtual route and
+cannot establish speaker latency.
+
+#### Measure playback buffer sizes and periods in the VM
+
+To test the smaller virtual buffer, keep the same tablet321 input,
+bounded APEX, DEX probe and mixer burst. Build a fresh module with the
+DMA patch. Copy the three files from the new module directory into a
+private directory named DMA on the KVM host, or use the matching
+extracted VM add-on. Keep the original --stream-pcm files separate.
+
+    bash build-vm-touch.sh "$KERNEL" "$TOUCH_BUILD" "$AOSP" "$WORK/dma" --pcm-dma
+    python3 -IB build-h4-pcm-apex.py "$AOSP" "$BASE_VENDOR" "$WORK/dma/module/h4-audio.apex" "$WORK/mono/libnbaio_mono.so"
+    python3 -IB test-h4-stereo.py "$AOSP"
+
+On the Pi, use the optional native reader after building it locally.
+
+    bash run-h4-reduced-motion.sh --native-scan --bound-tablet --dma-pcm "$DMA/j72t-vm-pcm.ko" "$CODEC" "$RESPONSIVE_VM" "$H4_FILES" "$CANVAS" "$CLASSIC" classic "$CYCLE_MODULE" --display-cycle
+
+The virtual driver requires forward writes and uses ALSA's
+SNDRV_PCM_INFO_NO_REWINDS flag on playback. It records the write
+position at start and reports the actual buffer, period and start
+threshold when a marked stream stops. The observer requires the
+matching audio process and stream start. In silent_pcm.dma, buffer
+must be 12288 frames, period 2048, threshold 6144 and primed 8192.
+The 48 kHz buffer holds 256 ms. The earlier 16384-frame buffer holds
+about 341 ms. Capacity alone cannot establish end-to-end latency.
+The same stereo, timing, navigation and sleep checks still apply.
+The report records the module digest in silent_pcm.dma_module.
+The replay tool recognizes the original measurement module as well.
+New DMA trials require the forward-only playback module.
+
+To compare the larger buffer with more frequent interrupts, replace
+--dma-pcm with --dma-fine-pcm in the same command. This mode uses the
+same module and probe. It requires 16 periods of 1024 frames, a 16384
+frame buffer and 8192 frames for both the start threshold and initial
+queue. A callback now covers 21.33 ms at 48 kHz. The report requires
+the configured period count and matching measured geometry. A restart
+in the middle of playback fails even if Android reports every frame.
+
+The power reader also checks for a split PowerManagerService tag
+at 16 KiB page boundaries. It accepts a reconstructed transition
+only with an intact header, a complete event, stable bytes and a
+unique continuation followed by another matching server record.
 
 When a SystemUI total is missing, check-h4-systemui.py also checks
 16 KiB page boundaries. It requires a prior component timing from the

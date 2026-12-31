@@ -71,6 +71,53 @@ static void test_pointer(void) {
     assert(vm_pointer(&sub) == 14336);
     now_us++;
     assert(vm_pointer(&sub) == 0);
+    rt.buffer_size = 12288;
+    now_us = s.base + 255999;
+    assert(vm_pointer(&sub) == 10240);
+    now_us++;
+    assert(vm_pointer(&sub) == 0);
+    now_us = s.base + 31999999;
+    assert(vm_pointer(&sub) == 10240);
+    now_us++;
+    assert(vm_pointer(&sub) == 0);
+    rt.buffer_size = 16384;
+    rt.period_size = 1024;
+    now_us = s.base + 21333;
+    assert(vm_pointer(&sub) == 0);
+    now_us++;
+    assert(vm_pointer(&sub) == 1024);
+    now_us = s.base + 341333;
+    assert(vm_pointer(&sub) == 15360);
+    now_us++;
+    assert(vm_pointer(&sub) == 0);
+}
+// Replay the streaming track with both DMA ring sizes. Exercise
+// full writes, repeated ring wrap and a late lost marker.
+static void test_dma_ring(const s16 (*data)[2], u32 size, u32 period) {
+    for (int drop = 0; drop <= 1; ++drop) {
+        s16 ring[2 * 16384] = {0};
+        struct stream s = {0};
+        struct pos c = {0};
+        struct snd_pcm_runtime rt = { &s, &c, ring, size, period, 48000 };
+        struct snd_pcm_substream sub = { &rt, SNDRV_PCM_STREAM_PLAYBACK };
+        for (int i = 0; i < 1536000; i++) {
+            int left = 2 * (i % size);
+            for (int ch = 0; ch < 2; ++ch) {
+                int mixed = data[i][ch] / 4 + ((i + ch) % 255) - 127;
+                if (drop && i / 12000 == 120 && i % 12000 == 6000)
+                    mixed = 0; // Corrupt a single frame in the 121st marker.
+                ring[left + ch] = mixed;
+            }
+            if ((i + 1) % 4096 == 0) {
+                c.appl_ptr = i + 1;
+                assert(vm_ack(&sub) == 0);
+                assert(s.inspected == c.appl_ptr);
+            }
+        }
+        assert(s.first_stamp == 6032 && s.last_stamp == 1530032);
+        assert(s.stamps == (drop ? 127U : 128U));
+        assert(s.errors == (drop ? 7U : 0U));
+    }
 }
 int main(int argc, char **argv) {
     test_pointer();
@@ -80,6 +127,10 @@ int main(int argc, char **argv) {
     assert(frames > 0 && frames <= 1536000);
     assert(fread(data, sizeof(data[0]), frames, stdin) == (size_t)frames);
     int streaming = frames == 1536000;
+    if (streaming) {
+        test_dma_ring(data, 12288, 2048);
+        test_dma_ring(data, 16384, 1024);
+    }
     for (int mode = 0; mode < (streaming ? 9 : 6); ++mode) {
         s16 ring[514] = {0};
         struct stream s = {0};
@@ -135,7 +186,7 @@ def verify(aosp):
         work = Path(temp)
         for name in ("H4PcmProbe.java", "j72t-vm-pcm.c"):
             shutil.copyfile(here / name, work / name)
-        for patch in ("counters", "repeat", "pattern", "stream"):
+        for patch in ("counters", "repeat", "pattern", "stream", "dma"):
             subprocess.run(["patch", "-s", "-p1", "--batch", "--fuzz=0"], cwd=work, check=True,
                            input=(here / f"h4-pcm-{patch}.patch").read_bytes())
         src = (work / "H4PcmProbe.java").read_text()
@@ -161,7 +212,7 @@ def verify(aosp):
             if len(data) != int(frames) * 4:
                 raise ValueError("Invalid Java buffer")
             subprocess.run([work / "check", frames], input=data, cwd=work, check=True, timeout=5)
-    print("PASS period timing, stereo probes and 128 stream markers, wrap, gain, duplicate, shifted and missing blocks,"
+    print("PASS 12288/16384-frame DMA rings, late marker corruption, period timing, stereo probes and 128 stream markers, wrap, gain, duplicate, shifted and missing blocks,"
           " silence, missing or swapped channels, capture and rewind")
 
 

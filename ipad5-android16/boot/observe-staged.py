@@ -478,6 +478,8 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                             audio_counts = set()
                             audio_marks = set()
                             stream_marks = set()
+                            dma_marks = set()
+                            dma_pcm = os.getenv("J72T_VM_DMA_PCM")
                             pcm_mode = os.getenv("J72T_VM_BOUNDED_PCM")
                             playing = False
                             if os.environ.get("J72T_VM_PCM"):
@@ -501,6 +503,14 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                                     if power_early is not None:
                                         raise ValueError("Repeated power checkpoint")
                                     cycle_probe = runpy.run_path(str(Path(__file__).with_name("check-h4-cycle.py")))
+                                    # Keep the driver's measured geometry and marker counts even
+                                    # when the later Android power checks abort the combined trial.
+                                    if dma_pcm:
+                                        pcm_ring = ring()
+                                        stream_marks.update(audio["stream_evidence"](pcm_ring))
+                                        dma_marks.update(audio["dma_evidence"](pcm_ring))
+                                        print("VM PCM before power check", sorted(stream_marks),
+                                              sorted(dma_marks), flush=True)
                                     power_early = list(decoder["power_entries"](ram, start_record[0]))
                                     print("VM early power events", cycle_probe["transitions"](
                                         power_early, *start_record[:2]), flush=True)
@@ -524,7 +534,10 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                                     if pcm_mode in ("pattern", "stream"):
                                         audio_marks.update(audio["marker_evidence"](ring()))
                                         if pcm_mode == "stream":
-                                            stream_marks.update(audio["stream_evidence"](ring()))
+                                            pcm_ring = ring()
+                                            stream_marks.update(audio["stream_evidence"](pcm_ring))
+                                            if dma_pcm:
+                                                dma_marks.update(audio["dma_evidence"](pcm_ring))
                                 if os.environ.get("J72T_VM_PACING", "off") != "off":
                                     current = ram[offset:end if end >= 0 else offset + 524288]
                                     navigation_evidence(current, seen, time.monotonic()-start,
@@ -607,11 +620,16 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                                 probe = list(decoder["text_entries"](ram, b"J72PCM"))
                                 if pcm_mode == "stream":
                                     # Preserve the long probe even if an earlier short track fails.
-                                    stream_marks.update(audio["stream_evidence"](ring()))
+                                    pcm_ring = ring()
+                                    stream_marks.update(audio["stream_evidence"](pcm_ring))
+                                    if dma_pcm:
+                                        dma_marks.update(audio["dma_evidence"](pcm_ring))
                                     events = set(decoder["text_entries"](ram, b"J72Stream"))
                                     presentations = set(decoder["text_entries"](ram, b"J72Present"))
                                     print("VM PCM presentation samples", sorted(presentations), flush=True)
                                     print("VM PCM stream samples", sorted(events), sorted(stream_marks), flush=True)
+                                    if dma_pcm:
+                                        print("VM PCM DMA samples", sorted(dma_marks), flush=True)
                                 codec_clients = list(decoder["text_entries"](ram, b"Codec2Client"))
                                 tap_events = set(decoder["text_entries"](ram, b"J72SFX"))
                                 audio["decoded"](probe, tap_events,
@@ -659,6 +677,10 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                                             stream = audio["streamed"](audio_counts, audio_pid, replay, events,
                                                                        tap_events, stream_marks, extra[-1])
                                             print("VM PCM stream verified", json.dumps(stream, sort_keys=True), flush=True)
+                                            if dma_pcm:
+                                                geometry = audio["dma_interval"](
+                                                    dma_marks, audio_pid, stream, fine=dma_pcm == "fine")
+                                                print("VM PCM DMA verified", json.dumps(geometry, sort_keys=True), flush=True)
                                 print("VM silent PCM playback verified", flush=True)
                                 if volume:
                                     if early_volume is None:

@@ -236,14 +236,29 @@ def silent_pcm(log):
             check = runpy.run_path(str(Path(__file__).with_name("check-h4-pcm.py")))
             extra["counters"] = check["interval"](**data)
             streaming = any(row.startswith("VM silent PCM continuous stream") for row in lines)
-            chain.insert(4, f"VM silent PCM period multiplier verified {4 if streaming else 2}")
+            dma = [row for row in lines if row.startswith("VM silent PCM DMA")]
+            if dma:
+                # Historical logs can be replayed with the first measurement
+                # module. The stager only accepts the current driver.
+                pin = dma[0].removeprefix("VM silent PCM DMA required ")
+                if pin not in ("90a3fb5b9921c686da9d5f27a0ebfff6148a379af892fe3694208a65aba64f0c",
+                               "05824c482999cc2c861d1d20933274d19dc7daeb57895232e3c09b9b5bc62dfa"):
+                    raise ValueError("Unrecognized virtual DMA module")
+                extra["dma_module"] = pin
+            fine = bool(dma) and "VM silent PCM period count verified 16" in lines
+            if fine and pin != "05824c482999cc2c861d1d20933274d19dc7daeb57895232e3c09b9b5bc62dfa":
+                raise ValueError("Wrong driver for the fine DMA period")
+            multiplier = (3 if dma and not fine else 4) if streaming else 2
+            chain.insert(4, f"VM silent PCM period multiplier verified {multiplier}")
             chain.insert(-1, counters[0])
             patterned = streaming or any(row.startswith("VM silent PCM stereo markers") for row in lines)
             if patterned or any(row.startswith("VM silent PCM repeated") for row in lines):
                 if streaming:
-                    chain.insert(5, "VM silent PCM period count verified 8")
+                    chain.insert(5, f"VM silent PCM period count verified {16 if fine else multiplier * 2}")
                     chain.insert(6, "VM silent PCM continuous stream required "
                                  "60368418257cb13d418fd3d8dc58391395acca76ef406eed65fcd2d006c65b44")
+                    if dma:
+                        chain.insert(6, "VM silent PCM DMA required " + pin)
                 elif patterned:
                     chain.insert(5, "VM silent PCM stereo markers required "
                                  "cb36a36e60d6e33859c997c36f1043fa581cb5d99086fbe7d2ed8017a6379c5b")
@@ -272,9 +287,15 @@ def silent_pcm(log):
                     extra["streaming"] = check["continuity"](
                         extra["repeat_counters"][-1], json.loads(sample[len(label):]))
                     chain.insert(-1, sample)
+                    if dma:
+                        tag = "VM PCM DMA verified "
+                        geometry, = [row for row in lines if row.startswith(tag)]
+                        extra["dma"] = check["dma_geometry"](
+                            extra["streaming"], json.loads(geometry[len(tag):]), fine=fine)
+                        chain.insert(-1, geometry)
         prefixes = ("VM silent PCM", "VM bound Codec2", "VM original audio", "VM bounded audio", "VM selected AIDL",
                     "VM PCM counters", "VM PCM repeat verified", "VM PCM stereo verified",
-                    "VM PCM presentation verified", "VM PCM stream verified",
+                    "VM PCM presentation verified", "VM PCM stream verified", "VM PCM DMA verified",
                     "VM H4 bound tablet ", "VM tablet PCM", "VM SoundPool", "VM Camera2",
                     "VM tap ", "VM offline Codec2", "PASS VM-only system.img")
         if ([line for line in lines if line.startswith(prefixes) or "observed tap " in line] != chain

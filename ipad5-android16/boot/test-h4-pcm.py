@@ -282,6 +282,8 @@ class SilentPcm(unittest.TestCase):
                     last=1530032, frames=1536000, underruns=0, final=1, at_head=1521664,
                     drained_ms=112582, presented=1536000, age_ms=0)
         self.assertEqual(pcm["continuity"](previous, data), data)
+        with self.assertRaisesRegex(ValueError, "markers 127/128, sequence or spacing errors 7"):
+            pcm["continuity"](previous, {**data, "blocks": 127, "errors": 7})
         # Run 345 presented every frame but still failed the independent head limit.
         with self.assertRaisesRegex(ValueError, "playback head 31767 ms .*presentation 32092 ms"):
             pcm["continuity"](previous, {**data, "request_ms": 80464, "complete_ms": 112231,
@@ -292,6 +294,36 @@ class SilentPcm(unittest.TestCase):
                              ("complete_ms", 112257), ("underruns", 1), ("presented", 1521664)):
             with self.subTest(field=field), self.assertRaises(ValueError):
                 pcm["continuity"](previous, {**data, field: value})
+
+    def test_dma_runtime_binding(self):
+        raw = b"\xff\xff?J72VM dma pid=688 start=80100 buffer=12288 period=2048 threshold=6144 primed=8192 endnd\n"
+        rows = pcm["dma_evidence"](raw)
+        self.assertEqual(rows, {(688, 80100, 12288, 2048, 6144, 8192)})
+        self.assertFalse(pcm["dma_evidence"](raw[3:]))
+        self.assertFalse(pcm["dma_evidence"](raw[:-1]))
+        self.assertEqual(pcm["dma_evidence"](raw[:-3] + b"\0"), rows)
+        stream = dict(start_ms=80100, queued=1540096, advanced=1536000)
+        read = pcm["dma_interval"]
+        data = read(rows, 688, stream)
+        self.assertEqual(data["buffer"], 12288)
+        fine = {(688, 80100, 16384, 1024, 8192, 8192)}
+        self.assertEqual(read(fine, 688, stream, fine=True)["period"], 1024)
+        with self.assertRaises(ValueError):
+            read(fine, 688, stream)
+        with self.assertRaises(ValueError):
+            read(rows, 688, stream, fine=True)
+        for records in (set(), rows | {(689, 80100, 12288, 2048, 6144, 8192)}):
+            with self.assertRaises(ValueError):
+                read(records, 688, stream)
+        with self.assertRaises(ValueError):
+            read(rows, 689, stream)
+        for key, val in (("start_ms", 80101), ("buffer", 16384), ("period", 4096), ("threshold", 8192),
+                         ("primed", 4096), ("primed", 8192.0), ("unknown", 1)):
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                pcm["dma_geometry"](stream, {**data, key: val})
+        for key, val in (("advanced", 1536001), ("queued", 1535999), ("queued", 1548289)):
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                read(rows, 688, {**stream, key: val})
 
     def test_continuous_stream(self):
         kernel = b"\xff\xff?J72VM stream pid=688 start=80100 n=128 errors=0 first=6032 last=1530032 endnd\n"
@@ -348,6 +380,8 @@ class SilentPcm(unittest.TestCase):
                  [63747, 3, "456", 7168, 25168, 43168],
                  [71844, 3, "789", 13000, 49000, 85000]]
         self.assertEqual(read(first, extra, marks), marks)
+        with self.assertRaisesRegex(ValueError, "rewind or jump beyond the ring in interval 78431"):
+            read(first, extra, [*marks, [78431, 4, "0", 0, 0, 0]])
         for index, value in enumerate([57021, 2, "321", 3031, 12033, 21033]):
             bad = [*marks[0]]
             bad[index] = value

@@ -1,0 +1,32 @@
+--- a/j72t-vm-pcm.c
++++ b/j72t-vm-pcm.c
+@@ -67,3 +67,3 @@
+     u32 stamps, errors;
+-    snd_pcm_uframes_t first_stamp, last_stamp;
++    snd_pcm_uframes_t first_stamp, last_stamp, primed;
+ };
+@@ -102,3 +102,5 @@
+     if (sub->stream == SNDRV_PCM_STREAM_PLAYBACK)
+-        sub->runtime->hw.info |= SNDRV_PCM_INFO_BATCH;
++        // The marker reader consumes newly committed frames in order.
++        // Have ALSA reject a rewind or over-ring jump before vm_ack.
++        sub->runtime->hw.info |= SNDRV_PCM_INFO_BATCH | SNDRV_PCM_INFO_NO_REWINDS;
+     return 0;
+@@ -190,2 +192,3 @@
+         s->opener = current->tgid;
++        s->primed = READ_ONCE(sub->runtime->control->appl_ptr);
+         atomic_set(&s->running, 1);
+@@ -204,3 +207,8 @@
+                     (unsigned long)READ_ONCE(sub->runtime->status->hw_ptr));
+-        if (sub->stream == SNDRV_PCM_STREAM_PLAYBACK && atomic_read(&s->running) && s->stamps)
++        if (sub->stream == SNDRV_PCM_STREAM_PLAYBACK && atomic_read(&s->running) && s->stamps) {
++            struct snd_pcm_runtime *rt = sub->runtime;
++            pr_info("J72VM dma pid=%d start=%llu buffer=%lu period=%lu threshold=%lu primed=%lu end\n",
++                    s->opener, s->started_ms, (unsigned long)rt->buffer_size,
++                    (unsigned long)rt->period_size, (unsigned long)rt->start_threshold,
++                    (unsigned long)s->primed);
+             pr_info("J72VM stream pid=%d start=%llu n=%u errors=%u first=%lu last=%lu end\n",
+@@ -208,2 +216,3 @@
+                     (unsigned long)s->first_stamp, (unsigned long)s->last_stamp);
++        }
+         if (sub->stream == SNDRV_PCM_STREAM_PLAYBACK && atomic_read(&s->running) && s->hits)

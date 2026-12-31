@@ -214,6 +214,9 @@ packaged = package_home or (mode == "--vm-dual-service-failure" and
 tablet_package = os.getenv("J72T_VM_BOUND_TABLET", "0")
 tap = os.getenv("J72T_VM_TAP")
 bounded_pcm = os.getenv("J72T_VM_BOUNDED_PCM", "0")
+dma_pcm = os.getenv("J72T_VM_DMA_PCM", "0")
+require(dma_pcm == "0" or (dma_pcm in ("1", "fine") and bounded_pcm == "stream"),
+        "DMA observation requires streaming audio")
 require(bounded_pcm == "0" or (bounded_pcm in ("1", "repeat", "pattern", "stream") and tap == "packaged-pcm"),
         "Bounded PCM requires the packaged tablet audio profile")
 require(tap is None or (tablet_package == "1" and os.getenv("J72T_VM_DISPLAY_CYCLE") == "1" and (
@@ -524,6 +527,7 @@ if package_home and os.getenv("J72T_VM_PACKAGE_DEVICES") == "1":
                        tap=tap, tap_dex=os.getenv("J72T_VM_TAP_DEX"),
                        bounded_pcm=bounded_pcm != "0", repeat_pcm=bounded_pcm in ("repeat", "pattern", "stream"),
                        pattern_pcm=bounded_pcm in ("pattern", "stream"), stream_pcm=bounded_pcm == "stream",
+                       dma_pcm=None if dma_pcm == "0" else dma_pcm,
                        pcm_probe=os.getenv("J72T_VM_PCM"), video_probe=os.getenv("J72T_VM_VIDEO_PROBE"),
                        layer_probe=os.getenv("J72T_VM_LAYERS") == "1",
                        ui_sample=os.getenv("J72T_VM_UI_SAMPLE") == "1", ui_driver=os.getenv("J72T_VM_UI_DRIVER"),
@@ -813,7 +817,9 @@ if sys.argv[12] == "1":
                 "PCM requires a private combined H4 guest")
         pcm_pin = ("09d6ed358392e7608bcaf4655424effae74bdc1b7a210afe2c1230617d7ca7e8" if bounded_pcm != "0"
                    else "23429561d7346b9f75aad9a6c7e658850d435c3ccb53257d458150deee537972")
-        if bounded_pcm == "stream":
+        if dma_pcm != "0":
+            pcm_pin = "05824c482999cc2c861d1d20933274d19dc7daeb57895232e3c09b9b5bc62dfa"
+        elif bounded_pcm == "stream":
             pcm_pin = "01e27953d2a11bc922e6499b6f8da972d7116950eb718b5f53e3c0b29b3a6324"
         elif bounded_pcm == "pattern":
             pcm_pin = "c40cc2c2362a6769db4f0c835e90654ae8c70f8fcffc60da352adb0387d40cb5"

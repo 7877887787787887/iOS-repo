@@ -206,14 +206,20 @@ POWER_EVENT = re.compile(
 
 
 def power_entries(mem, server):
-    """Recover split transition payloads only with a unique following system record."""
-    def continuation(buf, start, fields):
+    """Recover split transitions only with a unique following system record."""
+    def continuation(buf, start, fields, *, partial=False):
         uid, pid, _, seq, seconds, ns, length = fields
         edge = (start // 16384 + 1) * 16384
         head = buf[start:edge]
         remaining = length - len(head)
-        if (uid != 1000 or pid != server or length > 320 or remaining <= 0 or
-                not head.startswith(POWER_PREFIX)):
+        if uid != 1000 or pid != server or length > 320 or remaining <= 0:
+            return None
+        if len(head) < len(POWER_PREFIX):
+            # A matching tag on an adjacent physical page might be unrelated.
+            # Only the page-edge pass below can establish a unique continuation.
+            if not partial or not POWER_PREFIX.startswith(head):
+                return b""
+        elif not head.startswith(POWER_PREFIX):
             return None
         body = head[len(POWER_PREFIX):]
         if not any(body.startswith(word) or word.startswith(body)
@@ -234,8 +240,9 @@ def power_entries(mem, server):
                 continue
             other = buf[end+HEADER.size:end+HEADER.size+size]
             tail = buf[page:end]
-            if (2 <= other[0] <= 7 and other.endswith(b"\0") and b"\0" in other[2:-1]
-                    and POWER_EVENT.fullmatch(body + tail)):
+            payload = head + tail
+            if (len(other) == size and 2 <= other[0] <= 7 and other.endswith(b"\0") and b"\0" in other[2:-1]
+                    and payload.startswith(POWER_PREFIX) and POWER_EVENT.fullmatch(payload[len(POWER_PREFIX):])):
                 candidates.append((page, tail, following, other))
         if len(candidates) != 1:
             return b""
@@ -245,6 +252,21 @@ def power_entries(mem, server):
                 or buf[end+HEADER.size:end+HEADER.size+len(other)] != other):
             return b""
         return head + tail
+
+    # A literal search cannot see a tag split across distant physical pages.
+    # Look only in the final prefix-sized region of each complete guest page.
+    for edge in range(16384, len(mem)+1, 16384):
+        pos = mem.rfind(b"\x04", edge - len(POWER_PREFIX) + 1, edge)
+        if pos == -1 or not POWER_PREFIX.startswith(mem[pos:edge]):
+            continue
+        fields = HEADER.unpack_from(mem, pos - HEADER.size)
+        uid, pid, tid, seq, _, ns, length = fields
+        if (uid != 1000 or pid != server or not 0 < tid < 4194304 or not 0 < seq < 1 << 48
+                or ns >= 10**9 or not len(POWER_PREFIX)+1 <= length <= 320):
+            continue
+        payload = continuation(mem, pos, fields, partial=True)
+        if payload and HEADER.unpack_from(mem, pos - HEADER.size) == fields:
+            yield uid, pid, seq, 4, payload[len(POWER_PREFIX):-1]
 
     for row in text_entries(mem, b"PowerManagerService", continuation=continuation):
         if row[:2] == (1000, server):

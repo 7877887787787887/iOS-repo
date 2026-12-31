@@ -98,7 +98,7 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
             video_probe=None, layer_probe=False, ui_sample=False, ui_driver=None, ui_control=False, ui_timing=False,
             ui_geometry=False, ui_spin=False, composer=None, yv12=None, format_service=None, wake_policy=None, input_policy=False,
             volume_groups=False, sf_overlap=False, sleep_audit=False, tap=None, tap_dex=None,
-            bounded_pcm=False, repeat_pcm=False, pattern_pcm=False, stream_pcm=False):
+            bounded_pcm=False, repeat_pcm=False, pattern_pcm=False, stream_pcm=False, dma_pcm=None):
     def check(ok, detail):
         if not ok:
             raise ValueError(detail)
@@ -180,6 +180,7 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
     bound_pcm = tap == "packaged-pcm"
     check(not bounded_pcm or bound_pcm, "Expected Tablet321 PCM")
     check(not repeat_pcm or bounded_pcm, "Repeated playback requires the counter module")
+    check(dma_pcm is None or (dma_pcm in ("1", "fine") and stream_pcm), "DMA observation requires the stream probe")
     check(not stream_pcm or pattern_pcm, "Stream test requires stereo markers")
     check(not pattern_pcm or repeat_pcm, "Stereo markers require the repeated playback probe")
     if tap == "packaged" or bound_pcm:
@@ -712,10 +713,13 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
         # With half-buffer autostart the two-burst version starts on
         # the first write. Prime two whole bursts for streaming and
         # report each half burst so the virtual sink can wake sooner.
-        multiplier = 4 if stream_pcm else 2
+        # The shorter ring keeps the 2048-frame period. The fine profile
+        # retains four bursts and reports each quarter burst instead.
+        multiplier = (3 if dma_pcm == "1" else 4) if stream_pcm else 2
+        periods = 16 if dma_pcm == "fine" else multiplier * 2
         settings = key + f"={multiplier}\n".encode()
         if stream_pcm:
-            settings += count + b"=8\n"
+            settings += count + f"={periods}\n".encode()
         updated = source[:-len(end)] + settings + end
         audio["images"]["update"](image, prop, "vendor_file", original[prop],
                                     lambda _: updated, mode="0600")
@@ -781,7 +785,9 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
             print("VM silent PCM bounded APEX verified", audio["BOUNDED"])
             print("VM silent PCM period multiplier verified", multiplier)
             if stream_pcm:
-                print("VM silent PCM period count verified", 8)
+                print("VM silent PCM period count verified", periods)
+                if dma_pcm:
+                    print("VM silent PCM DMA required 05824c482999cc2c861d1d20933274d19dc7daeb57895232e3c09b9b5bc62dfa")
                 print("VM silent PCM continuous stream required", expected_probe)
             elif pattern_pcm:
                 print("VM silent PCM stereo markers required", expected_probe)

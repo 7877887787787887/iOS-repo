@@ -12,8 +12,14 @@ sf_overlap=0
 tap_mode=
 packaged_pcm=0
 bounded_pcm=0
+dma=0
 if [[ ${1:-} == --bound-tablet ]]; then
     shift
+    if [[ ${1:-} == --dma-pcm || ${1:-} == --dma-fine-pcm ]]; then
+        if [[ $1 == --dma-fine-pcm ]]; then dma=fine; else dma=1; fi
+        shift
+        set -- --stream-pcm "$@"
+    fi
     if [[ ${1:-} == --packaged-pcm || ${1:-} == --bounded-pcm || ${1:-} == --repeat-pcm || ${1:-} == --pattern-pcm || ${1:-} == --stream-pcm ]]; then
         [[ $# == 10 && ${10} == --display-cycle ]] || exit 2
         if [[ $1 == --bounded-pcm ]]; then bounded_pcm=1; fi
@@ -205,7 +211,7 @@ if [[ $# -lt 6 || $# -gt 9 || ( $6 != classic && $6 != pinch ) ||
     echo "Optionally prepend --native-scan after building the VM host marker scanner." >&2
     echo "Usage: $0 --bound-tablet [--record] TABLET_PACKAGE RESPONSIVE_VM H4_FILES CANVAS_APPS_DIR TOUCH_DIR classic [POWER_MODULE --display-cycle]" >&2
     echo "Usage: $0 --bound-tablet --tap stock|aidl|packaged DEX TABLET_PACKAGE RESPONSIVE_VM H4_FILES CANVAS_APPS_DIR TOUCH_DIR classic POWER_MODULE --display-cycle" >&2
-    echo "Usage: $0 --bound-tablet --packaged-pcm|--bounded-pcm|--repeat-pcm|--pattern-pcm|--stream-pcm PCM_MODULE TABLET321 RESPONSIVE_VM H4_FILES CANVAS_APPS_DIR TOUCH_DIR classic POWER_MODULE --display-cycle" >&2
+    echo "Usage: $0 --bound-tablet --packaged-pcm|--bounded-pcm|--repeat-pcm|--pattern-pcm|--stream-pcm|--dma-pcm|--dma-fine-pcm PCM_MODULE TABLET321 RESPONSIVE_VM H4_FILES CANVAS_APPS_DIR TOUCH_DIR classic POWER_MODULE --display-cycle" >&2
     echo "Usage: $0 --bound-tablet [--sf-overlap] --pcm PCM_MODULE TABLET_PACKAGE RESPONSIVE_VM H4_FILES CANVAS_APPS_DIR TOUCH_DIR classic POWER_MODULE --display-cycle" >&2
     echo "Usage: $0 [--composer EXE] [--ui-sample] [--ui-driver SO | --ui-control SO | --ui-timing SO | --ui-geometry SO | --short-spin SO] [--format-service EXE] [--yv12 SO] [--decode-hevc DEX | --decode-layers DEX] [--video-codecs DIR | --codec-trace | --codec-guard LIB] [--media-profile LIB] [--clock-canvas APK] [--record | [--audio-wake DIR] --pcm PCM_MODULE] PACKAGE RESPONSIVE_VM H4_FILES CANVAS_APPS_DIR TOUCH_DIR classic|pinch [POWER_MODULE [--lights|--display-cycle [CAMERA_DIR]]]" >&2
     echo "Combined H4 options in order include [--boot-event MODULE | --event-control MODULE] [--init-log] [--press DIR | --immediate-taskbar DIR] --volume-groups --frequency MODULE --dropbox DIR --wake-policy FILE --scheduler KERNEL" >&2
@@ -233,6 +239,7 @@ if [[ $bound_tablet == 1 ]]; then
     if [[ -n $tap_mode ]]; then export J72T_VM_TAP="$tap_mode" J72T_VM_TAP_DEX="$tap_dex"; fi
     if [[ $packaged_pcm == 1 ]]; then export J72T_VM_TAP=packaged-pcm; fi
     if [[ $bounded_pcm != 0 ]]; then export J72T_VM_BOUNDED_PCM="$bounded_pcm"; fi
+    if [[ $dma != 0 ]]; then export J72T_VM_DMA_PCM="$dma"; fi
     if [[ $sf_overlap == 1 ]]; then export J72T_VM_SF_OVERLAP=1; fi
 fi
 if [[ -n $media ]]; then export J72T_VM_MEDIA_PROFILE="$media"; fi
@@ -434,6 +441,11 @@ if [[ -n $pcm ]]; then
     if [[ $bounded_pcm != 0 ]]; then
         if [[ $bounded_pcm == repeat || $bounded_pcm == pattern || $bounded_pcm == stream ]]; then
             grep -Fq '"repeat_counters": [' "$result/report.json"
+        fi
+        if [[ $dma != 0 ]]; then
+            grep -Fq '"dma": {' "$result/report.json"
+            if [[ $dma == fine ]]; then count=16; else count=6; fi
+            grep -Fxq "VM silent PCM period count verified $count" "$result/guest.log"
         fi
         if [[ $bounded_pcm == stream ]]; then grep -Fq '"streaming": {' "$result/report.json"; fi
         if [[ $bounded_pcm == pattern || $bounded_pcm == stream ]]; then grep -Fq '"stereo_markers": [' "$result/report.json"; fi

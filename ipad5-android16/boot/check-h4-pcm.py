@@ -26,6 +26,34 @@ STREAM = re.compile(rb"\xff\xff\?J72VM stream pid=(\d+) start=(\d+) n=(\d+) erro
                     rb"first=(\d+) last=(\d+) end(?:nd\n|\0)")
 
 
+DMA = re.compile(rb"\xff\xff\?J72VM dma pid=(\d+) start=(\d+) buffer=(\d+) period=(\d+) "
+                 rb"threshold=(\d+) primed=(\d+) end(?:nd\n|\0)")
+
+
+def dma_evidence(kernel):
+    return {tuple(map(int, row)) for row in DMA.findall(kernel)}
+
+
+def dma_interval(rows, audio_pid, stream, *, fine=False):
+    row, = set(rows)
+    if row[0] != audio_pid:
+        raise ValueError("DMA record from another audio service")
+    return dma_geometry(stream, dict(zip(("start_ms", "buffer", "period", "threshold", "primed"),
+                                         row[1:], strict=True)), fine=fine)
+
+
+def dma_geometry(stream, data, *, fine=False):
+    size, period = (16384, 1024) if fine else (12288, 2048)
+    if (not isinstance(data, dict) or set(data) != {"start_ms", "buffer", "period", "threshold", "primed"}
+            or any(type(n) is not int for n in data.values())
+            or data["start_ms"] != stream["start_ms"] or data["buffer"] != size
+            or data["period"] != period or data["threshold"] != size // 2 or data["primed"] != 8192
+            or stream["advanced"] % data["period"]
+            or not 0 <= stream["queued"] - stream["advanced"] <= data["buffer"]):
+        raise ValueError("Unexpected virtual DMA buffer or start")
+    return data
+
+
 def stream_evidence(kernel):
     return {tuple(map(int, row)) for row in STREAM.findall(kernel)}
 
@@ -124,9 +152,10 @@ def continuity(previous, data):
                          f"(presentation {presented_ms - request} ms)")
     if overlap_ms < 31750:
         raise ValueError(f"Streaming driver overlap {overlap_ms} ms below 31750 ms")
+    if data["blocks"] != 128 or data["errors"] != 0:
+        raise ValueError(f"Streaming markers {data['blocks']}/128, sequence or spacing errors {data['errors']}")
     if (request < previous["complete_ms"] + 6000 or start <= previous["stop_ms"]
             or data["frames"] != 1536000 or data["underruns"] != 0 or data["final"] not in (0, 1)
-            or data["blocks"] != 128 or data["errors"] != 0
             or not 1536000 <= data["advanced"] <= data["queued"]
             or data["advanced"] > (stop - start + 2) * 48
             or data["first"] < 6032 or data["last"] - data["first"] != 127 * 12000
@@ -143,6 +172,10 @@ def continuity(previous, data):
 
 def stereo(first, extra, markers):
     """Match each channel pair to its stream and exact frame spacing."""
+    if isinstance(markers, list):
+        for row in markers:
+            if isinstance(row, list) and row[1:] == [4, "0", 0, 0, 0]:
+                raise ValueError(f"Playback rewind or jump beyond the ring in interval {row[0]}")
     if not isinstance(markers, list) or len(markers) != 3 or len(extra) != 2:
         raise ValueError("Expected three marked playback streams")
     for index, (row, track) in enumerate(zip(markers, [first, *extra])):

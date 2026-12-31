@@ -216,12 +216,21 @@ class DisplayCycle(unittest.TestCase):
             return mem
 
         for msg in (WAKE, sleep, WAKE.replace(b"POWER_BUTTON", b"APPLICATION")):
-            for cut in (25, 61, len(msg) + 17):
+            for cut in (*range(1, len(decoder["POWER_PREFIX"])+1), 25, 61, len(msg) + 17):
                 mem = split(msg, cut)
                 self.assertEqual(list(read(mem, 811)), [(1000, 811, 2000, 4, msg)])
                 self.assertFalse(list(read(mem, 812)))
         for kw in (dict(pid=812), dict(delta=0), dict(delta=65), dict(sec=41), dict(twice=True)):
-            self.assertFalse(list(read(split(WAKE, 51, **kw), 811)))
+            for cut in (1, 13, 51):
+                self.assertFalse(list(read(split(WAKE, cut, **kw), 811)))
+        damaged = split(WAKE, 8)
+        damaged[3*page] ^= 1
+        self.assertFalse(list(read(damaged, 811)))
+        contiguous = split(WAKE, 10)
+        contiguous[page:2*page] = contiguous[3*page:4*page]
+        self.assertFalse(list(read(contiguous, 811)))
+        contiguous[3*page:4*page] = bytes(page)
+        self.assertEqual(list(read(contiguous, 811)), [(1000, 811, 2000, 4, WAKE)])
         self.assertFalse(list(read(split(WAKE[:-3], 65), 811)))
 
     def test_shell_power_sampler_filters_pid_uid_reason_and_duplicates(self):
@@ -506,6 +515,31 @@ log() { printf '%s\\n' "$*"; }
                                       "multiplier verified 4\nVM silent PCM period count verified 8")
         self.assertEqual(check(streaming)["streaming"]["blocks"], 128)
         self.assertEqual(check(streaming)["presentation"][0]["head_ms"], 62520)
+        dma_pin = "VM silent PCM DMA required 05824c482999cc2c861d1d20933274d19dc7daeb57895232e3c09b9b5bc62dfa"
+        dma = "VM PCM DMA verified " + json.dumps(
+            dict(start_ms=85030, buffer=12288, period=2048, threshold=6144, primed=8192))
+        short = streaming.replace("multiplier verified 4", "multiplier verified 3").replace(
+            "period count verified 8", "period count verified 6\n" + dma_pin).replace(
+            continuous, continuous + "\n" + dma)
+        self.assertEqual(check(short)["dma"]["primed"], 8192)
+        self.assertEqual(check(short)["dma_module"], dma_pin.split()[-1])
+        old_pin = "90a3fb5b9921c686da9d5f27a0ebfff6148a379af892fe3694208a65aba64f0c"
+        self.assertEqual(check(short.replace(dma_pin.split()[-1], old_pin))["dma_module"], old_pin)
+        fine_dma = "VM PCM DMA verified " + json.dumps(
+            dict(start_ms=85030, buffer=16384, period=1024, threshold=8192, primed=8192))
+        fine = short.replace(dma, fine_dma).replace("multiplier verified 3", "multiplier verified 4").replace(
+            "period count verified 6", "period count verified 16")
+        self.assertEqual(check(fine)["dma"]["period"], 1024)
+        for broken in (fine.replace(dma_pin.split()[-1], old_pin), fine.replace(fine_dma, dma),
+                       fine.replace("period count verified 16", "period count verified 8"),
+                       fine.replace("multiplier verified 4", "multiplier verified 3"),
+                       short.replace(dma_pin, ""), short.replace(dma, ""), short + "\n" + dma,
+                       short.replace("05824c48", "00000000"), short.replace("12288", "16384"),
+                       short.replace("multiplier verified 3", "multiplier verified 4"),
+                       short.replace("period count verified 6", "period count verified 8"),
+                       streaming + "\n" + dma):
+            with self.assertRaises(ValueError):
+                check(broken)
         for invalid in (streaming.replace(continuous, ""), streaming.replace(stream_tag, marker),
                         streaming.replace('"presented": 1536000', '"presented": -1'),
                         streaming.replace("drained_ms", "ignored"),

@@ -3447,6 +3447,99 @@ The desktop reproduced the report byte for byte. The Pi and desktop
 each passed 333 host tests in 22 suites with each reader. This was a
 virtual display and input test. The physical iPad was untouched.
 
+### Measuring the virtual PCM buffer during Android navigation, 2026-12-31
+
+The new DMA trial requests six 2048-frame periods at 48 kHz. This
+reduces the configured capacity from 341.3 to 256 ms while retaining
+the 4096-frame mixer burst. The driver reports the negotiated ring
+size, period, threshold and initial write position for the numbered
+stream. The observer compares its process and start time with the
+corresponding playback interval. These tests use a silent VM card.
+
+Trial 348 reached the drawer at 25.7705 s. Android's system log audit
+reported both sleep and wake and the restored Home frame took 716.4 ms.
+The independent host reader saw wake only, so the trial failed before
+audio verification. The reader now checks for power service tags split
+across nonadjacent 16 KiB pages as well as split message bodies. Tests
+cover every split inside the tag, wrong processes, damaged text and
+ambiguous continuations. The specific cause in 348 remains unknown.
+
+Trial 349 observed a 12288-frame buffer, 2048-frame period, 6144-frame
+threshold and 8192 frames at start. Its long stream passed in isolation.
+However the driver signaled a rewind or a jump larger than the ring in
+a different playback interval starting at 78431 ms. The combined test
+failed. Trial 350 observed the same buffer geometry and both power events,
+but detected 127 of 128 stream markers and seven sequence or spacing
+errors despite Android reporting every frame. It also failed.
+
+A simulated 12288-frame ring reproduced those counts after one stereo
+frame was zeroed in marker 121. This demonstrates a possible failure
+mode without determining what happened in 350. The unmodified sequence
+passed with a smaller secondary signal mixed in. The DMA driver now
+declares SNDRV_PCM_INFO_NO_REWINDS for playback so ALSA checks forward
+progress before the sample inspector runs. The marker, presentation
+and underrun requirements are unchanged.
+
+Trial 351 started a new 2 GiB, two-vCPU ARM64 guest using the
+forward-only driver and the unchanged tablet321 system. Android
+reported boot complete after 20.803 s. Home appeared at 24.422 s,
+input focus at 24.768 s and the drawer at 26.4852 s. The timer begins
+at VM launch after staging. All 22 navigation targets passed. Settings
+took 2462.4 and 1381.4 ms, Files 2450.8 and 1527.9 ms. The full Home
+frame appeared 992.694 ms after brightness returned. Both host scans
+and the Android audit observed sleep and wake.
+
+All nine short stereo markers and all 128 stream markers passed. The
+playback head took 31.931 s and final presentation took 32.143 s.
+The 1536000-frame stream recorded no feeding underruns and one at
+the end of the finite track. No ALSA warnings or monitored DRM errors
+were retained. The host rebuilt the module twice with identical bytes.
+A separate host check compiled the paired kernel's application pointer
+function with a test callback. It rejected a rewind and an oversized
+advance, accepted normal wrap and rolled back a rejected update.
+
+Trial 352 used the same module and six periods. The drawer opened at
+25.8708 s. Sleep and wake passed but the long stream split across two
+intervals. The first ended at 81863 ms and the second started at
+81907 ms. The driver saw only 4 plus 123 markers. The combined run
+failed even though Android reported all 1536000 frames and zero
+feeding underruns. Only one of the two six-period trials with this
+module passed all checks.
+
+Trial 353 used an experimental configuration with the same forward-only
+driver, four bursts and 16 periods. The driver measured 16384 frames
+with a 1024-frame period and 8192 frames queued at start. Boot complete
+was 20.403 s, Home 23.909 s, input focus 24.276 s and drawer 25.9077 s.
+All 22 navigation actions and sleep checks passed. The full Home frame
+returned 257.191 ms after brightness restoration. The 128 markers were
+continuous. Playback head and presentation elapsed times were 31.832 s
+and 32.144 s respectively. The final report tool reproduced this
+experimental report byte for byte.
+
+Trial 354 used the new --dma-fine-pcm option with the same driver.
+Boot complete was 20.808 s, Home 24.537 s, input focus 24.905 s and
+the first drawer 26.3506 s. Sleep and wake passed. The driver recorded
+128 markers in one interval with no sequence errors. The playback
+head reached the end at 31.781 s, 19 ms below the existing minimum.
+The timestamp reached the final frame after 32.093 s. The combined
+run failed. Both DMA configurations remain experimental.
+
+The Pi and desktop passed all 334 tests in 22 suites with each reader.
+The desktop reproduced the successful reports from 351 and 353 and
+rejected 19 deliberately corrupted variants of each. The module and
+probe were packaged separately from the tablet files.
+
+The desktop rechecked the original offline package against all nine
+checker digests, 118 APKs and 38 APEX payloads. It matched 11885 kernel
+exports and checked 3640 module imports across 43 early and vendor
+modules. Both saved touch builds passed 14336 simulated positions and
+eight releases apiece. The link audit resolved 485 of 501 guest links.
+The other 16 matched the expected ten optional ODM paths, four runtime
+mounts, the product ADB keys path and the hwservicemanager compatibility
+link. The vendor interface check found no HIDL requirement. The tests
+cover simulated touch and power, virtual sound, software rendering and
+offline package integrity. These tests did not access a physical iPad.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.
