@@ -4793,6 +4793,32 @@ The final independent check still rejects duplicate trees.
 app report bytes and matched all earlier tour metrics. One update was
 missed during the downward scroll, none on the return.
 
+### Prepared panel recording 491
+
+The VM passed with 1.60 s of per-launch setup, Android completion
+at 20.027 s from launch, AR24 Home at 23.908 s, focus at 24.133 s
+and drawer at 26.2409 s. The prepared runner reached the drawer in
+27.8409 s. Building the initial fixture was separate. The observer
+found a single SurfaceFlinger tree at offset 900 before sleep and
+after navigation. All 22 actions passed. Six retained DRM error
+counts were zero. No physical iPad trial ran.
+
+The 36.61 s tour captured 262 updates with seven missed and no black
+samples. A separate read-only header observer matched all 30 sampled
+timestamps in the two swipe windows through 420 ms after release.
+The virtual CPU threads were busy about 82?86 percent with less than
+0.5 percent runnable wait in those windows, sampled every 50 ms.
+
+| Swipe | Changed views | Missed during motion | Observed changes/s | Longest gap without loss |
+| --- | ---: | ---: | ---: | ---: |
+| Down | 15 | 0 | 21.57 | 50.69 ms |
+| Up | 13 | 1 | 19.46 | 66.68 ms |
+
+The 60 fps export decoded all 2197 frames. The 480-frame Settings
+excerpt retained 15 and 13 visible changes. The guest still often
+took three 60 Hz periods between updates. Profiling rendering and
+composition is a higher priority than increasing host CPU priority.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.
