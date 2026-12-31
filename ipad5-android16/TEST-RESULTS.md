@@ -3000,6 +3000,56 @@ synthetic position frames and eight releases each. These results do
 not establish physical iPad boot, actual touch latency, hardware GPU
 acceleration, audible output, charging or reliable native recovery.
 
+### Tablet Codec2 comparison with the packaged audio APEX, 2026-12-31
+
+The Android 16 source in `frameworks/av/media/codec2/hal/common/HalSelection.cpp`
+defaults to HIDL when the selection is unset. The packaged software
+store uses AIDL. The earlier PCM trials changed both the selection and
+the audio APEX. Trials 318 through 320 kept the original audio APEX
+and omitted the VM sound card. A separate SoundPool test loaded
+`/product/media/audio/ui/Effect_Tick.ogg` without playing the sample.
+
+Two builds of the offline comparison image on the desktop and the
+Pi's pre-adaptation vendor copy matched SHA256
+`2e13bba179650c3f809623f92626dacf99a08cb11f9061a05b541cde79e2d1ae`.
+The ext4 consistency check passed. Comparing the original and
+updated trees covered 289 regular files, 197 symbolic links and
+36 directories. Only /build.prop changed. It gained the single line
+`media.c2.hal.selection=aidl` and retained mode 0600, root ownership
+and the vendor_file SELinux label. Both audio APEX files hashed to
+`e0dc43889c3b3b7057a5241dd7fb87213ae6f3de76c96c6dc883b189755b69f9`.
+
+Trial 318 reached Home in 25.622 s. An independent kernel log check
+saw successful decoding. The navigation observer missed the marker
+and the automated report rejected this trial. The observer now checks
+for both success and failure during navigation. Trial 319 used the
+original property file. It reached Home in 26.441 s and failed the
+tap check at 84.541 s. A sample of retained SoundPool records showed
+22 load failure messages. Several records may describe the same
+sound. Desktop replay rejected both incomplete and failed
+results.
+
+Trial 320 used the AIDL candidate. The host observed boot completion
+at 21.201 s, Home at 25.046 s, input focus at 26.081 s and the app
+drawer at 27.5932 s. Timing starts at guest launch and excludes image
+preparation. The observer recorded the success marker at 83.200 s
+during navigation. The probe runs after startup and the host
+checks it periodically, so this time does not measure decode duration.
+A separate log sample found the software Codec2 service and the
+creation of the Android Vorbis decoder. It contained no SoundPool
+load errors.
+
+All 22 navigation actions passed in trial 320. Following the virtual
+power-button wake, one partially drawn navigation frame was rejected.
+Home matched at 1052.2 ms. Opening the drawer and returning took
+832.4 ms and 1017.7 ms. The desktop reproduced the Pi's JSON report
+byte for byte. Both hosts passed 318 tests in 21 suites. GitHub
+independent validation passed on 0f7be75.
+
+This is a separate offline candidate. The tablet archive and its
+checker are unchanged. Physical boot, speaker output, touch response
+and hardware acceleration on the J72t remain unverified for this build.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.
