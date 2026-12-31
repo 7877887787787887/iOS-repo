@@ -11,7 +11,7 @@ finish() {
     set +ex
     {
         printf 'J72IPC_%s\n' BEGIN
-        "$bb" tail -c 5000 /ipc-log
+        "$bb" tail -c 12000 /ipc-log
         printf '\nRC=%s\nJ72IPC_%s\n' "$rc" END
     } >/ipc-report
     "$bb" reboot -f

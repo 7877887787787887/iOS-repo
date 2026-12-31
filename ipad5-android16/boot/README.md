@@ -5057,10 +5057,20 @@ boot flag, VKMS and the isolated guest credentials. The original
 adbe-buffers executable remains registration-only.
 
 The test sets the 1536x2048 mode and requests two page flips with
-completion events. The 350 ms holds give the host time to read the
-virtual primary plane. They do not measure display speed. The host
-matches three AR24 buffer IDs and checks RGB at every fourth pixel
-in both axes. The XR24 console can appear before and after the test.
+completion events. The host matches three AR24 buffer IDs and checks
+RGB at every fourth pixel in both axes. A timed burst follows.
+Each redraw rewrites all 3145728 pixels of a rotating set of three
+buffers. The client verifies each DRM completion cookie, CRTC and
+active framebuffer. The host computes throughput from 181 consecutive
+completion timestamps spanning 180 intervals. Sequence gaps count
+missed refreshes. The result includes CPU pattern generation, mapping
+and display updates. It excludes app rendering and Android UI services.
+
+The 350 ms holds surround the timed burst. The observer reads only
+headers during the burst and verifies the last pattern after the
+expected 181 primary updates. This catches stale output at the end.
+The middle frames have event evidence only. The XR24 console can
+appear before and after the test.
 The preview is taken inside VKMS before physical output. This check
 does not exercise hardware composition, panel timing or alpha blending.
 

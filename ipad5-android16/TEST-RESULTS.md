@@ -4282,6 +4282,32 @@ registration test without modesetting. These isolated runs use
 a private init and CPU-drawn buffers. They measure neither Android
 boot time nor actual Apple panel or GPU output.
 
+### Timed virtual primary redraws, trials 446-453
+
+Each interval includes CPU painting a fresh 1536x2048 pattern and
+a completed virtual page flip. DRM event timestamps give the elapsed
+time and the sequence gaps give skipped refreshes. Each guest used
+the same ARM64 probe, SHA-256
+52078d46f29a9099cf7f0087a51f440fe527eef2a8d974de7cf6bda4d517b17b.
+
+| Trial | 180 intervals (us) | FPS | Skipped | Longest (us) |
+| --- | ---: | ---: | ---: | ---: |
+| 446 | 3000011 | 60.000 | 0 | 16667 |
+| 447 | 3033344 | 59.340 | 2 | 50000 |
+| 448 | 3000011 | 60.000 | 0 | 16667 |
+| 449 | 3016677 | 59.668 | 1 | 33334 |
+| 450-452 each | 3000011 | 60.000 | 0 | 16667 |
+| 453 | 3000010 | 60.000 | 0 | 16667 |
+
+446 copied observed previews to temporary storage and 447-449 kept
+the latest in memory. 450-453 read headers during the timed updates
+and copied the final sample at sequence 378. All runs checked four
+sets of 196608 sampled RGB values. The earlier stalls cannot be
+attributed to observer overhead from these short runs alone.
+The isolated VKMS probe skips application rendering and physical
+hardware. The full host run passed 377 tests in 25 suites, including
+synthetic skipped, repeated and inconsistent timing records.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.

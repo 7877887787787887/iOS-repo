@@ -25,8 +25,12 @@ static bool present(int fd, cros_gralloc_driver &drv, Buffer *frames) {
     if (ioctl(fd, DRM_IOCTL_MODE_GETCONNECTOR, &c) || c.count_modes != 1 ||
         mode.hdisplay != 1536 || mode.vdisplay != 2048) return false;
     fprintf(stderr, "VKMS mode %ux%u\n", mode.hdisplay, mode.vdisplay);
-    for (unsigned i = 0; i < 3; ++i) {
-        auto &buf = frames[i];
+    // First establish the three buffers with stable preview samples.
+    // Then repaint every pixel on each timed flip, cycling the same buffers.
+    constexpr unsigned timed = 180;
+    drm_event_vblank events[timed + 1]{};
+    for (unsigned i = 0; i < 3 + timed + 1; ++i) {
+        auto &buf = frames[i % 3];
         uint32_t id = buf.native_fb.fb_id;
         rectangle rect = {0, 0, 1536, 2048};
         uint8_t *planes[DRV_MAX_PLANES]{};
@@ -37,7 +41,7 @@ static bool present(int fd, cros_gralloc_driver &drv, Buffer *frames) {
             p[j] = 0xff000000u | ((j * 37u + (i + 1) * 0x13579bu) & 0xffffffu);
         int fence = -1;
         if (drv.unlock(buf.native, &fence) || fence >= 0) return false;
-        fprintf(stderr, "VKMS submitting %u\n", id);
+        if (i < 3) fprintf(stderr, "VKMS submitting %u\n", id);
         if (!i) {
             drm_mode_crtc set{};
             set.set_connectors_ptr = uintptr_t(&conn);
@@ -52,21 +56,30 @@ static bool present(int fd, cros_gralloc_driver &drv, Buffer *frames) {
             flip.crtc_id = crtc;
             flip.fb_id = id;
             flip.flags = DRM_MODE_PAGE_FLIP_EVENT;
-            flip.user_data = id;
+            flip.user_data = (uint64_t(i) << 32) | id;
             pollfd ready{fd, POLLIN, 0};
             drm_event_vblank event{};
             if (ioctl(fd, DRM_IOCTL_MODE_PAGE_FLIP, &flip) || poll(&ready, 1, 1500) != 1 ||
                 read(fd, &event, sizeof(event)) != sizeof(event) ||
                 event.base.type != DRM_EVENT_FLIP_COMPLETE || event.base.length != sizeof(event) ||
-                event.user_data != id) return false;
+                event.user_data != flip.user_data || event.crtc_id != crtc ||
+                event.tv_usec >= 1000000) return false;
+            if (i >= 3) events[i - 3] = event;
         }
         drm_mode_crtc current{};
         current.crtc_id = crtc;
         if (ioctl(fd, DRM_IOCTL_MODE_GETCRTC, &current) || current.fb_id != id ||
             !current.mode_valid) return false;
-        fprintf(stderr, "PASS VKMS frame %u id %u\n", i, id);
-        usleep(350000); // Give the host time to sample the stable plane.
+        if (i < 3) {
+            fprintf(stderr, "PASS VKMS frame %u id %u\n", i, id);
+            usleep(350000);
+        }
     }
+    // No logging or intentional delays inside the timed sequence.
+    for (auto &e : events)
+        fprintf(stderr, "V %u %u %u %06u\n", uint32_t(e.user_data), e.sequence,
+                e.tv_sec, e.tv_usec);
+    usleep(350000); // Keep the final painted frame available to the observer.
     drm_mode_crtc off{};
     off.crtc_id = crtc;
     return !ioctl(fd, DRM_IOCTL_MODE_SETCRTC, &off);

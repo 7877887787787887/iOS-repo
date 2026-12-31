@@ -34,7 +34,7 @@ mkdir extra
 observer=()
 fliparg=
 if [[ -n "$flip" ]]; then
-    check 8377c4bfc8ad54c6ed946beb2aed2e68c992668caa4e3c9e163b2b9f43ae1f69 "$flip"
+    check 52078d46f29a9099cf7f0087a51f440fe527eef2a8d974de7cf6bda4d517b17b "$flip"
     install -m755 "$flip" extra/ipc-flip
     observer=(python3 "$here/ipc-preview.py")
     fliparg=" j72vm.flip=1"
@@ -80,7 +80,7 @@ status=0
 python3 - "$#" <<'PY'
 import mmap,re,sys
 with open('ram','rb') as f, mmap.mmap(f.fileno(),0,access=mmap.ACCESS_READ) as ram:
-    reports=set(re.findall(rb'J72IPC_BEGIN\n([\x20-\x7e\n\t\r]{1,5050}\nRC=\d+\n)J72IPC_END\n',ram))
+    reports=set(re.findall(rb'J72IPC_BEGIN\n([\x20-\x7e\n\t\r]{1,12050}\nRC=\d+\n)J72IPC_END\n',ram))
     if len(reports)!=1:
         raise SystemExit("Missing or conflicting guest reports")
     report=reports.pop().decode('ascii')
@@ -117,6 +117,12 @@ with open('ram','rb') as f, mmap.mmap(f.fileno(),0,access=mmap.ACCESS_READ) as r
             ids=re.findall(r'^PASS VKMS frame (\d+) id (\d+)$',report,re.M)
             if [n for n,_ in ids]!=['0','1','2']:
                 raise SystemExit("Missing display events")
+            ticks=re.findall(r'^V (\d+) (\d+) (\d+) (\d{6})$',report,re.M)
+            if len(ticks)!=181 or [t[0] for t in ticks]!=[ids[i%3][1] for i in range(181)]:
+                raise SystemExit("Missing or unordered page flips")
+            with open('ticks','w') as out:
+                for _,seq,sec,usec in ticks:
+                    print(seq,int(sec)*1000000+int(usec),file=out)
             with open('ids','w') as out:
                 print(*(fb for _,fb in ids),file=out)
         if [line for line in lines if line.startswith('ADBE ') and 'pitch=' in line]!=layout:
