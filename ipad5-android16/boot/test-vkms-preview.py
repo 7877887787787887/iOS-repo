@@ -270,8 +270,8 @@ class TestFrame(unittest.TestCase):
         h4 = runpy.run_path(str(Path(__file__).with_name("h4-input-check.py")))
         probe = h4["reduced_home_sample"]
         sample = bytes(428 * 96)
-        self.assertFalse(probe(sample, from_search=True))
-        self.assertFalse(probe(sample[:-1], from_search=True))
+        self.assertFalse(probe(sample))
+        self.assertFalse(probe(sample[:-1]))
         # Model reviewed digests by region size and leave mutations unrecognized.
         original = hashlib.sha256
         pins = {18 * 39: "6e93edc1f6878e49fd0a5503516fb878756c114333491f8439957416d53da6a4",
@@ -282,12 +282,13 @@ class TestFrame(unittest.TestCase):
                 return original(data)
             return type("Digest", (), {"hexdigest": lambda self: pins[len(data)]})()
         with patch.object(hashlib, "sha256", digest):
-            self.assertFalse(probe(sample))
-            self.assertTrue(probe(sample, from_search=True))
+            self.assertTrue(probe(sample))
+            pins[15 * 42] = "3b0639f1d68f2c899a531cf4625bebcf85fa112b4b1ed986aab5baf4872bf114"
+            self.assertTrue(probe(sample))
             for i in (3*96+45, 345*96+22, 413*96+20):
                 damaged = bytearray(sample)
                 damaged[i] = 1
-                self.assertFalse(probe(damaged, from_search=True))
+                self.assertFalse(probe(damaged))
 
     def test_pinch_finishes_above_tablet_minimum_span(self):
         from unittest.mock import patch

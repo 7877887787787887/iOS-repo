@@ -85,9 +85,9 @@ def dock_sample(data):
     return hashlib.sha256(region).hexdigest() == "ab2d0dfad43286c6f09e251ff6f7bbb50d1d9e4cf630bfd5f09f50bd7ace4a44"
 
 
-def reduced_home_sample(data, *, from_search=False):
+def reduced_home_sample(data):
     # Require the complete app row on the timing grid too. The Gallery
-    # icon has two reviewed rasterizations after returning from Search.
+    # icon has two reviewed rasterizations after returning from apps.
     # Use exact pins, never a color-distance or changed-pixel threshold.
     if len(data) != 428 * 96:
         return False
@@ -98,8 +98,10 @@ def reduced_home_sample(data, *, from_search=False):
     if hashlib.sha256(row).hexdigest() != "829550fd84b29bb6753fa33461851851f361cdeb3646d5eb1de21178a55205a6":
         return False
     dock = b"".join(data[y*96+20:y*96+62] for y in range(413, 428))
-    return dock_sample(data) or (from_search and hashlib.sha256(dock).hexdigest() ==
-                                 "589de31cbb5830e189f4992d0f7b707fa074bda9448aa9892fbce2697f263620")
+    return hashlib.sha256(dock).hexdigest() in {
+        "3b0639f1d68f2c899a531cf4625bebcf85fa112b4b1ed986aab5baf4872bf114",
+        "589de31cbb5830e189f4992d0f7b707fa074bda9448aa9892fbce2697f263620",
+    }
 
 
 def settings(fmt, rgb):
@@ -284,8 +286,6 @@ def check(work, output, origin=None, stream=None, ring=None, checkpoint=None):
             actions.append(("home" + label, (302, 498, 65, 4, None), vk["launcher_sample"]))
     for name, action, match in actions:
         timing = samples[match]
-        if name == "homeSearch" and timing is reduced_home_sample:
-            timing = lambda data: reduced_home_sample(data, from_search=True)
         result = measure(work, *action, match=timing, origin=origin)
         second = name in ("settings2", "tapSettings") and os.environ.get("J72T_VM_FILES_TEST") == "1"
         final = settings_uncovered if second else match
