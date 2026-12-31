@@ -70,6 +70,24 @@ class GraphicsAllocation(unittest.TestCase):
             audit["reader"]["inspect"](Path("/tmp"), audit["audit"])
 
 
+class ProcessGroups(unittest.TestCase):
+    def test_deduplicate_and_separate_generic_failures(self):
+        check = runpy.run_path(str(Path(__file__).with_name("audit-h4-scheduling.py")))["summarize"]
+        error = (833, 4263, 6, b"AddTidToCgroup failed to write '737'; path=foreground; process: Permission denied")
+        second = (487, 4265, 6, error[-1].replace(b"foreground", b"").replace(b"process:", b"task:"))
+        summary = (833, 4264, 6, b"Failed to add task into cgroup")
+        damage = (833, 4266, 6, error[-1][:-6])
+        report = check(833, [error, error, second, summary, damage])
+        self.assertEqual(report["denied_writes"], 2)
+        self.assertEqual(report["targets"], 1)
+        self.assertEqual(report["denied_by_path"], {"process:foreground": 1, "task:/": 1})
+        self.assertEqual(report["denied_by_writer"], {"system_server": 1, "other": 1})
+        self.assertEqual(report["generic_failure_messages"], 1)
+        self.assertEqual(report["other_or_incomplete_errors"], 1)
+        with self.assertRaises(ValueError):
+            check(833, [error, (*error[:3], b"conflict")])
+
+
 class VolumeStartup(unittest.TestCase):
     def test_ranges_precede_playback_with_early_and_late_errors_preserved(self):
         volume = runpy.run_path(str(Path(__file__).with_name("audit-h4-volume.py")))

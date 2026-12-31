@@ -2692,6 +2692,19 @@ Missing records do not prove that a format works.
 
     python3 -IB "$BOOT/audit-h4-gralloc.py" "$GUEST"
 
+### Count process-group scheduling errors
+
+While the private VM is running after navigation, use the retained
+SystemUI start record to identify the system server and collect
+libprocessgroup errors. This reads the guest RAM file without modifying it.
+
+    python3 -IB "$BOOT/audit-h4-scheduling.py" "$GUEST"
+
+Complete permission failures are grouped by target path and by writer.
+The root path is shown as /. Generic follow-up messages and incomplete
+records have separate counters. A low count alone cannot verify successful
+process placement. The logs omit the controller and may lose records.
+
 ### Audit retained H4 volume setup
 
 During the combined run, after the audio probe has completed, use the

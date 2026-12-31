@@ -1972,6 +1972,58 @@ messages appeared in the retained diagnostics. This is one run.
 The DeskClock debugger message persists. The physical device and
 native GPU have not been tested with this revision.
 
+### H4 graphics allocator format queries, 2026-12-30
+
+Trial 267 used a rebuilt AIDL allocator service and the same CPU YV12
+library as 266. The new service checks the existing minigbm mapping
+before responding to single-layer isSupported calls for RGBA_10101010
+and YCBCR_P210. It logs allocation attempts separately at both entry
+points. Unmapped formats still return false. Two builds in different
+directories matched byte for byte after normalizing the embedded source
+path. Dependencies matched and the added import was exported by the
+paired minigbm library. An independent vendor copy rejected changes
+to the input digest, mode, label and executable path. The correct
+replacement passed metadata, byte readback and filesystem checks.
+The original image hash did not change.
+
+Both hosts passed 239 tests. The private package extracted on ARM64
+Linux matched the tested inputs. Its independent replay passed. The
+early scan recorded eight negative 1x1 RGBA queries and ten negative
+320x240 P210 queries. Neither allocation entry point was observed for
+those formats. The display still uses the software graphics path.
+
+The independent audit after display wake and Camera2 return recorded
+14 RGBA and ten P210 queries at the same respective sizes. Both
+allocation paths had zero retained requests for these formats. The
+other allocator warnings and the three monitored client error counts
+were zero. This explains the observed probes with these workloads.
+It does not establish HDR support or prove every request was retained.
+
+The 2 vCPU, 2 GiB VM passed boot completion at 20.898 s, visible Home
+at 24.777 s, focus at 25.807 s and the first drawer at 27.9446 s from
+guest launch. All 22 timed actions and nine recording gestures matched.
+Home returned 198.1 ms after wake. The post-wake tour contained 280
+preview updates over 36.61 s and no sampled black frames. Software HEVC
+decode and looper exit passed. The retained Vorbis decisions covered 11
+resource and 12 usage records. One resource record is unconfirmed.
+Three early volume curve errors and two early moveEffects warnings
+preceded all 11 stream ranges. None were observed after setup.
+
+The wider diagnostic scan found a separate scheduling issue. An offline
+replay of 1,078 retained libprocessgroup error records yielded 537
+complete process writes denied across 34 target IDs. The path counts
+were 179 foreground, 136 root, 133 background, 87 top-app and two
+restricted. System server made 517 of those writes. There were also
+538 generic follow-up messages and three damaged records. Do not sum
+both types as independent failures. Both hosts passed 240 checks with
+this added parser. The current AOSP image uses v1 CPU, cpuset and blkio
+profiles. The paired kernel checks the opener and target credentials
+at write time. The records lack a controller ID and the relevant open
+credentials. Measure actual group membership and transition results
+before attributing app delays to these failures. No permissions were
+changed. Wakeup sysfs access errors and missing Android DropBox service
+messages also require follow-up. Physical drivers remain unverified.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.
