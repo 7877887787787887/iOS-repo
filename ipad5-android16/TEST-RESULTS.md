@@ -1708,6 +1708,85 @@ each Settings scroll. The second scroll restored the initial list.
 The synthetic touches and the 30 fps timeline do not measure panel
 latency. The guided version places cues outside the preview.
 
+### DeskClock launch and post-wake tour, 2026-12-30
+
+In trial 241, four dark preview updates spanned 543.7 ms while opening
+Clock. Trial 240 also showed four. The RGB audit of the raw capture
+rejects trial 241 with --require-clear. The encoded 241 video held
+the dark area for 17 frames at 30 fps. These are presentation frames,
+not a physical display measurement.
+
+The opt-in H4 add-on uses software Canvas only for the main DeskClock
+activity. Two private builds matched, aapt showed exactly one extra
+attribute and the source patch applied to the paired AOSP tree in a
+dry run. The AOSP test certificate, alignment and unchanged APK contents
+were checked. The same compiled code and resources are used.
+
+Trial 252 reached Clock and the original hardware-rendered toolbar
+check rejected its new rasterization. It remains incomplete. Inspection
+found 583 different toolbar pixels and all four tab labels. The new
+test keeps separate full toolbar and sampled hashes for each renderer.
+Trial 253 passed all 22 actions and recorded a fresh tour. The raw
+clock transition had no dark updates. Its report predates the extra
+green-grid counters used from trial 254. The basic recording profile
+excludes the PCM and startup wake add-ons. Its retained logs still
+show sound loading failures and an invalid display wake request.
+
+All startup times are host seconds from QEMU launch. Direct and tour
+times measure from input to the first matching controls. The second
+visit occurs after the 22 app checks.
+
+| Trial | Home | Focus | Drawer | Direct Clock | Clock in tour | Dark time in tour |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 241 control | 24.429 | 25.489 | 28.0249 | 2223.1 ms | 2255.0 ms | 543.7 ms |
+| 253 Canvas | 25.617 | 26.654 | 28.5814 | 1436.7 ms | 1054.1 ms | 0 ms |
+| 254 combined, incomplete | 23.695 | 24.752 | 26.7838 | 1527.3 ms | 803.8 ms | 0 ms |
+| 255 combined | 24.956 | 25.991 | 28.2213 | 1384.5 ms | 556.8 ms | 0 ms |
+
+Trial 254 included the audio and power drivers, sleep cycle and
+Camera2 guard. The Clock brightness grid had zero dark samples across
+42 updates and all nine post-wake actions had zero dark frames. Two
+required kernel messages were missing at exit. This run is incomplete
+and its original report was not promoted. Trial 255 retains the
+first complete Settings ART and overlay observations in the existing
+navigation checkpoints, including failures. It also checks again
+before the tour and at exit. The 265 s limit covers the extended
+post-boot tests. The boot goal remains 30 s.
+
+**Trial 255 passed the combined VM checks.** The guest completed boot
+in 19.936 s. Both previously missing records were present at 50.595 s.
+All 22 initial actions passed. Clock had 41 direct updates without a
+dark brightness grid. The virtual power and backlight checks passed.
+After 2,030 ms suspended, Home matched 330.9 ms after wake. The
+zero-camera handling check, tap sound decode and 24,000 silent stereo
+frames passed. All six monitored graphics error counts were zero.
+
+The post-wake tour contained 278 preview updates across 36.62 s.
+Scrolling yielded eight different content samples going down and ten
+going up. The original Settings content returned. Files took 2.393 s
+in this tour. All nine actions finished with no detected dark update.
+Both exports decoded 1,099 frames each. Their SHA-256 hashes matched
+across machines. The 30 fps stream repeats frames. These are VM timings
+and do not establish touchscreen, GPU or display performance on the iPad.
+
+Two reads of the same guest log found four invalid volume curves and
+two effect-move warnings before the eleven volume ranges at sequences
+5126–5147. Neither kind appeared later in the retained sample. The
+playback result was at sequence 16295. These early warnings remain open.
+
+The optional audio picture-profile source patch passed 32 decision
+cases before and 32 after the change on both x86-64 and ARM64 Linux.
+The test compiles the paired configure branch and the service lookup
+guard with a counter in place of IPC. This is source-level evidence.
+The guest still uses its original media library. The TV-only picture
+profile service, Codec2 configuration and required-resource query
+messages need further work. A successful PCM test checks digital
+silence, not physical speaker output.
+
+The 224 host tests passed in 16 suites on the PC and Pi.
+[GitHub validation](https://github.com/7877887787787887/iOS-repo/actions/runs/52890669303)
+passed for the timing observer and volume checks.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.
