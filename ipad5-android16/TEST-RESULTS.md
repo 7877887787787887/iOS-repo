@@ -2811,6 +2811,55 @@ matched exactly. The three differences in 307 affected 16, 16 and
 present on Home and after Search. The two measured boots used KVM
 with staged images. Native iPad startup and input remain unverified.
 
+### Offline J72t tablet system and KVM tests, 2026-12-31
+
+The Windows WSL and Raspberry Pi builds independently reproduced the
+same tablet system and trial hashes. The tablet system contains the
+One UI-inspired AOSP Launcher3, matched ODEX and VDEX, Settings, Files
+and Clock. Six file contents changed among 3216 extracted paths.
+Names, types and link targets matched. Vendor, kernel, device tree,
+required arguments, recovery members and host-only warning matched
+the original H4 package. Only the stage paths and system digest were
+updated inside the initrd. Neither the live boot allowlist nor any
+installed device was changed.
+
+The exported nine-file ZIP matched the new tablet308 checker profile
+and was rejected by the original profile. Both ext4 checks passed.
+The offline audit found 118 signed APKs, 38 verified APEX payloads,
+11854 ELF dependency references, 5848 aligned segments, 501 links
+including 16 expected runtime or optional absences, and 41 indexed
+vendor modules. All 11885 exports matched. The 3640 versioned imports
+matched across the vendor modules and two early storage modules.
+
+The dual-core recovery shell passed 17 timer and CPU cases. The ARM64
+panel renderer passed 20 patterns. The USB and storage fixture checked
+armed and unarmed paths, six injected failures and eight cleanup and
+dispatch outcomes. Eight device-tree corruptions were rejected. Two
+saved Apple Z2 builds matched the packaged module. Both passed 14336
+synthetic two-contact frames plus eight releases under sanitizers.
+None of these checks establishes live return or actual panel behavior.
+
+| ARM64 KVM trial | Boot property | Home frame | Input focus | First open drawer |
+|---|---:|---:|---:|---:|
+| 308 with recording after navigation | 21.588 s | 26.850 s | 27.889 s | 29.9683 s |
+| 309 without recording | 21.086 s | 25.337 s | 26.369 s | 28.7916 s |
+
+The new VM mode rechecked the unchanged tablet system digest after
+guest preparation. The emulation still adapted the vendor image and
+boot environment, including virtual hardware, a fallback overlay and
+reduced motion. The timer starts at guest launch after staging.
+The minimum measured margin of 31.7 ms is small. Repeated testing
+is needed before assuming reliable startup under 30 seconds.
+
+The original 308 report rejected the normal SystemUI recheck message
+as experimental. The corrected parser requires this specific message
+and rejects experimental driver markers. The wrapper passed using the
+unchanged guest log and capture after the original run. This replay
+did not count as a separate boot. The 36.61 s navigation tour retained
+247 updates with three skipped preview updates, ten distinct Settings
+views scrolling down and nine back up. No sampled black frames were
+observed. Both real-time H.264 exports decoded through all 1099 frames.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.

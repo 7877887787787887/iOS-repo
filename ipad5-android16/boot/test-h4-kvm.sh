@@ -18,7 +18,11 @@ HASH
 cd "$base"
 echo '4eafd4bc43e591d00fcde74ebfcc666018e0e74404bb487bd9e60504c85978fb  SHA256SUMS' | sha256sum -c -
 sha256sum --quiet -c SHA256SUMS
-results=$(mktemp -d "$PWD/h4-result-XXXXXXXX")
+if [[ ${J72T_VM_BOUND_TABLET:-0} == 1 && ${J72T_VM_RECORD_TOUR:-0} == 1 ]]; then
+    results=$(mktemp -d /dev/shm/h4-result-XXXXXXXX)
+else
+    results=$(mktemp -d "$PWD/h4-result-XXXXXXXX")
+fi
 echo "Private results $results"
 unset VM_CHUNK_CHECK VM_SWITCH_INPUTS ANS_VM_BUILD J72T_VM_INTERACTIVE J72T_VM_HOLD_DEV
 export J72T_VM_ACCEL=kvm J72T_VM_KMS_ALLOCATOR=1 J72T_VM_HOME=1 J72T_VM_INPUT=1
@@ -52,6 +56,11 @@ if [[ -n ${J72T_VM_PACKAGE:-} ]]; then
     if [[ ${J72T_VM_BOUND_LAUNCH:-0} == 1 ]]; then
         [[ ${J72T_VM_DIRECT_INIT:-0} == 1 ]] || exit 2
         pin=65acc02e1d3533b42a787e50c2f33a06d51082d126c306d4b316eaa97a44986c
+    fi
+    if [[ ${J72T_VM_BOUND_TABLET:-0} == 1 ]]; then
+        [[ ${J72T_VM_BOUND_LAUNCH:-0} == 1 ]] || exit 2
+        python3 -IB "$src/test-h4-dual.py" --tablet "$J72T_VM_PACKAGE/trial"
+        pin=23ea92c3363d922199275c1a667fff0d4f1c74eac262a79dcc6437de9f613c85
     fi
     bash "$src/test-staged-nvme.sh" --vm-j72t "$J72T_VM_PACKAGE/trial" "$J72T_VM_PACKAGE/pair" \
         pci/pci-host-generic.ko "$pin" \

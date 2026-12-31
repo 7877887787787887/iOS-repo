@@ -210,11 +210,25 @@ require(direct_init in ("0", "1") and (direct_init == "0" or package_home or
         mode == "--vm-dual-service-failure"), "Unexpected direct init profile")
 packaged = package_home or (mode == "--vm-dual-service-failure" and
                             (direct_init == "1" or sys.argv[5] == "ea703e58237a08a473065a8c194cfe35e2b49a1d1d61d53c1730de595e138495"))
+tablet_package = os.getenv("J72T_VM_BOUND_TABLET", "0")
+require(tablet_package in ("0", "1"), "Invalid tablet package flag")
+tablet_spec = None
+if tablet_package == "1":
+    require(packaged and paired and os.getenv("J72T_VM_PACKAGE_DEVICES") == "1"
+            and os.getenv("J72T_VM_SERVICE_CHECK") == "1" and os.getenv("J72T_VM_CLOCK_CANVAS") == "bound"
+            and not any(os.getenv("J72T_VM_" + key) for key in (
+                "UI_DRIVER", "DUAL_DRIVER", "HWC_TEST", "CAMERA", "AUDIO_WAKE", "DROPBOX",
+                "PRESS", "VIDEO_CODECS", "MEDIA_PROFILE", "SCHEDULER", "FREQ", "EVENT")),
+            "Expected the dedicated tablet package test")
+    tablet_spec = runpy.run_path(str(src / "h4-tablet-package.py"))
+    print("VM H4 bound tablet required")
 if packaged:
     spec = runpy.run_path(str(src / "bind-h4-dual.py"))
     expected_initrd = spec["DUAL_INITRD"]
     if direct_init == "1":
         expected_initrd = spec["LAUNCH_INITRD" if bound_launch == "1" else "DIRECT_INITRD"]
+        if tablet_spec:
+            expected_initrd = tablet_spec["INITRD"]
         print("VM only: direct init after verified cleanup")
     require(sys.argv[5] == expected_initrd and sha(linux) == spec["KERNEL"]
             and (package_home or sys.argv[11] == spec["KERNEL"]) and not os.getenv("ANS_VM_BUILD")
@@ -228,6 +242,8 @@ if dev:
 hashes, files, needed = c["verify_inputs"](linux, initrd, timer, sys.argv[5])
 if packaged:
     expected_pair = spec["LAUNCH"] if bound_launch == "1" else spec["service"]["ADBE"]
+    if tablet_spec:
+        expected_pair = tablet_spec["PAIR"]
     require(hashes == expected_pair and sha(files["orchard/return"]) == tool["HELPER"]
             and spec["CHECK"] in files["j72t-preinit"], "Unexpected H4 recovery package")
 else:
@@ -321,7 +337,7 @@ if os.getenv("J72T_VM_SCHEDULER"):
     print("VM H4 scheduling kernel verified")
 Path("guest.gz").write_bytes(initrd)
 script = files["j72t-preinit"]
-directory = c["image_root"](script, hashes).name
+directory = (tablet_spec or c)["image_root"](script, hashes).name
 require(directory == c["stage_name"](hashes), "Expected staged images")
 root = Path("fs") / directory
 root.mkdir(mode=0o700)
@@ -493,7 +509,18 @@ if package_home and os.getenv("J72T_VM_PACKAGE_DEVICES") == "1":
                        yv12=os.getenv("J72T_VM_YV12"), format_service=os.getenv("J72T_VM_FORMAT_SERVICE"),
                        wake_policy=wake_policy, input_policy=input_policy,
                        volume_groups=os.getenv("J72T_VM_VOLUME_GROUPS") == "1")
-    if shadow is not None:
+    if tablet_spec:
+        require(style and app_canvas and canvas == "1" and pinch == "0" and not server_filter
+                and c["manifest"](manifest)["system.img"] == tablet_spec["PAIR"]["system.img"],
+                "Unexpected bound tablet system edits")
+        with (root / "system.img").open("rb") as stream:
+            c["verify_image"](stream, tablet_spec["PAIR"]["system.img"], "VM-only system.img")
+        print("VM H4 bound tablet unchanged system verified")
+        print("VM only: software Canvas apps Settings and DocumentsUI")
+        print("VM DeskClock main activity software Canvas verified")
+        print("VM software press feedback verified")
+        print("VM only: Launcher3 tablet Canvas with matched ART")
+    elif shadow is not None:
         experiment = runpy.run_path(str(src / ("h4-tablet-style.py" if style else "h4-launcher-shadow.py")))
         require(hashes["system.img"] == experiment["art"]["SYSTEM"], "Wrong launcher baseline")
         method = "stage_canvas" if canvas == "1" else "stage_cpu_icons" if cpu_icons == "1" else "stage"

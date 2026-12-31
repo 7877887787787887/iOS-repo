@@ -26,6 +26,49 @@ class Package(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
 
+    def test_tablet_file_delta_rejects_retargeted_links_and_unexpected_files(self):
+        import stat
+        delta = runpy.run_path(str(Path(__file__).with_name("check-h4-tablet-delta.py")))
+        files = delta["expected_files"]()
+        before = {path: (stat.S_IFREG, "old") for path in files}
+        after = {path: (stat.S_IFREG, pin) for path, pin in files.items()}
+        before["link"] = after["link"] = (stat.S_IFLNK, "init")
+        self.assertEqual(delta["compare"](before, after), sorted(files))
+        first = next(iter(files))
+        for bad in (dict(after, link=(stat.S_IFLNK, "other")), dict(after, extra=(stat.S_IFDIR, None)),
+                    {**after, first: (stat.S_IFLNK, files[first])}, {**after, first: before[first]},
+                    {path: row for path, row in after.items() if path != first}):
+            with self.assertRaises(ValueError):
+                delta["compare"](before, bad)
+
+    def test_tablet_preinit_is_separate_from_live_and_original_profiles(self):
+        tablet = runpy.run_path(str(Path(__file__).with_name("h4-tablet-package.py")))
+        original = tablet["dual"]["LAUNCH"]
+        pair = tablet["PAIR"]
+        self.assertNotEqual(pair["system.img"], original["system.img"])
+        self.assertEqual(pair["vendor.img"], original["vendor.img"])
+        name = tablet["c"]["stage_name"](pair)
+        data = (name.encode() + b"\n") * 4
+        check = tablet["image_root"]
+        with patch.dict(check.__globals__, SCRIPT=hashlib.sha256(data).hexdigest()):
+            self.assertEqual(check(data, pair), Path("/") / name)
+            for script, pins in ((data + b" ", pair), (data, original),
+                                 (data, {**pair, "vendor.img": "0" * 64})):
+                with self.assertRaises(ValueError):
+                    check(script, pins)
+        with self.assertRaises(ValueError):
+            tablet["c"]["image_root"](data, pair)
+
+    def test_tablet_output_must_be_new_and_source_must_match(self):
+        tablet = runpy.run_path(str(Path(__file__).with_name("h4-tablet-package.py")))
+        with self.assertRaisesRegex(ValueError, "new private output"):
+            tablet["build"](None, None, None, None, self.root)
+        (self.root / "trial").mkdir()
+        (self.root / "pair").mkdir()
+        (self.root / "trial/SHA256SUMS").write_text("not the source package")
+        with self.assertRaisesRegex(ValueError, "launch104"):
+            tablet["payload"](self.root)
+
     def test_mount_names(self):
         parse = audit["mount_name"]
         self.assertEqual(parse(b"\x0a\x07foo.bar\x10\x01"), "foo.bar")

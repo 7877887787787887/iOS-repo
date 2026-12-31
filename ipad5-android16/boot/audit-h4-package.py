@@ -422,10 +422,14 @@ def check_operating_points(blob):
     print("PASS native J72t template, two Twister cores, seven CPU and four GPU operating points")
 
 
-def audit(package, prebuilts):
+def audit(package, prebuilts, *, tablet=False):
+    variant = runpy.run_path(str(HERE / "h4-tablet-package.py")) if tablet else None
+    expected = variant["PAIR"] if tablet else d["LAUNCH"]
+    listing_pin = variant["LIST"] if tablet else d["LAUNCH_LIST"]
+    initrd_pin = variant["INITRD"] if tablet else d["LAUNCH_INITRD"]
     trial = package / "trial"
     listing = (trial / "SHA256SUMS").read_bytes()
-    require(d["sha"](listing) == d["LAUNCH_LIST"], "Wrong launch manifest")
+    require(d["sha"](listing) == listing_pin, "Wrong launch manifest")
     for line in listing.decode().splitlines():
         pin, name = line.split()
         require(not (trial / name).is_symlink() and d["sha"]((trial / name).read_bytes()) == pin,
@@ -433,9 +437,11 @@ def audit(package, prebuilts):
     check_operating_points(trial / "s8003-j72t.dtb")
     kernel = (trial / "linux").read_bytes()
     hashes, initrd, _ = c["verify_inputs"](kernel, (trial / "initrd").read_bytes(),
-                                          d["KERNEL"], d["LAUNCH_INITRD"])
-    require(hashes == d["LAUNCH"] and initrd["images.sha256"] == (trial / "images.sha256").read_bytes(),
+                                          d["KERNEL"], initrd_pin)
+    require(hashes == expected and initrd["images.sha256"] == (trial / "images.sha256").read_bytes(),
             "Wrong image binding")
+    if tablet:
+        variant["image_root"](initrd["j72t-preinit"], hashes)
     runpy.run_path(str(HERE / "test-orchard-android.py"))["check_kernel_config"](kernel, require)
     require(shutil.disk_usage("/dev/shm").free > 2 << 30, "Not enough temporary memory")
     with tempfile.TemporaryDirectory(dir="/dev/shm", prefix="j72t-audit-") as work:
@@ -451,6 +457,8 @@ def audit(package, prebuilts):
 
 if __name__ == "__main__":
     os.umask(0o077)
-    if len(sys.argv) != 3:
-        raise SystemExit("Expected H4_LAUNCH_PACKAGE AOSP_PREBUILTS")
-    audit(Path(sys.argv[1]), Path(sys.argv[2]))
+    tablet = sys.argv[1:2] == ["--tablet"]
+    args = sys.argv[1 + int(tablet):]
+    if len(args) != 2:
+        raise SystemExit("Expected [--tablet] H4_LAUNCH_PACKAGE AOSP_PREBUILTS")
+    audit(Path(args[0]), Path(args[1]), tablet=tablet)

@@ -9,10 +9,19 @@ import tempfile
 
 tools = runpy.run_path(str(Path(__file__).with_name("bind-h4-dual.py")))
 sha = tools["sha"]
-trial = Path(sys.argv[1])
+if not __debug__:
+    sys.exit("Enable assertions")
+tablet = sys.argv[1:2] == ["--tablet"]
+args = sys.argv[1 + int(tablet):]
+if len(args) != 1:
+    sys.exit("Expected [--tablet] TRIAL")
+trial = Path(args[0])
+variant = runpy.run_path(str(Path(__file__).with_name("h4-tablet-package.py"))) if tablet else None
 listing = (trial / "SHA256SUMS").read_bytes()
 launch = sha(listing) == tools['LAUNCH_LIST']
-direct = launch or sha(listing) == "cd50ac79c268b262cef69a3135e0c51cf4ef8108cc1cffc2ef1420993bdd99bb"
+if tablet:
+    assert sha(listing) == variant["LIST"]
+direct = tablet or launch or sha(listing) == "cd50ac79c268b262cef69a3135e0c51cf4ef8108cc1cffc2ef1420993bdd99bb"
 assert direct or sha(listing) == "50f358ec249d32359078fc77f4209cf8df00e51a4603b279a51def665fd78d1c"
 for line in listing.decode().splitlines():
     pin, name = line.split("  ")
@@ -29,6 +38,9 @@ if direct:
         raise AssertionError("Accepted repeated init edit")
 pins = tools["LAUNCH"] if launch else tools["service"]["ADBE"]
 image_root = tools["c"]["image_root"]
+if tablet:
+    pins = variant["PAIR"]
+    image_root = variant["image_root"]
 assert image_root(script, pins).name == tools["c"]["stage_name"](pins)
 for changed, pair in ((script + b" ", pins), (script, {**pins, "vendor.img": "0" * 64}),
                       (script, {**pins, "system.img": "1" * 64})):

@@ -2,6 +2,12 @@
 # Fresh ARM64 KVM guest from extracted private H4 and Canvas add-ons.
 set -euo pipefail
 umask 077
+bound_tablet=0
+if [[ ${1:-} == --bound-tablet ]]; then
+    shift
+    [[ ( $# == 6 && $6 == classic ) || ( $# == 7 && $1 == --record && $7 == classic ) ]] || exit 2
+    bound_tablet=1
+fi
 composer=
 if [[ ${1:-} == --composer ]]; then
     [[ $# -ge 3 && -f $2 && ! -L $2 ]] || exit 2
@@ -156,6 +162,7 @@ fi
 if [[ $# -lt 6 || $# -gt 9 || ( $6 != classic && $6 != pinch ) ||
       ( $# -ge 8 && $8 != --lights && $8 != --display-cycle ) ||
       ( $# == 9 && ( $6 != classic || $8 != --display-cycle ) ) ]]; then
+    echo "Usage: $0 --bound-tablet [--record] TABLET_PACKAGE RESPONSIVE_VM H4_FILES CANVAS_APPS_DIR TOUCH_DIR classic" >&2
     echo "Usage: $0 [--composer EXE] [--ui-sample] [--ui-driver SO | --ui-control SO | --ui-timing SO | --ui-geometry SO | --short-spin SO] [--format-service EXE] [--yv12 SO] [--decode-hevc DEX | --decode-layers DEX] [--video-codecs DIR | --codec-trace | --codec-guard LIB] [--media-profile LIB] [--clock-canvas APK] [--record | [--audio-wake DIR] --pcm PCM_MODULE] PACKAGE RESPONSIVE_VM H4_FILES CANVAS_APPS_DIR TOUCH_DIR classic|pinch [POWER_MODULE [--lights|--display-cycle [CAMERA_DIR]]]" >&2
     echo "Combined H4 options in order include [--boot-event MODULE | --event-control MODULE] [--init-log] [--press DIR | --immediate-taskbar DIR] --volume-groups --frequency MODULE --dropbox DIR --wake-policy FILE --scheduler KERNEL" >&2
     echo "For a combined recording use --clock-canvas APK --record --audio-wake DIR --pcm PCM_MODULE" >&2
@@ -170,6 +177,9 @@ apps=$(realpath -e "$4")
 touch=$(realpath -e "$5")
 # Never inherit another experiment's options.
 for key in "${!J72T_VM_@}"; do unset "$key"; done
+if [[ $bound_tablet == 1 ]]; then
+    export J72T_VM_BOUND_TABLET=1 J72T_VM_CLOCK_CANVAS=bound
+fi
 if [[ -n $media ]]; then export J72T_VM_MEDIA_PROFILE="$media"; fi
 if [[ -n $event ]]; then
     [[ -n $frequency ]] || exit 2
@@ -253,6 +263,11 @@ echo "Guest log $result/guest.log"
 status=0
 bash "$boot/test-h4-kvm.sh" "$vm" "$files" > "$result/guest.log" 2>&1 || status=$?
 tail -5 "$result/guest.log"
+if [[ $bound_tablet == 1 ]]; then
+    grep -Fxq 'VM H4 bound tablet unchanged system verified' "$result/guest.log"
+    grep -Fxq 'VM software press feedback verified' "$result/guest.log"
+    grep -Fxq 'VM DeskClock main activity software Canvas verified' "$result/guest.log"
+fi
 if [[ -n $event ]]; then
     grep -Fxq 'VM BootReceiver event activation verified' "$result/guest.log"
     if [[ $lookup == 1 ]]; then grep -Fxq 'VM BootReceiver bounded lookup verified' "$result/guest.log"; fi
@@ -341,7 +356,7 @@ if [[ $record == 1 ]]; then
     grep -Fxq "VM gesture tour captured" "$result/guest.log"
     tour=$(sed -n 's/^Private results //p' "$result/guest.log")/touch/recording
     echo "Recording $tour"
-    if [[ -n $clock ]]; then
+    if [[ -n $clock || $bound_tablet == 1 ]]; then
         python3 -IB "$boot/audit-h4-tour.py" --clock-canvas --require-clear "$tour" > "$result/tour-report.json"
     fi
 fi

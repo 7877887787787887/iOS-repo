@@ -239,6 +239,21 @@ def clock_evidence(text):
 def vm_options(text):
     lines = text.splitlines()
     result = {}
+    if any(line.startswith("VM H4 bound tablet ") for line in lines):
+        order = ["VM H4 bound tablet required",
+                 "PASS system.img 1409286144 bytes, clean header and matching bound digest",
+                 "PASS VM-only system.img 1409286144 bytes, clean header and matching bound digest",
+                 "VM H4 bound tablet unchanged system verified",
+                 "VM only: software Canvas apps Settings and DocumentsUI",
+                 "VM DeskClock main activity software Canvas verified",
+                 "VM software press feedback verified",
+                 "VM only: Launcher3 tablet Canvas with matched ART"]
+        if ([line for line in lines if line in order or line.startswith("VM H4 bound tablet ")] != order
+                or [line for line in lines if line.startswith("VM SystemUI ")]
+                != ["VM SystemUI startup record rechecked after navigation"]
+                or lines.count(stock) != 1 or lines.count(packaged) != 1):
+            raise ValueError("Missing or mixed bound tablet evidence")
+        result["bound_tablet_system"] = True
     for label, field in (("VM taskbar show delay removed", "immediate_taskbar"),
                          ("VM H4 composer replacement verified", "experimental_composer"),
                          ("VM SystemUI timing diagnostic requested", "systemui_diagnostic"),
@@ -389,7 +404,7 @@ def summarize(paths, *, require_drawer=False):
     failed = False
     for path in paths:
         text = path.read_text()
-        if any(s in text for s in ("VM H4 composer replacement verified", "VM SystemUI timing diagnostic requested", "VM SystemUI codegen required",
+        if any(s in text for s in ("VM H4 bound tablet ", "VM H4 composer replacement verified", "VM SystemUI timing diagnostic requested", "VM SystemUI codegen required",
                                     "VM SystemUI shortspin required", "VM SystemUI control required", "VM SystemUI geometry required",
                                     "VM SystemUI spans required", "VM SystemUI driver calls ")):
             raise ValueError("Use the single-guest report for graphics experiments")

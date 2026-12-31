@@ -80,6 +80,26 @@ class TestApps(unittest.TestCase):
                     result = subprocess.run(["bash", "-c", script, "test", flag, "driver", "next"], cwd=directory)
                     self.assertEqual(result.returncode, int(marker != expected), (flag, marker))
 
+    def test_bound_tablet_requires_the_unchanged_system_and_all_apps(self):
+        evidence = ["VM H4 bound tablet required",
+                    "PASS system.img 1409286144 bytes, clean header and matching bound digest",
+                    app["packaged"], app["stock"],
+                    "PASS VM-only system.img 1409286144 bytes, clean header and matching bound digest",
+                    "VM H4 bound tablet unchanged system verified",
+                    "VM only: software Canvas apps Settings and DocumentsUI",
+                    "VM DeskClock main activity software Canvas verified",
+                    "VM software press feedback verified",
+                    "VM only: Launcher3 tablet Canvas with matched ART",
+                    "VM SystemUI startup record rechecked after navigation"]
+        options = app["vm_options"]
+        self.assertTrue(options("\n".join(evidence))["bound_tablet_system"])
+        for i in range(len(evidence)):
+            with self.assertRaises(ValueError):
+                options("\n".join(evidence[:i] + evidence[i+1:]))
+        for bad in (evidence[::-1], evidence * 2, evidence + ["VM SystemUI control verified"]):
+            with self.assertRaises(ValueError):
+                options("\n".join(bad))
+
     def test_short_spin_is_an_experiment_only(self):
         marker = "VM SystemUI shortspin verified"
         for other in ("control", "geometry", "codegen", "shortspin"):

@@ -1,5 +1,56 @@
 # J72t first-stage trial
 
+### Offline J72t tablet app package
+
+The tablet308 candidate combines the original launch104 hardware
+package with the tested AOSP tablet layout and software press feedback.
+It retains the Apple Z2 driver, NVMe modules, firmware, kernel, physical
+device tree, USB reporting, 420-second timer and original vendor image.
+It uses the original software Vulkan selection. The input is the
+private launch104 package. CANVAS is the extracted app bundle with
+bundle, apps and progress subdirectories. CLOCK is the verified software
+DeskClock APK. PRESS is the non-immediate press-feedback launcher with
+its matching ARM64 ODEX and VDEX. Use an unused private destination.
+Run with Python 3.11 or later and the same tools as the launch audit.
+
+    python3 -IB h4-tablet-package.py "$PACKAGE" "$CANVAS" "$CLOCK" "$PRESS" "$TABLET"
+    python3 -IB check-h4-tablet-delta.py "$PACKAGE" "$TABLET"
+    python3 -IB test-h4-dual.py --tablet "$TABLET/trial"
+    python3 -IB test-panel-rows.py "$TABLET/trial/initrd"
+    python3 -IB test-storage-trace.py "$TABLET/trial/initrd"
+    python3 -IB test-h4-operating-points.py "$TABLET/trial/s8003-j72t.dtb"
+    python3 -IB audit-h4-package.py --tablet "$TABLET" "$AOSP/prebuilts"
+    python3 -IB audit-h4-versions.py --tablet "$TABLET" "$DUAL_KERNEL_BUILD" "$SAVED_BUILD"
+    python3 -IB ../test-j72t-touch.py --launch "$TABLET" --touch-build "$TOUCH_BUILD"
+
+Only six system file contents may change. The comparison also checks
+all extracted names, types and link targets, the two complete image
+digests and the exact trial payloads. The new initrd changes only the
+system digest inside images.sha256 and four stage paths in preinit.
+The dedicated tablet pins are separate from live boot authorization.
+The candidate has no installer entry. Keep the private package, raw
+recordings and recovery material off public services.
+
+On the ARM64 KVM host use the same paired H4 display, responsive
+archive and Gen2 classic test inputs as the reduced-motion profile.
+The tablet system image passes through unchanged. The VM still adapts
+the vendor copy, device setup, recovery environment and volatile data.
+The Canvas directory supplies the virtual startup overlay. The Clock
+and launcher come from system.img. No optional driver overrides are
+allowed. Insert --record after --bound-tablet to capture navigation.
+That mode stores the preview and test screenshots in a private RAM
+directory on the host. Copy the desired results before host shutdown.
+
+    bash run-h4-reduced-motion.sh --bound-tablet "$TABLET" "$RESPONSIVE_VM" "$H4_FILES" "$CANVAS" "$CLASSIC" classic
+
+Export the nine files for the offline iPadOS checker with the commands
+below. The updated checker selects the compiled list of expected hashes
+using the folder name. Keep the tablet308 name after extraction.
+The original launch104 check remains available without --tablet.
+
+    python3 -IB export-h4-check.py --tablet "$ARCHIVE" --from-package "$TABLET"
+    python3 -IB export-h4-check.py --tablet "$ARCHIVE"
+
 ### Offline verification of the two-core H4 launch package
 
 Run from this directory in the Linux build environment. Use the trusted
