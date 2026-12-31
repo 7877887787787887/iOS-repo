@@ -207,6 +207,62 @@ def camera_guard(mem, server, after, early=None):
                 final_starts=len(current[0]), final_events=len(current[1]))
 
 
+def split_service(mem, server, ui, start):
+    """Recover one split StartServices total between two intact logd headers."""
+    page = 16384
+    tag = b"\x02SystemUIBootTiming\0"
+    key = tag + b"StartServices "
+    total = re.compile(re.escape(key) + rb"took to complete: ([0-9]{1,5})ms\0")
+    previous = re.compile(re.escape(key) + rb"[A-Za-z0-9_.$]+ took to complete: [0-9]+ms\0")
+    matches = set()
+    for edge in range(page, len(mem), page):
+        # Find a complete preceding service entry in the same virtual page.
+        # A short tag prefix on its own cannot identify a split record.
+        pos = mem.rfind(key, edge - 512, edge - 60)
+        if pos < 0:
+            continue
+        base = pos - HEADER.size
+        owner, pid, tid, seq, sec, ns, length = HEADER.unpack_from(mem, base)
+        now = pos + length
+        cut = edge - now - HEADER.size
+        if (pid != ui or tid != ui or owner < 10000 or not start < seq < 1 << 48
+                or ns >= 10**9 or not 9 <= cut < 60 or not previous.fullmatch(mem[pos:now])):
+            continue
+        uid, p, t, n, s, sub, size = HEADER.unpack_from(mem, now)
+        remaining = size - cut
+        if ((uid, p, t) != (owner, ui, ui) or not seq < n <= seq + 64 or sub >= 10**9
+                or not 0 <= (s-sec)*10**9 + sub-ns <= 10**9
+                or not 56 <= size <= 60 or remaining <= 0):
+            continue
+        first = mem[base:edge]
+        head = mem[now+HEADER.size:edge]
+        if not head.startswith(tag[:min(len(tag), cut)]):
+            continue
+        tails = []
+        for offset in range(0, len(mem)-remaining-HEADER.size, page):
+            end = offset + remaining
+            if mem[end-1] or struct.unpack_from("<I", mem, end)[0] != 1000:
+                continue
+            u, pid2, tid2, num, when, nanos, count = HEADER.unpack_from(mem, end)
+            if (u != 1000 or pid2 != server or not 0 < tid2 < 4194304 or not n < num <= n + 64
+                    or nanos >= 10**9 or not 0 <= (when-s)*10**9 + nanos-sub <= 10**9
+                    or not 4 <= count <= 4068 or end + HEADER.size + count > len(mem)):
+                continue
+            second = mem[offset:end+HEADER.size+min(64, count)]
+            body = second[remaining+HEADER.size:]
+            match = total.fullmatch(head + second[:remaining])
+            if match and re.match(rb"[\x02-\x07][ -~]+\0", body):
+                tails.append((offset, second, int(match[1])))
+        if len(tails) > 1:
+            raise ValueError("Ambiguous split SystemUI timing")
+        if tails:
+            offset, second, ms = tails[0]
+            if mem[base:edge] != first or mem[offset:offset+len(second)] != second:
+                raise ValueError("Changed split SystemUI timing")
+            matches.add((n, ms))
+    return matches
+
+
 def service_record(mem):
     starts = set()
     for uid, pid, seq, _, msg in entries(mem, b"ActivityManager"):
@@ -229,6 +285,8 @@ def service_record(mem):
         match = re.fullmatch(rb"StartServices took to complete: ([0-9]+)ms", msg)
         if match:
             finishes.add((seq, int(match[1])))
+    if not finishes:
+        finishes = split_service(mem, server, ui, start)
     if len(finishes) != 1:
         raise ValueError("Expected one retained SystemUI StartServices result")
     return (server, start, ui, *finishes.pop())

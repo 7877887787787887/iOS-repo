@@ -313,6 +313,30 @@ class SystemUI(unittest.TestCase):
             with self.assertRaises(ValueError):
                 check(start + event, server, after)
 
+    def test_split_service_total(self):
+        page = 16384
+        am, timing = b"ActivityManager", b"SystemUIBootTiming"
+        start = record(am, b"Start proc 120:com.android.systemui/u0a1 for service", 4)
+        def ui(text, seq):
+            return record(timing, text, seq, 120, 10001).replace(b"\x04" + timing, b"\x02" + timing)
+        prev = ui(b"StartServices com.android.systemui.VendorServices took to complete: 0ms", 9)
+        total = ui(b"StartServices took to complete: 924ms", 10)
+        after = record(b"ActivityManager", b"status", 24)
+        def pages(cut=15, left=prev, right=after, repeat=False):
+            pos = header.size + cut
+            end = left + total[:pos]
+            tail = (total[pos:] + right).ljust(page, b"\0")
+            return start.ljust(page - len(end), b"\0") + end + bytes(page) + tail * (2 if repeat else 1)
+        for cut in (9, 15, 20, 28, 49, 57):
+            self.assertEqual(probe["service_record"](pages(cut)), (65, 4, 120, 10, 924))
+        for bad in (pages(8), pages(repeat=True), pages(left=b""), pages(right=b""),
+                    pages(left=prev.replace(b"VendorServices", b"?")),
+                    pages(right=record(am, b"status", 9)), pages(right=record(am, b"status", 1000)),
+                    pages(right=record(am, b"status", 24, 66)), pages(right=record(am, b"status", 24, uid=10001)),
+                    pages().replace(b"924ms", b"?24ms")):
+            with self.assertRaises(ValueError):
+                probe["service_record"](bad)
+
     def test_bind_process_start_to_service_completion(self):
         am, timing = b"ActivityManager", b"SystemUIBootTiming"
         started = b"Start proc 120:com.android.systemui/u0a1 for service"

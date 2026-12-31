@@ -239,6 +239,41 @@ class VolumeStartup(unittest.TestCase):
 
 
 class SilentPcm(unittest.TestCase):
+    def test_presentation(self):
+        first = dict(request_ms=57660, start_ms=57743, complete_ms=58291, advanced=49152)
+        extra = [dict(request_ms=64319, start_ms=63730, complete_ms=65576, advanced=122880),
+                 dict(request_ms=72580, start_ms=72663, complete_ms=74766, advanced=151552)]
+        markers = [[57743, 3, "123", 3032, 12032, 21032],
+                   [63730, 3, "456", 42896, 60896, 78896],
+                   [72663, 3, "789", 12032, 48032, 84032]]
+        events = []
+        ends = []
+        for i, (track, frames, head, at_head) in enumerate(zip(
+                [first, *extra], (24000, 48000, 96000), (58065, 65300, 74439), (12288, 36864, 81920))):
+            msg = (f"frames={frames} request={track['request_ms']} head={head} atHead={at_head} "
+                   f"complete={track['complete_ms']} presented={frames} age=0")
+            events.append((2000, 2126, i*100+1, 4, msg.encode()))
+            ends.append((2000, 2126, i*100+2, 4, b"end"))
+        def parse(rows):
+            return pcm["presentation_records"](rows, ends[:1], ends[1:])
+        samples = parse(events)
+        def check(data):
+            return pcm["presentation"](first, extra, markers, data)
+        self.assertEqual(check(samples)[0]["at_head"], 12288)
+        for row in ((2000, 2127, 1, 4, events[0][4]), (2000, 2126, 3, 4, events[0][4]),
+                    (2000, 2126, 1, 4, b"invalid")):
+            with self.assertRaises(ValueError):
+                parse([row, *events[1:]])
+        with self.assertRaises(ValueError):
+            parse(events[1:])
+        for field, value in (("at_head", 24001), ("presented", 23999), ("age_ms", 100),
+                             ("request_ms", 57661), ("head_ms", 58292), ("head_ms", True)):
+            with self.assertRaises(ValueError):
+                check([{**samples[0], field: value}, *samples[1:]])
+        first["advanced"] = 23999
+        with self.assertRaises(ValueError):
+            check(samples)
+
     def test_continuous_stream(self):
         kernel = b"\xff\xff?J72VM stream pid=688 start=80100 n=128 errors=0 first=6032 last=1530032 endnd\n"
         stamps = pcm["stream_evidence"](kernel)
@@ -248,12 +283,19 @@ class SilentPcm(unittest.TestCase):
         tap = [(2000, 2128, 18000, 4, b"tap")]
         previous = dict(stop_ms=75022, complete_ms=73929)
         events = [(2000, 2128, 17500, 4,
-                   b"request=80100 complete=112110 frames=1536000 underruns=0 final=1")]
+                   b"request=80100 complete=112110 frames=1536000 underruns=0 final=1 "
+                   b"atHead=1520000 drained=112160 presented=1536000 age=2")]
         counters = [(688, 80100, 112200, 1540096, 1540096)]
         def read(rows=counters, marks=stamps, records=events):
             return pcm["streamed"](rows, 688, prior, records, tap, marks, previous)
         data = read()
         self.assertEqual(data["blocks"], 128)
+        self.assertEqual(data["drained_ms"] - data["complete_ms"], 50)
+        with self.assertRaises(ValueError):
+            read(records=[(*events[0][:4], events[0][4].split(b" atHead=")[0])])
+        with self.assertRaises(ValueError):
+            # The last marker is visible but its trailing samples are missing.
+            pcm["continuity"](previous, {**data, "first": 10128, "last": 1534128, "advanced": 1536000})
         with self.assertRaisesRegex(ValueError, "one marked virtual PCM interval, found 2"):
             read(marks={*stamps, (688, 85100, 1, 0, 6032, 6032)})
         for bad in (set(), {(687, 80100, 128, 0, 6032, 1530032)}):
@@ -267,6 +309,8 @@ class SilentPcm(unittest.TestCase):
                 read(records=bad)
         for field, value in (("start_ms", 74000), ("complete_ms", 111000), ("underruns", 1),
                              ("frames", 1535999), ("first", 6033), ("errors", 1), ("final", 2),
+                             ("drained_ms", 112100), ("drained_ms", 112620), ("age_ms", 90),
+                             ("at_head", 1536001), ("presented", 1535999),
                              ("blocks", 127), ("advanced", 1535999), ("queued", 100), ("last", False)):
             with self.assertRaises(ValueError):
                 pcm["continuity"](previous, {**data, field: value})

@@ -263,10 +263,19 @@ directory as above. Run on the paired ARM64 KVM host.
     bash run-h4-reduced-motion.sh --bound-tablet --stream-pcm "$COUNTERS/j72t-vm-pcm.ko" "$CODEC" "$RESPONSIVE_VM" "$H4_FILES" "$CANVAS" "$CLASSIC" classic "$CYCLE_MODULE" --display-cycle
 
 This mode retains the 4096-frame mixer burst and sets the tinyalsa
-buffer multiplier to four on the guest copy. The virtual playback
-driver advertises SNDRV_PCM_INFO_BATCH and reports completed periods.
+buffer multiplier to four on the guest copy. Eight 2048-frame periods
+divide that buffer. The virtual playback driver advertises
+SNDRV_PCM_INFO_BATCH and reports completed periods.
 Late callbacks account for every elapsed period. The pointer can still
 overtake the queued frames, which fails the check. Capture is unchanged.
+
+For each short track, the Java probe saves the first time the playback
+head reaches the end and the frame position from getTimestamp at that
+point. It keeps the track open until Android reports the final frame
+with a presentation timestamp. The observer checks the probe identity,
+log sequence, timestamp age and the time and frame budget for the samples
+after the final marker. A missing timestamp cannot satisfy these checks.
+The playback head can advance before the mixer output reaches the card.
 
 The fourth AudioTrack uses MODE_STREAM. After priming two blocks it
 feeds 128 blocks of 12000 stereo frames in total. Each block carries
@@ -275,6 +284,16 @@ order and at exact spacing within one driver interval. Android must
 report 1536000 frames in 31.8 to 32.5 seconds with zero underruns
 while feeding and at most one after draining. The VM report compares
 the playback head, driver counters and elapsed times independently.
+For this track complete_ms is the playback head time. drained_ms is
+the first observed final presentation. Both must fall within the time
+limit. The 32-second test includes navigation load. Its timing measures
+a virtual route and cannot establish speaker latency.
+
+When a SystemUI total is missing, check-h4-systemui.py also checks
+16 KiB page boundaries. It requires a prior component timing from the
+same main thread, a unique continuation followed by a system server
+record, consistent sequence numbers and times, and stable bytes.
+Missing or ambiguous evidence still fails the run.
 
 ### Offline verification of the two-core H4 launch package
 

@@ -607,6 +607,8 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                                     # Preserve the long probe even if an earlier short track fails.
                                     stream_marks.update(audio["stream_evidence"](ring()))
                                     events = set(decoder["text_entries"](ram, b"J72Stream"))
+                                    presentations = set(decoder["text_entries"](ram, b"J72Present"))
+                                    print("VM PCM presentation samples", sorted(presentations), flush=True)
                                     print("VM PCM stream samples", sorted(events), sorted(stream_marks), flush=True)
                                 codec_clients = list(decoder["text_entries"](ram, b"Codec2Client"))
                                 tap_events = set(decoder["text_entries"](ram, b"J72SFX"))
@@ -648,6 +650,10 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                                             audio["stereo"](evidence, extra, marks)
                                             print("VM PCM stereo verified", json.dumps(marks), flush=True)
                                         if pcm_mode == "stream":
+                                            records = audio["presentation_records"](presentations, clocks, replay)
+                                            audio["presentation"](evidence, extra, marks, records)
+                                            print("VM PCM presentation verified", json.dumps(records, sort_keys=True),
+                                                  flush=True)
                                             stream = audio["streamed"](audio_counts, audio_pid, replay, events,
                                                                        tap_events, stream_marks, extra[-1])
                                             print("VM PCM stream verified", json.dumps(stream, sort_keys=True), flush=True)

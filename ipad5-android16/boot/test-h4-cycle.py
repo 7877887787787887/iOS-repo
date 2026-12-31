@@ -479,31 +479,43 @@ log() { printf '%s\\n' "$*"; }
         repeat = ("VM silent PCM repeated playback required "
                   "1e2b2a4c30c4274d42ce5934fc870927575946a912645dd928b995e3c2f63e62")
         result = "VM PCM repeat verified " + json.dumps([
-            dict(frames=48000, start_ms=69000, stop_ms=70024, request_ms=68990,
+            dict(frames=48000, start_ms=68970, stop_ms=70024, request_ms=68990,
                  complete_ms=69990, queued=49152, advanced=49152),
-            dict(frames=96000, start_ms=77010, stop_ms=79058, request_ms=77000,
+            dict(frames=96000, start_ms=76980, stop_ms=79058, request_ms=77000,
                  complete_ms=79000, queued=98304, advanced=98304)])
         triple = "\n".join([*bounded[:5], repeat, *bounded[5:-1], result, bounded[-1]])
         self.assertEqual(len(check(triple)["repeat_counters"]), 2)
         marker = ("VM silent PCM stereo markers required "
                   "cb36a36e60d6e33859c997c36f1043fa581cb5d99086fbe7d2ed8017a6379c5b")
         marks = "VM PCM stereo verified " + json.dumps([[62000, 3, "123", 3032, 12032, 21032],
-                [69000, 3, "456", 6032, 24032, 42032], [77010, 3, "789", 12032, 48032, 84032]])
+                [68970, 3, "456", 6032, 24032, 42032], [76980, 3, "789", 12032, 48032, 84032]])
         marked = triple.replace(repeat, marker).replace(result, result + "\n" + marks)
         self.assertEqual(check(marked)["stereo_markers"][1][2], "456")
         stream_tag = ("VM silent PCM continuous stream required "
-                      "b03ba7516b80c8d7603eb0a569d85ff5d311661650bf2d63fcb69d947c66b30a")
+                      "60368418257cb13d418fd3d8dc58391395acca76ef406eed65fcd2d006c65b44")
         continuous = "VM PCM stream verified " + json.dumps(dict(
             start_ms=85030, stop_ms=117130, request_ms=85005, complete_ms=117000,
             queued=1540096, advanced=1540096, blocks=128, errors=0, first=6032, last=1530032,
-            frames=1536000, underruns=0, final=0))
-        streaming = marked.replace(marker, stream_tag).replace(marks, marks + "\n" + continuous)
-        streaming = streaming.replace("multiplier verified 2", "multiplier verified 4")
+            frames=1536000, underruns=0, final=0, at_head=1520000,
+            drained_ms=117100, presented=1536000, age_ms=4))
+        timing = "VM PCM presentation verified " + json.dumps([
+            dict(frames=n, request_ms=a, head_ms=b-80, at_head=n-4096, complete_ms=b, presented=n, age_ms=8)
+            for n, a, b in ((24000, 61980, 62600), (48000, 68990, 69990), (96000, 77000, 79000))])
+        streaming = marked.replace(marker, stream_tag).replace(marks, "\n".join((marks, timing, continuous)))
+        streaming = streaming.replace("multiplier verified 2",
+                                      "multiplier verified 4\nVM silent PCM period count verified 8")
         self.assertEqual(check(streaming)["streaming"]["blocks"], 128)
+        self.assertEqual(check(streaming)["presentation"][0]["head_ms"], 62520)
         for invalid in (streaming.replace(continuous, ""), streaming.replace(stream_tag, marker),
+                        streaming.replace('"presented": 1536000', '"presented": -1'),
+                        streaming.replace("drained_ms", "ignored"),
+                        streaming.replace(timing, ""), streaming + "\n" + timing,
+                        streaming.replace('"presented": 24000', '"presented": 23999'),
+                        streaming.replace('"age_ms": 8', '"age_ms": -1'),
                         streaming.replace("multiplier verified 4", "multiplier verified 2"),
+                        streaming.replace("period count verified 8", "period count verified 4"),
                         streaming.replace("1530032", "1530033"), streaming.replace(marks, ""),
-                        streaming.replace("b03ba751", "00000000"), streaming + "\n" + continuous):
+                        streaming.replace("60368418", "00000000"), streaming + "\n" + continuous):
             with self.assertRaises(ValueError):
                 check(invalid)
         for invalid in (marked.replace(marks, ""), marked.replace(marker, repeat),
@@ -513,7 +525,7 @@ log() { printf '%s\\n' "$*"; }
                 check(invalid)
         for invalid in (triple.replace(repeat, ""), triple.replace(result, ""), triple + "\n" + result,
                         triple.replace("96000", "48000"), triple.replace("77000", "76000"),
-                        triple.replace("1e2b2a4c", "00000000"), triple.replace("69000", "true")):
+                        triple.replace("1e2b2a4c", "00000000"), triple.replace("68970", "true")):
             with self.assertRaises(ValueError):
                 check(invalid)
         for invalid in (combined.replace(counts, ""), combined + "\n" + counts,

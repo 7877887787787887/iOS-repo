@@ -3291,6 +3291,82 @@ a clearer error for multiple playback intervals added after the trial.
 The original tablet321 ZIP retained its SHA256. This VM has no physical
 audio output. None of these runs establishes native J72t performance.
 
+### Android presentation timing and SystemUI boot observation, 2026-12-31
+
+The static AudioTrack head used in trial 338 measured mixer consumption.
+Trial 339 also sampled AudioTrack.getTimestamp until Android reported
+the final frame. These are observations of the silent guest route.
+A presentation timestamp can describe committed output. It cannot
+establish when a physical speaker would produce sound.
+
+| Short track | Head reached end | Presented frames at that point | Final timestamp observed |
+| --- | ---: | ---: | ---: |
+| 24000 frames | 405 ms | 12288 | 631 ms |
+| 48000 frames | 981 ms | 36864 | 1257 ms |
+| 96000 frames | 1859 ms | 81920 | 2186 ms |
+
+Trial 339 passed its initial combined test, including 22 actions,
+sleep, wake and all 128 numbered markers. The input focus and drawer
+observations were at 25.732 and 28.095 s. The separate timestamp samples
+passed the new checks on replay. That run predated the final streaming
+timestamp and the new report format.
+
+Trial 340 failed. All three short clips reached their final timestamp.
+The long track split into two intervals with 8 and 119 markers.
+Android reported zero underruns. After the test the driver also
+reported a discontinuity in the application pointer on another
+interval. The record had zero marker IDs and four hits, the sentinel
+for a rewind or a jump beyond the ring. Keep both failures visible.
+
+Trial 341 reached boot complete in 20.694 s. The observer could not
+read the SystemUI service total and aborted before navigation. The
+entry crossed two nonadjacent 16 KiB pages inside the log tag.
+The revised reader recovered the 924 ms total from the live guest
+before the host timeout and from the saved fragments on the desktop.
+Tests cover six split positions, stale or conflicting results and
+wrong processes. The failed trial remains excluded from startup results.
+
+Without navigation load, trial 341 used a six-burst buffer. Its first
+short clip took 708 ms to present. The long playback head reached the
+end at 31.649 s, earlier than the 31.8 s lower limit. The presentation
+timestamp reached the end at 32.256 s. This trial cannot count as a pass.
+Trial 342 went back to a four-burst buffer, split into eight 2048-frame
+periods for more frequent virtual DMA completion reports. It retains
+the 4096-frame mixer burst and the independent head and drain limits.
+
+Trial 342 reached Android boot complete at 20.974 s. The launcher
+frame appeared at 24.595 s, input focus at 25.635 s and the drawer at
+27.3837 s. Settings matched at 2286.7 ms on first launch and 1466.9 ms
+on the second. Files took 2477.2 and 1741.0 ms.
+
+| Track | Playback head elapsed | Presentation elapsed | Frames presented when the head reached the end |
+| --- | ---: | ---: | ---: |
+| 24000 frames | 406 ms | 632 ms | 14336 |
+| 48000 frames | 956 ms | 1182 ms | 38912 |
+| 96000 frames | 1935 ms | 2211 ms | 86016 |
+| 1536000 frames | 31959 ms | 32196 ms | 1523712 |
+
+The driver found the nine short markers and all 128 numbered stream
+markers. The stream stayed in one interval and the marker positions
+ran from 26512 to 1550512. Android reported zero underruns during
+feeding and one after drain. The check allows one after the finite
+buffer runs out. A single pass cannot establish long-term reliability.
+
+All 22 navigation targets matched. Both power transitions appeared in
+the early, late and Android system checks. Home returned 1011.3 ms
+after wake. No ALSA warnings or errors in the six DRM categories were
+retained. The final report checker on both machines reproduced the
+original JSON byte for byte. Both hosts passed 327 tests in 21 suites.
+The new DEX and PCM module also reproduced in separate desktop builds.
+
+The offline tablet321 archive retained its original digest. A new
+desktop audit matched all nine iPad checker files, 118 APKs, 38 APEX
+payloads and 3640 imports across 43 early and vendor modules. Two saved
+touch module builds each passed 14336 simulated positions and eight
+releases. These checks cover the archive and test harness. The PCM
+card, adapted audio service, VKMS display and power events are virtual.
+No physical J72t was accessed.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.

@@ -49,7 +49,7 @@
      div_u64_rem(frames, sub->runtime->buffer_size, &offset);
 --- a/H4PcmProbe.java
 +++ b/H4PcmProbe.java
-@@ -58,3 +58,56 @@
+@@ -58,3 +58,75 @@
          play(96000);
 +        SystemClock.sleep(6000);
 +        stream();
@@ -97,12 +97,74 @@
 +            AudioDeviceInfo route = track.getRoutedDevice();
 +            while (track.getPlaybackHeadPosition() < frames &&
 +                    SystemClock.elapsedRealtime() - start < 35000) SystemClock.sleep(10);
++            final long head = SystemClock.elapsedRealtime();
++            final int advanced = track.getPlaybackHeadPosition();
++            android.media.AudioTimestamp stamp = new android.media.AudioTimestamp();
++            long atHead = -1, presented = -1, age = -1;
++            boolean first = true;
++            while (SystemClock.elapsedRealtime() - start < 35000) {
++                if (track.getTimestamp(stamp)) {
++                    if (first) atHead = stamp.framePosition;
++                    if (stamp.framePosition == frames && System.nanoTime() >= stamp.nanoTime) {
++                        presented = stamp.framePosition;
++                        age = (System.nanoTime() - stamp.nanoTime) / 1000000L;
++                        break;
++                    }
++                }
++                first = false;
++                SystemClock.sleep(10);
++            }
++            final long drained = SystemClock.elapsedRealtime();
 +            if (route == null || route.getType() != AudioDeviceInfo.TYPE_BUILTIN_SPEAKER)
 +                throw new IllegalStateException("Stream route");
-+            Log.i("J72Stream", "request=" + start + " complete=" + SystemClock.elapsedRealtime()
-+                    + " frames=" + track.getPlaybackHeadPosition() + " underruns=" + underruns
-+                    + " final=" + track.getUnderrunCount());
++            Log.i("J72Stream", "request=" + start + " complete=" + head
++                    + " frames=" + advanced + " underruns=" + underruns
++                    + " final=" + track.getUnderrunCount() + " atHead=" + atHead
++                    + " drained=" + drained + " presented=" + presented + " age=" + age);
 +        } finally {
 +            track.release();
 +        }
      }
+@@ -94,5 +166,9 @@
+             int advanced = 0;
+             boolean speaker = false;
+-            while (SystemClock.elapsedRealtime() - start < 3500 && advanced < frames) {
++            // The static playback head follows consumption by the mixer.
++            // Independently wait for Android's presentation timestamp.
++            android.media.AudioTimestamp stamp = new android.media.AudioTimestamp();
++            long head = 0, atHead = -1, presented = -1, ageMs = -1;
++            while (SystemClock.elapsedRealtime() - start < 3500) {
+                 SystemClock.sleep(25);
+                 AudioDeviceInfo route = track.getRoutedDevice();
+@@ -101,15 +177,29 @@
+                 }
+                 advanced = track.getPlaybackHeadPosition();
++                boolean valid = track.getTimestamp(stamp);
++                if (valid) {
++                    presented = stamp.framePosition;
++                    ageMs = (System.nanoTime() - stamp.nanoTime) / 1000000L;
++                }
++                if (advanced == frames && head == 0) {
++                    head = SystemClock.elapsedRealtime();
++                    if (valid) atHead = presented;
++                }
++                if (advanced == frames && valid && presented == frames && ageMs >= 0) break;
+             }
++            final long complete = SystemClock.elapsedRealtime();
++            Log.i("J72Present", "frames=" + frames + " request=" + requested + " head=" + head
++                    + " atHead=" + atHead + " complete=" + complete + " presented=" + presented
++                    + " age=" + ageMs);
+             if (!speaker || advanced != frames) {
+                 throw new IllegalStateException("speaker=" + speaker + " frames=" + advanced);
+             }
+             if (frames != 24000) {
+-                Log.i("J72Repeat", "request=" + requested + " complete=" + SystemClock.elapsedRealtime()
++                Log.i("J72Repeat", "request=" + requested + " complete=" + complete
+                         + " frames=" + advanced + " rate=" + track.getSampleRate()
+                         + " channels=" + track.getChannelCount());
+                 return;
+             }
+-            Log.i("J72TrackClock", "request=" + requested + " complete=" + SystemClock.elapsedRealtime());
++            Log.i("J72TrackClock", "request=" + requested + " complete=" + complete);
+             Log.i("J72PCM", "speaker frames=" + advanced + " rate=" + track.getSampleRate()
+                     + " channels=" + track.getChannelCount());

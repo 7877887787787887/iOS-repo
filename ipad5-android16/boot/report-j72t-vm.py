@@ -241,8 +241,9 @@ def silent_pcm(log):
             patterned = streaming or any(row.startswith("VM silent PCM stereo markers") for row in lines)
             if patterned or any(row.startswith("VM silent PCM repeated") for row in lines):
                 if streaming:
-                    chain.insert(5, "VM silent PCM continuous stream required "
-                                 "b03ba7516b80c8d7603eb0a569d85ff5d311661650bf2d63fcb69d947c66b30a")
+                    chain.insert(5, "VM silent PCM period count verified 8")
+                    chain.insert(6, "VM silent PCM continuous stream required "
+                                 "60368418257cb13d418fd3d8dc58391395acca76ef406eed65fcd2d006c65b44")
                 elif patterned:
                     chain.insert(5, "VM silent PCM stereo markers required "
                                  "cb36a36e60d6e33859c997c36f1043fa581cb5d99086fbe7d2ed8017a6379c5b")
@@ -260,13 +261,20 @@ def silent_pcm(log):
                                                               json.loads(markers[len(stereo):]))
                     chain.insert(-1, markers)
                 if streaming:
+                    prefix = "VM PCM presentation verified "
+                    timing, = [row for row in lines if row.startswith(prefix)]
+                    extra["presentation"] = check["presentation"](
+                        extra["counters"], extra["repeat_counters"], extra["stereo_markers"],
+                        json.loads(timing[len(prefix):]))
+                    chain.insert(-1, timing)
                     label = "VM PCM stream verified "
                     sample, = [row for row in lines if row.startswith(label)]
-                    extra["streaming"] = check["continuity"](extra["repeat_counters"][-1],
-                                                             json.loads(sample[len(label):]))
+                    extra["streaming"] = check["continuity"](
+                        extra["repeat_counters"][-1], json.loads(sample[len(label):]))
                     chain.insert(-1, sample)
         prefixes = ("VM silent PCM", "VM bound Codec2", "VM original audio", "VM bounded audio", "VM selected AIDL",
-                    "VM PCM counters", "VM PCM repeat verified", "VM PCM stereo verified", "VM PCM stream verified",
+                    "VM PCM counters", "VM PCM repeat verified", "VM PCM stereo verified",
+                    "VM PCM presentation verified", "VM PCM stream verified",
                     "VM H4 bound tablet ", "VM tablet PCM", "VM SoundPool", "VM Camera2",
                     "VM tap ", "VM offline Codec2", "PASS VM-only system.img")
         if ([line for line in lines if line.startswith(prefixes) or "observed tap " in line] != chain

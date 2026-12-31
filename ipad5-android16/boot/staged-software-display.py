@@ -523,7 +523,7 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
             if repeat_pcm:
                 expected_probe = "1e2b2a4c30c4274d42ce5934fc870927575946a912645dd928b995e3c2f63e62"
             if stream_pcm:
-                expected_probe = "b03ba7516b80c8d7603eb0a569d85ff5d311661650bf2d63fcb69d947c66b30a"
+                expected_probe = "60368418257cb13d418fd3d8dc58391395acca76ef406eed65fcd2d006c65b44"
             elif pattern_pcm:
                 expected_probe = "cb36a36e60d6e33859c997c36f1043fa581cb5d99086fbe7d2ed8017a6379c5b"
             check(digest(data) == expected_probe,
@@ -706,11 +706,17 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
         source = read(prop)
         end = b"# end of file\n"
         key = b"ro.hardware.audio.tinyalsa.period_size_multiplier"
-        check(source.endswith(end) and key not in source, "Unexpected tablet PCM settings")
+        count = b"ro.hardware.audio.tinyalsa.period_count"
+        check(source.endswith(end) and key not in source and count not in source,
+              "Unexpected tablet PCM settings")
         # With half-buffer autostart the two-burst version starts on
-        # the first write. Prime two whole bursts for streaming.
+        # the first write. Prime two whole bursts for streaming and
+        # report each half burst so the virtual sink can wake sooner.
         multiplier = 4 if stream_pcm else 2
-        updated = source[:-len(end)] + key + f"={multiplier}\n".encode() + end
+        settings = key + f"={multiplier}\n".encode()
+        if stream_pcm:
+            settings += count + b"=8\n"
+        updated = source[:-len(end)] + settings + end
         audio["images"]["update"](image, prop, "vendor_file", original[prop],
                                     lambda _: updated, mode="0600")
         original[prop] = digest(updated)
@@ -775,6 +781,7 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
             print("VM silent PCM bounded APEX verified", audio["BOUNDED"])
             print("VM silent PCM period multiplier verified", multiplier)
             if stream_pcm:
+                print("VM silent PCM period count verified", 8)
                 print("VM silent PCM continuous stream required", expected_probe)
             elif pattern_pcm:
                 print("VM silent PCM stereo markers required", expected_probe)

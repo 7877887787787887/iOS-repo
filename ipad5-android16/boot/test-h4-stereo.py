@@ -62,6 +62,15 @@ static void test_pointer(void) {
     assert(vm_pointer(&sub) == 0);
     now_us = s.base + 32000000;
     assert(vm_pointer(&sub) == 12288);
+    rt.period_size = 2048;
+    now_us = s.base + 42666;
+    assert(vm_pointer(&sub) == 0);
+    now_us++;
+    assert(vm_pointer(&sub) == 2048);
+    now_us = s.base + 341333;
+    assert(vm_pointer(&sub) == 14336);
+    now_us++;
+    assert(vm_pointer(&sub) == 0);
 }
 int main(int argc, char **argv) {
     test_pointer();

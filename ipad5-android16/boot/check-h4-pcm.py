@@ -30,6 +30,52 @@ def stream_evidence(kernel):
     return {tuple(map(int, row)) for row in STREAM.findall(kernel)}
 
 
+PRESENT = re.compile(rb"frames=(\d+) request=(\d+) head=(\d+) atHead=(-?\d+) "
+                     rb"complete=(\d+) presented=(-?\d+) age=(-?\d+)")
+
+
+def presentation_records(events, clocks, repeats):
+    """Each timestamp sample precedes the matching short track completion."""
+    clock, = set(clocks)
+    ends = [clock, *sorted(set(repeats))]
+    samples = sorted(set(events))
+    if len(ends) != 3 or len(samples) != 3:
+        raise ValueError("Expected three Android presentation records")
+    previous = 0
+    result = []
+    for event, end in zip(samples, ends):
+        match = PRESENT.fullmatch(event[4])
+        if (not match or event[:2] != clock[:2] or event[:2] != end[:2]
+                or event[0] != 2000 or not previous < event[2] < end[2] or event[3] != 4):
+            raise ValueError("Unrelated Android presentation record")
+        previous = end[2]
+        result.append(dict(zip(("frames", "request_ms", "head_ms", "at_head",
+                                "complete_ms", "presented", "age_ms"), map(int, match.groups()))))
+    return result
+
+
+def presentation(first, extra, marks, records):
+    """Cross-check mixer consumption, Android timestamps and driver progress."""
+    if not isinstance(records, list) or len(records) != 3 or len(extra) != 2 or len(marks) != 3:
+        raise ValueError("Missing presentation timing")
+    fields = {"frames", "request_ms", "head_ms", "at_head", "complete_ms", "presented", "age_ms"}
+    for frames, track, marker, record in zip((24000, 48000, 96000), [first, *extra], marks, records):
+        if (not isinstance(record, dict) or set(record) != fields
+                or any(type(x) is not int for x in record.values())):
+            raise ValueError("Invalid presentation fields")
+        request, finish = track["request_ms"], track["complete_ms"]
+        # The last 32-frame sequence begins at 7/8 of each short track.
+        tail = marker[-1] + frames // 8 - 32
+        if (record["frames"] != frames or record["presented"] != frames
+                or record["request_ms"] != request or record["complete_ms"] != finish
+                or not request < record["head_ms"] <= finish
+                or not -1 <= record["at_head"] <= frames or not 0 <= record["age_ms"] <= 500
+                or finish - record["age_ms"] < request or tail > track["advanced"]
+                or tail > (finish - record["age_ms"] - track["start_ms"] + 2) * 48):
+            raise ValueError(f"Incomplete presentation for {frames} frames")
+    return records
+
+
 def streamed(rows, audio_pid, prior, events, taps, stamps, previous):
     """Require a single driver run for all 128 blocks of the streaming track."""
     def single(items, name):
@@ -41,11 +87,12 @@ def streamed(rows, audio_pid, prior, events, taps, stamps, previous):
     tap = single(set(taps), "decoded tap")
     event = single(set(events), "streaming AudioTrack record")
     before = max(row[2] for row in prior)
-    message = re.fullmatch(rb"request=(\d+) complete=(\d+) frames=(\d+) underruns=(\d+) final=(\d+)", event[4])
+    message = re.fullmatch(rb"request=(\d+) complete=(\d+) frames=(\d+) underruns=(\d+) final=(\d+) "
+                           rb"atHead=(-?\d+) drained=(\d+) presented=(-?\d+) age=(-?\d+)", event[4])
     if (not message or event[0] != 2000 or event[:2] != tap[:2] or not before < event[2] < tap[2]
             or event[3] != 4):
         raise ValueError("Invalid streaming AudioTrack record")
-    request, complete, frames, underruns, final = map(int, message.groups())
+    request, complete, frames, underruns, final, at_head, drained, presented, age = map(int, message.groups())
     driver = single(set(stamps), "marked virtual PCM interval")
     pid, start, blocks, errors, first, last = driver
     if pid != audio_pid:
@@ -55,12 +102,14 @@ def streamed(rows, audio_pid, prior, events, taps, stamps, previous):
     _, stop, queued, advanced = stream
     return continuity(previous, dict(start_ms=start, stop_ms=stop, request_ms=request, complete_ms=complete,
                                     frames=frames, underruns=underruns, final=final, blocks=blocks, errors=errors,
+                                    at_head=at_head, drained_ms=drained, presented=presented, age_ms=age,
                                     first=first, last=last, queued=queued, advanced=advanced))
 
 
 def continuity(previous, data):
     keys = {"request_ms", "complete_ms", "frames", "underruns", "final", "start_ms", "stop_ms",
             "queued", "advanced", "blocks", "errors", "first", "last"}
+    keys.update(("at_head", "drained_ms", "presented", "age_ms"))
     if not isinstance(data, dict) or set(data) != keys or any(type(v) is not int for v in data.values()):
         raise ValueError("Unexpected stream fields")
     request, complete = data["request_ms"], data["complete_ms"]
@@ -73,8 +122,14 @@ def continuity(previous, data):
             or not 1536000 <= data["advanced"] <= data["queued"]
             or data["advanced"] > (stop - start + 2) * 48
             or data["first"] < 6032 or data["last"] - data["first"] != 127 * 12000
-            or data["last"] > data["advanced"]):
+            # The final 32-frame stamp starts halfway through its block.
+            or data["last"] + 6000 - 32 > data["advanced"]):
         raise ValueError("Discontinuous streaming playback")
+    drained = data["drained_ms"]
+    if (not complete <= drained <= request + 32500 or data["presented"] != data["frames"]
+            or not -1 <= data["at_head"] <= data["frames"] or not 0 <= data["age_ms"] <= 500
+            or data["last"] + 6000 - 32 > (drained - data["age_ms"] - start + 2) * 48):
+        raise ValueError("Incomplete streaming presentation")
     return data
 
 
