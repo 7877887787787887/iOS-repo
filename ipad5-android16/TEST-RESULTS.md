@@ -5327,6 +5327,26 @@ buffer format, usage, memory type, dedicated allocation, export and
 synchronization requirements remain incomplete or unverified. The
 extension remains disabled and the build is not suitable for installation.
 
+### AHB memory-type guard 523
+
+The local Mesa 25 PowerVR physical device defines one memory type.
+Its common Android buffer-properties implementation reports all
+device memory types as eligible. The experimental import now rejects
+a memoryTypeIndex outside that reported range before reading the
+buffer descriptor or importing its FD.
+
+The simulated-winsys sanitizer test passed for index zero and rejected
+index one and UINT32_MAX without importing the descriptor or retaining
+the buffer. The existing size, ownership, overflow and cleanup tests
+passed. The ARM64 ICD rebuilt with stripped SHA-256
+e8e9db49ccc5eb22dd914af28419dbecda12487c33d2c6bfc1879c42ad54973b.
+The private no-GPU Android VM loaded it and passed the HAL instance and
+Binder checks.
+
+The memory-type guard reflects the common Mesa 25 properties behavior.
+The AHB properties extension is not exposed, and no physical GPU import,
+format, usage or synchronization support is demonstrated.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.

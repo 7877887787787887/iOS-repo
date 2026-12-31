@@ -68,13 +68,14 @@
        case VK_STRUCTURE_TYPE_WSI_MEMORY_ALLOCATE_INFO_MESA:
           if (device->ws->display_fd >= 0)
              type = PVR_WINSYS_BO_TYPE_DISPLAY;
-@@ -2180,7 +2204,36 @@
+@@ -2180,7 +2204,37 @@
        }
     }
  
 +#ifdef __ANDROID__
 +   if (ahb_info) {
-+      if (fd_info || !ahb_info->buffer) {
++      if (fd_info || !ahb_info->buffer ||
++          pAllocateInfo->memoryTypeIndex >= device->pdevice->memory.memoryTypeCount) {
 +         result = VK_ERROR_INVALID_EXTERNAL_HANDLE;
 +         goto err_vk_object_free_mem;
 +      }
@@ -105,7 +106,7 @@
        VkDeviceSize aligned_alloc_size =
           ALIGN_POT(pAllocateInfo->allocationSize, device->ws->page_size);
  
-@@ -2222,7 +2275,10 @@
+@@ -2222,7 +2276,10 @@
         *
         * If the import fails, we leave the file descriptor open.
         */
@@ -117,7 +118,7 @@
     } else {
        /* Align physical allocations to the page size of the heap that will be
         * used when binding device memory (see pvr_bind_memory()) to ensure the
-@@ -2247,6 +2303,12 @@
+@@ -2247,6 +2304,12 @@
           goto err_vk_object_free_mem;
     }
  
