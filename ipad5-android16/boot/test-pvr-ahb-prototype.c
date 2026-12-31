@@ -20,17 +20,20 @@ typedef struct Base { int sType; const struct Base *pNext; } Base;
 typedef struct { int sType; const void *pNext; uint64_t allocationSize; uint32_t memoryTypeIndex; } VkMemoryAllocateInfo;
 typedef struct { int sType; const void *pNext; VkDeviceMemory memory; } VkMemoryGetAndroidHardwareBufferInfoANDROID;
 typedef struct { int sType; const void *pNext; int handleType; int fd; } VkImportMemoryFdInfoKHR;
+typedef struct { int sType; const void *pNext; uint32_t handleTypes; } VkExportMemoryAllocateInfo;
 typedef struct AHardwareBuffer { int refs; int fd; int fds; uint32_t format; uint64_t usage; uint32_t width, height, layers; } AHardwareBuffer;
 typedef struct { uint32_t format; uint64_t usage; uint32_t width, height, layers; } AHardwareBuffer_Desc;
-struct pvr_image { struct { struct { uint32_t width, height; } extent; uint32_t array_layers; VkFormat format; VkImageUsageFlags usage; VkImageCreateFlags create_flags; } vk; };
+struct pvr_image { struct { struct { uint32_t width, height; } extent; uint32_t array_layers; VkFormat format; VkImageUsageFlags usage; VkImageCreateFlags create_flags; } vk;
+                   uint64_t size, alignment, dev_addr; void *vma; };
 typedef struct { int sType; const void *pNext; void *image; void *buffer; } VkMemoryDedicatedAllocateInfo;
 typedef struct { int sType; const void *pNext; AHardwareBuffer *buffer; } VkImportAndroidHardwareBufferInfoANDROID;
 typedef struct { int numFds; int data[1]; } native_handle_t;
 enum { VK_SUCCESS=0, VK_ERROR_OUT_OF_HOST_MEMORY=-1, VK_ERROR_OUT_OF_DEVICE_MEMORY=-2,
-       VK_ERROR_INVALID_EXTERNAL_HANDLE=-3, VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO=1,
+       VK_ERROR_INVALID_EXTERNAL_HANDLE=-3, VK_ERROR_FEATURE_NOT_PRESENT=-8, VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO=1,
        VK_STRUCTURE_TYPE_WSI_MEMORY_ALLOCATE_INFO_MESA=2, VK_STRUCTURE_TYPE_IMPORT_MEMORY_FD_INFO_KHR=3,
        VK_STRUCTURE_TYPE_EXPORT_MEMORY_ALLOCATE_INFO=4, VK_STRUCTURE_TYPE_IMPORT_ANDROID_HARDWARE_BUFFER_INFO_ANDROID=5,
        VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT=1, VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT=2,
+       VK_EXTERNAL_MEMORY_HANDLE_TYPE_ANDROID_HARDWARE_BUFFER_BIT_ANDROID=4,
        VK_OBJECT_TYPE_DEVICE_MEMORY=1, PVR_WINSYS_BO_FLAG_CPU_ACCESS=1,
        VK_STRUCTURE_TYPE_MEMORY_DEDICATED_ALLOCATE_INFO=6,
        AHARDWAREBUFFER_FORMAT_BLOB=0x21, AHARDWAREBUFFER_USAGE_GPU_DATA_BUFFER=1<<24,
@@ -49,10 +52,17 @@ struct ops { VkResult (*buffer_create_from_fd)(struct pvr_winsys *, int, struct 
              VkResult (*buffer_create)(struct pvr_winsys *, uint64_t, uint64_t, int, int, struct pvr_winsys_bo **);
              void (*buffer_destroy)(struct pvr_winsys_bo *); void (*buffer_unmap)(struct pvr_winsys_bo *); };
 struct pvr_winsys { int display_fd; uint64_t page_size; struct ops *ops; };
-struct pvr_device_memory { int base; struct pvr_winsys_bo *bo; AHardwareBuffer *ahb; };
+struct pvr_device_memory { int base; struct pvr_winsys_bo *bo; AHardwareBuffer *ahb;
+                           struct pvr_image *ahb_image; bool ahb_exportable, ahb_image_bound; };
 struct pvr_device { int vk; struct pvr_winsys *ws; struct { struct { uint64_t page_size; } *general_heap; } heaps;
                     struct { uint64_t heap_used; struct { uint32_t memoryTypeCount; struct { uint64_t size; } memoryHeaps[1]; } memory; } *pdevice; };
-static int fail_import, destroy_count, close_count, import_count;
+static int fail_import, destroy_count, close_count, import_count, allocate_count;
+static AHardwareBuffer *next_allocation;
+static AHardwareBuffer *vk_alloc_ahardware_buffer(const VkMemoryAllocateInfo *info) {
+    (void)info; allocate_count++;
+    if (next_allocation) next_allocation->refs=1;
+    return next_allocation;
+}
 static uint64_t mock_size = 16384;
 static native_handle_t handle;
 static const native_handle_t *AHardwareBuffer_getNativeHandle(AHardwareBuffer *a) {
@@ -102,6 +112,19 @@ static int fake_close(int fd) { close_count++; return close(fd); }
 #define p_atomic_add(p,v) (*(p)+=(v))
 #define pvr_device_memory_to_handle(p) ((VkDeviceMemory)(p))
 #include "pvr-ahb-functions.inc"
+typedef struct { void *image; void *memory; uint64_t memoryOffset; } VkBindImageMemoryInfo;
+static int bind_calls, fail_bind_at, unbind_calls;
+static VkResult pvr_bind_memory(struct pvr_device *d, struct pvr_device_memory *mem, uint64_t offset,
+                                uint64_t size, uint64_t alignment, void **vma, uint64_t *addr)
+{
+    (void)d;(void)mem;(void)offset;(void)size;(void)alignment;
+    bind_calls++;
+    if (bind_calls==fail_bind_at) return VK_ERROR_OUT_OF_DEVICE_MEMORY;
+    *vma=(void *)1; *addr=1; return VK_SUCCESS;
+}
+static void pvr_unbind_memory(struct pvr_device *d, void *vma)
+{ (void)d;(void)vma; unbind_calls++; }
+#include "pvr-image-bind.inc"
 #undef close
 
 int main(void) {
@@ -118,13 +141,13 @@ int main(void) {
     AHardwareBuffer ahb={0,fds[0],1,AHARDWAREBUFFER_FORMAT_BLOB,AHARDWAREBUFFER_USAGE_GPU_DATA_BUFFER,128,64,1};
     VkImportAndroidHardwareBufferInfoANDROID ai={5,NULL,&ahb};
     VkMemoryAllocateInfo info={1,&ai,16384,0}; VkDeviceMemory out=NULL;
+    VkExportMemoryAllocateInfo ex={4,NULL,4};
     assert(pvr_AllocateMemory(&d,&info,NULL,&out)==VK_SUCCESS && out && ahb.refs==1);
     assert(close_count==0 && fcntl(fds[0],F_GETFD)>=0);
     VkMemoryGetAndroidHardwareBufferInfoANDROID get={0,NULL,out};
     AHardwareBuffer *returned=NULL;
-    assert(pvr_GetMemoryAndroidHardwareBufferANDROID(&d,&get,&returned)==VK_SUCCESS);
-    assert(returned==&ahb && ahb.refs==2);
-    AHardwareBuffer_release(returned); assert(ahb.refs==1);
+    assert(pvr_GetMemoryAndroidHardwareBufferANDROID(&d,&get,&returned)==VK_ERROR_INVALID_EXTERNAL_HANDLE);
+    assert(returned==NULL && ahb.refs==1);
     assert(pvr_GetMemoryAndroidHardwareBufferANDROID(&d,NULL,&returned)==VK_ERROR_INVALID_EXTERNAL_HANDLE);
     assert(pvr_GetMemoryAndroidHardwareBufferANDROID(&d,&get,NULL)==VK_ERROR_INVALID_EXTERNAL_HANDLE);
     get.memory=NULL; returned=&ahb;
@@ -154,7 +177,7 @@ int main(void) {
     VkMemoryDedicatedAllocateInfo duplicate={6,NULL,&image,NULL};
     ai.pNext=&dedicated; dedicated.pNext=&duplicate;
     assert(pvr_AllocateMemory(&d,&info,NULL,&out)==VK_ERROR_INVALID_EXTERNAL_HANDLE);
-    dedicated.pNext=NULL; ahb.format=1; ahb.usage=0; out=NULL;
+    dedicated.pNext=&ex; ahb.format=1; ahb.usage=0; out=NULL;
     assert(pvr_AllocateMemory(&d,&info,NULL,&out)==VK_ERROR_INVALID_EXTERNAL_HANDLE);
     ahb.usage=AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE;
     ahb.width=129; assert(pvr_AllocateMemory(&d,&info,NULL,&out)==VK_ERROR_INVALID_EXTERNAL_HANDLE);
@@ -172,7 +195,35 @@ int main(void) {
     assert(pvr_AllocateMemory(&d,&info,NULL,&out)==VK_ERROR_INVALID_EXTERNAL_HANDLE);
     ahb.usage |= AHARDWAREBUFFER_USAGE_GPU_CUBE_MAP | AHARDWAREBUFFER_USAGE_PROTECTED_CONTENT;
     assert(pvr_AllocateMemory(&d,&info,NULL,&out)==VK_SUCCESS && out && ahb.refs==1);
-    free_memory(&d,out,NULL); out=NULL; assert(ahb.refs==0);
+    get.memory=out; returned=&ahb;
+    assert(pvr_GetMemoryAndroidHardwareBufferANDROID(&d,&get,&returned)==VK_ERROR_INVALID_EXTERNAL_HANDLE);
+    assert(returned==NULL && ahb.refs==1);
+    struct pvr_image wrong_image=image;
+    VkBindImageMemoryInfo binding={&wrong_image,out,0};
+    assert(pvr_BindImageMemory2(&d,1,&binding)==VK_ERROR_INVALID_EXTERNAL_HANDLE && bind_calls==0);
+    binding.image=&image; binding.memoryOffset=1;
+    assert(pvr_BindImageMemory2(&d,1,&binding)==VK_ERROR_INVALID_EXTERNAL_HANDLE && bind_calls==0);
+    binding.memoryOffset=0;
+    assert(pvr_BindImageMemory2(&d,1,&binding)==VK_SUCCESS);
+    assert(pvr_GetMemoryAndroidHardwareBufferANDROID(&d,&get,&returned)==VK_SUCCESS);
+    assert(returned==&ahb && ahb.refs==2);
+    AHardwareBuffer_release(returned); free_memory(&d,out,NULL); out=NULL; assert(ahb.refs==0);
+    struct pvr_image image2=image;
+    VkDeviceMemory first=NULL, second_memory=NULL;
+    dedicated.image=&image;
+    assert(pvr_AllocateMemory(&d,&info,NULL,&first)==VK_SUCCESS);
+    dedicated.image=&image2;
+    assert(pvr_AllocateMemory(&d,&info,NULL,&second_memory)==VK_SUCCESS);
+    VkBindImageMemoryInfo batch[2]={{&image,first,0},{&image2,second_memory,0}};
+    fail_bind_at=bind_calls+2;
+    assert(pvr_BindImageMemory2(&d,2,batch)==VK_ERROR_OUT_OF_DEVICE_MEMORY);
+    assert(unbind_calls==1);
+    get.memory=first; returned=&ahb;
+    assert(pvr_GetMemoryAndroidHardwareBufferANDROID(&d,&get,&returned)==VK_ERROR_INVALID_EXTERNAL_HANDLE);
+    get.memory=second_memory;
+    assert(pvr_GetMemoryAndroidHardwareBufferANDROID(&d,&get,&returned)==VK_ERROR_INVALID_EXTERNAL_HANDLE);
+    free_memory(&d,first,NULL); free_memory(&d,second_memory,NULL);
+    assert(ahb.refs==0); fail_bind_at=0; dedicated.image=&image;
     image.vk.usage=0; image.vk.create_flags=0;
     image.vk.format=VK_FORMAT_BGRA; ahb.format=5;
     assert(pvr_AllocateMemory(&d,&info,NULL,&out)==VK_SUCCESS && out && ahb.refs==1);
@@ -211,6 +262,46 @@ int main(void) {
     VkImportMemoryFdInfoKHR fi={3,NULL,2,fds[0]}; ai.pNext=&fi;
     assert(pvr_AllocateMemory(&d,&info,NULL,&out)==VK_ERROR_INVALID_EXTERNAL_HANDLE);
     assert(close_count==0 && fcntl(fds[0],F_GETFD)>=0);
+    ai.pNext=NULL;
+    AHardwareBuffer created={0,fds[0],1,AHARDWAREBUFFER_FORMAT_BLOB,AHARDWAREBUFFER_USAGE_GPU_DATA_BUFFER,16384,1,1};
+    next_allocation=&created; info.pNext=&ex; info.allocationSize=4096; out=NULL;
+    assert(pvr_AllocateMemory(&d,&info,NULL,&out)==VK_SUCCESS && out && created.refs==1);
+    get.memory=out; returned=NULL;
+    assert(pvr_GetMemoryAndroidHardwareBufferANDROID(&d,&get,&returned)==VK_SUCCESS);
+    assert(returned==&created && created.refs==2);
+    AHardwareBuffer_release(returned); free_memory(&d,out,NULL);
+    assert(created.refs==0 && close_count==0 && pd.heap_used==0);
+    fail_import=1; out=NULL;
+    assert(pvr_AllocateMemory(&d,&info,NULL,&out)==VK_ERROR_INVALID_EXTERNAL_HANDLE);
+    assert(created.refs==0 && close_count==0); fail_import=0;
+    mock_size=1;
+    assert(pvr_AllocateMemory(&d,&info,NULL,&out)==VK_ERROR_INVALID_EXTERNAL_HANDLE);
+    assert(created.refs==0 && close_count==0); mock_size=16384;
+    pd.memory.memoryHeaps[0].size=1;
+    assert(pvr_AllocateMemory(&d,&info,NULL,&out)==VK_ERROR_OUT_OF_DEVICE_MEMORY);
+    assert(created.refs==0 && close_count==0 && pd.heap_used==0);
+    pd.memory.memoryHeaps[0].size=32768;
+    next_allocation=NULL;
+    assert(pvr_AllocateMemory(&d,&info,NULL,&out)==VK_ERROR_OUT_OF_HOST_MEMORY);
+    next_allocation=&created;
+    int allocs=allocate_count; info.allocationSize=(uint64_t)UINT32_MAX+1;
+    assert(pvr_AllocateMemory(&d,&info,NULL,&out)==VK_ERROR_FEATURE_NOT_PRESENT && allocate_count==allocs);
+    info.allocationSize=0;
+    assert(pvr_AllocateMemory(&d,&info,NULL,&out)==VK_ERROR_FEATURE_NOT_PRESENT && allocate_count==allocs);
+    info.allocationSize=16384; dedicated.pNext=NULL; ex.pNext=&dedicated;
+    assert(pvr_AllocateMemory(&d,&info,NULL,&out)==VK_ERROR_FEATURE_NOT_PRESENT && allocate_count==allocs);
+    VkExportMemoryAllocateInfo duplicate_export={4,NULL,4}; ex.pNext=&duplicate_export;
+    assert(pvr_AllocateMemory(&d,&info,NULL,&out)==VK_ERROR_INVALID_EXTERNAL_HANDLE && allocate_count==allocs);
+    ex.pNext=&fi;
+    assert(pvr_AllocateMemory(&d,&info,NULL,&out)==VK_ERROR_FEATURE_NOT_PRESENT && allocate_count==allocs);
+    ex.pNext=NULL; ai.pNext=&ex; info.pNext=&ai; out=NULL;
+    ahb.usage=AHARDWAREBUFFER_USAGE_GPU_DATA_BUFFER;
+    assert(pvr_AllocateMemory(&d,&info,NULL,&out)==VK_SUCCESS && ahb.refs==1);
+    get.memory=out; returned=NULL;
+    assert(pvr_GetMemoryAndroidHardwareBufferANDROID(&d,&get,&returned)==VK_SUCCESS);
+    assert(returned==&ahb && ahb.refs==2);
+    AHardwareBuffer_release(returned);
+    free_memory(&d,out,NULL); assert(ahb.refs==0);
     ai.pNext=NULL; info.pNext=&fi; out=NULL;
     before=import_count; info.allocationSize=UINT64_MAX;
     assert(pvr_AllocateMemory(&d,&info,NULL,&out)==VK_ERROR_INVALID_EXTERNAL_HANDLE);

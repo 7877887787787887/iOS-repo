@@ -10,7 +10,7 @@ here=$(dirname "$(realpath -e "$0")")
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 mkdir -p "$tmp/src/imagination/vulkan" "$tmp/src/vulkan/runtime"
-cp "$mesa/src/imagination/vulkan/"{pvr_device.c,pvr_private.h} "$tmp/src/imagination/vulkan/"
+cp "$mesa/src/imagination/vulkan/"{pvr_device.c,pvr_private.h,pvr_image.c} "$tmp/src/imagination/vulkan/"
 cp "$mesa/src/vulkan/runtime/vk_android.c" "$tmp/src/vulkan/runtime/"
 patch -s -d "$tmp" -p1 < "$here/pvr-ahb-import-experimental.patch"
 python3 - "$mesa" "$ndk" "$tmp" <<'PY'

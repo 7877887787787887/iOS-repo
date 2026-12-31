@@ -5492,6 +5492,43 @@ synchronization and real GPU imports remain incomplete or unverified.
 The AHB extension remains disabled and this prototype must not be
 installed on the iPad.
 
+### Experimental AHB export and bind gates 532
+
+The prototype now records whether AHB export was requested and whether
+a dedicated image has been bound. Returning the buffer requires export
+permission and, for a dedicated image, successful binding. The
+experimental image binding path rejects a different image or nonzero
+offset and marks bindings only after the complete batch succeeds.
+
+The sanitizer fixture exercises the actual patched allocator, buffer
+return and image bind functions with a simulated winsys. It covered
+non-exportable memory, return before binding, wrong image and offset,
+successful bind and return, and a two-image bind with failure and
+rollback. It also retained BLOB export, imported-buffer identity,
+reference, overflow, format and property checks. The mapping test
+passed against the patched common Mesa helper.
+
+The ARM64 ICD rebuilt with stripped SHA-256
+a73ae39231f72b9c9a82043d6d66b372d45200447705e8eb96ae0769342f8085.
+The private Android guest loaded it and passed the no-GPU HAL lifecycle
+and Binder checks. This does not exercise a real PowerVR bind or image
+export. Dedicated-image allocation/export, format features, modifiers,
+synchronization and physical presentation remain incomplete or
+unverified. The extension stays disabled and must not be installed.
+
+### Experimental AHB BLOB export allocation 531
+
+The Mesa 25 prototype can allocate an Android BLOB through the common
+Mesa helper for an AHB-exportable Vulkan buffer allocation and retain
+it through the existing import path. It rejects dedicated-image export
+allocation, incompatible FD import and oversized BLOB requests, and
+returns an error for zero-sized allocations instead of asserting.
+Controlled tests cover allocation, buffer return, imported-buffer
+re-export, failure cleanup and rounded backing storage. These tests use
+mocked Android allocation and a simulated winsys. The ARM64 driver
+rebuilt and the no-GPU Android guest passed the HAL and Binder checks.
+No real AHB allocation or export was exercised on Android hardware.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.

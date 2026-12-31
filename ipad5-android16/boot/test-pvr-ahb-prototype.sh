@@ -9,7 +9,7 @@ tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 mkdir -p "$tmp/src/imagination/vulkan" "$tmp/src/vulkan/runtime"
 cp "$src/src/vulkan/runtime/vk_android.c" "$tmp/src/vulkan/runtime/vk_android.c"
-for file in pvr_device.c pvr_private.h; do
+for file in pvr_device.c pvr_private.h pvr_image.c; do
     cp "$src/src/imagination/vulkan/$file" "$tmp/src/imagination/vulkan/$file"
 done
 patch -s -d "$tmp" -p1 < "$here/pvr-ahb-import-experimental.patch"
@@ -21,6 +21,10 @@ source = (root / 'src/imagination/vulkan/pvr_device.c').read_text()
 start = source.index('static void free_memory(')
 end = source.index('VkResult pvr_GetMemoryFdKHR(', start)
 (root / 'pvr-ahb-functions.inc').write_text(source[start:end])
+source = (root / 'src/imagination/vulkan/pvr_image.c').read_text()
+start = source.index('VkResult pvr_BindImageMemory2(')
+end = source.index('void pvr_get_image_subresource_layout(', start)
+(root / 'pvr-image-bind.inc').write_text(source[start:end])
 source = (root / 'src/vulkan/runtime/vk_android.c').read_text()
 start = source.index('VkResult\nvk_common_GetAndroidHardwareBufferPropertiesANDROID(')
 end = source.index('\n}\n', start) + 3
