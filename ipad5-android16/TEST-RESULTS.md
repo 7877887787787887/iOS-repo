@@ -2057,6 +2057,64 @@ By Camera2 the ring had overwritten the early moves. Capture earlier
 on the next run. Remaining suspend-service and framework messages need
 separate investigation. The timing and driver results cover the VM only.
 
+### H4 VM wakeup and sleep verification, 2026-12-31
+
+Three disposable ARM64 guests ran on the Pi with two virtual CPUs,
+2 GiB RAM and enforcing SELinux. Trial 269 traced the kernel devices.
+Trial 270 changed four VM sysfs labels and limited the read tracing to
+the five relevant devices. Trial 271 added kernel suspend statistics and
+buffered the screen capture in host RAM. The private package was unchanged.
+
+| Trial | Android boot complete | Home visible | Launcher input focus |
+| --- | ---: | ---: | ---: |
+| 269 | 20.663 s | 24.874 s | 25.910 s |
+| 270 | 21.035 s | 24.678 s | 25.719 s |
+| 271 | 20.889 s | 24.496 s | 25.538 s |
+
+The control logged 240 denied wakeup reads. Its separate tour ran, but
+the final observer could not recover the start of the PowerManagerService
+phase 500 callback. It rejected the audio startup check. The next guest
+verified the startup boundaries, all 11 volume ranges and no wakeup
+read denials. The recording check rejected Settings. One 3.51 s gap
+skipped 30 preview updates during an SD write. Later frames showed the
+Settings list responding to gestures. Both partial trials remain excluded
+from the count of successful full runs.
+
+The placement checks found coordinated background and top-app moves
+and zero retained process-group write denials. Trials 269 and 271
+separately identified three requests per run for a leader with PF_EXITING
+set before attachment. These are excluded from successful placements.
+
+Trial 271 independently matched the five wakeup name callbacks and both
+statistics reads to Android's suspend service. The kernel measured
+163.801 ms of suspend overhead, 2029.836 ms asleep and IRQ 16 on wake.
+The backlight clocks measured 2030 ms asleep. No generic sysfs read
+permission was granted. The kernel and policy each built twice with
+identical digests. The private VM archive SHA256 is
+`1ac94e7e1f42b4dfaf0e6ccdabd083df904f2bb600fad704c43529d6f9c30e19`.
+
+Trial 271 passed the full guest suite. The drawer opened at 27.9385 s
+and Home returned 173 ms after wake. It passed 22 actions before sleep
+and a nine-gesture recording after wake. The capture held 273 previews
+over 36.62 s, with 12 preview updates skipped versus 38 in trial 270.
+Settings, Files and Clock appeared at 1586.5, 1797.8 and 969.1 ms in the
+warm recording. All sampled frames cleared the black-frame check. Both
+H.264 exports decoded through frame 1099. The host suite passed 249 tests
+on the desktop and 249 on the Pi. GitHub run 52905259418 passed.
+
+The final scan counted zero wakeup read errors in 270 and 271. In 271
+the earlier missing time and reason errors were also absent. An invalid
+zygote_kwl unlock was still logged just before autosuspend enabled.
+The paired init.zygote64.rc acquires this lock on restart. SystemSuspend
+tries to release it when enabling autosuspend, and Linux reports EINVAL
+for an unknown lock. This fits the cold boot observation. Two InputReader
+country reads were denied, and 176 retained messages reported an
+unpublished Android DropBox service. Determine their timing against
+service startup. Two volume curve errors and two effect warnings preceded
+initialization of all 11 stream ranges. None recurred in the retained
+sample after setup. The PCM test is silent. Synthetic power and virtual
+display tests cannot validate physical charging, GPU or touch support.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.
