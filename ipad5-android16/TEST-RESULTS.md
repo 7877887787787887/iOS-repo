@@ -3932,6 +3932,24 @@ library matched the tablet321 vendor copy byte for byte. The separate
 PowerVR probe also built reproducibly. Physical ADBE imports and
 Android Binder execution of the new cases are still unverified.
 
+### Android Binder graphics in isolated KVM, trials 390?396
+
+The first guest passed after trimming NVMe serial padding. Trial 391
+failed mounting vendor. Waiting for all devices worked once in 392 but
+393 could not find linker64. The original runner assumed device order
+matched namespace order. The revised runner checks all three devices
+and maps them by sysfs namespace ID. Earlier failures did not record
+those IDs, so the cause remains unconfirmed.
+
+Trials 394, 395 and 396 passed with the pinned tablet321 pair and build
+388. Each transferred six buffers between two Android processes with
+Binder RPC, checked 1536x2048 RGBA and BGRA pixels and four smaller
+RGBA layouts including padding guards, and returned zero. All three
+recorded sequential IDs. The linker warned about absent generated
+configuration as expected in this minimal chroot. These tests use
+virtual DRM and explicit library paths. They do not test physical
+display hardware, Android service permissions or full boot time.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.

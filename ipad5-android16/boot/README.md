@@ -4838,3 +4838,22 @@ It cannot establish that Apple NVMe, graphics, USB or other hardware works.
 The direct VM init script and its kernel arguments are for emulation only.
 Use the private QEMU monitor socket android.sock in the output directory for
 diagnostics and issue quit to stop the VM. Treat memory dumps as sensitive.
+
+### Isolated Android Binder graphics check
+
+On an ARM64 KVM host with the staged NVMe test dependencies, run
+
+    bash test-android-ipc.sh FIXTURE IMAGE_PAIR PROBE
+
+Use the prepared H4 Image and guest.gz directory, tablet321/pair and
+the padded Android gralloc-ipc binary from build 388. The runner checks
+all four input files and the probe by SHA-256. Allow 3 GiB free in
+/dev/shm. Keep ipc-init.sh beside the runner. It runs as guest PID 1 only.
+
+The guest mounts the images and runtime APEX payload read-only with
+journal replay disabled. QEMU uses temporary overlays. A private chroot
+runs the probe as root with explicit library paths. Android does not
+generate linkerconfig in this isolated test, so the linker warns about
+the missing configuration. This exercises Android Binder RPC over a
+socket pair and the virtual DRM driver. It skips framework startup,
+Android service identities, SELinux integration and physical scanout.

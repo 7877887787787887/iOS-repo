@@ -1,0 +1,56 @@
+#!/bin/busybox sh
+# Only the private test VM may run this init.
+[ "$$" = 1 ] && [ "$0" = /j72t-ipc ] || exit 64
+set -eu
+bb=/bin/busybox
+"$bb" mount -t proc proc /proc
+"$bb" grep -qw 'j72vm.ipc=1' /proc/cmdline || exit 65
+exec >/ipc-log 2>&1
+finish() {
+    rc=$?
+    set +ex
+    {
+        printf 'J72IPC_%s\n' BEGIN
+        "$bb" tail -c 3000 /ipc-log
+        printf '\nRC=%s\nJ72IPC_%s\n' "$rc" END
+    } >/ipc-report
+    "$bb" reboot -f
+}
+trap finish EXIT
+set -x
+"$bb" mount -t devtmpfs devtmpfs /dev
+"$bb" mount -t sysfs sysfs /sys
+for m in pci-host-generic vkms storage/nvme-core storage/nvme; do
+    "$bb" insmod /$m.ko
+done
+for i in $("$bb" seq 1 100); do
+    [ -b /dev/nvme0n1 ] && [ -b /dev/nvme0n2 ] && [ -b /dev/nvme0n3 ] && [ -c /dev/dri/card0 ] && break
+    "$bb" sleep 0.05
+done
+for n in 1 2 3; do
+    dev=nvme0n$n
+    [ -b "/dev/$dev" ]
+    id=$("$bb" cat "/sys/class/block/$dev/nsid")
+    case "$id" in 1|2|3) ;; *) exit 66 ;; esac
+    "$bb" ln -s "/dev/$dev" "/ipc-ns$id"
+done
+[ "$("$bb" cat /sys/class/nvme/nvme0/serial | "$bb" sed 's/ *$//')" = J72VMIPCTEST ]
+[ -c /dev/dri/card0 ]
+r=/ipc-root
+"$bb" mkdir -p "$r"
+ro() {
+    "$bb" mount -t ext4 -o ro,noload "/ipc-ns$1" "$2"
+}
+ro 1 "$r"
+ro 2 "$r/vendor"
+for dir in apex data; do
+    "$bb" mount -t tmpfs tmpfs "$r/$dir"
+done
+"$bb" mkdir "$r/apex/com.android.runtime"
+ro 3 "$r/apex/com.android.runtime"
+for d in dev proc sys; do
+    "$bb" mount --bind "/$d" "$r/$d"
+done
+"$bb" cp /gralloc-ipc "$r/data/"
+export LD_LIBRARY_PATH=/apex/com.android.runtime/lib64/bionic:/system/lib64:/vendor/lib64
+"$bb" chroot "$r" /system/bin/linker64 /data/gralloc-ipc

@@ -1,0 +1,78 @@
+#!/bin/bash
+# Private ARM64 KVM guest. No network, host block devices or persistent writes.
+set -euo pipefail
+umask 077
+[[ $# == 3 ]] || { echo "Usage: $0 FIXTURE IMAGE_PAIR PROBE" >&2; exit 64; }
+fixture=$(realpath "$1")
+pair=$(realpath "$2")
+probe=$(realpath "$3")
+here=$(dirname "$(realpath "$0")")
+export PATH="/usr/sbin:$PATH"
+tmp=$(mktemp -d /dev/shm/ipc.XXXXXXXX)
+trap 'rm -rf -- "$tmp"' EXIT
+export TMPDIR=$tmp
+cd "$tmp"
+check() {
+    [[ -f "$2" && $(sha256sum <"$2") == "$1  -" ]] || { echo "Unexpected $2" >&2; exit 1; }
+}
+check 2500add55a5435b21d9aa7e7836fc10707ed200087bc2f1e296360a28016cc5f "$fixture/Image"
+check 05e48d2ac9eae2ccb0179a3f616e10633f8ff02c0861dbc3ce12440415f1aec7 "$fixture/guest.gz"
+check 359a98c1018b643c7040faa2cd98819a10360d0762c86e4a5e4b7e46f54203a2 "$probe"
+check 7158b7019d01b9c8684a20b19664f1162bb77652cc158324b492270d4560a774 "$pair/system.img"
+check 2e13bba179650c3f809623f92626dacf99a08cb11f9061a05b541cde79e2d1ae "$pair/vendor.img"
+debugfs -R 'dump /system/apex/com.android.runtime.apex runtime.apex' "$pair/system.img"
+python3 - <<'PY'
+import zipfile
+with zipfile.ZipFile('runtime.apex') as z:
+    z.extract('apex_payload.img')
+PY
+mkdir extra
+install -m755 "$here/ipc-init.sh" extra/j72t-ipc
+install -m755 "$probe" extra/gralloc-ipc
+gzip -dc "$fixture/guest.gz" > all
+(cd extra; printf '%s\n' j72t-ipc gralloc-ipc | cpio -o -H newc --owner=0:0 --quiet) >> all
+gzip -1 < all >trial.gz
+cpu=(-smp 2 -m 2048 -nodefaults -display none -nic none -cpu host -accel kvm)
+machine=virt,gic-version=2,highmem=off
+qemu-system-aarch64 -machine "$machine",dumpdtb=virt.dtb "${cpu[@]}"
+fdtput -t s virt.dtb / compatible apple,j72t apple,s8003 apple,arm-platform linux,dummy-virt
+node=/reserved-memory/nvme-hmb@0
+fdtput -p -t x virt.dtb "$node" reg 8 7ee00000 0 1200000
+fdtput virt.dtb "$node" no-map
+fdtput -t i virt.dtb /reserved-memory '#address-cells' 2
+fdtput -t i virt.dtb /reserved-memory '#size-cells' 2
+fdtput virt.dtb /reserved-memory ranges
+node=/reserved-memory/j72t-preview@90000000
+fdtput -p -t x virt.dtb "$node" reg 0 90000000 0 100000
+fdtput virt.dtb "$node" no-map
+disks=(-device nvme,id=ctrl,serial=J72VMIPCTEST)
+ln -s "$pair/system.img" disk1
+ln -s "$pair/vendor.img" disk2
+ln -s apex_payload.img disk3
+for n in 1 2 3; do
+    disks+=(-drive file=disk$n,if=none,id=d$n,format=raw,snapshot=on -device nvme-ns,drive=d$n,bus=ctrl,nsid=$n)
+done
+touch ram
+status=0
+timeout -k 3 30 qemu-system-aarch64 -machine "$machine",memory-backend=ram \
+    -object memory-backend-file,id=ram,size=2048M,mem-path=ram,share=on "${cpu[@]}" \
+    -no-reboot -kernel "$fixture/Image" -dtb virt.dtb -initrd trial.gz \
+    -append 'rdinit=/j72t-ipc androidboot.hardware=j72t androidboot.fstab_suffix=j72t nr_cpus=2 j72t_return=420-dual console=null j72vm.ipc=1' \
+    "${disks[@]}" || status=$?
+python3 - <<'PY'
+import mmap,re
+with open('ram','rb') as f, mmap.mmap(f.fileno(),0,access=mmap.ACCESS_READ) as ram:
+    reports=set(re.findall(rb'J72IPC_BEGIN\n([\x20-\x7e\n\t\r]{1,3050}\nRC=\d+\n)J72IPC_END\n',ram))
+    if len(reports)!=1:
+        raise SystemExit("Missing or conflicting guest reports")
+    report=reports.pop().decode('ascii')
+    print(report,flush=True)
+    rows=re.findall(r'^PASS (BGRA|RGBA) shared across PIDs (\d+) and (\d+)$',report,re.M)
+    if (len(rows)!=6 or sum(r[0]=='BGRA' for r in rows)!=1 or
+        len({r[1:] for r in rows})!=1 or rows[0][1]==rows[0][2] or '0' in rows[0][1:] or
+        'PASS Binder RPC 1536x48 128x128 1233x48 1233x128 RGBA row guards' not in report or
+        'PASS two-process Android Binder RPC RGBA BGRA 3145728 pixels each' not in report or
+        not report.endswith('\nRC=0\n')):
+        raise SystemExit("Incomplete guest test")
+PY
+exit "$status"
