@@ -15,18 +15,19 @@
  struct pvr_mip_level {
 --- a/src/imagination/vulkan/pvr_device.c
 +++ b/src/imagination/vulkan/pvr_device.c
-@@ -38,6 +38,10 @@
+@@ -38,6 +38,11 @@
  #include <string.h>
  #include <vulkan/vulkan.h>
  #include <xf86drm.h>
 +#ifdef __ANDROID__
 +#include <android/hardware_buffer.h>
++#include <dlfcn.h>
 +#include <vndk/hardware_buffer.h>
 +#endif
  
  #include "git_sha1.h"
  #include "hwdef/rogue_hw_utils.h"
-@@ -55,6 +59,12 @@
+@@ -55,6 +60,12 @@
  #include "pvr_limits.h"
  #include "pvr_pds.h"
  #include "pvr_private.h"
@@ -39,7 +40,7 @@
  #include "pvr_robustness.h"
  #include "pvr_tex_state.h"
  #include "pvr_types.h"
-@@ -2137,9 +2147,35 @@
+@@ -2137,16 +2148,69 @@
     p_atomic_add(&device->pdevice->heap_used, -mem->bo->size);
  
     device->ws->ops->buffer_destroy(mem->bo);
@@ -50,7 +51,7 @@
 +#endif
     vk_object_free(&device->vk, pAllocator, mem);
  }
-+
+ 
 +#ifdef __ANDROID__
 +/* Prototype: return the original AHB for memory imported from one.
 + * Exporting other allocations is not implemented and the extension
@@ -73,10 +74,27 @@
 +   return VK_SUCCESS;
 +}
 +#endif
- 
++
++#ifdef __ANDROID__
++/* Device-specific experiment. No provider is installed in the production
++ * images and AHB support remains unadvertised. A missing provider fails
++ * closed; the provider must independently validate every layout field. */
++static bool pvr_try_mapper5_layout(const native_handle_t *handle, uint32_t fourcc,
++                                   uint32_t width, uint32_t height, uint64_t pitch)
++{
++   void *lib = dlopen("libj72t_mapper5.so", RTLD_NOW | RTLD_LOCAL);
++   if (!lib) return false;
++   typedef int (*query_fn)(const native_handle_t *, uint32_t, uint32_t, uint32_t, uint64_t);
++   query_fn query = (query_fn)dlsym(lib, "j72_pvr_mapper5_query");
++   bool valid = query && query(handle, fourcc, width, height, pitch) == 1;
++   dlclose(lib);
++   return valid;
++}
++#endif
++
  VkResult pvr_AllocateMemory(VkDevice _device,
                              const VkMemoryAllocateInfo *pAllocateInfo,
-@@ -2147,6 +2183,16 @@
+                             const VkAllocationCallbacks *pAllocator,
                              VkDeviceMemory *pMem)
  {
     const VkImportMemoryFdInfoKHR *fd_info = NULL;
@@ -93,7 +111,7 @@
     PVR_FROM_HANDLE(pvr_device, device, _device);
     enum pvr_winsys_bo_type type = PVR_WINSYS_BO_TYPE_GPU;
     struct pvr_device_memory *mem;
-@@ -2154,8 +2200,6 @@
+@@ -2154,8 +2218,6 @@
     VkResult result;
  
     assert(pAllocateInfo->sType == VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO);
@@ -102,7 +120,7 @@
     mem = vk_object_alloc(&device->vk,
                           pAllocator,
                           sizeof(*mem),
-@@ -2163,8 +2207,28 @@
+@@ -2163,8 +2225,28 @@
     if (!mem)
        return vk_error(device, VK_ERROR_OUT_OF_HOST_MEMORY);
  
@@ -131,7 +149,7 @@
        case VK_STRUCTURE_TYPE_WSI_MEMORY_ALLOCATE_INFO_MESA:
           if (device->ws->display_fd >= 0)
              type = PVR_WINSYS_BO_TYPE_DISPLAY;
-@@ -2173,6 +2237,13 @@
+@@ -2173,6 +2255,13 @@
           fd_info = (void *)ext;
           break;
        case VK_STRUCTURE_TYPE_EXPORT_MEMORY_ALLOCATE_INFO:
@@ -145,7 +163,7 @@
           break;
        default:
           vk_debug_ignored_stype(ext->sType);
-@@ -2180,9 +2251,148 @@
+@@ -2180,9 +2269,150 @@
        }
     }
  
@@ -249,19 +267,21 @@
 +            goto err_vk_object_free_mem;
 +         }
 +         struct u_gralloc *gralloc = u_gralloc_create(U_GRALLOC_TYPE_AUTO);
-+         if (!gralloc) {
-+            result = VK_ERROR_INVALID_EXTERNAL_HANDLE;
-+            goto err_vk_object_free_mem;
-+         }
 +         struct u_gralloc_buffer_handle gh = {
 +            .handle = handle, .hal_format = desc.format, .pixel_stride = (int)desc.stride,
 +         };
 +         struct u_gralloc_buffer_basic_info layout = { 0 };
-+         int layout_result = u_gralloc_get_buffer_basic_info(gralloc, &gh, &layout);
-+         u_gralloc_destroy(&gralloc);
-+         if (layout_result || layout.num_planes != 1 || layout.modifier != DRM_FORMAT_MOD_LINEAR ||
-+             layout.drm_fourcc != fourcc || layout.offsets[0] != 0 || layout.strides[0] <= 0 ||
-+             (uint64_t)layout.strides[0] != image->mip_levels[0].pitch) {
++         int layout_result = gralloc ? u_gralloc_get_buffer_basic_info(gralloc, &gh, &layout) : -1;
++         if (gralloc) u_gralloc_destroy(&gralloc);
++         bool unknown = layout_result || layout.modifier == DRM_FORMAT_MOD_INVALID;
++         bool layout_ok = !unknown && layout.num_planes == 1 &&
++                          layout.modifier == DRM_FORMAT_MOD_LINEAR && layout.drm_fourcc == fourcc &&
++                          layout.offsets[0] == 0 && layout.strides[0] > 0 &&
++                          (uint64_t)layout.strides[0] == image->mip_levels[0].pitch;
++         if (unknown)
++            layout_ok = pvr_try_mapper5_layout(handle, fourcc, desc.width, desc.height,
++                                               image->mip_levels[0].pitch);
++         if (!layout_ok) {
 +            result = VK_ERROR_INVALID_EXTERNAL_HANDLE;
 +            goto err_vk_object_free_mem;
 +         }
@@ -295,7 +315,7 @@
  
        assert(
           fd_info->handleType == VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT ||
-@@ -2207,7 +2417,7 @@
+@@ -2207,7 +2437,7 @@
                              VK_ERROR_INVALID_EXTERNAL_HANDLE,
                              "Aligned requested size too large for the given fd "
                              "%" PRIu64 "B > %" PRIu64 "B",
@@ -304,7 +324,7 @@
                              mem->bo->size);
           device->ws->ops->buffer_destroy(mem->bo);
           goto err_vk_object_free_mem;
-@@ -2222,7 +2432,10 @@
+@@ -2222,7 +2452,10 @@
         *
         * If the import fails, we leave the file descriptor open.
         */
@@ -316,7 +336,7 @@
     } else {
        /* Align physical allocations to the page size of the heap that will be
         * used when binding device memory (see pvr_bind_memory()) to ensure the
-@@ -2247,6 +2460,22 @@
+@@ -2247,6 +2480,22 @@
           goto err_vk_object_free_mem;
     }
  
@@ -339,7 +359,7 @@
     heap_used = p_atomic_add_return(&device->pdevice->heap_used, mem->bo->size);
     if (heap_used > device->pdevice->memory.memoryHeaps[0].size) {
        free_memory(device, mem, pAllocator);
-@@ -2258,6 +2487,10 @@
+@@ -2258,6 +2507,10 @@
     return VK_SUCCESS;
  
  err_vk_object_free_mem:

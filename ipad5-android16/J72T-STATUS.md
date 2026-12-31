@@ -61,9 +61,11 @@ Mesa reported an unknown modifier, so the experimental import correctly
 rejects them. VM diagnostic 536 retrieved matching layout metadata through
 the vendor Mapper 5 library for all seven buffers. A bounds-checked layout
 decoder and imported-handle adapter passed malformed-input and cleanup
-tests, plus VM tests against the actual vendor Mapper 5 library. They are not
-yet integrated into the driver and physical J72t behavior remains unproven.
-[Diagnostic and evidence](TEST-RESULTS.md#mapper-5-adapter-vm-diagnostic-538).
+tests. The experimental driver can now call a device-specific provider when
+Mesa reports an unknown layout. Host mock and Android VM diagnostics passed;
+end-to-end Vulkan import and physical J72t behavior remain unproven. The AHB
+extension remains unadvertised.
+[Diagnostic and evidence](TEST-RESULTS.md#experimental-powervr-mapper-5-provider-vm-diagnostic-539).
 
 ## Performance and next acceptance test
 

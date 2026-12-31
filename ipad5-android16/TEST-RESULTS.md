@@ -8629,9 +8629,45 @@ and the same adapter for seven real buffer imports and releases; the expected
 layout and all existing VM checks passed.
 [VM log](boot/pvr-mapper5-adapter-vm538.txt).
 
-The current --mapper5 diagnostic is reproducibly built with SHA-256
+The --mapper5 diagnostic in commit 7cb01e2 was built with SHA-256
 18e7932a68718ce8749a3ecb7e0e47b6f99c936f29f6eba98f854d1244a59017.
 The test probe directly loads the known mapper library and is not a production
 HAL discovery implementation. Neither the adapter nor its decoder is yet
 connected to the Vulkan driver. No native iPad GPU or Android UI result is
 claimed.
+
+## Experimental PowerVR Mapper 5 provider VM diagnostic 539
+
+The [experimental PowerVR patch](boot/pvr-ahb-import-experimental.patch) now
+tries an optional provider when Mesa cannot obtain the layout or reports an
+unknown modifier. A known non-linear, wrong-format, wrong-stride or otherwise
+invalid layout is still rejected without provider override. The provider
+separately validates the actual Mapper 5 metadata using the bounded decoder
+and imported-handle adapter; the original dma-buf ownership, allocation-size
+and later Vulkan binding checks remain in place. A missing or rejecting
+provider fails closed.
+
+The Android ARM64 Mesa prototype compiled and linked. Its stripped driver
+SHA-256 is b56f65797082458396428ee2b340a1771b1d9a023e1302b3789f0f45e0318c1c.
+The simulated-winsys host test exercised accepted unknown metadata with a
+mock provider, provider rejection and refusal to override known non-linear
+metadata; the existing AHB ownership, format, binding and rollback checks
+passed. The pinned Mesa format/usage mapping test passed too.
+
+The separately built [experimental provider](boot/pvr-mapper5-provider.cpp)
+has SHA-256 134762cabf8fba91d781ff4a49ceb4c00ddf7ac06166475d6610863fc30de95e.
+In the Android VM, the rebuilt ICD loaded and enumerated an instance with no
+physical GPU. A separate diagnostic called the real provider on seven real
+Mapper 5 buffers and verified that all valid pitches passed and deliberately
+wrong pitches failed. [VM output](boot/pvr-provider-vm539.txt). The diagnostic
+binary SHA-256 is 33192062b590b1cfb604a7609c6966fde641f73bf1df99d3ebff5e5f1e7cf7e9.
+The [provider runner](boot/test-pvr-provider-vm.sh) pins both libraries,
+images and test binary. The provider builder and --mapper5 --provider probe
+builder reproduced their recorded hashes.
+
+This is not an end-to-end Vulkan image-import test: the VM has no PowerVR
+GPU and the host winsys is simulated. The provider deliberately uses a fixed
+vendor-library path to test this image; Android declared-HAL discovery,
+linker namespace access, production packaging, buffer synchronization and
+physical GPU behavior remain unverified. The AHB extension remains
+unadvertised. Do not install the provider or experimental driver on the iPad.

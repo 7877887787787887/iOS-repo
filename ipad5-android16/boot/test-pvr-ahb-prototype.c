@@ -8,6 +8,9 @@
 #include <errno.h>
 #include <inttypes.h>
 #include <limits.h>
+#include <dlfcn.h>
+#include <string.h>
+#define DRM_FORMAT_MOD_INVALID UINT64_C(0x00ffffffffffffff)
 
 typedef int VkResult;
 typedef int VkFormat;
@@ -105,7 +108,7 @@ static int u_gralloc_get_buffer_basic_info(struct u_gralloc *g, struct u_gralloc
     assert(g==&fake_gralloc && h->handle);
     if (layout_case==2) return -1;
     out->num_planes=layout_case==3 ? 2 : 1;
-    out->modifier=layout_case==4 ? 7 : DRM_FORMAT_MOD_LINEAR;
+    out->modifier=layout_case==4 ? 7 : layout_case==8 ? DRM_FORMAT_MOD_INVALID : DRM_FORMAT_MOD_LINEAR;
     out->drm_fourcc=layout_case==5 ? 99 : h->hal_format==1 ? DRM_FORMAT_ABGR8888 :
                     h->hal_format==2 ? DRM_FORMAT_XBGR8888 : DRM_FORMAT_ARGB8888;
     out->offsets[0]=layout_case==6 ? 4 : 0;
@@ -140,6 +143,22 @@ static int fake_close(int fd) { close_count++; return close(fd); }
 #define p_atomic_add_return(p,v) (*(p)+=(v))
 #define p_atomic_add(p,v) (*(p)+=(v))
 #define pvr_device_memory_to_handle(p) ((VkDeviceMemory)(p))
+static int provider_available, provider_accept, provider_calls, provider_closes;
+static int fake_query(const native_handle_t *h, uint32_t fourcc, uint32_t w, uint32_t hgt, uint64_t pitch) {
+    assert(h == &handle && fourcc == DRM_FORMAT_ABGR8888 && w == 128 && hgt == 64 && pitch == 512);
+    provider_calls++; return provider_accept;
+}
+static void *fake_dlopen(const char *name, int flags) {
+    assert(!strcmp(name,"libj72t_mapper5.so") && flags==(RTLD_NOW | RTLD_LOCAL));
+    return provider_available ? &handle : NULL;
+}
+static void *fake_dlsym(void *lib, const char *name) {
+    assert(lib == &handle && !strcmp(name,"j72_pvr_mapper5_query")); return (void *)fake_query;
+}
+static int fake_dlclose(void *lib) { assert(lib == &handle); provider_closes++; return 0; }
+#define dlopen fake_dlopen
+#define dlsym fake_dlsym
+#define dlclose fake_dlclose
 #include "pvr-ahb-functions.inc"
 typedef struct { void *image; void *memory; uint64_t memoryOffset; } VkBindImageMemoryInfo;
 static int bind_calls, fail_bind_at, unbind_calls;
@@ -271,6 +290,17 @@ int main(void) {
         assert(pvr_AllocateMemory(&d,&info,NULL,&out)==VK_ERROR_INVALID_EXTERNAL_HANDLE);
         assert(import_count==before_layout && ahb.refs==0);
     }
+    provider_available=1; provider_accept=1; layout_case=8; out=NULL;
+    assert(pvr_AllocateMemory(&d,&info,NULL,&out)==VK_SUCCESS && out && ahb.refs==1);
+    assert(provider_calls==1 && provider_closes==1);
+    free_memory(&d,out,NULL); out=NULL;
+    layout_case=4;
+    assert(pvr_AllocateMemory(&d,&info,NULL,&out)==VK_ERROR_INVALID_EXTERNAL_HANDLE);
+    assert(provider_calls==1 && provider_closes==1);
+    layout_case=8; provider_accept=0;
+    assert(pvr_AllocateMemory(&d,&info,NULL,&out)==VK_ERROR_INVALID_EXTERNAL_HANDLE);
+    assert(provider_calls==2 && provider_closes==2 && ahb.refs==0);
+    provider_available=0; provider_accept=0;
     layout_case=0; image.memlayout=2;
     assert(pvr_AllocateMemory(&d,&info,NULL,&out)==VK_ERROR_FORMAT_NOT_SUPPORTED);
     image.memlayout=PVR_MEMLAYOUT_LINEAR;
