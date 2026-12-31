@@ -1,17 +1,32 @@
 --- a/probe.cpp
 +++ b/probe.cpp
-@@ -10,6 +10,10 @@
+@@ -10,6 +10,25 @@
  #include <cerrno>
  #include "adbe-layout.h"
  #include "util/u_gralloc/u_gralloc.h"
 +#include <android/hardware/graphics/mapper/IMapper.h>
 +#include <dlfcn.h>
 +#include <cstring>
-+#include "pvr-mapper5-layout.h"
++#include "pvr-mapper5-adapter.h"
++
++static int mapper_import(void *ctx, const void *native, void **out) {
++    auto mapper = static_cast<AIMapper *>(ctx);
++    buffer_handle_t result = nullptr;
++    int status = mapper->v5.importBuffer(static_cast<const native_handle_t *>(native), &result);
++    *out = const_cast<native_handle_t *>(result);
++    return status;
++}
++static int mapper_metadata(void *ctx, const void *handle, int64_t type, void *data, size_t size) {
++    return static_cast<AIMapper *>(ctx)->v5.getStandardMetadata(
++        static_cast<const native_handle_t *>(handle), type, data, size);
++}
++static int mapper_free(void *ctx, const void *handle) {
++    return static_cast<AIMapper *>(ctx)->v5.freeBuffer(static_cast<const native_handle_t *>(handle));
++}
  
  struct Buffer {
      native_handle_t *native = nullptr;
-@@ -60,6 +64,38 @@
+@@ -60,6 +79,23 @@
          info.fds[0] == h->fds[0], info.offsets[0], info.strides[0], h->format, h->strides[0],
          static_cast<unsigned long long>(h->format_modifier));
      u_gralloc_destroy(&g);
@@ -23,29 +38,14 @@
 +    if (load_mapper(&mapper) != AIMAPPER_ERROR_NONE || !mapper || mapper->version != AIMAPPER_VERSION_5) {
 +        fprintf(stderr, "MAPPER load failed\n"); return false;
 +    }
-+    buffer_handle_t imported = nullptr;
-+    if (mapper->v5.importBuffer(buf.native, &imported) != AIMAPPER_ERROR_NONE || !imported) {
-+        fprintf(stderr, "MAPPER import failed\n"); return false;
-+    }
-+
-+
-+    unsigned char fourcc_data[1024]{}, modifier_data[1024]{}, plane_data[1024]{};
-+    int fsize = mapper->v5.getStandardMetadata(imported, 7, fourcc_data, sizeof(fourcc_data));
-+    int msize = mapper->v5.getStandardMetadata(imported, 8, modifier_data, sizeof(modifier_data));
-+    int psize = mapper->v5.getStandardMetadata(imported, 15, plane_data, sizeof(plane_data));
++    j72_m5_ops ops{mapper, mapper_import, mapper_metadata, mapper_free};
 +    j72_m5_layout layout{};
-+    if (fsize <= 0 || msize <= 0 || psize <= 0 ||
-+        fsize > static_cast<int>(sizeof(fourcc_data)) ||
-+        msize > static_cast<int>(sizeof(modifier_data)) ||
-+        psize > static_cast<int>(sizeof(plane_data)) ||
-+        !j72_m5_decode(fourcc_data, fsize, modifier_data, msize, plane_data, psize,
-+                       h->format, width, height, h->strides[0], &layout) ||
++    if (!j72_m5_query(&ops, buf.native, h->format, width, height, h->strides[0], &layout) ||
 +        layout.size != h->sizes[0] || h->offsets[0] != 0 || h->format_modifier != 0)
 +        return false;
 +    printf("MAPPER verified %ux%u fourcc=%08x modifier=%016llx planes=1 offset=0 stride=%llu size=%llu\n",
 +        width, height, layout.fourcc, 0ULL,
 +        static_cast<unsigned long long>(layout.stride), static_cast<unsigned long long>(layout.size));
-+    if (mapper->v5.freeBuffer(imported) != AIMAPPER_ERROR_NONE) return false;
 +    dlclose(library);
      if (ret) return false;
      if (!h || h->num_planes != 1 || h->format != desc.drm_format ||

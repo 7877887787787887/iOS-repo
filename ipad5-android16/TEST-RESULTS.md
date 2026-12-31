@@ -8597,7 +8597,7 @@ component counts, lengths, offset, pitch, dimensions, size and subsampling.
 The same decoder then passed with seven fresh allocations from the Android
 guest's real Mapper 5 library; all seven format, stride and size values
 matched the minigbm allocator. [VM output](boot/pvr-mapper5-decoder-vm537.txt).
-The --mapper5 probe built from the current patch has SHA-256
+The --mapper5 probe built from commit 7b6fa4a has SHA-256
 b7c40d19b05357c452bde998afb593d069fe48352392030224b8c5b0b2ab3760.
 The host test source is [test-pvr-mapper5-layout.c](boot/test-pvr-mapper5-layout.c);
 compile it with cc, -std=c11 and -fsanitize=address,undefined.
@@ -8607,3 +8607,31 @@ Vulkan driver. A production-quality adapter still needs Android's declared
 mapper discovery, imported-handle lifetime and cleanup, fd ownership, and
 end-to-end Vulkan and physical GPU verification. The test does not prove the
 Android Home screen works or meets the physical 30-second target.
+
+## Mapper 5 adapter VM diagnostic 538
+
+Added [pvr-mapper5-adapter.h](boot/pvr-mapper5-adapter.h), a narrow adapter
+with explicit mapper callbacks. It imports the caller-owned native handle,
+reads the three standard metadata records, validates them using the bounded
+decoder, frees the mapper-imported handle on every path after a successful
+non-null import, and only returns a result after successful cleanup. It does
+not close, transfer, duplicate or validate the caller's original file
+descriptor. The future Vulkan driver must keep its existing dma-buf
+ownership and size checks.
+
+The host test
+[test-pvr-mapper5-adapter.c](boot/test-pvr-mapper5-adapter.c) passed with
+AddressSanitizer and UndefinedBehaviorSanitizer, covering successful import
+and release, each metadata request failing, returning too many bytes or
+malformed bytes, import errors, null imports and failed releases. Failure
+does not write output. VM test 538 used the actual tablet321 Mapper 5 library
+and the same adapter for seven real buffer imports and releases; the expected
+layout and all existing VM checks passed.
+[VM log](boot/pvr-mapper5-adapter-vm538.txt).
+
+The current --mapper5 diagnostic is reproducibly built with SHA-256
+18e7932a68718ce8749a3ecb7e0e47b6f99c936f29f6eba98f854d1244a59017.
+The test probe directly loads the known mapper library and is not a production
+HAL discovery implementation. Neither the adapter nor its decoder is yet
+connected to the Vulkan driver. No native iPad GPU or Android UI result is
+claimed.

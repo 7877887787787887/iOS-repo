@@ -60,11 +60,11 @@ if [[ -n "$buffers" ]]; then
     buffer_hash=$(sha256sum <"$buffers")
     buffer_hash=${buffer_hash%% *}
     case "$buffer_hash" in
-        26abcd64cc0ea85de27e02074857ab805e4e11450d63541ee04dd0bee62536ff|23dffd6dce812a1086cdec8b716f4cee418b1ef8df0f6c68f72fab50c5f1462a|ac7b5c3ac29e12b8d01ffb4a2856d91a35ab9b7f1e8036834764e1022b0b445a|b7c40d19b05357c452bde998afb593d069fe48352392030224b8c5b0b2ab3760) ;;
+        26abcd64cc0ea85de27e02074857ab805e4e11450d63541ee04dd0bee62536ff|23dffd6dce812a1086cdec8b716f4cee418b1ef8df0f6c68f72fab50c5f1462a|ac7b5c3ac29e12b8d01ffb4a2856d91a35ab9b7f1e8036834764e1022b0b445a|b7c40d19b05357c452bde998afb593d069fe48352392030224b8c5b0b2ab3760|18e7932a68718ce8749a3ecb7e0e47b6f99c936f29f6eba98f854d1244a59017) ;;
         *) echo "Unexpected ADBE probe" >&2; exit 1 ;;
     esac
     install -m755 "$buffers" extra/adbe-buffers
-    if [[ "$buffer_hash" == 23dffd6dce812a1086cdec8b716f4cee418b1ef8df0f6c68f72fab50c5f1462a || "$buffer_hash" == ac7b5c3ac29e12b8d01ffb4a2856d91a35ab9b7f1e8036834764e1022b0b445a || "$buffer_hash" == b7c40d19b05357c452bde998afb593d069fe48352392030224b8c5b0b2ab3760 ]]; then
+    if [[ "$buffer_hash" == 23dffd6dce812a1086cdec8b716f4cee418b1ef8df0f6c68f72fab50c5f1462a || "$buffer_hash" == ac7b5c3ac29e12b8d01ffb4a2856d91a35ab9b7f1e8036834764e1022b0b445a || "$buffer_hash" == b7c40d19b05357c452bde998afb593d069fe48352392030224b8c5b0b2ab3760 || "$buffer_hash" == 18e7932a68718ce8749a3ecb7e0e47b6f99c936f29f6eba98f854d1244a59017 ]]; then
         touch extra/adbe-diagnostic
     fi
 fi
@@ -139,7 +139,7 @@ with open('ram','rb') as f, mmap.mmap(f.fileno(),0,access=mmap.ACCESS_READ) as r
     if len(metadata) != 7 or any("type=5 result=0" not in line or "modifier=00ffffffffffffff" not in line or "fd_match=1 offset=0" not in line or "actual_modifier=0000000000000000" not in line for line in metadata):
         raise SystemExit("Unexpected allocator metadata")
     print("PASS allocator fallback reports unknown modifier for 7 observed linear buffers")
-    if sys.argv[3] in ("ac7b5c3ac29e12b8d01ffb4a2856d91a35ab9b7f1e8036834764e1022b0b445a", "b7c40d19b05357c452bde998afb593d069fe48352392030224b8c5b0b2ab3760"):
+    if sys.argv[3] in ("ac7b5c3ac29e12b8d01ffb4a2856d91a35ab9b7f1e8036834764e1022b0b445a", "b7c40d19b05357c452bde998afb593d069fe48352392030224b8c5b0b2ab3760", "18e7932a68718ce8749a3ecb7e0e47b6f99c936f29f6eba98f854d1244a59017"):
         expected_mapper = [
             (1536,48,"34324241",6144,294912),
             (128,128,"34324241",512,65536),
