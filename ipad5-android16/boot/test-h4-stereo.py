@@ -1,4 +1,4 @@
-"""Feed the probe's Java samples through the driver's real vm_ack in a host ring."""
+"""Exercise the driver's vm_pointer and vm_ack with Java samples in a host ring."""
 from pathlib import Path
 import shutil
 import subprocess
@@ -15,10 +15,21 @@ HEADER = r"""
 #define SNDRV_PCM_STREAM_PLAYBACK 0
 typedef unsigned long snd_pcm_uframes_t;
 typedef uint32_t u32;
+typedef uint64_t u64;
 typedef int16_t s16;
+static u64 now_us;
+#define USEC_PER_SEC 1000000
+#define ktime_get() now_us
+#define ktime_us_delta(now,base) ((now) - (base))
+static u64 div_u64(u64 value, u32 divisor) { return value / divisor; }
+static u64 div_u64_rem(u64 value, u32 divisor, u32 *remainder) {
+    *remainder = value % divisor;
+    return value / divisor;
+}
 struct stream {
-    unsigned long inspected, marks[3];
-    u32 left, right, valid, ids, hits;
+    u64 base;
+    unsigned long inspected, marks[3], first_stamp, last_stamp;
+    u32 left, right, valid, ids, hits, stamps, errors;
 };
 struct pos { unsigned long appl_ptr; };
 struct snd_pcm_runtime {
@@ -26,30 +37,58 @@ struct snd_pcm_runtime {
     struct pos *control;
     s16 *dma_area;
     unsigned long buffer_size;
+    u32 period_size, rate;
 };
 struct snd_pcm_substream { struct snd_pcm_runtime *runtime; int stream; };
 """
 
 
 MAIN = r"""
+static void test_pointer(void) {
+    struct stream s = { .base = 123456789 };
+    struct snd_pcm_runtime rt = { .private_data = &s, .buffer_size = 16384,
+                                  .period_size = 4096, .rate = 48000 };
+    struct snd_pcm_substream sub = { &rt, SNDRV_PCM_STREAM_PLAYBACK };
+    now_us = s.base + 85333;
+    assert(vm_pointer(&sub) == 0);
+    sub.stream = 1;
+    assert(vm_pointer(&sub) == 4095);
+    sub.stream = SNDRV_PCM_STREAM_PLAYBACK;
+    now_us++;
+    assert(vm_pointer(&sub) == 4096);
+    now_us = s.base + 256000;
+    assert(vm_pointer(&sub) == 12288);
+    now_us = s.base + 341334;
+    assert(vm_pointer(&sub) == 0);
+    now_us = s.base + 32000000;
+    assert(vm_pointer(&sub) == 12288);
+}
 int main(int argc, char **argv) {
+    test_pointer();
     assert(argc == 2);
     int frames = atoi(argv[1]);
-    s16 data[96000][2];
-    assert(frames > 0 && frames <= 96000);
+    static s16 data[1536000][2];
+    assert(frames > 0 && frames <= 1536000);
     assert(fread(data, sizeof(data[0]), frames, stdin) == (size_t)frames);
-    for (int mode = 0; mode < 6; ++mode) {
+    int streaming = frames == 1536000;
+    for (int mode = 0; mode < (streaming ? 9 : 6); ++mode) {
         s16 ring[514] = {0};
         struct stream s = {0};
         struct pos c = {0};
-        struct snd_pcm_runtime rt = { &s, &c, ring, mode == 1 ? 47 : 257 };
+        struct snd_pcm_runtime rt = { &s, &c, ring, mode == 1 ? 47 : 257, 0, 48000 };
         struct snd_pcm_substream sub = { &rt, mode == 5 };
         for (int i = 0; i < frames; ++i) {
             int base = 2 * (i % rt.buffer_size);
+            int source = i;
+            if (i / 12000 == 41) {
+                if (mode == 6) source -= 12000; // Duplicate a block.
+                if (mode == 7) source -= 1;     // Shift one marker.
+                if (mode == 8) source = 0;     // Drop one marker.
+            }
             for (int ch = 0; ch < 2; ++ch) {
                 int level = mode == 1 ? 64 : 1;
                 ring[base + ch] = (mode == 2 || (mode == 3 && ch == 1)) ?
-                    0 : data[i][mode == 4 ? 1-ch : ch] / level;
+                    0 : data[source][mode == 4 ? 1-ch : ch] / level;
             }
             if (i % 29 == 0 || i == frames - 1) {
                 c.appl_ptr = i + 1;
@@ -57,8 +96,17 @@ int main(int argc, char **argv) {
                 assert(vm_ack(&sub) == 0);
             }
         }
+        if (mode >= 6) {
+            assert(s.errors > 0 && s.stamps == (mode == 8 ? 127U : 128U));
+            continue;
+        }
         if (mode >= 2) {
-            assert(!s.hits);
+            assert(!s.hits && !s.stamps);
+            continue;
+        }
+        if (streaming) {
+            assert(!s.hits && s.stamps == 128 && !s.errors);
+            assert(s.first_stamp == 6032 && s.last_stamp == 1530032);
             continue;
         }
         assert(s.hits == 3 && s.ids == (frames == 24000 ? 0x123 : frames == 48000 ? 0x456 : 0x789));
@@ -78,27 +126,34 @@ def verify(aosp):
         work = Path(temp)
         for name in ("H4PcmProbe.java", "j72t-vm-pcm.c"):
             shutil.copyfile(here / name, work / name)
-        for patch in ("counters", "repeat", "pattern"):
+        for patch in ("counters", "repeat", "pattern", "stream"):
             subprocess.run(["patch", "-s", "-p1", "--batch", "--fuzz=0"], cwd=work, check=True,
                            input=(here / f"h4-pcm-{patch}.patch").read_bytes())
         src = (work / "H4PcmProbe.java").read_text()
-        body = src[src.index("byte[] samples"):src.index("int wrote =")]
+        start = src.index("byte[] samples")
+        body = src[start:src.index("int wrote =", start)]
+        stamp = src[src.index("private static void stamp"):src.index("private static void stream")]
         (work / "Signal.java").write_text(
-            "class Signal { public static void main(String[] args) throws Exception {"
-            "int frames = Integer.parseInt(args[0]);" + body + "System.out.write(samples); System.out.flush(); }}")
+            "class Signal {" + stamp + "public static void main(String[] args) throws Exception {"
+            "int frames = Integer.parseInt(args[0]);"
+            "if (frames == 1536000) { byte[] data = new byte[48000];"
+            "for (int i = 0; i < 128; ++i) { stamp(data,i); System.out.write(data); } }"
+            "else {" + body + "System.out.write(samples); } System.out.flush(); }}")
         subprocess.run([java / "javac", "Signal.java"], cwd=work, check=True)
         src = (work / "j72t-vm-pcm.c").read_text()
         method = src[src.index("static int vm_ack("):src.index("static int vm_trigger(")]
-        (work / "check.c").write_text(HEADER + method + MAIN)
+        pointer = src[src.index("static snd_pcm_uframes_t vm_pointer("):src.index("static const struct snd_pcm_ops")]
+        (work / "check.c").write_text(HEADER + method + pointer + MAIN)
         subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-O2",
                         "-fsanitize=undefined", "-fno-sanitize-recover=all", "check.c", "-o", "check"],
                        cwd=work, check=True)
-        for frames in ("24000", "48000", "96000"):
+        for frames in ("24000", "48000", "96000", "1536000"):
             data = subprocess.check_output([java / "java", "-cp", ".", "Signal", frames], cwd=work)
             if len(data) != int(frames) * 4:
                 raise ValueError("Invalid Java buffer")
             subprocess.run([work / "check", frames], input=data, cwd=work, check=True, timeout=5)
-    print("PASS stereo probes, wrap, gain, duplicates, silence, missing or swapped channels, capture and rewind")
+    print("PASS period timing, stereo probes and 128 stream markers, wrap, gain, duplicate, shifted and missing blocks,"
+          " silence, missing or swapped channels, capture and rewind")
 
 
 if __name__ == "__main__":

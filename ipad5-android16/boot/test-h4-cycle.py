@@ -491,6 +491,21 @@ log() { printf '%s\\n' "$*"; }
                 [69000, 3, "456", 6032, 24032, 42032], [77010, 3, "789", 12032, 48032, 84032]])
         marked = triple.replace(repeat, marker).replace(result, result + "\n" + marks)
         self.assertEqual(check(marked)["stereo_markers"][1][2], "456")
+        stream_tag = ("VM silent PCM continuous stream required "
+                      "b03ba7516b80c8d7603eb0a569d85ff5d311661650bf2d63fcb69d947c66b30a")
+        continuous = "VM PCM stream verified " + json.dumps(dict(
+            start_ms=85030, stop_ms=117130, request_ms=85005, complete_ms=117000,
+            queued=1540096, advanced=1540096, blocks=128, errors=0, first=6032, last=1530032,
+            frames=1536000, underruns=0, final=0))
+        streaming = marked.replace(marker, stream_tag).replace(marks, marks + "\n" + continuous)
+        streaming = streaming.replace("multiplier verified 2", "multiplier verified 4")
+        self.assertEqual(check(streaming)["streaming"]["blocks"], 128)
+        for invalid in (streaming.replace(continuous, ""), streaming.replace(stream_tag, marker),
+                        streaming.replace("multiplier verified 4", "multiplier verified 2"),
+                        streaming.replace("1530032", "1530033"), streaming.replace(marks, ""),
+                        streaming.replace("b03ba751", "00000000"), streaming + "\n" + continuous):
+            with self.assertRaises(ValueError):
+                check(invalid)
         for invalid in (marked.replace(marks, ""), marked.replace(marker, repeat),
                         marked + "\n" + marks, marked.replace("84032", "84033"),
                         marked.replace("cb36a36e", "00000000")):

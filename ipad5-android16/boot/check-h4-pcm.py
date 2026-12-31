@@ -22,6 +22,62 @@ def marker_evidence(kernel):
             for pid, start, hits, ids, a, b, c in MARKS.findall(kernel)}
 
 
+STREAM = re.compile(rb"\xff\xff\?J72VM stream pid=(\d+) start=(\d+) n=(\d+) errors=(\d+) "
+                    rb"first=(\d+) last=(\d+) end(?:nd\n|\0)")
+
+
+def stream_evidence(kernel):
+    return {tuple(map(int, row)) for row in STREAM.findall(kernel)}
+
+
+def streamed(rows, audio_pid, prior, events, taps, stamps, previous):
+    """Require a single driver run for all 128 blocks of the streaming track."""
+    def single(items, name):
+        values = list(items)
+        if len(values) != 1:
+            raise ValueError(f"Expected one {name}, found {len(values)}")
+        return values[0]
+
+    tap = single(set(taps), "decoded tap")
+    event = single(set(events), "streaming AudioTrack record")
+    before = max(row[2] for row in prior)
+    message = re.fullmatch(rb"request=(\d+) complete=(\d+) frames=(\d+) underruns=(\d+) final=(\d+)", event[4])
+    if (not message or event[0] != 2000 or event[:2] != tap[:2] or not before < event[2] < tap[2]
+            or event[3] != 4):
+        raise ValueError("Invalid streaming AudioTrack record")
+    request, complete, frames, underruns, final = map(int, message.groups())
+    driver = single(set(stamps), "marked virtual PCM interval")
+    pid, start, blocks, errors, first, last = driver
+    if pid != audio_pid:
+        raise ValueError("Unexpected streaming HAL")
+    stream = single(((a, b, q, h) for p, a, b, q, h in rows if p == audio_pid and a == start),
+                    "matching stream counter")
+    _, stop, queued, advanced = stream
+    return continuity(previous, dict(start_ms=start, stop_ms=stop, request_ms=request, complete_ms=complete,
+                                    frames=frames, underruns=underruns, final=final, blocks=blocks, errors=errors,
+                                    first=first, last=last, queued=queued, advanced=advanced))
+
+
+def continuity(previous, data):
+    keys = {"request_ms", "complete_ms", "frames", "underruns", "final", "start_ms", "stop_ms",
+            "queued", "advanced", "blocks", "errors", "first", "last"}
+    if not isinstance(data, dict) or set(data) != keys or any(type(v) is not int for v in data.values()):
+        raise ValueError("Unexpected stream fields")
+    request, complete = data["request_ms"], data["complete_ms"]
+    start, stop = data["start_ms"], data["stop_ms"]
+    if (request < previous["complete_ms"] + 6000 or start <= previous["stop_ms"]
+            or not 31800 <= complete - request <= 32500
+            or min(complete, stop) - max(request, start) < 31750
+            or data["frames"] != 1536000 or data["underruns"] != 0 or data["final"] not in (0, 1)
+            or data["blocks"] != 128 or data["errors"] != 0
+            or not 1536000 <= data["advanced"] <= data["queued"]
+            or data["advanced"] > (stop - start + 2) * 48
+            or data["first"] < 6032 or data["last"] - data["first"] != 127 * 12000
+            or data["last"] > data["advanced"]):
+        raise ValueError("Discontinuous streaming playback")
+    return data
+
+
 def stereo(first, extra, markers):
     """Match each channel pair to its stream and exact frame spacing."""
     if not isinstance(markers, list) or len(markers) != 3 or len(extra) != 2:

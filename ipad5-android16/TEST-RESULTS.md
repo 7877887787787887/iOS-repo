@@ -3238,6 +3238,59 @@ the host power reader was added after launching 333 and covered by
 the host tests. The live transition checker already filtered these IDs.
 The VM results do not verify a native iPad boot.
 
+### Streaming stereo on the tablet321 virtual card, 2026-12-31
+
+A fourth AudioTrack submitted 1536000 stereo frames at 48 kHz during
+navigation. Android's playback head can advance despite a break in
+the underlying virtual playback. The new check tracks 128 numbered
+markers, Android underrun counts, the driver clock and the amount of
+audio queued. It requires one playback interval for the whole stream.
+
+| Trial | Mixer burst in frames | tinyalsa multiplier | Observation |
+| --- | ---: | ---: | --- |
+| 334 | 4096 | 2 | Playback split. Only 123 markers across two intervals despite the final Android frame count. |
+| 335 | 4096 | 4 | All 128 markers in one run in 31.883 s. The first short track overlapped the driver for 322 ms of the required 350 ms. |
+| 336 | 1024 | 6 | Multiple breaks. Android stopped at 1512448 frames in 35.160 s. |
+| 337 | 2048 | 6 | Multiple breaks in 33.855 s despite a complete Android frame count and zero reported underruns. |
+
+The smaller bursts used private changes to the standard nominal
+latency. Neither was retained. The next test kept the original bounded
+APEX and the four-burst buffer from trial 335. Its playback pointer
+reports complete virtual DMA periods. Previously a late timer could
+advance the pointer into an unfinished period beyond the last queued
+frame. This change leaves capture and the other test modes alone.
+
+The desktop rebuilt the module and DEX twice with identical hashes.
+The host test compiled the actual pointer and sample inspection code
+and exercised period boundaries, delayed callbacks, wrap, capture and
+missing, duplicated and shifted markers. The reports for 330, 331 and
+333 reproduced byte for byte.
+
+Trial 338 reached Android boot complete at 20.504 s, the first
+launcher frame at 24.867 s and input focus at 25.910 s. The drawer
+matched at 27.638 s. The log recorded 22 navigation actions. The
+display cycle passed with both power events and Home 405.6 ms after
+wake. All six retained DRM error counts were zero.
+
+The independent stream check passed on the saved samples for 335 and
+338 and rejected 336 and 337. Trial 338 recorded all 128 markers from
+30608 through 1554608 with zero spacing or sequence errors. Android
+reported 1536000 frames in 31.934 s with zero underruns both while
+feeding and after draining. The single driver interval included other
+mixed frames and advanced all 1593344 queued frames.
+
+Trial 338 still failed the combined check. The first playback head
+reached 24000 frames in 405 ms. The driver started 84 ms after the
+request, leaving 321 ms of overlap. The third head reached 96000 frames
+in 1896 ms, below the 1900 ms minimum. All nine short markers reached
+the virtual card. Keep these timing failures open. The earlier 333
+result covers only the three shorter tracks.
+
+The final host suites passed 325 tests on the Pi and desktop, including
+a clearer error for multiple playback intervals added after the trial.
+The original tablet321 ZIP retained its SHA256. This VM has no physical
+audio output. None of these runs establishes native J72t performance.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.

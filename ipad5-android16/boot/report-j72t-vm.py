@@ -235,11 +235,15 @@ def silent_pcm(log):
                 raise ValueError("Invalid PCM counter fields")
             check = runpy.run_path(str(Path(__file__).with_name("check-h4-pcm.py")))
             extra["counters"] = check["interval"](**data)
-            chain.insert(4, "VM silent PCM period multiplier verified 2")
+            streaming = any(row.startswith("VM silent PCM continuous stream") for row in lines)
+            chain.insert(4, f"VM silent PCM period multiplier verified {4 if streaming else 2}")
             chain.insert(-1, counters[0])
-            patterned = any(row.startswith("VM silent PCM stereo markers") for row in lines)
+            patterned = streaming or any(row.startswith("VM silent PCM stereo markers") for row in lines)
             if patterned or any(row.startswith("VM silent PCM repeated") for row in lines):
-                if patterned:
+                if streaming:
+                    chain.insert(5, "VM silent PCM continuous stream required "
+                                 "b03ba7516b80c8d7603eb0a569d85ff5d311661650bf2d63fcb69d947c66b30a")
+                elif patterned:
                     chain.insert(5, "VM silent PCM stereo markers required "
                                  "cb36a36e60d6e33859c997c36f1043fa581cb5d99086fbe7d2ed8017a6379c5b")
                 else:
@@ -255,8 +259,14 @@ def silent_pcm(log):
                     extra["stereo_markers"] = check["stereo"](extra["counters"], extra["repeat_counters"],
                                                               json.loads(markers[len(stereo):]))
                     chain.insert(-1, markers)
+                if streaming:
+                    label = "VM PCM stream verified "
+                    sample, = [row for row in lines if row.startswith(label)]
+                    extra["streaming"] = check["continuity"](extra["repeat_counters"][-1],
+                                                             json.loads(sample[len(label):]))
+                    chain.insert(-1, sample)
         prefixes = ("VM silent PCM", "VM bound Codec2", "VM original audio", "VM bounded audio", "VM selected AIDL",
-                    "VM PCM counters", "VM PCM repeat verified", "VM PCM stereo verified",
+                    "VM PCM counters", "VM PCM repeat verified", "VM PCM stereo verified", "VM PCM stream verified",
                     "VM H4 bound tablet ", "VM tablet PCM", "VM SoundPool", "VM Camera2",
                     "VM tap ", "VM offline Codec2", "PASS VM-only system.img")
         if ([line for line in lines if line.startswith(prefixes) or "observed tap " in line] != chain

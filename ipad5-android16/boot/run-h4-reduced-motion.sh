@@ -9,11 +9,12 @@ packaged_pcm=0
 bounded_pcm=0
 if [[ ${1:-} == --bound-tablet ]]; then
     shift
-    if [[ ${1:-} == --packaged-pcm || ${1:-} == --bounded-pcm || ${1:-} == --repeat-pcm || ${1:-} == --pattern-pcm ]]; then
+    if [[ ${1:-} == --packaged-pcm || ${1:-} == --bounded-pcm || ${1:-} == --repeat-pcm || ${1:-} == --pattern-pcm || ${1:-} == --stream-pcm ]]; then
         [[ $# == 10 && ${10} == --display-cycle ]] || exit 2
         if [[ $1 == --bounded-pcm ]]; then bounded_pcm=1; fi
         if [[ $1 == --repeat-pcm ]]; then bounded_pcm=repeat; fi
         if [[ $1 == --pattern-pcm ]]; then bounded_pcm=pattern; fi
+        if [[ $1 == --stream-pcm ]]; then bounded_pcm=stream; fi
         packaged_pcm=1
         set -- --pcm "${@:2}"
     fi
@@ -198,7 +199,7 @@ if [[ $# -lt 6 || $# -gt 9 || ( $6 != classic && $6 != pinch ) ||
       ( $# == 9 && ( $6 != classic || $8 != --display-cycle ) ) ]]; then
     echo "Usage: $0 --bound-tablet [--record] TABLET_PACKAGE RESPONSIVE_VM H4_FILES CANVAS_APPS_DIR TOUCH_DIR classic [POWER_MODULE --display-cycle]" >&2
     echo "Usage: $0 --bound-tablet --tap stock|aidl|packaged DEX TABLET_PACKAGE RESPONSIVE_VM H4_FILES CANVAS_APPS_DIR TOUCH_DIR classic POWER_MODULE --display-cycle" >&2
-    echo "Usage: $0 --bound-tablet --packaged-pcm|--bounded-pcm|--repeat-pcm|--pattern-pcm PCM_MODULE TABLET321 RESPONSIVE_VM H4_FILES CANVAS_APPS_DIR TOUCH_DIR classic POWER_MODULE --display-cycle" >&2
+    echo "Usage: $0 --bound-tablet --packaged-pcm|--bounded-pcm|--repeat-pcm|--pattern-pcm|--stream-pcm PCM_MODULE TABLET321 RESPONSIVE_VM H4_FILES CANVAS_APPS_DIR TOUCH_DIR classic POWER_MODULE --display-cycle" >&2
     echo "Usage: $0 --bound-tablet [--sf-overlap] --pcm PCM_MODULE TABLET_PACKAGE RESPONSIVE_VM H4_FILES CANVAS_APPS_DIR TOUCH_DIR classic POWER_MODULE --display-cycle" >&2
     echo "Usage: $0 [--composer EXE] [--ui-sample] [--ui-driver SO | --ui-control SO | --ui-timing SO | --ui-geometry SO | --short-spin SO] [--format-service EXE] [--yv12 SO] [--decode-hevc DEX | --decode-layers DEX] [--video-codecs DIR | --codec-trace | --codec-guard LIB] [--media-profile LIB] [--clock-canvas APK] [--record | [--audio-wake DIR] --pcm PCM_MODULE] PACKAGE RESPONSIVE_VM H4_FILES CANVAS_APPS_DIR TOUCH_DIR classic|pinch [POWER_MODULE [--lights|--display-cycle [CAMERA_DIR]]]" >&2
     echo "Combined H4 options in order include [--boot-event MODULE | --event-control MODULE] [--init-log] [--press DIR | --immediate-taskbar DIR] --volume-groups --frequency MODULE --dropbox DIR --wake-policy FILE --scheduler KERNEL" >&2
@@ -417,10 +418,11 @@ if [[ $# -ge 7 ]]; then grep -Fq '"synthetic_power": [' "$result/report.json"; f
 if [[ -n $pcm ]]; then
     grep -Fq '"silent_pcm": {' "$result/report.json"
     if [[ $bounded_pcm != 0 ]]; then
-        if [[ $bounded_pcm == repeat || $bounded_pcm == pattern ]]; then
+        if [[ $bounded_pcm == repeat || $bounded_pcm == pattern || $bounded_pcm == stream ]]; then
             grep -Fq '"repeat_counters": [' "$result/report.json"
         fi
-        if [[ $bounded_pcm == pattern ]]; then grep -Fq '"stereo_markers": [' "$result/report.json"; fi
+        if [[ $bounded_pcm == stream ]]; then grep -Fq '"streaming": {' "$result/report.json"; fi
+        if [[ $bounded_pcm == pattern || $bounded_pcm == stream ]]; then grep -Fq '"stereo_markers": [' "$result/report.json"; fi
         grep -Fq '"audio_apex": "bounded"' "$result/report.json"
     elif [[ $packaged_pcm == 1 ]]; then
         grep -Fq '"audio_apex": "original"' "$result/report.json"

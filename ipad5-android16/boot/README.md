@@ -228,8 +228,9 @@ matching module and DEX beside the same bounded h4-audio.apex.
 | --pcm-counters | --bounded-pcm | One silent track with driver counters |
 | --pcm-repeat | --repeat-pcm | Three silent tracks with independent counters |
 | --pcm-pattern | --pattern-pcm | Three tracks with distinct stereo markers |
+| --pcm-stream | --stream-pcm | Three marked tracks followed by 32 seconds of streaming |
 
-The two longer tests release the 24000-frame track, wait six seconds,
+The multi-track tests release the 24000-frame track, wait six seconds,
 play 48000 frames, release again, wait seven seconds and play 96000
 frames. Each 48 kHz track must select the speaker route, report the
 requested frame count and match a distinct interval from the same HAL.
@@ -248,6 +249,32 @@ callback together with a simulated ring using the AOSP JDK and a C
 compiler supporting the undefined behavior sanitizer.
 
     python3 -IB test-h4-stereo.py "$AOSP"
+
+#### Sustained playback during navigation
+
+Use the bounded MonoPipe library built above and a new output directory.
+
+    bash build-vm-touch.sh "$KERNEL" "$TOUCH_BUILD" "$AOSP" "$WORK/stream" --pcm-stream
+    python3 -IB build-h4-pcm-apex.py "$AOSP" "$BASE_VENDOR" "$WORK/stream/module/h4-audio.apex" "$WORK/mono/libnbaio_mono.so"
+
+Copy the three files from `$WORK/stream/module` into a fresh COUNTERS
+directory as above. Run on the paired ARM64 KVM host.
+
+    bash run-h4-reduced-motion.sh --bound-tablet --stream-pcm "$COUNTERS/j72t-vm-pcm.ko" "$CODEC" "$RESPONSIVE_VM" "$H4_FILES" "$CANVAS" "$CLASSIC" classic "$CYCLE_MODULE" --display-cycle
+
+This mode retains the 4096-frame mixer burst and sets the tinyalsa
+buffer multiplier to four on the guest copy. The virtual playback
+driver advertises SNDRV_PCM_INFO_BATCH and reports completed periods.
+Late callbacks account for every elapsed period. The pointer can still
+overtake the queued frames, which fails the check. Capture is unchanged.
+
+The fourth AudioTrack uses MODE_STREAM. After priming two blocks it
+feeds 128 blocks of 12000 stereo frames in total. Each block carries
+one numbered 32-frame sequence. A pass requires all 128 markers in
+order and at exact spacing within one driver interval. Android must
+report 1536000 frames in 31.8 to 32.5 seconds with zero underruns
+while feeding and at most one after draining. The VM report compares
+the playback head, driver counters and elapsed times independently.
 
 ### Offline verification of the two-core H4 launch package
 

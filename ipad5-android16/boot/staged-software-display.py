@@ -98,7 +98,7 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
             video_probe=None, layer_probe=False, ui_sample=False, ui_driver=None, ui_control=False, ui_timing=False,
             ui_geometry=False, ui_spin=False, composer=None, yv12=None, format_service=None, wake_policy=None, input_policy=False,
             volume_groups=False, sf_overlap=False, sleep_audit=False, tap=None, tap_dex=None,
-            bounded_pcm=False, repeat_pcm=False, pattern_pcm=False):
+            bounded_pcm=False, repeat_pcm=False, pattern_pcm=False, stream_pcm=False):
     def check(ok, detail):
         if not ok:
             raise ValueError(detail)
@@ -180,6 +180,7 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
     bound_pcm = tap == "packaged-pcm"
     check(not bounded_pcm or bound_pcm, "Expected Tablet321 PCM")
     check(not repeat_pcm or bounded_pcm, "Repeated playback requires the counter module")
+    check(not stream_pcm or pattern_pcm, "Stream test requires stereo markers")
     check(not pattern_pcm or repeat_pcm, "Stereo markers require the repeated playback probe")
     if tap == "packaged" or bound_pcm:
         spec = runpy.run_path(str(Path(__file__).with_name("h4-tablet-codec.py")))
@@ -521,7 +522,9 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
                               else "07c3b2126d5df911f3552176586fc3412de380c7fb074a3aa4ce5653729bebb0")
             if repeat_pcm:
                 expected_probe = "1e2b2a4c30c4274d42ce5934fc870927575946a912645dd928b995e3c2f63e62"
-            if pattern_pcm:
+            if stream_pcm:
+                expected_probe = "b03ba7516b80c8d7603eb0a569d85ff5d311661650bf2d63fcb69d947c66b30a"
+            elif pattern_pcm:
                 expected_probe = "cb36a36e60d6e33859c997c36f1043fa581cb5d99086fbe7d2ed8017a6379c5b"
             check(digest(data) == expected_probe,
                   "Unexpected H4 PCM probe DEX")
@@ -704,7 +707,10 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
         end = b"# end of file\n"
         key = b"ro.hardware.audio.tinyalsa.period_size_multiplier"
         check(source.endswith(end) and key not in source, "Unexpected tablet PCM settings")
-        updated = source[:-len(end)] + key + b"=2\n" + end
+        # With half-buffer autostart the two-burst version starts on
+        # the first write. Prime two whole bursts for streaming.
+        multiplier = 4 if stream_pcm else 2
+        updated = source[:-len(end)] + key + f"={multiplier}\n".encode() + end
         audio["images"]["update"](image, prop, "vendor_file", original[prop],
                                     lambda _: updated, mode="0600")
         original[prop] = digest(updated)
@@ -767,8 +773,10 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
               "Packaged graphics, policy or properties changed")
         if bounded_pcm:
             print("VM silent PCM bounded APEX verified", audio["BOUNDED"])
-            print("VM silent PCM period multiplier verified 2")
-            if pattern_pcm:
+            print("VM silent PCM period multiplier verified", multiplier)
+            if stream_pcm:
+                print("VM silent PCM continuous stream required", expected_probe)
+            elif pattern_pcm:
                 print("VM silent PCM stereo markers required", expected_probe)
             elif repeat_pcm:
                 print("VM silent PCM repeated playback required", expected_probe)

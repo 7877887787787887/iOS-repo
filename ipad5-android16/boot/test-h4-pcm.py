@@ -239,6 +239,38 @@ class VolumeStartup(unittest.TestCase):
 
 
 class SilentPcm(unittest.TestCase):
+    def test_continuous_stream(self):
+        kernel = b"\xff\xff?J72VM stream pid=688 start=80100 n=128 errors=0 first=6032 last=1530032 endnd\n"
+        stamps = pcm["stream_evidence"](kernel)
+        self.assertEqual(stamps, {(688, 80100, 128, 0, 6032, 1530032)})
+        self.assertFalse(pcm["stream_evidence"](kernel[3:]))
+        prior = [(2000, 2128, 16925, 4, b"previous")]
+        tap = [(2000, 2128, 18000, 4, b"tap")]
+        previous = dict(stop_ms=75022, complete_ms=73929)
+        events = [(2000, 2128, 17500, 4,
+                   b"request=80100 complete=112110 frames=1536000 underruns=0 final=1")]
+        counters = [(688, 80100, 112200, 1540096, 1540096)]
+        def read(rows=counters, marks=stamps, records=events):
+            return pcm["streamed"](rows, 688, prior, records, tap, marks, previous)
+        data = read()
+        self.assertEqual(data["blocks"], 128)
+        with self.assertRaisesRegex(ValueError, "one marked virtual PCM interval, found 2"):
+            read(marks={*stamps, (688, 85100, 1, 0, 6032, 6032)})
+        for bad in (set(), {(687, 80100, 128, 0, 6032, 1530032)}):
+            with self.assertRaises(ValueError):
+                read(marks=bad)
+        for bad in ([], [*counters, (688, 80100, 81000, 34000, 34000)], [(689, *counters[0][1:])]):
+            with self.assertRaises(ValueError):
+                read(rows=bad)
+        for bad in ([], [(2000, 2129, *events[0][2:])], [(2000, 2128, 18001, *events[0][3:])]):
+            with self.assertRaises(ValueError):
+                read(records=bad)
+        for field, value in (("start_ms", 74000), ("complete_ms", 111000), ("underruns", 1),
+                             ("frames", 1535999), ("first", 6033), ("errors", 1), ("final", 2),
+                             ("blocks", 127), ("advanced", 1535999), ("queued", 100), ("last", False)):
+            with self.assertRaises(ValueError):
+                pcm["continuity"](previous, {**data, field: value})
+
     def test_stereo_marker_positions_and_provenance(self):
         parse = pcm["marker_evidence"]
         read = pcm["stereo"]

@@ -1,0 +1,108 @@
+--- a/j72t-vm-pcm.c
++++ b/j72t-vm-pcm.c
+@@ -66,2 +66,4 @@
+     u32 left, right, valid, ids, hits;
++    u32 stamps, errors;
++    snd_pcm_uframes_t first_stamp, last_stamp;
+ };
+@@ -99,2 +101,4 @@
+     sub->runtime->hw = hw;
++    if (sub->stream == SNDRV_PCM_STREAM_PLAYBACK)
++        sub->runtime->hw.info |= SNDRV_PCM_INFO_BATCH;
+     return 0;
+@@ -121,2 +125,4 @@
+     struct stream *s = rt->private_data;
++    s->stamps = s->errors = 0;
++    s->first_stamp = s->last_stamp = 0;
+     s->inspected = 0;
+@@ -143,2 +149,3 @@
+     if (end < pos || end - pos > rt->buffer_size) {
++        ++s->errors;
+         s->hits = 4;
+@@ -153,2 +160,12 @@
+         s->valid = (s->valid << 1) | (abs(l) >= 8 && abs(r) >= 8);
++        if (s->valid == ~0U && s->left == 0x27db91ae &&
++                (s->right & 0xffffff00) == 0x6b43af00) {
++            if (!s->stamps)
++                s->first_stamp = pos + 1;
++            if (s->stamps != (s->right & 255) ||
++                    (s->stamps && pos + 1 != s->last_stamp + 12000))
++                ++s->errors;
++            s->last_stamp = pos + 1;
++            ++s->stamps;
++        }
+         if (s->valid == ~0U && s->left == 0x65a386e9 &&
+@@ -187,2 +204,6 @@
+                     (unsigned long)READ_ONCE(sub->runtime->status->hw_ptr));
++        if (sub->stream == SNDRV_PCM_STREAM_PLAYBACK && atomic_read(&s->running) && s->stamps)
++            pr_info("J72VM stream pid=%d start=%llu n=%u errors=%u first=%lu last=%lu end\n",
++                    s->opener, s->started_ms, s->stamps, s->errors,
++                    (unsigned long)s->first_stamp, (unsigned long)s->last_stamp);
+         if (sub->stream == SNDRV_PCM_STREAM_PLAYBACK && atomic_read(&s->running) && s->hits)
+@@ -206,2 +227,7 @@
+     u64 frames = div_u64(elapsed * sub->runtime->rate, USEC_PER_SEC);
++    // The virtual DMA engine completes full periods on its timer.
++    // Account for every elapsed period, including delayed callbacks.
++    if (sub->stream == SNDRV_PCM_STREAM_PLAYBACK)
++        frames = div_u64(frames, sub->runtime->period_size) *
++                sub->runtime->period_size;
+     div_u64_rem(frames, sub->runtime->buffer_size, &offset);
+--- a/H4PcmProbe.java
++++ b/H4PcmProbe.java
+@@ -58,3 +58,56 @@
+         play(96000);
++        SystemClock.sleep(6000);
++        stream();
+         new H4PcmProbe().decodeTap();
++    }
++
++    // Send one numbered stereo marker in the middle of each 250 ms block.
++    private static void stamp(byte[] data, int block) {
++        int right = 0x6b43af00 | block;
++        for (int j = 0; j < 32; ++j) {
++            int bit = 1 << (31 - j);
++            int index = (6000 + j) * 4;
++            data[index + 1] = (byte) ((0x27db91ae & bit) == 0 ? -32 : 32);
++            data[index + 3] = (byte) ((right & bit) == 0 ? -32 : 32);
++        }
++    }
++
++    private static void stream() {
++        final int frames = 12000 * 128;
++        AudioTrack track = new AudioTrack.Builder()
++                .setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
++                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
++                .setAudioFormat(new AudioFormat.Builder().setSampleRate(48000)
++                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
++                        .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO).build())
++                .setBufferSizeInBytes(24000 * 4).setTransferMode(AudioTrack.MODE_STREAM).build();
++        try {
++            if (track.getState() != AudioTrack.STATE_INITIALIZED || track.getSampleRate() != 48000
++                    || track.getChannelCount() != 2 || track.getBufferSizeInFrames() < 24000)
++                throw new IllegalStateException("Stream format");
++            byte[] data = new byte[12000 * 4];
++            long start = 0;
++            for (int block = 0; block < 128; ++block) {
++                stamp(data, block);
++                int wrote = track.write(data, 0, data.length, AudioTrack.WRITE_BLOCKING);
++                if (wrote != data.length) throw new IllegalStateException("Short stream write");
++                if (block == 1) {
++                    start = SystemClock.elapsedRealtime();
++                    track.play();
++                }
++            }
++            // Sample underruns while feeding. Draining a finite stream
++            // may leave the mixer asking for another block at its end.
++            int underruns = track.getUnderrunCount();
++            AudioDeviceInfo route = track.getRoutedDevice();
++            while (track.getPlaybackHeadPosition() < frames &&
++                    SystemClock.elapsedRealtime() - start < 35000) SystemClock.sleep(10);
++            if (route == null || route.getType() != AudioDeviceInfo.TYPE_BUILTIN_SPEAKER)
++                throw new IllegalStateException("Stream route");
++            Log.i("J72Stream", "request=" + start + " complete=" + SystemClock.elapsedRealtime()
++                    + " frames=" + track.getPlaybackHeadPosition() + " underruns=" + underruns
++                    + " final=" + track.getUnderrunCount());
++        } finally {
++            track.release();
++        }
+     }
