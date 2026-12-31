@@ -77,13 +77,17 @@ def inventory(folder):
     return files
 
 
-def stage(image, folder):
-    art["check_copy"](image, tablet["CANVAS_SYSTEM"])
+PINCH_SYSTEM = "df6b17e5b99fe026fd8192ef5f268e2dcadac022663f9cbba25684043c5f546b"
+
+
+def stage(image, folder, *, pinch=False):
+    art["check_copy"](image, tablet["PINCH_SYSTEM" if pinch else "CANVAS_SYSTEM"])
+    expected = PINCH_SYSTEM if pinch else SYSTEM
     for name, data in inventory(folder).items():
         path, old = originals[name]
         art["images"]["update"](image, path, "system_file", old, lambda _, data=data: data)
-    check(digest(image) == SYSTEM, "Unexpected Canvas application image")
-    return SYSTEM
+    check(digest(image) == expected, "Unexpected Canvas application image")
+    return expected
 
 
 def build(image, aosp, output):

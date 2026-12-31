@@ -65,7 +65,11 @@ class ExitScan(unittest.TestCase):
         actions = "drawer return drawer2 return2 drawer3 back3 drawer4 return4 drawer5 back5".split()
         rows = "".join("VM touch " + action + " {}\n" for action in actions)
         self.assertEqual(evaluate(log + rows)[1], 2)
-        log += "30.1s observed animator duration scale verified zero\n"
+        marker = "30.1s observed animator duration scale verified zero\n"
+        for invalid in (log + marker * 2, log.replace("VM animator setting check required\n", "") + marker,
+                        log + "VM animator setting check required\n" + marker):
+            self.assertEqual(evaluate(invalid + rows)[1], 2)
+        log += marker
         for invalid in (rows.replace("back3", "return3"), rows + rows, "", rows[:-14]):
             self.assertEqual(evaluate(log + invalid)[1], 2)
         self.assertEqual(evaluate(log + rows)[1], 0)

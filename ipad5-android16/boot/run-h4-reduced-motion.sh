@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# Fresh ARM64 KVM guest from extracted private H4 and Canvas add-ons.
+set -euo pipefail
+umask 077
+if [[ $# != 6 || ( $6 != classic && $6 != pinch ) ]]; then
+    echo "Usage: $0 PACKAGE RESPONSIVE_VM H4_FILES CANVAS_APPS_DIR TOUCH_DIR classic|pinch" >&2
+    exit 2
+fi
+[[ $(uname -m) == aarch64 && -r /dev/kvm && -w /dev/kvm ]] || exit 2
+boot=$(dirname "$(realpath -e "$0")")
+package=$(realpath -e "$1")
+vm=$(realpath -e "$2")
+files=$(realpath -e "$3")
+apps=$(realpath -e "$4")
+touch=$(realpath -e "$5")
+# Never inherit another experiment's options.
+for key in "${!J72T_VM_@}"; do unset "$key"; done
+profile=tablet-canvas-apps-z2-gen2
+bundle=$apps/bundle
+if [[ $6 == pinch ]]; then
+    export J72T_VM_PINCH_TEST=1
+    profile+=-pinch
+    bundle=$touch/bundle
+fi
+export J72T_VM_PACKAGE="$package" J72T_VM_SPLIT_CPUS=1 J72T_VM_SETTINGS_TEST=1
+export J72T_VM_PACKAGE_DEVICES=1 J72T_VM_RETAIN_SYSTEM=1 J72T_VM_BOUND_LAUNCH=1
+export J72T_VM_DIRECT_INIT=1 J72T_VM_PACING=check J72T_VM_FILES_TEST=1
+export J72T_VM_TABLET_STYLE="$bundle" J72T_VM_CPU_ICONS=1 J72T_VM_LAUNCHER_CANVAS=1
+export J72T_VM_STATIC_PROGRESS="$apps/progress/J72tVmfallback.apk"
+export J72T_VM_APP_CANVAS="$apps/apps" J72T_VM_NO_ANIM=1
+export J72T_VM_CLASSIC_TOUCH="$touch/j72t-vm-touch.ko" J72T_VM_SHORTCUT_TEST=1
+result=$(mktemp -d "$vm/h4-reduced-XXXXXXXX")
+echo "Guest log $result/guest.log"
+status=0
+bash "$boot/test-h4-kvm.sh" "$vm" "$files" > "$result/guest.log" 2>&1 || status=$?
+tail -5 "$result/guest.log"
+python3 -IB "$boot/report-h4-apps.py" --classic-shortcuts "$result/guest.log" | tee "$result/report.json"
+grep -Fq "\"profile\": \"${profile}-animator-zero-regions-shortcuts\"" "$result/report.json"
+exit "$status"

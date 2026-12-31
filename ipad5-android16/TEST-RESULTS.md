@@ -1244,6 +1244,54 @@ launcher bundle unchanged. It exercises a synthetic second contact
 in one app. Independent fingers, the physical SPI controller, GPU,
 panel, touch latency and native boot on the iPad remain unverified.
 
+### Reduced motion with Canvas apps and classic input, 2026-12-30
+
+The packaged H4 path now passes the optional animator setting to the
+guest. It had only reached the unbundled path. Each experimental boot
+used fresh guest data, two virtual CPUs, 2 GiB, the same 1536 by 2048
+portrait VM profile, Canvas Settings and Files, and the Gen2 input
+test. Animation scale zero was read back between boot completion
+and the first verified Home frame. Boot times exclude host staging.
+
+| Guest | Mode | Boot complete | Home | Open drawer | Result |
+| --- | --- | ---: | ---: | ---: | --- |
+| 214 | Earlier classic, normal animator | 21.236 s | 25.260 s | 27.5403 s | 22 actions |
+| 220 | Classic, reduced | 20.353 s | 24.504 s | 26.8784 s | Failed final return timing |
+| 221 | Pinch, reduced | 20.588 s | 24.639 s | 26.7380 s | 22 actions and two gestures |
+| 222 | Classic, reduced, three regions | 20.929 s | 24.723 s | 26.7985 s | 22 actions |
+| 223 | Pinch, reduced, three regions | 20.383 s | 24.167 s | 26.3675 s | 22 actions and two gestures |
+
+The later RGB frame from guest 220 showed Home. Two of 630 green
+samples in the settled dock differed from the original reference by
+three and two levels. The RGB difference was localized to the Gallery
+tile. The missing time stays missing. New reduced-motion profiles
+check exact samples of Search and the app row as well as the dock,
+allowing a second reviewed dock digest only after Search. The full
+RGB check is independent. The measured profiles remain distinct.
+
+Guest 222 compared with 214 reached Settings in 2364.2 versus 4872.1 ms
+and Files in 2516.8 versus 3200.8 ms. Their second opens took 1514.5
+and 1938.3 ms. Tap to the matched Settings, Files, Clock and Search
+shortcut destinations took 1478.1, 1601.7, 2080.2 and 1713.5 ms.
+Return from Search took 2706.1 ms versus 2481.1 ms, with different Home
+checks. These small sequential trials show visible delays remain.
+They do not isolate causation or measure a physical touchscreen.
+
+Guests 221 through 223 each recorded zero retained errors across
+all six monitored DRM categories. The private ZIP was extracted on the Pi for 223. The read-only probe
+after the drawer confirmed SystemUI StartServices in 546 ms for the
+process identified by ActivityManager. This is Android's duration for
+that one phase. The extra RAM scans ran after the drawer measurement
+and may affect subsequent app timings. The driver still uses synthetic
+input and virtual graphics. Physical boot, panel, GPU and touch on
+the iPad require separate tests.
+
+The ten existing host suites and the new SystemUI tests passed 174
+checks. A wrong launcher base, corrupt archive and changed module
+were rejected. The combined private ZIP SHA256 is
+`1dd850ad64ea4cd5918a38ef0115e169ba6ff9dd88506f0a040c9712bc1758fe`.
+See the [VM instructions](boot/README.md#run-a-reduced-motion-tablet-vm).
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.

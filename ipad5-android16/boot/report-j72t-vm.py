@@ -178,7 +178,9 @@ def evaluate(log):
         missing.append("VM exit scan")
     if "VM H4 app drawer and Home required" in lines and "VM H4 app drawer and Home verified" not in lines:
         missing.append("H4 touch round trip")
-    if "VM animator setting check required" in lines and "animator duration scale verified zero" not in seen:
+    motion = (lines.count("VM animator setting check required"),
+              len(re.findall(r"^\d+\.\d+s observed animator duration scale verified zero$", log, re.M)))
+    if any(motion) and (motion != (1, 1) or "animator duration scale verified zero" not in seen):
         missing.append("animator setting readback")
     classic = (lines.count("VM classic Z2 touch required"),
                len(re.findall(r"^\d+\.\d+s observed classic Z2 attached$", log, re.M)),

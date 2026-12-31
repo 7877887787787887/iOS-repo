@@ -61,6 +61,23 @@ def dock_sample(data):
     return hashlib.sha256(region).hexdigest() == "ab2d0dfad43286c6f09e251ff6f7bbb50d1d9e4cf630bfd5f09f50bd7ace4a44"
 
 
+def reduced_home_sample(data, *, from_search=False):
+    # Require the complete app row on the timing grid too. The Gallery
+    # icon has two reviewed rasterizations after returning from Search.
+    # Use exact pins, never a color-distance or changed-pixel threshold.
+    if len(data) != 428 * 96:
+        return False
+    field = b"".join(data[y*96+45:y*96+84] for y in range(3, 21))
+    if hashlib.sha256(field).hexdigest() != "6e93edc1f6878e49fd0a5503516fb878756c114333491f8439957416d53da6a4":
+        return False
+    row = b"".join(data[y*96+22:y*96+74] for y in range(345, 387))
+    if hashlib.sha256(row).hexdigest() != "829550fd84b29bb6753fa33461851851f361cdeb3646d5eb1de21178a55205a6":
+        return False
+    dock = b"".join(data[y*96+20:y*96+62] for y in range(413, 428))
+    return dock_sample(data) or (from_search and hashlib.sha256(dock).hexdigest() ==
+                                 "589de31cbb5830e189f4992d0f7b707fa074bda9448aa9892fbce2697f263620")
+
+
 def settings(fmt, rgb):
     if fmt != "AR24" or len(rgb) != 384*512*3 or vk["striped_frame"](rgb):
         return False
@@ -211,6 +228,9 @@ def check(work, output, origin=None, stream=None):
                             ("fileexit" + suffix, (302, 498, 65, 4, None), vk["launcher_sample"])])
     samples = {settings: settings_sample, drawer: drawer_sample, vk["launcher_sample"]: dock_sample,
                downloads: files_sample, clock: clock_sample, search: search_sample}
+    if os.getenv("J72T_VM_NO_ANIM") == "1" and os.getenv("J72T_VM_APP_CANVAS"):
+        samples[vk["launcher_sample"]] = reduced_home_sample
+        print("VM reduced motion Home field, row and dock required", flush=True)
     quick = os.getenv("J72T_VM_SHORTCUT_TEST") == "1"
     if quick:
         for label, x, y, match in (("Settings", 277, 391, settings), ("Files", 221, 391, downloads),
@@ -218,7 +238,10 @@ def check(work, output, origin=None, stream=None):
             actions.append(("tap" + label, (x, y, 65, 8, None), match))
             actions.append(("home" + label, (302, 498, 65, 4, None), vk["launcher_sample"]))
     for name, action, match in actions:
-        result = measure(work, *action, match=samples[match], origin=origin)
+        timing = samples[match]
+        if name == "homeSearch" and timing is reduced_home_sample:
+            timing = lambda data: reduced_home_sample(data, from_search=True)
+        result = measure(work, *action, match=timing, origin=origin)
         second = name in ("settings2", "tapSettings") and os.environ.get("J72T_VM_FILES_TEST") == "1"
         final = settings_uncovered if second else match
         seq = expect(name, final, seq)

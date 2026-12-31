@@ -179,6 +179,31 @@ class TestApps(unittest.TestCase):
             for change in ("", marker * 2):
                 with self.assertRaises(ValueError):
                     app["classic_shortcuts"](zoom.replace(marker, change))
+        no_anim = ("VM animator setting check required\n"
+                   "VM only: software Canvas apps Settings and DocumentsUI\n" + text).replace(
+            "24.1s observed AR24 launcher frame", "24.0s observed animator duration scale verified zero\n"
+            "24.1s observed AR24 launcher frame")
+        self.assertEqual(app["classic_shortcuts"](no_anim)["profile"],
+                         "tablet-canvas-apps-z2-gen2-animator-zero-shortcuts")
+        with_pinch = ("VM pinch header required\n" + no_anim).replace(
+            "VM app apps ", "VM pinch header enlarged\nVM pinch header restored\nVM app apps ")
+        self.assertEqual(app["classic_shortcuts"](with_pinch)["profile"],
+                         "tablet-canvas-apps-z2-gen2-pinch-animator-zero-shortcuts")
+        marker = "VM reduced motion Home field, row and dock required\n"
+        for data in (no_anim, with_pinch):
+            self.assertIn("-regions-", app["classic_shortcuts"](marker + data)["profile"])
+            with self.assertRaises(ValueError):
+                app["classic_shortcuts"](marker * 2 + data)
+        with self.assertRaises(ValueError):
+            app["classic_shortcuts"](marker + text)
+        late = no_anim.replace("24.0s observed animator duration scale verified zero\n", "").replace(
+            "41.0s observed display", "24.3s observed animator duration scale verified zero\n41.0s observed display")
+        with self.assertRaisesRegex(ValueError, "outside startup"):
+            app["classic_shortcuts"](late)
+        for missing in ("VM animator setting check required\n",
+                        "24.0s observed animator duration scale verified zero\n"):
+            with self.assertRaises(ValueError):
+                app["classic_shortcuts"](no_anim.replace(missing, ""))
         result = app["classic_shortcuts"](text)
         self.assertEqual(result["drawer_open_s"], 25.5)
         self.assertEqual(len(result["actions_ms"]), 22)

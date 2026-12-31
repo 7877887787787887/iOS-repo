@@ -313,8 +313,11 @@ if dual_driver:
                 and retain == "1" and direct_init == "1", "Expected packaged H4 comparison profile")
     require((sys.argv[7] or package_home) and os.environ.get("J72T_VM_PANEL_PROPS") == "1"
             and os.environ.get("J72T_VM_ADBE"), "Expected a VM H4 panel")
-if os.environ.get("J72T_VM_NO_ANIM") == "1":
-    require(sys.argv[7] and os.environ.get("J72T_VM_H4_CHECK"), "Expected automated H4 motion trial")
+no_anim = os.getenv("J72T_VM_NO_ANIM", "0")
+require(no_anim in ("0", "1"), "Invalid VM animator option")
+if no_anim == "1":
+    require(((not package_home and sys.argv[7]) or (paired and os.getenv("J72T_VM_PACKAGE_DEVICES") == "1"))
+            and os.environ.get("J72T_VM_H4_CHECK"), "Expected automated H4 motion trial")
     print("VM animator setting check required")
 package_overlay = os.environ.get("J72T_VM_FALLBACK_APK") if package_home else None
 pacing = os.getenv("J72T_VM_PACING", "off")
@@ -344,7 +347,7 @@ require(shortcuts in ("0", "1") and (shortcuts == "0" or
 pinch = os.getenv("J72T_VM_PINCH_TEST", "0")
 require(pinch in ("0", "1") and (pinch == "0" or (
     os.getenv("J72T_VM_CLASSIC_TOUCH") and canvas == "1" and shortcuts == "1"
-    and app_canvas is None and static_progress and paired)), "Pinch needs the Z2 launcher shortcut test")
+    and static_progress and paired)), "Pinch needs the Z2 launcher shortcut test")
 if static_progress is not None:
     require(style and paired and not dual_driver and Path(static_progress).is_absolute(),
             "Static progress requires the styled bound H4 control")
@@ -388,7 +391,7 @@ if package_home and os.getenv("J72T_VM_PACKAGE_DEVICES") == "1":
                        settings_probe=bool(package_overlay) or pacing != "off", pacing=pacing,
                        app_art=app_art, sf_trace=sf_trace,
                        server_probe=server_filter if server_trace == "1" else None, tablet_style=style is not None,
-                       static_progress=static_progress)
+                       static_progress=static_progress, reduced_motion=no_anim == "1")
     if shadow is not None:
         experiment = runpy.run_path(str(src / ("h4-tablet-style.py" if style else "h4-launcher-shadow.py")))
         require(hashes["system.img"] == experiment["art"]["SYSTEM"], "Wrong launcher baseline")
@@ -399,7 +402,7 @@ if package_home and os.getenv("J72T_VM_PACKAGE_DEVICES") == "1":
         updated = experiment[method](root / "system.img", Path(shadow))
         if app_canvas:
             apps = runpy.run_path(str(src / "h4-app-canvas.py"))
-            updated = apps["stage"](root / "system.img", Path(app_canvas))
+            updated = apps["stage"](root / "system.img", Path(app_canvas), pinch=pinch == "1")
             print("VM only: software Canvas apps Settings and DocumentsUI")
         manifest = manifest.replace(hashes["system.img"].encode(), updated.encode())
         require(c["manifest"](manifest)["system.img"] == updated, "Missing launcher image pin")

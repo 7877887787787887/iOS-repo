@@ -2023,8 +2023,9 @@ The two tips cannot move independently. No physical input is needed.
 On the ARM64 KVM host, start a clean shell configured for the private
 H4 guest. Use the three launcher files as PINCH_BUNDLE and keep
 the separate module as PINCH_MODULE. LAYOUT_APK is the existing
-static startup resource. Use absolute paths. J72T_VM_APP_CANVAS is excluded
-so the original Settings and Files stay in place.
+static startup resource. Use absolute paths. This example leaves J72T_VM_APP_CANVAS unset
+so the original Settings and Files stay in place. The reduced-motion
+runner below supports the separate Canvas versions of both apps.
 
     export J72T_VM_PACKAGE="$PACKAGE" J72T_VM_SPLIT_CPUS=1 J72T_VM_SETTINGS_TEST=1
     export J72T_VM_PACKAGE_DEVICES=1 J72T_VM_RETAIN_SYSTEM=1 J72T_VM_BOUND_LAUNCH=1
@@ -2043,6 +2044,73 @@ enlarged search field, an unchanged application row and a return to
 the original Home screen. Settings, Files, Clock and Search are then
 exercised. The ordinary timing series excludes diagnostic guests.
 Use a fresh shell and the original launcher and module to revert.
+
+### Run a reduced-motion tablet VM
+
+This opt-in test uses the same two CPUs, 2 GiB, graphics driver,
+launcher, panel and Canvas apps as the regular classic shortcut
+profile. At sys.boot_completed the guest sets animator_duration_scale
+to zero. The observer must see exactly one successful readback
+before the Home frame. The Android boot animation stays enabled.
+The setting is local to disposable guest data. It does not set
+window or transition scale and cannot eliminate all motion.
+
+Use the ARM64 KVM host and exported QEMU environment described above.
+Use absolute paths for the boot scripts and the three H4 base inputs.
+Extract the private J72t-Canvas-Apps-H4-VM.zip into CANVAS_APPS_DIR
+and J72t-Classic-Touch-VM.zip into CLASSIC_DIR. To exercise the
+two-contact header as well, extract J72t-Pinch-VM.zip into PINCH_DIR.
+Keep each extraction separate. Run these sequentially.
+
+    bash "$BOOT/run-h4-reduced-motion.sh" "$PACKAGE" "$RESPONSIVE_VM" "$H4_FILES" "$CANVAS_APPS_DIR" "$CLASSIC_DIR" classic
+    bash "$BOOT/run-h4-reduced-motion.sh" "$PACKAGE" "$RESPONSIVE_VM" "$H4_FILES" "$CANVAS_APPS_DIR" "$PINCH_DIR" pinch
+
+Each invocation prints the new private guest.log location. A successful
+run also saves report.json next to it with 22 matched actions, the
+profile and the two strict deadlines. The pinch variant uses the
+instrumented launcher and module together with the same two apps.
+It must show enlargement and restoration before continuing. The
+stager checks the intermediate launcher and final system image
+against separate pinned digests for each combination.
+
+The regions profile times Home against the search field, app row
+and dock in the same sampled frame. Only a Home return from Search
+can also match the reviewed alternate Gallery rasterization. All
+three hashes must match. A separate full RGB check still follows.
+Old single-region logs retain a separate profile. Never infer a
+missing timing from a later screenshot. To revert, start a fresh
+guest with the original test-h4-kvm.sh settings and J72T_VM_NO_ANIM
+unset. Keep these guest-only files away from physical devices.
+
+To combine the reviewed add-ons locally, put the three original ZIPs
+in INPUTS and choose an unused output filename. The packer checks
+the three archive hashes before copying any modules or app files.
+It includes the launch helper. The helper still requires this checkout
+and the H4 base. From the QEMU shell use
+
+    python3 -IB "$BOOT/pack-h4-reduced-motion.py" "$INPUTS" "$NEW_ZIP"
+    mkdir -m 700 "$NEW_DIRECTORY"
+    unzip -q "$NEW_ZIP" -d "$NEW_DIRECTORY"
+    bash "$NEW_DIRECTORY/launch.sh" "$BOOT" "$PACKAGE" "$RESPONSIVE_VM" "$H4_FILES" classic
+
+Choose pinch for the last argument to use the diagnostic launcher.
+The helper verifies the extracted files before starting the test.
+The private add-on contains no guest logs or data partitions.
+
+For an independent SystemUI check on a live guest, wait until the
+first drawer appears, then use its guest.log in a second host shell.
+The optional scan takes CPU time. Record its use with the measurements.
+
+    root=$(sed -n 's/^Private guest: //p' "$LOG")
+    taskset -c 0 nice -n 15 python3 -IB "$BOOT/check-h4-systemui.py" "$root"
+
+The scan reads serialized Android logs in the disposable VM's RAM
+without writing to it. It requires a single SystemUI process launch
+from ActivityManager and a later StartServices completion from that
+PID. It rejects retained death or ANR messages. The reported value
+is the service startup duration in Android. Missing or overwritten
+records prevent confirmation. The scan cannot prove every service
+stayed healthy or establish the host timestamp of the completion.
 
 ### Compare taskbar shadow drawing on the packaged launcher
 

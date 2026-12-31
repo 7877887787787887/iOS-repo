@@ -162,6 +162,16 @@ def read(text, *, phases=None, shortcuts=False):
         driver += "-gen2"
     if "VM pinch header required" in lines:
         driver += "-pinch"
+    if "VM animator setting check required" in lines:
+        verified, = re.findall(r"^(\d+\.\d+)s observed animator duration scale verified zero$", text, re.M)
+        if not boot <= float(verified) <= home:
+            raise ValueError("Animator change outside startup")
+        driver += "-animator-zero"
+    regions = lines.count("VM reduced motion Home field, row and dock required")
+    if regions:
+        if regions != 1 or not app_markers or not driver.endswith("-animator-zero"):
+            raise ValueError("Inconsistent Home timing regions")
+        driver += "-regions"
     if shortcuts:
         driver += "-shortcuts"
         for line in lines:
@@ -195,7 +205,12 @@ def classic_shortcuts(text):
     _, profile_name, home, actions = read(text, shortcuts=True)
     if profile_name not in ("tablet-canvas-static-z2-gen2-shortcuts",
                             "tablet-canvas-static-z2-gen2-pinch-shortcuts",
-                            "tablet-canvas-apps-z2-gen2-shortcuts"):
+                            "tablet-canvas-apps-z2-gen2-shortcuts",
+                            "tablet-canvas-apps-z2-gen2-animator-zero-shortcuts",
+                            "tablet-canvas-apps-z2-gen2-pinch-shortcuts",
+                            "tablet-canvas-apps-z2-gen2-pinch-animator-zero-shortcuts",
+                            "tablet-canvas-apps-z2-gen2-animator-zero-regions-shortcuts",
+                            "tablet-canvas-apps-z2-gen2-pinch-animator-zero-regions-shortcuts"):
         raise ValueError("Expected an H4 Gen2 app guest with shortcut tests")
     order = [s.split()[2] for s in text.splitlines()
              if re.match(r"VM (?:touch|app|Files|shortcut) \w+ \{", s)]

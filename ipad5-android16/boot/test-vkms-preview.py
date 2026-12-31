@@ -227,6 +227,31 @@ class TestFrame(unittest.TestCase):
         self.assertFalse(h4["spread_header"]("AR24", bytes(384*512*3)))
         self.assertFalse(h4["spread_header"]("AR24", bytes([255]) * 384*512*3))
 
+    def test_reduced_home_timing_needs_three_exact_regions(self):
+        from unittest.mock import patch
+        import hashlib
+        h4 = runpy.run_path(str(Path(__file__).with_name("h4-input-check.py")))
+        probe = h4["reduced_home_sample"]
+        sample = bytes(428 * 96)
+        self.assertFalse(probe(sample, from_search=True))
+        self.assertFalse(probe(sample[:-1], from_search=True))
+        # Model reviewed digests by region size and leave mutations unrecognized.
+        original = hashlib.sha256
+        pins = {18 * 39: "6e93edc1f6878e49fd0a5503516fb878756c114333491f8439957416d53da6a4",
+                42 * 52: "829550fd84b29bb6753fa33461851851f361cdeb3646d5eb1de21178a55205a6",
+                15 * 42: "589de31cbb5830e189f4992d0f7b707fa074bda9448aa9892fbce2697f263620"}
+        def digest(data):
+            if any(data) or len(data) not in pins:
+                return original(data)
+            return type("Digest", (), {"hexdigest": lambda self: pins[len(data)]})()
+        with patch.object(hashlib, "sha256", digest):
+            self.assertFalse(probe(sample))
+            self.assertTrue(probe(sample, from_search=True))
+            for i in (3*96+45, 345*96+22, 413*96+20):
+                damaged = bytearray(sample)
+                damaged[i] = 1
+                self.assertFalse(probe(damaged, from_search=True))
+
     def test_pinch_finishes_above_tablet_minimum_span(self):
         from unittest.mock import patch
         send = runpy.run_path(str(Path(__file__).with_name("h4-input-check.py")))["pinch_input"]
