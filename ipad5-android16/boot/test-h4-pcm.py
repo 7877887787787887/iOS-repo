@@ -14,6 +14,25 @@ closed = (1041, 690, 12100, 3, b"teardownIo: closing PCM devices")
 
 
 class GraphicsAllocation(unittest.TestCase):
+    def test_windows_require_each_pixel_format_and_the_same_probe(self):
+        check = pcm["layer_windows"]
+        key = (2000, 1241)
+        messages = [b"begin windows", b"RGBA8 64x32 pixels=2 queued=1 SwiftShader",
+                    b"RGB10_A2 64x32 pixels=2 queued=1 SwiftShader",
+                    b"FP16 64x32 pixels=2 queued=1 SwiftShader", b"windows released"]
+        rows = [(*key, 970+i, 4, msg) for i, msg in enumerate(messages)]
+        check(rows[::-1] + rows, key)
+        for i in range(len(rows)):
+            with self.assertRaises(ValueError):
+                check(rows[:i] + rows[i+1:], key)
+        for replacement in [(2000, 1242, 972, 4, messages[2]), (*key, 972, 6, messages[2]),
+                            (*key, 972, 4, messages[2].replace(b"pixels=2", b"pixels=0")),
+                            (*key, 971, 4, messages[2]), (*key, 972, 4, messages[1])]:
+            with self.assertRaises(ValueError):
+                check(rows[:2] + [replacement] + rows[3:], key)
+        with self.assertRaises(ValueError):
+            check(rows + [(*key, 975, 6, b"crash")], key)
+
     def test_h4_optional_formats_distinguish_queries_from_allocations(self):
         audit = runpy.run_path(str(Path(__file__).with_name("audit-h4-gralloc.py")))
         empty = {tag: [] for tag in audit["CLIENTS"]}

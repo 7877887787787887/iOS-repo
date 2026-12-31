@@ -85,7 +85,7 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
             settings_probe=False, cpu_trace=False, fallback=None, retain_system=False, packaged=False,
             pacing="off", app_art=None, sf_trace=None, server_probe=None, tablet_style=False,
             static_progress=None, service_check=False, power_probe=False, lights_probe=False, pcm_probe=None,
-            video_probe=None, yv12=None, format_service=None, wake_policy=None, input_policy=False,
+            video_probe=None, layer_probe=False, yv12=None, format_service=None, wake_policy=None, input_policy=False,
             volume_groups=False):
     def check(ok, detail):
         if not ok:
@@ -130,6 +130,8 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
               "Wake labels require the packaged VM power and backlight profiles")
     if format_service:
         check(yv12, "Format queries require the YV12 disposable guest")
+    if layer_probe:
+        check(yv12 and video_probe and format_service, "Layer test requires paired H4 components")
     if yv12:
         check(packaged and video_probe and pcm_probe, "YV12 requires the H4 VM pixel test")
     if reduced_motion:
@@ -184,10 +186,12 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
             check(binary.is_file() and not binary.is_symlink() and binary.stat().st_size < 2 << 20,
                   "Expected private YV12 allocator")
             allocator = binary.read_bytes()
-            fp16 = digest(allocator) == "28e952c72166ac35120856ab03ee501c6a28e7026e96e50db1b524fdfb967eac"
+            key = digest(allocator)
+            fp16 = key == "28e952c72166ac35120856ab03ee501c6a28e7026e96e50db1b524fdfb967eac"
+            allowed_allocator = (key == "edf67adfe44c0b445eb5c87afdd2f66355c978d60c75409539f8785c58f6a767" if layer_probe
+                                 else fp16 or key == "da3c1d21eb843ec2cb753c73d8e7bee3ea281e1038bb75474bfa60dc0c1b661b")
             check(original[path] == "56d08ffbb9427607b9da0586e6e608f5cda6abe6ea918780d2f1fd54d9e555cd"
-                  and (digest(allocator) == "da3c1d21eb843ec2cb753c73d8e7bee3ea281e1038bb75474bfa60dc0c1b661b"
-                       or fp16),
+                  and allowed_allocator,
                   "Unexpected H4 YV12 allocator pair")
             original[path] = digest(allocator)
             cmds.append("rm " + path)
@@ -404,13 +408,15 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
             check(pcm_probe and lights_probe and dex.is_absolute() and dex.is_file()
                   and not dex.is_symlink() and dex.stat().st_size < 65536, "Expected HEVC test DEX")
             payload = dex.read_bytes()
-            check(digest(payload) == "9772fed140bd911dce7df5feb25e09f4facdbfc5d6d460e5af5dce54cd5970c5",
-                  "Unexpected HEVC test DEX")
+            expected_dex = ("9a806c4427c1ac89311aa032bd0a7dc1fe9e90c4732cfab734146eb195efedc6" if layer_probe
+                            else "9772fed140bd911dce7df5feb25e09f4facdbfc5d6d460e5af5dce54cd5970c5")
+            check(digest(payload) == expected_dex, "Unexpected HEVC test DEX")
+            entry = b"H4LayerProbe" if layer_probe else b"H4VideoProbe"
             files.append(("/etc/j72vm-video.dex", payload, "vendor_configs_file"))
             marker += (b'\non property:sys.boot_completed=1\n'
                        b'    exec_background u:r:shell:s0 shell shell log -- /system/bin/sh -c "'
                        b'sleep 65; CLASSPATH=/vendor/etc/j72vm-video.dex /system/bin/app_process64 '
-                       b'/system/bin H4VideoProbe j72t-vm-hevc || log -p e -t J72Video launch-failed"\n')
+                       b'/system/bin ' + entry + b' j72t-vm-hevc || log -p e -t J72Video launch-failed"\n')
             print("VM HEVC release probe staged")
         if pcm_probe:
             probe = Path(pcm_probe).with_name("h4-pcm.dex")
@@ -618,6 +624,8 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
             print("VM H4 two HID country labels verified")
     if yv12:
         print("VM H4 YV12 allocator verified")
-        if fp16:
+        if fp16 or layer_probe:
             print("VM H4 FP16 client allocator verified")
+        if layer_probe:
+            print("VM H4 RGB10_A2 windows required")
     return manifest.replace(pin.encode(), digest(image.read_bytes()).encode())

@@ -55,12 +55,17 @@ if [[ ${1:-} == --format-service ]]; then
 fi
 yv12=
 if [[ ${1:-} == --yv12 ]]; then
-    [[ $# -ge 3 && -f $2 && ! -L $2 && $3 == --decode-hevc ]] || exit 2
+    [[ $# -ge 3 && -f $2 && ! -L $2 && ( $3 == --decode-hevc || $3 == --decode-layers ) ]] || exit 2
     yv12=$(realpath -e "$2")
     shift 2
 fi
 decode=
-if [[ ${1:-} == --decode-hevc ]]; then
+layers=0
+if [[ ${1:-} == --decode-hevc || ${1:-} == --decode-layers ]]; then
+    if [[ $1 == --decode-layers ]]; then
+        [[ -n $yv12 && -n $format_service ]] || exit 2
+        layers=1
+    fi
     [[ $# -ge 3 && -f $2 && ! -L $2 && $3 == --video-codecs ]] || exit 2
     decode=$(realpath -e "$2")
     shift 2
@@ -116,7 +121,7 @@ fi
 if [[ $# -lt 6 || $# -gt 9 || ( $6 != classic && $6 != pinch ) ||
       ( $# -ge 8 && $8 != --lights && $8 != --display-cycle ) ||
       ( $# == 9 && ( $6 != classic || $8 != --display-cycle ) ) ]]; then
-    echo "Usage: $0 [--format-service EXE] [--yv12 SO] [--decode-hevc DEX] [--video-codecs DIR | --codec-trace | --codec-guard LIB] [--media-profile LIB] [--clock-canvas APK] [--record | [--audio-wake DIR] --pcm PCM_MODULE] PACKAGE RESPONSIVE_VM H4_FILES CANVAS_APPS_DIR TOUCH_DIR classic|pinch [POWER_MODULE [--lights|--display-cycle [CAMERA_DIR]]]" >&2
+    echo "Usage: $0 [--format-service EXE] [--yv12 SO] [--decode-hevc DEX | --decode-layers DEX] [--video-codecs DIR | --codec-trace | --codec-guard LIB] [--media-profile LIB] [--clock-canvas APK] [--record | [--audio-wake DIR] --pcm PCM_MODULE] PACKAGE RESPONSIVE_VM H4_FILES CANVAS_APPS_DIR TOUCH_DIR classic|pinch [POWER_MODULE [--lights|--display-cycle [CAMERA_DIR]]]" >&2
     echo "Combined H4 options in order include [--init-log] [--press DIR] --volume-groups --frequency MODULE --dropbox DIR --wake-policy FILE --scheduler KERNEL" >&2
     echo "For a combined recording use --clock-canvas APK --record --audio-wake DIR --pcm PCM_MODULE" >&2
     exit 2
@@ -141,6 +146,7 @@ if [[ -n $scheduler ]]; then export J72T_VM_SCHEDULER="$scheduler"; fi
 if [[ -n $format_service ]]; then export J72T_VM_FORMAT_SERVICE="$format_service"; fi
 if [[ -n $yv12 ]]; then export J72T_VM_YV12="$yv12"; fi
 if [[ -n $decode ]]; then export J72T_VM_VIDEO_PROBE="$decode"; fi
+if [[ $layers == 1 ]]; then export J72T_VM_LAYERS=1; fi
 if [[ -n $video ]]; then export J72T_VM_VIDEO_CODECS="$video"; fi
 if [[ -n $usage ]]; then export J72T_VM_CODEC_USAGE="$usage"; fi
 if [[ -n $clock ]]; then export J72T_VM_CLOCK_CANVAS="$clock"; fi
@@ -216,6 +222,10 @@ if [[ -n $format_service ]]; then
 fi
 if [[ -n $yv12 ]]; then
     grep -Fxq "VM H4 YV12 allocator verified" "$result/guest.log"
+fi
+if [[ ${J72T_VM_LAYERS:-} == 1 ]]; then
+    grep -Fxq "VM H4 RGB10_A2 windows required" "$result/guest.log"
+    grep -Fxq "VM H4 window pixels and queues verified" "$result/guest.log"
 fi
 if [[ -n $decode ]]; then
     grep -Fxq "VM HEVC release probe staged" "$result/guest.log"

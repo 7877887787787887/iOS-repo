@@ -106,6 +106,18 @@ def resource_failures(mem, header):
             yield uid, pid, seq, mem[start], message[:-1]
 
 
+def layer_windows(probe, key):
+    rows = sorted(set(probe), key=lambda r: r[2])
+    expected = [b"begin windows",
+                b"RGBA8 64x32 pixels=2 queued=1 SwiftShader",
+                b"RGB10_A2 64x32 pixels=2 queued=1 SwiftShader",
+                b"FP16 64x32 pixels=2 queued=1 SwiftShader",
+                b"windows released"]
+    if (key[0] != 2000 or key[1] <= 0 or len({r[2] for r in rows}) != len(expected)
+            or any(r[:2] != key or r[3] != 4 for r in rows) or [r[4] for r in rows] != expected):
+        raise ValueError("Incomplete EGL window pixels, queue or release evidence")
+
+
 def hevc_pixels(probe, decisions, codecs, client_logs):
     rows = sorted(set(probe), key=lambda r: r[2])
     if (len(rows) != 2 or rows[0][:2] != rows[1][:2] or rows[0][0] != 2000

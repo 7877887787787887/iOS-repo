@@ -2,6 +2,7 @@
 // Exercise the backend and real combination lookup without opening a DRM node.
 #include <assert.h>
 #include <stdio.h>
+#include <string.h>
 #include "dumb_driver.c"
 
 static void check(struct driver *driver, uint32_t format, uint64_t usage,
@@ -15,8 +16,11 @@ static void check(struct driver *driver, uint32_t format, uint64_t usage,
     assert((drv_get_combination(driver, resolved, flags) != NULL) == supported);
 }
 
-int main(void)
+int main(int argc, char **argv)
 {
+    assert(argc == 2);
+    bool rgb10 = !strcmp(argv[1], "--adbe-layers");
+    assert(rgb10 || !strcmp(argv[1], "--adbe-fp16"));
     struct driver driver = {0};
     driver.combos = drv_array_init(sizeof(struct combination));
     assert(driver.combos && !adbe_init(&driver));
@@ -37,6 +41,23 @@ int main(void)
     assert(drv_num_planes_from_format(fp) == 1);
     assert(drv_stride_from_format(fp, 1, 0) == 8);
     assert(drv_stride_from_format(fp, 1536, 0) == 12288);
+    const uint32_t ten = DRM_FORMAT_ABGR2101010;
+    if (rgb10) {
+        check(&driver, ten, app, true, false);
+        check(&driver, ten, BO_USE_RENDERING | BO_USE_TEXTURE, true, false);
+        check(&driver, ten, app | BO_USE_SW_READ_OFTEN, true, false);
+    } else {
+        check(&driver, ten, app, false, true);
+    }
+    check(&driver, ten, BO_USE_SCANOUT, false, true);
+    check(&driver, ten, BO_USE_RENDERING | BO_USE_SCANOUT, false, true);
+    check(&driver, ten, app | BO_USE_PROTECTED, false, true);
+    check(&driver, ten, app | BO_USE_CAMERA_WRITE, false, true);
+    check(&driver, ten, app | BO_USE_HW_VIDEO_DECODER, false, true);
+    check(&driver, DRM_FORMAT_ARGB2101010, app, false, true);
+    assert(drv_num_planes_from_format(ten) == 1);
+    assert(drv_stride_from_format(ten, 1, 0) == 4);
+    assert(drv_stride_from_format(ten, 1536, 0) == 6144);
     drv_array_destroy(driver.combos);
-    puts("PASS FP16 client usage, scanout restrictions, YV12, plane count and stride");
+    puts("PASS RGB10_A2 and FP16 client usage, scanout restrictions, YV12, plane count and stride");
 }

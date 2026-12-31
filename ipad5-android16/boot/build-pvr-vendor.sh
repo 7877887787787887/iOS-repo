@@ -2,9 +2,13 @@
 # Build the J72t Android 16 PowerVR allocator without a retained Soong output.
 set -euo pipefail
 umask 077
-[[ $# == 3 || ( $# == 4 && ( $4 == --opaque-scanout || $4 == --adbe-local || $4 == --adbe-yv12 || $4 == --adbe-formats || $4 == --adbe-fp16 ) ) ]] || exit 2
+[[ $# == 3 || $# == 4 ]] || exit 2
 opaque=${4:-}
-if [[ $opaque == --adbe-yv12 || $opaque == --adbe-formats || $opaque == --adbe-fp16 ]]; then opaque=--adbe-local; fi
+case "$opaque" in
+    --adbe-yv12|--adbe-formats|--adbe-fp16|--adbe-layers) opaque=--adbe-local ;;
+    --opaque-scanout|--adbe-local) ;;
+    *) [[ $# == 3 ]] || exit 2 ;;
+esac
 export LC_ALL=C
 b=$(dirname "$(realpath "$0")")
 a=$(realpath -e "${1:?AOSP checkout}")
@@ -48,11 +52,14 @@ git -C external/minigbm archive 10d2dbeec1d248e7a040ecab225a075caa34b2bf |tar -x
     if [[ $opaque != --adbe-local ]]; then
         bash "$b/../j72t-ui-product/scripts/stage-pvr-allocator.sh" "$PWD" 1 j72t_ui
     else
-        if [[ $4 == --adbe-yv12 || $4 == --adbe-formats || $4 == --adbe-fp16 ]]; then
+        if [[ $4 != --adbe-local ]]; then
             git apply --no-index "$b/h4-adbe-yv12.patch"
         fi
-        if [[ $4 == --adbe-fp16 ]]; then
+        if [[ $4 == --adbe-fp16 || $4 == --adbe-layers ]]; then
             git apply --no-index "$b/h4-adbe-fp16.patch"
+        fi
+        if [[ $4 == --adbe-layers ]]; then
+            git apply --no-index "$b/h4-adbe-rgb10.patch"
         fi
         # Keep the default allocator behavior, including compression. Do not
         # read a vendor debug property from every app that maps a buffer.
@@ -135,13 +142,13 @@ if [[ $opaque == --adbe-local ]]; then
     sha256sum "$so" adbe-buffers |tee SHA256SUMS
     if [[ $4 == --adbe-formats ]]; then
         source "$b/build-h4-allocator.sh"
-    elif [[ $4 == --adbe-fp16 ]]; then
+    elif [[ $4 == --adbe-fp16 || $4 == --adbe-layers ]]; then
         # Exercise the same patched combinations and layouts on the build host.
         drm="$a/external/libdrm"
         cc -std=gnu11 -O2 -ffunction-sections -fdata-sections -Wl,--gc-sections \
             -I"$d/src" -I"$drm" -I"$drm/include/drm" "$b/test-h4-fp16.c" \
             "$d"/src/{drv,drv_array_helpers,drv_helpers}.c -o "$d/test-h4-fp16"
-        "$d/test-h4-fp16"
+        "$d/test-h4-fp16" "$4"
     fi
     echo 'PASS J72t direct ADBE allocator, matching dependencies and exported ABI'
     exit 0

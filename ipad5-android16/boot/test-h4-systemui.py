@@ -13,6 +13,39 @@ def record(tag, text, seq, pid=65, uid=1000):
     return header.pack(uid, pid, pid, seq, 0, 0, len(data)) + data
 
 
+class FrameTiming(unittest.TestCase):
+    audit = runpy.run_path(str(Path(__file__).with_name("audit-h4-frames.py")))
+    identity = (65, 20, 171, 32, 500)
+
+    def frame(self, seq, times, pid=171):
+        fields = zip(self.audit["phases"], times, strict=True)
+        body = "Davey! " + ", ".join(f"{k}={v * 1000000}" for k, v in fields)
+        return (10042, pid, seq, 4, body.encode())
+
+    def test_simultaneous_swap_and_traversal_count_once(self):
+        first = self.frame(40, (5, 6, 7, 10, 11, 12, 13, 15, 22, 23))
+        second = self.frame(41, (12, 13, 14, 20, 21, 22, 23, 24, 25, 26))
+        other = self.frame(42, range(100, 110), pid=172)
+        old = self.frame(10, range(100, 110))
+        report = self.audit["analyze"](self.identity, [old, first, first, other, second])
+        self.assertEqual(len(report["retained_frames"]), 2)
+        self.assertEqual(report["covered_ms"], 21)
+        self.assertEqual(report["swap_ms"], 8)
+        self.assertEqual(report["traversal_ms"], 9)
+        self.assertEqual(report["concurrent_swap_traversal_ms"], 5)
+
+    def test_incomplete_and_conflicting_frames(self):
+        ok = self.frame(40, range(1, 11))
+        bad = self.frame(41, range(20, 10, -1))
+        short = (10042, 171, 42, 4, b"Davey! duration=500ms")
+        analyze = self.audit["analyze"]
+        self.assertEqual(analyze(self.identity, [ok, bad, short])["incomplete"], 2)
+        with self.assertRaises(ValueError):
+            analyze(self.identity, [bad, short])
+        with self.assertRaises(ValueError):
+            analyze(self.identity, [ok, self.frame(40, range(2, 12))])
+
+
 class SystemUI(unittest.TestCase):
     def test_camera_identity_survives_eviction_but_conflicts_fail(self):
         start = record(b"ActivityManager", b"Start proc 171:com.android.camera2/u0a9 for activity", 21)

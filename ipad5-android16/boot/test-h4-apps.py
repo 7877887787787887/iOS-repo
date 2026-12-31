@@ -129,6 +129,20 @@ class TestApps(unittest.TestCase):
             with self.assertRaises(ValueError):
                 read(bad)
 
+    def test_window_confirmation_requires_paired_allocation_and_decode(self):
+        stages = ["VM HEVC release probe staged", "VM H4 YV12 allocator verified",
+                  "VM H4 FP16 client allocator verified", "VM H4 RGB10_A2 windows required",
+                  "VM HEVC pixels and looper exit verified", "VM H4 window pixels and queues verified"]
+        read = app["vm_options"]
+        windows = read("\n".join(stages))["egl_windows"]
+        self.assertEqual(windows["formats"], ["RGBA8", "RGB10_A2", "FP16"])
+        self.assertEqual((windows["pixels_read"], windows["frames_queued"]), (6, 3))
+        self.assertNotIn("egl_windows", read("\n".join(stages[:3])))
+        for i in range(len(stages)):
+            for bad in (stages[:i] + stages[i+1:], stages + [stages[i]], stages[::-1]):
+                with self.assertRaises(ValueError):
+                    read("\n".join(bad))
+
     def test_vm_options_keep_full_power_evidence(self):
         samples = {"primary": 4, "copy": 3, "uptime_s": [34.1, 60.6, 90.1, 120.4]}
         proof = ("VM software press feedback verified\nVM init kernel logging requested\n"

@@ -2910,6 +2910,54 @@ to repeat the baseline. Compare HWUI messages across the full tour.
 An EGL configuration match alone cannot establish physical display
 gamut, HDR support or hardware acceleration.
 
+### Render and verify RGBA8, RGB10_A2 and FP16 in H4
+
+Build both private files against the same AOSP checkout as the FP16
+experiment. The layer build includes YV12 and FP16. It adds linear
+ABGR2101010 for Android RGBA_1010102 client layers only. The separate
+RGBA_10101010 format remains unsupported.
+
+    bash "$BOOT/build-pvr-vendor.sh" "$AOSP" "$FIXED_PAIR" "$OUTPUT/layers" --adbe-layers
+    bash "$BOOT/build-h4-video-probe.sh" "$AOSP" "$OUTPUT/layers.dex" --layers
+
+Replace the allocator and HEVC arguments together in the full
+run-h4-reduced-motion.sh command. Keep the same format service, video
+codec files and remaining options in their previous order.
+
+    --format-service "$OUTPUT/formats/allocator" --yv12 "$OUTPUT/layers/libminigbm_gralloc.so" --decode-layers "$OUTPUT/layers.dex" --video-codecs "$OUTPUT/video"
+
+The disposable vendor copy requires the matching binary hashes.
+To undo the experiment, use the original allocator with --decode-hevc
+and the earlier DEX in a fresh guest. The test runs as the shell user
+after the existing HEVC pixel and codec teardown checks. Each window
+must have the exact native visual. The FP16 query selects floating-point
+components explicitly. A scissored second clear makes two colors on a
+64 by 32 surface. Read back a pixel on each side before swapping, then
+acquire the queued frame through ImageReader. Check its HardwareBuffer
+format, dimensions, layer count and requested usage bits. The host
+requires the three results and final release from the same process as
+the HEVC check. Look for egl_windows in report.json.
+
+These windows are offscreen. Reading pixels before the swap and checking
+the queued buffer metadata exercises the software graphics path. It does
+not measure the contents of a physical panel or an Apple GPU.
+
+### Measure overlapping slow SystemUI frames
+
+Use the private guest path printed by the runner. Run after the direct
+shortcuts check while the guest RAM file is present.
+
+    python3 -IB "$BOOT/audit-h4-frames.py" "$GUEST" > "$OUTPUT/frames.json"
+
+This optional report matches Android HWUI timing records to the
+SystemUI process identified by ActivityManager and SystemUIBootTiming.
+It measures elapsed guest time from intended vsync to completion and
+reports overlapping swap and traversal intervals. Each aggregate counts
+overlapping time once. The report only covers retained, complete slow
+frame records. It cannot establish an average frame rate, the cause
+of a scheduling delay or physical input latency. Inspect the individual
+phase durations before choosing a performance change.
+
 ### Check press feedback and retain early VM diagnostics
 
 The optional H4 Canvas build replaces the patterned taskbar button

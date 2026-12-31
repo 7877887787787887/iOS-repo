@@ -230,6 +230,17 @@ def vm_options(text):
             result[field] = True
     if lines.count("VM expanded init log verified") != int("init_kernel_logging_requested" in result):
         raise ValueError("Missing or duplicate expanded log proof")
+    required = "VM H4 RGB10_A2 windows required"
+    verified = "VM H4 window pixels and queues verified"
+    if required in lines or verified in lines:
+        stages = ["VM HEVC release probe staged", "VM H4 YV12 allocator verified",
+                  "VM H4 FP16 client allocator verified", required,
+                  "VM HEVC pixels and looper exit verified", verified]
+        if (any(lines.count(s) != 1 for s in stages)
+                or [line for line in lines if line in stages] != stages):
+            raise ValueError("Incomplete window test evidence")
+        result["egl_windows"] = dict(renderer="SwiftShader", formats=["RGBA8", "RGB10_A2", "FP16"],
+                                     size=[64, 32], pixels_read=6, frames_queued=3)
     prefix = "VM BatteryService samples "
     samples = [line[len(prefix):] for line in lines if line.startswith(prefix)]
     if samples:

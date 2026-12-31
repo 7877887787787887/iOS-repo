@@ -556,6 +556,9 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                                                     decoder["text_entries"](ram, b"J72Video"), rows, clients, codec_clients)
                                                 rows = [r for r in rows if r[:2] != key]
                                                 print("VM HEVC pixels and looper exit verified", flush=True)
+                                                if os.getenv("J72T_VM_LAYERS") == "1":
+                                                    audio["layer_windows"](decoder["text_entries"](ram, b"J72Layers"), key)
+                                                    print("VM H4 window pixels and queues verified", flush=True)
                                             count = audio["video_check"](
                                                 rows, clients,
                                                 audio["resource_failures"](ram, decoder["HEADER"]), video)

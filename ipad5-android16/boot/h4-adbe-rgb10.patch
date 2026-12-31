@@ -1,0 +1,12 @@
+--- a/dumb_driver.c
++++ b/dumb_driver.c
+@@ -72,3 +72,3 @@
+ 		/* FP16 client layers are sampled into the existing 8-bit display target. */
+-		DRM_FORMAT_ABGR16161616F,
++		DRM_FORMAT_ABGR16161616F, DRM_FORMAT_ABGR2101010,
+ 	};
+@@ -101,3 +101,3 @@
+ 	if ((format == DRM_FORMAT_ABGR8888 || format == DRM_FORMAT_XBGR8888 ||
+-	     format == DRM_FORMAT_ABGR16161616F) &&
++	     format == DRM_FORMAT_ABGR16161616F || format == DRM_FORMAT_ABGR2101010) &&
+ 	    (use_flags & BO_USE_SCANOUT) && (use_flags & BO_USE_TEXTURE) &&
