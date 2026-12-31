@@ -5242,6 +5242,31 @@ private guest. It does not exercise physical PowerVR enumeration, GPU
 rendering, hardware-buffer imports, compositor integration or iPad
 boot. The experimental Mesa 25 libraries remain uninstalled.
 
+### Experimental PowerVR AHB import path 519
+
+A patch against the local Mesa 25 checkout adds a prototype Android
+hardware-buffer import branch to the PowerVR memory allocator. It
+obtains the borrowed DMA-buffer descriptor, uses the existing PowerVR
+FD import path, avoids closing that borrowed descriptor, retains the
+AHardwareBuffer after import and releases the reference with the Vulkan
+memory. Conflicting FD and hardware-buffer imports and missing handles
+are rejected. The extension remains unadvertised.
+
+The patch applied cleanly to the pinned source. An isolated Android
+ARM64 build completed 576 steps, and a separate Linux x86-64 build
+completed 556 steps. The stripped Android ICD has SHA-256
+0af9f82058aa36d2c0a1d59f29fb4e63221e759c29e584d8616d6ce69a623130
+and 16 KiB LOAD alignment. The private ARM64 VM loaded it through the
+experimental HAL, completed the no-GPU instance lifecycle and passed
+the retained Binder tests.
+
+The VM did not execute the new AHB import branch because it has no
+PowerVR device. Buffer properties, formats, dedicated allocations,
+export, synchronization, zero-size handling, real GPU access and
+physical kernel compatibility are incomplete or unverified. Mesa 25
+also differs from the packaged Mesa 27 development driver. The
+prototype is not suitable for installation or extension advertisement.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.

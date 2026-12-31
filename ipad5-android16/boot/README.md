@@ -5062,6 +5062,22 @@ in result 516 loaded and opened it and enumerated instance extensions.
 It did not create a Vulkan device or render a frame. The physical J72t
 kernel and display have not been tested with this experimental build.
 
+### Experimental Android hardware-buffer import path
+
+pvr-ahb-import-experimental.patch applies to the local AOSP Mesa
+25.0.0-devel checkout at 1ab807486dbc8cd2a1bb6c10d2ebebc5e545faca.
+It is a prototype for importing an Android hardware buffer through the
+existing PowerVR DMA-buffer path. It preserves the borrowed descriptor
+and retains the buffer until memory is released. Apply only to a separate
+source checkout. The patch does not advertise the Android hardware-buffer
+extension or complete format, export, dedicated-allocation and
+synchronization support.
+
+The Android ARM64 build and the non-Android Linux build compiled.
+The Android no-GPU VM test loaded the modified ICD and completed its
+instance lifecycle. No test exercised the new buffer-import branch.
+The patch and libraries must not be installed on the iPad.
+
 ### H4 virtual panel metadata
 
 The optional J72t VM panel uses Orchard's 148 by 197 mm dimensions,

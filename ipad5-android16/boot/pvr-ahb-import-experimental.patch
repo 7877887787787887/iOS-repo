@@ -1,0 +1,116 @@
+--- a/src/imagination/vulkan/pvr_private.h
++++ b/src/imagination/vulkan/pvr_private.h
+@@ -288,6 +288,9 @@
+ struct pvr_device_memory {
+    struct vk_object_base base;
+    struct pvr_winsys_bo *bo;
++#ifdef __ANDROID__
++   struct AHardwareBuffer *ahb;
++#endif
+ };
+ 
+ struct pvr_mip_level {
+--- a/src/imagination/vulkan/pvr_device.c
++++ b/src/imagination/vulkan/pvr_device.c
+@@ -38,6 +38,10 @@
+ #include <string.h>
+ #include <vulkan/vulkan.h>
+ #include <xf86drm.h>
++#ifdef __ANDROID__
++#include <android/hardware_buffer.h>
++#include <vndk/hardware_buffer.h>
++#endif
+ 
+ #include "git_sha1.h"
+ #include "hwdef/rogue_hw_utils.h"
+@@ -2137,7 +2141,10 @@
+    p_atomic_add(&device->pdevice->heap_used, -mem->bo->size);
+ 
+    device->ws->ops->buffer_destroy(mem->bo);
+-
++#ifdef __ANDROID__
++   if (mem->ahb)
++      AHardwareBuffer_release(mem->ahb);
++#endif
+    vk_object_free(&device->vk, pAllocator, mem);
+ }
+ 
+@@ -2147,6 +2154,11 @@
+                             VkDeviceMemory *pMem)
+ {
+    const VkImportMemoryFdInfoKHR *fd_info = NULL;
++#ifdef __ANDROID__
++   const VkImportAndroidHardwareBufferInfoANDROID *ahb_info = NULL;
++   VkImportMemoryFdInfoKHR ahb_fd = { 0 };
++   bool borrowed_ahb_fd = false;
++#endif
+    PVR_FROM_HANDLE(pvr_device, device, _device);
+    enum pvr_winsys_bo_type type = PVR_WINSYS_BO_TYPE_GPU;
+    struct pvr_device_memory *mem;
+@@ -2163,8 +2175,16 @@
+    if (!mem)
+       return vk_error(device, VK_ERROR_OUT_OF_HOST_MEMORY);
+ 
++#ifdef __ANDROID__
++   mem->ahb = NULL;
++#endif
+    vk_foreach_struct_const (ext, pAllocateInfo->pNext) {
+       switch ((unsigned)ext->sType) {
++#ifdef __ANDROID__
++      case VK_STRUCTURE_TYPE_IMPORT_ANDROID_HARDWARE_BUFFER_INFO_ANDROID:
++         ahb_info = (void *)ext;
++         break;
++#endif
+       case VK_STRUCTURE_TYPE_WSI_MEMORY_ALLOCATE_INFO_MESA:
+          if (device->ws->display_fd >= 0)
+             type = PVR_WINSYS_BO_TYPE_DISPLAY;
+@@ -2180,6 +2200,24 @@
+       }
+    }
+ 
++#ifdef __ANDROID__
++   if (ahb_info) {
++      if (fd_info || !ahb_info->buffer) {
++         result = VK_ERROR_INVALID_EXTERNAL_HANDLE;
++         goto err_vk_object_free_mem;
++      }
++      const native_handle_t *handle = AHardwareBuffer_getNativeHandle(ahb_info->buffer);
++      if (!handle || handle->numFds < 1 || handle->data[0] < 0) {
++         result = VK_ERROR_INVALID_EXTERNAL_HANDLE;
++         goto err_vk_object_free_mem;
++      }
++      ahb_fd.sType = VK_STRUCTURE_TYPE_IMPORT_MEMORY_FD_INFO_KHR;
++      ahb_fd.handleType = VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT;
++      ahb_fd.fd = handle->data[0];
++      fd_info = &ahb_fd;
++      borrowed_ahb_fd = true;
++   }
++#endif
+    if (fd_info && fd_info->handleType) {
+       VkDeviceSize aligned_alloc_size =
+          ALIGN_POT(pAllocateInfo->allocationSize, device->ws->page_size);
+@@ -2222,7 +2260,10 @@
+        *
+        * If the import fails, we leave the file descriptor open.
+        */
+-      close(fd_info->fd);
++#ifdef __ANDROID__
++      if (!borrowed_ahb_fd)
++#endif
++         close(fd_info->fd);
+    } else {
+       /* Align physical allocations to the page size of the heap that will be
+        * used when binding device memory (see pvr_bind_memory()) to ensure the
+@@ -2247,6 +2288,12 @@
+          goto err_vk_object_free_mem;
+    }
+ 
++#ifdef __ANDROID__
++   if (ahb_info) {
++      AHardwareBuffer_acquire(ahb_info->buffer);
++      mem->ahb = ahb_info->buffer;
++   }
++#endif
+    heap_used = p_atomic_add_return(&device->pdevice->heap_used, mem->bo->size);
+    if (heap_used > device->pdevice->memory.memoryHeaps[0].size) {
+       free_memory(device, mem, pAllocator);
