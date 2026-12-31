@@ -5227,6 +5227,21 @@ while Tablet321 uses Mesa 27 development and Android 16. HAL linkage,
 hardware-buffer import, kernel compatibility and graphics rendering on
 the iPad remain unverified. Do not install this experimental build.
 
+### Experimental HAL instance lifecycle 518
+
+The private Android ARM64 guest loaded the experimental Mesa 25 bridge,
+created a Vulkan 1.0 instance through its Android HAL, queried
+vkEnumeratePhysicalDevices and vkDestroyInstance, observed zero
+physical GPUs with VK_SUCCESS, destroyed the instance and closed the
+HAL. The retained Binder buffer checks also passed. The probe executable
+SHA-256 is 1bdaf53b1721dfc219714e825f6c749b49b0ceedf5e14b916092f180eb011337.
+The host bridge unit test passed again.
+
+This validates a no-GPU Android loader and instance lifecycle in the
+private guest. It does not exercise physical PowerVR enumeration, GPU
+rendering, hardware-buffer imports, compositor integration or iPad
+boot. The experimental Mesa 25 libraries remain uninstalled.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.
