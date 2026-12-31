@@ -2909,6 +2909,97 @@ both hosts. GitHub validation ran against the test code in 905bf9f.
 A single combined success cannot establish reliability. Physical touch,
 charging, GPU, audio and native startup remain unverified.
 
+### Measuring gesture feedback and a second source for sleep, 2026-12-31
+
+The tablet VM now reports medians by gesture type. Timing starts at
+input injection. The navigation strip has a separate sample from the
+main content. A primary-plane commit alone can repeat the old image.
+All 22 exact target checks and the 30 s first drawer limit still apply.
+
+Trials 312 and 313 used the standard SurfaceFlinger settings. Trials
+314 and 315 requested debug.sf.enable_gl_backpressure=false in the
+private vendor copy. Init observed the property at 7.362 and 6.856 s
+respectively while SurfaceFlinger was running. The packaged Android
+system, software driver and 1536 by 2048 mode stayed the same.
+
+| Trial | Boot property | Home | Input focus | First open drawer | Full test |
+|---|---:|---:|---:|---:|---|
+| 312 | 20.587 s | 24.743 s | 25.775 s | 27.3805 s | Passed |
+| 313 | 20.549 s | 25.724 s | 26.773 s | 28.7267 s | Both snapshots missed sleep |
+| 314 | 20.855 s | 24.886 s | 25.920 s | 27.5480 s | Guest log audit missing |
+| 315 | 20.276 s | 24.144 s | 25.174 s | 26.5738 s | Passed |
+| 316 | 20.829 s | 24.900 s | 25.943 s | 27.6664 s | Passed |
+| 317 | 20.683 s | 25.057 s | 26.096 s | 27.8434 s | Passed with button masks |
+
+In 313 both RAM scans retained the same wake. Neither showed the
+matching power-button sleep. The kernel and the preview showed a
+screen cycle. The cause of the missing framework record is unknown.
+The observer still rejects the run.
+
+Trial 314 added a system log check in Android. Both memory snapshots
+retained the same two transitions. The guest was instructed to quit
+after the last gesture and no independent audit was found. Starting
+with 315 the observer waits for a matching Android audit before QMP
+quit, then requires the same log sequence in the exit scan. The
+additional wait occurs after the post-wake gestures. It does not
+alter the startup measurement.
+
+Both 315 and 316 retained the same system-server events in the early
+and late scans. The filtered Android system log confirmed the same
+power-button sleep and wake order. The 24,000-frame virtual speaker
+test, Effect_Tick.ogg decode and post-wake gestures passed. Trial 316
+restored the regular SurfaceFlinger setting. Timings are from guest
+launch after staging. These are whole VM observations, with no
+isolated measurement of time spent in a particular GPU queue.
+
+| Median across each group in ms | 315 experiment | 316 standard |
+|---|---:|---:|
+| Home button area first change, 9 taps | 63.4 | 71.1 |
+| Main content first change on Home, 9 taps | 701.6 | 574.7 |
+| Matched Home, 9 taps | 1796.7 | 1616.3 |
+| Matched drawer, 5 swipes | 703.7 | 797.3 |
+| Matched app from drawer, 4 taps | 2219.0 | 2051.25 |
+| Matched shortcut, 4 taps | 1525.7 | 1502.7 |
+
+The overlap experiment reached the drawer sooner, but all three
+other destination medians were worse in 315. Keep it optional.
+Neither one comparison nor the rejected runs establish a consistent
+speedup.
+
+### Navigation buttons after the brightness callback
+
+The saved initial and post-navigation Home frames from 310 through
+315 all matched one white-pixel mask across three 15 by 15 regions.
+Five of their six first post-wake frames differed. An independent
+observer in 316 sampled every update through the first fully drawn
+buttons. At 740.856 ms after the backlight callback it counted 13,
+51 and 36 white pixels for Back, Home and Recents. The prior Home
+check accepted this partial frame. At 858.682 ms the counts matched
+the 40, 51 and 55 reference. The new wake check requires the complete
+675-bit shape mask as well as the existing Home checks. A regression
+test rejects fading and one-pixel shifts at equal white-pixel counts.
+
+Trial 317 used the normal SurfaceFlinger setting. It rejected a
+partially drawn Home after wake. The first accepted commit was
+952.927 ms after brightness returned. The independent count sampler
+reported 952.926 ms with no missed updates through that point. The
+initial, post-wake and returned Home screenshots matched the same
+button mask. Android confirmed the power-button transitions. The
+host saw the fully drawn Home 1200.1 ms after the wake request.
+Post-wake gestures reached the drawer in 795.1 ms and Home in
+1023.6 ms. All 22 navigation actions, virtual audio, power and exit
+checks passed. No errors were retained in the six DRM categories
+checked. Median main content change across actions was 596.6 ms.
+Settings and Files first opened in 2796.4 and 2425.4 ms.
+
+Both hosts passed 315 tests in 21 suites. Desktop replay matched the
+Pi reports for 315, 316 and 317 byte for byte. The offline archive
+still matched all nine package digests, 118 APK and 38 APEX checks
+and the 43-module kernel audit. Both Z2 module builds passed 14336
+synthetic position frames and eight releases each. These results do
+not establish physical iPad boot, actual touch latency, hardware GPU
+acceleration, audible output, charging or reliable native recovery.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.
