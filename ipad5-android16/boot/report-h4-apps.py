@@ -449,6 +449,44 @@ def vm_options(text):
     return result
 
 
+def body_timing(data):
+    """Measure primary updates through first match. Gaps use the guest clock."""
+    trace = data["body_commits"]
+    rows = trace["rows"]
+    seq = trace["baseline"]
+    if (not rows or type(seq) is not int or not 0 < seq < 2**32 or seq & 1
+            or rows[0][0] != data["first_commit_ms"] or rows[-1][0] != data["match_ms"]):
+        raise ValueError("Inconsistent primary trace endpoints")
+    previous_host, previous_ns = -1, 0
+    skipped = changed = 0
+    body_updates = []
+    gaps = []
+    for host, ns, number, body in rows:
+        if (type(host) not in (int, float) or not previous_host < host <= data["match_ms"]
+                or type(ns) is not int or ns <= previous_ns or type(body) is not bool
+                or type(number) is not int or not 0 < number < 2**32 or number & 1):
+            raise ValueError("Invalid primary commit")
+        delta = (number - seq) % 2**32
+        if not 0 < delta < 2**31:
+            raise ValueError("Repeated or reversed primary sequence")
+        skipped += delta // 2 - 1
+        changed += body
+        if body:
+            body_updates.append(ns)
+        if previous_ns:
+            gaps.append(ns - previous_ns)
+        previous_host, previous_ns, seq = host, ns, number
+    if not body_updates:
+        raise ValueError("No sampled body changes through destination")
+    body_gaps = [b-a for a,b in zip(body_updates, body_updates[1:])]
+    # A missed observation makes exact per-commit gaps unavailable.
+    return dict(observed=len(rows), changed=changed, unobserved=skipped,
+                target_ms=data["match_ms"],
+                longest_gap_ms=round(max(gaps)/1e6, 2) if gaps and not skipped else None,
+                longest_body_gap_ms=round(max(body_gaps)/1e6, 2) if body_gaps and not skipped else None,
+                commits_per_second=round(len(gaps)*1e9/sum(gaps), 2) if gaps and not skipped else None)
+
+
 def response_times(rows):
     """Separate input-to-frame, visible changes and destination matches."""
     groups = {"swipe": [], "home": [], "drawer_app": [], "shortcut": []}
@@ -605,9 +643,14 @@ def classic_shortcuts(text):
     options = vm_options(text)
     options.update(preparation(text, ready))
     if options.get("bound_tablet_system"):
-        options["median_response_ms"] = response_times(
-            (line.split()[2], json.loads(line.split(" ", 3)[3]))
-            for line in text.splitlines() if re.match(r"VM (?:touch|app|Files|shortcut) \w+ \{", line))
+        responses = [(line.split()[2], json.loads(line.split(" ", 3)[3]))
+                     for line in text.splitlines()
+                     if re.match(r"VM (?:touch|app|Files|shortcut) \w+ \{", line)]
+        options["median_response_ms"] = response_times(responses)
+        if any("body_commits" in data for _, data in responses):
+            if len(dict(responses)) != 22 or not all("body_commits" in data for _, data in responses):
+                raise ValueError("Partial primary trace set")
+            options["primary_through_match"] = {name: body_timing(data) for name, data in responses}
     return {**options,
             **({"initial_home": initial} if initial else {}),
             **({"first_swipe_intervals_ms": intervals} if intervals else {}),

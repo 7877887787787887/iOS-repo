@@ -317,6 +317,29 @@ python3() {
                        J72T_VM_RECORD_TOUR=str(record), J72T_VM_DISPLAY_CYCLE=str(cycle))
             self.assertEqual(int(subprocess.check_output(["bash", "-eu", "-c", script], env=env)), expected)
 
+    def test_primary_timing(self):
+        rows = [[25, 1000000, 10, False], [95, 51000000, 12, True],
+                [130, 81000000, 14, True]]
+        data = dict(body_commits=dict(baseline=8, rows=rows), first_commit_ms=25, match_ms=130)
+        timing = app["body_timing"]
+        self.assertEqual(timing(data), dict(observed=3, changed=2, unobserved=0,
+                         target_ms=130, longest_gap_ms=50, longest_body_gap_ms=30, commits_per_second=25))
+        for col, bad in ((0, 20), (1, 1000000), (2, 11), (2, 10), (2, 8), (3, 1)):
+            old = rows[1][col]
+            rows[1][col] = bad
+            with self.assertRaises(ValueError):
+                timing(data)
+            rows[1][col] = old
+        for item in (dict(match_ms=90), dict(first_commit_ms=11)):
+            with self.assertRaises(ValueError):
+                timing(dict(data, **item))
+        rows[0][3], rows[1][3] = True, False
+        self.assertEqual(timing(data)["longest_body_gap_ms"], 80)
+        rows[2][2] = 16
+        self.assertEqual(timing(data)["unobserved"], 1)
+        self.assertIsNone(timing(data)["longest_gap_ms"])
+        self.assertIsNone(timing(data)["commits_per_second"])
+
     def test_response_regions_keep_early_nav_separate(self):
         make = lambda x, y, dest=None: dict(
             first_commit_ms=60, nav_ms=68, first_ms=604, major_ms=925, match_ms=1026,

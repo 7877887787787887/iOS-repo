@@ -126,6 +126,17 @@ def measure(stream, window, x, y, hold, duration, swipe_to=None, *, match=None, 
     report["nav_ms"] = summarize(x, y, release, duration, nav, nav_changes, swipe_to)["first_ms"]
     if match is not None:
         report["match_ms"] = next((round(t * 1000, 1) for t, frame in changes if match(frame)), None)
+        # Record after input sampling so the comparison cannot block input.
+        # Each row is host elapsed ms, guest commit ns, sequence, body changed.
+        if report["match_ms"] is not None:
+            previous = original
+            trace = []
+            for (elapsed, data), (number, ns) in zip(changes, stamps, strict=True):
+                trace.append([round(elapsed * 1000, 1), ns, number, data != previous])
+                previous = data
+                if trace[-1][0] == report["match_ms"]:
+                    break
+            report["body_commits"] = dict(baseline=initial, rows=trace)
     if swipe_to is not None:
         report["swipe_trace"] = swipe_trace(changes, stamps, initial, report.get("match_ms"))
     if os.getenv("J72T_VM_CLOCK_CANVAS") and (x, y, swipe_to) == (57, 44, None):

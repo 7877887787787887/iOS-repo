@@ -135,6 +135,19 @@ group's navigation median unknown. The app checks still require a
 matching RGB preview. None of these clocks measures physical touch
 or panel latency.
 
+The per-action primary_through_match report uses body_commits rows
+from input to the first target match. Each row records elapsed host
+milliseconds, guest commit nanoseconds, kernel sequence and whether any
+sampled green byte changed since the preceding observation. This last
+test detects smaller differences than the content threshold above.
+The report counts repeated samples separately from changing ones.
+The longest body gap spans successive changed observations, excluding
+the initial input delay. It may include a stationary screen.
+Commit rate is the interval count divided by the time between the
+first and last guest commits. It includes unchanged samples. Sequence
+gaps suppress rates and gap statistics. Older logs without any traces
+remain readable. New traces must cover all 22 actions.
+
 The optional SurfaceFlinger test adds --sf-overlap before --pcm.
 It sets `debug.sf.enable_gl_backpressure=false` in the disposable
 vendor copy. Init checks the property when SurfaceFlinger runs.

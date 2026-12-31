@@ -4308,6 +4308,35 @@ The isolated VKMS probe skips application rendering and physical
 hardware. The full host run passed 377 tests in 25 suites, including
 synthetic skipped, repeated and inconsistent timing records.
 
+### Android action traces, trial 454
+
+Measured the packaged tablet321 Android VM through the first matching
+sample for every action. Boot complete was 20.332 s, Home 24.296 s
+and drawer including host setup 28.4588 s. All 22 actions and wake
+passed. Replaying the guest log with the updated report code counted
+504 primary observations and 174 changes in the sampled green body
+region. Six sequence positions went unobserved across four actions.
+Those actions have no inferred commit rate or longest gap.
+
+| Action | Median first content (ms) | Median destination (ms) |
+| --- | ---: | ---: |
+| Five drawer swipes | 140.6 | 785.2 |
+| Nine Home taps | 710.7 | 1696.0 |
+| Four drawer launches | 621.55 | 2158.2 |
+| Four shortcuts | 455.3 | 1412.05 |
+
+First Settings took 2708.3 ms and second Settings 1666.1 ms. First
+Files took 2240.3 ms and second Files 2076.1 ms. Drawer swipe windows
+showed 8.57 to 10.82 primary commits per second, including repeated
+body samples. This is not a sustained animation FPS measurement.
+Static intervals are possible. No app or guest driver was modified.
+
+The host passed 378 tests in 25 suites. The 434 report replayed
+byte for byte. Five altered 454 logs failed for a missing trace,
+duplicate sequence, incorrect match time, reversed guest clock
+and no body change. The guest used bench425 with the new observer.
+The per-action report was generated on the desktop after collection.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.
