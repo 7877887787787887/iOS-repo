@@ -351,6 +351,30 @@ queue. A callback now covers 21.33 ms at 48 kHz. The report requires
 the configured period count and matching measured geometry. A restart
 in the middle of playback fails even if Android reports every frame.
 
+The optional --clock-pcm experiment keeps the fine DMA geometry and
+changes the pacing of blocking writes in the virtual audio package.
+Build it in a fresh directory with the same inputs as the bounded
+library. Use the forward-only module and continuous stream probe
+from the DMA test. Keep all three files together outside the tablet
+package. Supply the new directory as CLOCK_PCM.
+
+    mkdir -m 700 "$CLOCK_PCM"
+    bash build-h4-monopipe.sh --clocked "$AOSP" "$WORK/apex_payload.img" "$ALLOCATOR_BUILD" "$SWIFTSHADER_BUILD" "$WORK/clock-mono"
+    python3 -IB build-h4-pcm-apex.py "$AOSP" "$BASE_VENDOR" "$CLOCK_PCM/h4-audio.apex" "$WORK/clock-mono/libnbaio_mono.so"
+    cp "$WORK/dma/module/j72t-vm-pcm.ko" "$WORK/dma/module/h4-pcm.dex" "$CLOCK_PCM/"
+
+On the VM host use the matching CLOCK_PCM directory.
+
+    bash run-h4-reduced-motion.sh --bound-tablet --clock-pcm "$CLOCK_PCM/j72t-vm-pcm.ko" "$CODEC" "$RESPONSIVE_VM" "$H4_FILES" "$CANVAS" "$CLASSIC" classic "$CYCLE_MODULE" --display-cycle
+
+The first 98304 frames use 15/16 of nominal duration to build a
+128 ms reserve at 48 kHz. Later writes use cumulative sample time.
+A pause exceeding one 4096-frame burst resets the time origin. The
+stall deadline still bounds partial writes. Check silent_pcm for
+clocked_writer and clocked_apex_sha256. The stager rejects an archive
+from the other pacing mode. Both modes use the same timing and
+continuity checks. The virtual sound card has no audible output.
+
 The power reader also checks for a split PowerManagerService tag
 at 16 KiB page boundaries. It accepts a reconstructed transition
 only with an intact header, a complete event, stable bytes and a
@@ -2692,6 +2716,13 @@ guest exits with FFmpeg including libx264 and libass.
     python3 -IB "$BOOT/render-h4-tour.py" "$TOUR" "$OUTPUT/gestures.mp4"
     python3 -IB "$BOOT/render-h4-tour.py" "$TOUR" "$OUTPUT/clean.mp4" --clean
     python3 -IB "$BOOT/render-h4-tour.py" "$TOUR" "$OUTPUT/guided.mp4" --guided
+    python3 -IB "$BOOT/render-h4-tour.py" "$TOUR" "$OUTPUT/widescreen.mp4" --wide
+
+The widescreen version places the same portrait capture on the right
+of a 1920 by 1080 frame. The left panel follows the recorded input
+with the current gesture, a five-section index and a progress bar.
+The MP4 keeps all ten chapter boundaries. Times in the index are
+rounded to the nearest second. Blue marks follow the recorded input.
 
 The guided version places the VM label, gesture captions and progress
 outside the preview in a 768 by 1200 frame. It follows the nine actions

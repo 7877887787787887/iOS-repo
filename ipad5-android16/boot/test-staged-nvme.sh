@@ -215,6 +215,9 @@ tablet_package = os.getenv("J72T_VM_BOUND_TABLET", "0")
 tap = os.getenv("J72T_VM_TAP")
 bounded_pcm = os.getenv("J72T_VM_BOUNDED_PCM", "0")
 dma_pcm = os.getenv("J72T_VM_DMA_PCM", "0")
+clock_pcm = os.getenv("J72T_VM_CLOCK_PCM", "0")
+require(clock_pcm == "0" or (clock_pcm == "1" and dma_pcm == "fine"),
+        "Clock pacing requires fine DMA observation")
 require(dma_pcm == "0" or (dma_pcm in ("1", "fine") and bounded_pcm == "stream"),
         "DMA observation requires streaming audio")
 require(bounded_pcm == "0" or (bounded_pcm in ("1", "repeat", "pattern", "stream") and tap == "packaged-pcm"),
@@ -527,7 +530,7 @@ if package_home and os.getenv("J72T_VM_PACKAGE_DEVICES") == "1":
                        tap=tap, tap_dex=os.getenv("J72T_VM_TAP_DEX"),
                        bounded_pcm=bounded_pcm != "0", repeat_pcm=bounded_pcm in ("repeat", "pattern", "stream"),
                        pattern_pcm=bounded_pcm in ("pattern", "stream"), stream_pcm=bounded_pcm == "stream",
-                       dma_pcm=None if dma_pcm == "0" else dma_pcm,
+                       dma_pcm=None if dma_pcm == "0" else dma_pcm, clock_pcm=clock_pcm == "1",
                        pcm_probe=os.getenv("J72T_VM_PCM"), video_probe=os.getenv("J72T_VM_VIDEO_PROBE"),
                        layer_probe=os.getenv("J72T_VM_LAYERS") == "1",
                        ui_sample=os.getenv("J72T_VM_UI_SAMPLE") == "1", ui_driver=os.getenv("J72T_VM_UI_DRIVER"),

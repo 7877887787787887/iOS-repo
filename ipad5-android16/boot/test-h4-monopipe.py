@@ -102,6 +102,44 @@ int main() {
 """
 
 
+CLOCK_TEST = r"""
+    interrupt = false;
+    now = 0;
+    s = {};
+    const long burst = 4096L * 1000000000L / 48000;
+    for (int i = 0; i < 375; ++i) {
+        s.mFifoWriter.offset = 0;
+        s.mFifoWriter.grants = {4096};
+        if (i) now += (i % 5) * 1000000L;
+        assert(s.write(buf, 4096) == 4096);
+        if (i == 23) assert(now == 24 * 80000000L);
+    }
+    assert(s.mFramesWritten == 1536000 && now == 24 * 80000000L + 351 * burst);
+    now += 500000000L;
+    start = now;
+    s.mFifoWriter.offset = 0;
+    s.mFifoWriter.grants = {1024, 0, 3072};
+    assert(s.write(buf, 4096) == 4096 && now == start + burst);
+    interrupt = true;
+    start = now;
+    s.mFifoWriter.offset = 0;
+    s.mFifoWriter.grants = {4096};
+    assert(s.write(buf, 4096) == 4096 && now - start >= burst && now - start < burst + 1000000L);
+    interrupt = false;
+    now = 0;
+    s = {};
+    for (int i = 0; i < 95; ++i) {
+        s.mFifoWriter.offset = 0;
+        s.mFifoWriter.grants = {1024};
+        assert(s.write(buf, 1024) == 1024);
+    }
+    s.mFifoWriter.offset = 0;
+    s.mFifoWriter.grants = {4096};
+    assert(s.write(buf, 4096) == 4096 && now == 96 * 20000000L + 64000000L);
+    printf("PASS clocked stream, delayed partial transfer, interruption and priming boundary\n");
+"""
+
+
 def test(aosp):
     source = aosp / "frameworks/av/media/libnbaio/MonoPipe.cpp"
     body = source.read_bytes()
@@ -110,13 +148,15 @@ def test(aosp):
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         (root / "MonoPipe.cpp").write_bytes(body)
-        subprocess.run(["patch", "-p1", "--batch", "--fuzz=0"], cwd=root, check=True,
-                       input=Path(__file__).with_name("h4-monopipe.patch").read_bytes())
-        data = (root / "MonoPipe.cpp").read_text()
-        method = data[data.index("ssize_t MonoPipe::write("):data.index("void MonoPipe::setAvgFrames(")]
-        (root / "test.cpp").write_text(STUBS + method + TEST)
-        subprocess.run(["c++", "-std=c++20", "-O2", "-o", "test", "test.cpp"], cwd=root, check=True)
-        subprocess.run([root / "test"], timeout=5, check=True)
+        for patch, cases in [("h4-monopipe.patch", TEST),
+                             ("h4-monopipe-clock.patch", TEST.rstrip()[:-1] + CLOCK_TEST + "}")]:
+            subprocess.run(["patch", "-p1", "--batch", "--fuzz=0"], cwd=root, check=True,
+                           input=Path(__file__).with_name(patch).read_bytes())
+            data = (root / "MonoPipe.cpp").read_text()
+            method = data[data.index("ssize_t MonoPipe::write("):data.index("void MonoPipe::setAvgFrames(")]
+            (root / "test.cpp").write_text(STUBS + method + cases)
+            subprocess.run(["c++", "-std=c++20", "-O2", "-o", "test", "test.cpp"], cwd=root, check=True)
+            subprocess.run([root / "test"], timeout=5, check=True)
 
 
 if __name__ == "__main__":

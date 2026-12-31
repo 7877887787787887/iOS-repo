@@ -212,7 +212,9 @@ def silent_pcm(log):
         marker = "VM silent PCM original APEX verified"
         if bounded:
             audio = runpy.run_path(str(Path(__file__).with_name("build-h4-pcm-apex.py")))
-            marker = "VM silent PCM bounded APEX verified " + audio["BOUNDED"]
+            prefix = "VM silent PCM bounded APEX verified "
+            clocked = prefix + audio["CLOCKED"] in lines
+            marker = prefix + audio["CLOCKED" if clocked else "BOUNDED"]
         chain = ["VM H4 bound tablet required",
                  "VM bound Codec2 initrd verified " + spec["INITRD"],
                  "VM bound Codec2 vendor verified " + spec["PAIR"]["vendor.img"],
@@ -246,6 +248,11 @@ def silent_pcm(log):
                     raise ValueError("Unrecognized virtual DMA module")
                 extra["dma_module"] = pin
             fine = bool(dma) and "VM silent PCM period count verified 16" in lines
+            if clocked:
+                if not (fine and streaming):
+                    raise ValueError("Clock pacing requires fine DMA stream evidence")
+                extra["clocked_writer"] = True
+                extra["clocked_apex_sha256"] = audio["CLOCKED"]
             if fine and pin != "05824c482999cc2c861d1d20933274d19dc7daeb57895232e3c09b9b5bc62dfa":
                 raise ValueError("Wrong driver for the fine DMA period")
             multiplier = (3 if dma and not fine else 4) if streaming else 2

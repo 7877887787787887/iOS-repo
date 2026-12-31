@@ -3540,6 +3540,43 @@ link. The vendor interface check found no HIDL requirement. The tests
 cover simulated touch and power, virtual sound, software rendering and
 offline package integrity. These tests did not access a physical iPad.
 
+### Clocked virtual audio writes and widescreen navigation, 2026-12-31
+
+Trial 355 applied a sample clock after 65536 startup frames. Home
+appeared at 24.234 s and the launcher gained focus at 24.610 s. The
+playback head elapsed time was 32.017 s. Although Android reported
+1536000 presented frames, the driver observed 123 markers followed
+by five markers in a new interval. The second interval reported five
+errors. The trial failed the continuity check.
+
+The new --clock-pcm experiment increases the initial reserve to
+128 ms across 98304 frames. It keeps the same 16384-frame DMA buffer,
+8192-frame start threshold and 1024-frame periods. A deterministic test
+of the patched AOSP write loop exercised 375 bursts, scheduling delays,
+partial grants, interrupted sleeps and a transfer that crosses the
+priming boundary. Both the original and clocked writers passed the
+nine existing cases. Two builds of the new ARM64 library matched.
+The rebuilt original signed APEX retained its original digest.
+
+Trial 356 used the new option. Boot completed at 20.381 s. Home
+appeared at 24.489 s, input focus at 24.854 s and the drawer at
+26.1335 s. The log recorded all 22 navigation targets, both power
+transitions and the Android sleep audit. A Home frame returned
+750.937 ms after brightness restoration. The audio head took 32.158 s
+and the final presentation took 32.420 s. Despite no feeding underruns
+or retained ALSA warnings, the driver recorded three intervals with
+69, 1 and 58 markers. The continuity check failed. Neither timing
+experiment establishes reliable playback. Keep this option off by
+default. Both trials used silent virtual devices only.
+
+The Pi and desktop passed 335 tests in 22 suites with each log reader.
+Reports for trials 342, 343, 347, 351 and 353 replayed byte for byte.
+The 1920 by 1080 widescreen export reused the 248 preview updates
+from trial 347. All 1099 encoded frames decoded without errors. The
+ten chapter cues start at the original input captions. The desktop
+copy matched the Pi SHA-256 digest. The display area is an enlarged
+384 by 512 capture, so this cannot measure physical display performance.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.

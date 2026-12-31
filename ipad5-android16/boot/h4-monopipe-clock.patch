@@ -1,0 +1,126 @@
+--- a/MonoPipe.cpp
++++ b/MonoPipe.cpp
+@@ -98,83 +98,46 @@
+         buffer = (char *) buffer + (written * mFrameSize);
+-        // TODO Replace this whole section by audio_util_fifo's setpoint feature.
+-        // Simulate blocking I/O by sleeping at different rates, depending on a throttle.
+-        // The throttle tries to keep the mean pipe depth near the setpoint, with a slight jitter.
+-        uint32_t ns;
+-        if (written > 0) {
+-            ssize_t avail = mFifoWriter.available();
+-            ALOG_ASSERT(avail <= mMaxFrames);
+-            if (avail < 0) {
+-                // don't return avail as status, because totalFramesWritten > 0
++        // H4 virtual sink. A short initial ramp builds 1.5 bursts of reserve.
++        // Thereafter advance from the previous deadline, so a fast reader
++        // cannot consume the entire DMA buffer as extra write credit.
++        const int64_t now = nowNs();
++        if (startNs < 0 || now < startNs || now >= deadlineNs) {
++            mWriteTsValid = false;
++            break;
++        }
++        if (count) {
++            // A partial transfer still owes the remaining samples. The
++            // complete transfer is paced once, including these retry waits.
++            const long retry = deadlineNs - now < 1000000 ? deadlineNs - now : 1000000;
++            const timespec delay = {0, retry};
++            nanosleep(&delay, nullptr);
++            if (mIsShutdown || nowNs() >= deadlineNs) {
++                mWriteTsValid = false;
+                 break;
+             }
+-            size_t filled = mMaxFrames - (size_t) avail;
+-            // FIXME cache these values to avoid re-computation
+-            if (filled <= mSetpoint / 2) {
+-                // pipe is (nearly) empty, fill quickly
+-                ns = written * ( 500000000 / Format_sampleRate(mFormat));
+-            } else if (filled <= (mSetpoint * 3) / 4) {
+-                // pipe is below setpoint, fill at slightly faster rate
+-                ns = written * ( 750000000 / Format_sampleRate(mFormat));
+-            } else if (filled <= (mSetpoint * 5) / 4) {
+-                // pipe is at setpoint, fill at nominal rate
+-                ns = written * (1000000000 / Format_sampleRate(mFormat));
+-            } else if (filled <= (mSetpoint * 3) / 2) {
+-                // pipe is above setpoint, fill at slightly slower rate
+-                ns = written * (1150000000 / Format_sampleRate(mFormat));
+-            } else if (filled <= (mSetpoint * 7) / 4) {
+-                // pipe is overflowing, fill slowly
+-                ns = written * (1350000000 / Format_sampleRate(mFormat));
+-            } else {
+-                // pipe is severely overflowing
+-                ns = written * (1750000000 / Format_sampleRate(mFormat));
+-            }
+-        } else {
+-            ns = count * (1350000000 / Format_sampleRate(mFormat));
++            continue;
+         }
+-        if (ns > 999999999) {
+-            ns = 999999999;
++        const int64_t rate = Format_sampleRate(mFormat);
++        const int64_t previous = mWriteTsValid ?
++                mWriteTs.tv_sec * 1000000000LL + mWriteTs.tv_nsec : startNs;
++        // Discard stale credit after a real pause. Cap the pacing interval
++        // to the same 8192-frame limit as the per-call stall deadline.
++        const int64_t origin = previous < startNs - 4096000000000LL / rate ?
++                startNs : previous;
++        const int64_t frames = totalFramesWritten < 8192 ? totalFramesWritten : 8192;
++        const int64_t priming = mFramesWritten >= 98304 ? 0 :
++                (frames < 98304 - mFramesWritten ? frames : 98304 - mFramesWritten);
++        const int64_t target = origin +
++                (frames * 1000000000LL - priming * 62500000LL) / rate;
++        const int64_t due = target < deadlineNs ? target : deadlineNs;
++        int64_t current = now;
++        while (!mIsShutdown && current < due) {
++            const timespec delay = {0, static_cast<long>(due - current)};
++            nanosleep(&delay, nullptr);
++            const int64_t next = nowNs();
++            if (next <= current) break;
++            current = next;
+         }
+-        struct timespec nowTs;
+-        bool nowTsValid = !clock_gettime(CLOCK_MONOTONIC, &nowTs);
+-        // deduct the elapsed time since previous write() completed
+-        if (nowTsValid && mWriteTsValid) {
+-            time_t sec = nowTs.tv_sec - mWriteTs.tv_sec;
+-            long nsec = nowTs.tv_nsec - mWriteTs.tv_nsec;
+-            ALOGE_IF(sec < 0 || (sec == 0 && nsec < 0),
+-                    "clock_gettime(CLOCK_MONOTONIC) failed: was %ld.%09ld but now %ld.%09ld",
+-                    mWriteTs.tv_sec, mWriteTs.tv_nsec, nowTs.tv_sec, nowTs.tv_nsec);
+-            if (nsec < 0) {
+-                --sec;
+-                nsec += 1000000000;
+-            }
+-            if (sec == 0) {
+-                if ((long) ns > nsec) {
+-                    ns -= nsec;
+-                } else {
+-                    ns = 0;
+-                }
+-            }
+-        }
+-        const int64_t currentNs = nowNs();
+-        if (startNs < 0 || currentNs < startNs || currentNs >= deadlineNs) break;
+-        // Leave 1/16 of a period for scheduling. Keep pacing full writes
+-        // so the mixed playback position cannot race ahead of the sink.
+-        const uint64_t cap = written * 937500000ULL / Format_sampleRate(mFormat);
+-        if (count) ns = 1000000;
+-        else if (ns > cap) ns = static_cast<uint32_t>(cap);
+-        if (ns > deadlineNs - currentNs) ns = static_cast<uint32_t>(deadlineNs - currentNs);
+-        if (ns > 0) {
+-            const struct timespec req = {0, static_cast<long>(ns)};
+-            nanosleep(&req, NULL);
+-        }
+-        // record the time that this write() completed
+-        if (nowTsValid) {
+-            mWriteTs = nowTs;
+-            if ((mWriteTs.tv_nsec += ns) >= 1000000000) {
+-                mWriteTs.tv_nsec -= 1000000000;
+-                ++mWriteTs.tv_sec;
+-            }
+-        }
+-        mWriteTsValid = nowTsValid;
+-        if (count != 0 && (mIsShutdown || nowNs() >= deadlineNs)) break;
++        mWriteTs.tv_sec = due / 1000000000LL;
++        mWriteTs.tv_nsec = due % 1000000000LL;
++        mWriteTsValid = current >= due && !mIsShutdown;
+     }

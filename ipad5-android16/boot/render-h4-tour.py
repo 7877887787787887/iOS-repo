@@ -94,7 +94,43 @@ def guide(events, duration):
     return result
 
 
-def render(folder, output, clean, guided=False):
+def wide_guide(events, duration):
+    starts, labels = timeline(events, duration)
+    result = markers([]).replace("PlayResX: 768", "PlayResX: 1920").replace("PlayResY: 1024", "PlayResY: 1080")
+
+    def cue(a, b, style, text):
+        return f"Dialogue: 0,{stamp(a)},{stamp(b)},Touch,,0,0,0,,{{\\bord0\\shad0\\alpha&H00&{style}}}{text}\n"
+
+    def caption(a, b, x, y, size, color, text, bold=False):
+        return cue(a, b, rf"\pos({x},{y})\b{int(bold)}\fs{size}\c&H{color}&", text)
+
+    def bar(a, b, x, y, w, h, color):
+        return cue(a, b, rf"\pos(0,0)\p1\c&H{color}&", f"m {x} {y} l {x+w} {y} {x+w} {y+h} {x} {y+h}")
+
+    mint, white, muted, rail = "DDEB7F", "FFFAF5", "D7BAA9", "50372B"
+    result += caption(0, duration, 110, 90, 34, mint, "ANDROID 16     /     J72t VM", True)
+    result += caption(0, duration, 110, 146, 43, white, "One UI-inspired tablet layout")
+    result += bar(0, duration, 110, 251, 762, 2, rail)
+    sections = [(0, "Home and apps"), (2, "Settings"), (3, "Scrolling"), (6, "Files"), (8, "Clock")]
+    for i, (label, a, b) in enumerate(zip(labels, starts, starts[1:])):
+        result += caption(a, b, 104, 302, 90, white, label, True)
+        for j, (first, name) in enumerate(sections):
+            active = first <= i and (j == len(sections)-1 or i < sections[j+1][0])
+            y = 486 + j * 76
+            if active:
+                result += bar(a, b, 110, y + 7, 6, 36, mint)
+            # Display the chapter time to the nearest second.
+            result += caption(a, b, 144, y+4, 34, mint if active else muted,
+                              f"0:{round(starts[first]):02d}")
+            result += caption(a, b, 278, y, 41, white if active else muted, name, active)
+        for k in range(10):
+            result += bar(a, b, 110 + k*77, 933, 69, 6, mint if k <= i else rail)
+    result += caption(0, duration, 110, 965, 31, muted, "Real time   /   Blue marks show touch input")
+    return result
+
+
+def render(folder, output, clean, guided=False, wide=False):
+    guided = guided or wide
     data = json.loads((folder / "tour.json").read_text())
     frames = data["frames"]
     duration = data["duration"]
@@ -111,8 +147,10 @@ def render(folder, output, clean, guided=False):
         if guided:
             (Path(tmp) / "chapters.txt").write_text(chapters(data["events"], duration))
             metadata = ["-f", "ffmetadata", "-i", "chapters.txt", "-map", "0:v:0", "-map_chapters", "1"]
-            (Path(tmp) / "guide.ass").write_text(guide(data["events"], duration))
-            filters += ",pad=768:1200:0:60:0x101B2B,ass=guide.ass"
+            layout = wide_guide if wide else guide
+            (Path(tmp) / "guide.ass").write_text(layout(data["events"], duration))
+            pad = "1920:1080:1032:28" if wide else "768:1200:0:60"
+            filters += f",pad={pad}:0x101B2B,ass=guide.ass"
         args = ["ffmpeg", "-nostdin", "-v", "error", "-n", "-f", "rawvideo", "-pix_fmt", "rgb24",
                 "-s", "384x512", "-r", str(FPS), "-i", "-", *metadata, "-an", "-vf", filters, "-c:v", "libx264",
                 "-threads", "3", "-pix_fmt", "yuv420p", "-preset", "veryfast", "-crf", "15",
@@ -142,5 +180,8 @@ if __name__ == "__main__":
     parser.add_argument("output", type=Path)
     parser.add_argument("--clean", action="store_true")
     parser.add_argument("--guided", action="store_true", help="Caption each gesture outside the screen")
+    parser.add_argument("--wide", action="store_true", help="Show gesture and chapter cues next to the tablet")
     args = parser.parse_args()
-    render(args.folder, args.output, args.clean, args.guided)
+    if args.wide and args.clean:
+        parser.error("--wide includes touch markers and cannot be combined with --clean")
+    render(args.folder, args.output, args.clean, args.guided, args.wide)

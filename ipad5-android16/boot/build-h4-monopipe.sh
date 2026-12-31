@@ -3,7 +3,9 @@
 set -euo pipefail
 umask 077
 export LC_ALL=C
-[[ $# == 5 ]] || { echo "Usage: $0 AOSP AUDIO_PAYLOAD ALLOCATOR_BUILD SWIFTSHADER_BUILD NEW_OUTPUT" >&2; exit 2; }
+clock=0
+if [[ ${1:-} == --clocked ]]; then clock=1; shift; fi
+[[ $# == 5 ]] || { echo "Usage: $0 [--clocked] AOSP AUDIO_PAYLOAD ALLOCATOR_BUILD SWIFTSHADER_BUILD NEW_OUTPUT" >&2; exit 2; }
 tools=$(dirname "$(realpath -e "$0")")
 payload=$(realpath -e "$2")
 ad=$(realpath -e "$3/lib")
@@ -28,6 +30,9 @@ done
 mv "$p/libnbaio_mono.so" "$p/original.so"
 cp "$src"/{MonoPipe,MonoPipeReader,NBAIO}.cpp "$p/"
 patch --batch --fuzz=0 -d "$p" -p1 < "$tools/h4-monopipe.patch"
+if [[ $clock == 1 ]]; then
+    patch --batch --fuzz=0 -d "$p" -p1 < "$tools/h4-monopipe-clock.patch"
+fi
 flags=(-target aarch64-linux-android36 -O2 -flto=thin -fsanitize=cfi -fsanitize-cfi-cross-dso -fsanitize-trap=cfi -fvisibility=default -fno-sanitize-link-runtime -fPIC -fno-rtti -fno-exceptions -std=gnu++20 -fvisibility-inlines-hidden -ffunction-sections -fdata-sections -fstack-protector-strong \
     -D_FORTIFY_SOURCE=2 \
     -DANDROID \
@@ -78,4 +83,6 @@ diff -u <(exports "$p/original.so") <(exports "$lib")
 diff -u <(needed "$p/original.so") <(needed "$lib")
 exports "$lib" | grep -Fx __cfi_check
 readelf -lW "$lib" | awk '/LOAD/{count++;if($NF!="0x4000")exit 1}END{if(count<3)exit 1}'
-echo "ef39865cb7d7463137a0f065158499fb2cd83090a2330874d8e88b52a91f0d5e  $lib" | sha256sum -c -
+pin=ef39865cb7d7463137a0f065158499fb2cd83090a2330874d8e88b52a91f0d5e
+if [[ $clock == 1 ]]; then pin=3837e29ff273bd5ac46398f5f7d88ff8cacd3ab4a2cca5a74de95352e786c1a3; fi
+echo "$pin  $lib" | sha256sum -c -

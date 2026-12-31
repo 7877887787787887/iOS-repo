@@ -21,6 +21,16 @@ class GuidedTour(unittest.TestCase):
         self.assertIn("0:00:08.65,0:00:11.00", next(line for line in captions.splitlines()
                                                     if line.endswith("09  /  09")))
 
+    def test_wide_tour(self):
+        cues = render["wide_guide"](events, 11)
+        self.assertIn("PlayResX: 1920", cues)
+        self.assertIn("PlayResY: 1080", cues)
+        self.assertEqual(cues.count("Return home"), 3)
+        for i, line in enumerate([r for r in cues.splitlines() if r.endswith("Scrolling")]):
+            self.assertIn(r"\b1" if i in (3, 4, 5) else r"\b0", line)
+        self.assertEqual(cues.count("Scrolling"), 10)
+        self.assertIn("0:00:02.65,0:00:03.65", next(r for r in cues.splitlines() if r.endswith("Scroll down")))
+
     def test_chapters_align_with_captions(self):
         chapters = render["chapters"](events, 11)
         self.assertTrue(chapters.startswith(";FFMETADATA1\n[CHAPTER]\nTIMEBASE=1/100\nSTART=0\n"))

@@ -530,7 +530,14 @@ log() { printf '%s\\n' "$*"; }
         fine = short.replace(dma, fine_dma).replace("multiplier verified 3", "multiplier verified 4").replace(
             "period count verified 6", "period count verified 16")
         self.assertEqual(check(fine)["dma"]["period"], 1024)
-        for broken in (fine.replace(dma_pin.split()[-1], old_pin), fine.replace(fine_dma, dma),
+        clock = runpy.run_path(str(here / "build-h4-pcm-apex.py"))["CLOCKED"]
+        clocked = fine.replace(apex, clock)
+        self.assertIs(check(clocked)["clocked_writer"], True)
+        self.assertEqual(check(clocked)["clocked_apex_sha256"], clock)
+        self.assertNotIn("clocked_writer", check(fine))
+        for broken in (short.replace(apex, clock), streaming.replace(apex, clock),
+                       clocked + "\nVM silent PCM bounded APEX verified " + apex,
+                       fine.replace(apex, "0" * 64), fine.replace(dma_pin.split()[-1], old_pin), fine.replace(fine_dma, dma),
                        fine.replace("period count verified 16", "period count verified 8"),
                        fine.replace("multiplier verified 4", "multiplier verified 3"),
                        short.replace(dma_pin, ""), short.replace(dma, ""), short + "\n" + dma,

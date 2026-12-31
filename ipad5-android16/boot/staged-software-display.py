@@ -98,7 +98,8 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
             video_probe=None, layer_probe=False, ui_sample=False, ui_driver=None, ui_control=False, ui_timing=False,
             ui_geometry=False, ui_spin=False, composer=None, yv12=None, format_service=None, wake_policy=None, input_policy=False,
             volume_groups=False, sf_overlap=False, sleep_audit=False, tap=None, tap_dex=None,
-            bounded_pcm=False, repeat_pcm=False, pattern_pcm=False, stream_pcm=False, dma_pcm=None):
+            bounded_pcm=False, repeat_pcm=False, pattern_pcm=False, stream_pcm=False, dma_pcm=None,
+            clock_pcm=False):
     def check(ok, detail):
         if not ok:
             raise ValueError(detail)
@@ -180,6 +181,7 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
     bound_pcm = tap == "packaged-pcm"
     check(not bounded_pcm or bound_pcm, "Expected Tablet321 PCM")
     check(not repeat_pcm or bounded_pcm, "Repeated playback requires the counter module")
+    check(not clock_pcm or dma_pcm == "fine", "Clock pacing requires fine DMA observation")
     check(dma_pcm is None or (dma_pcm in ("1", "fine") and stream_pcm), "DMA observation requires the stream probe")
     check(not stream_pcm or pattern_pcm, "Stream test requires stereo markers")
     check(not pattern_pcm or repeat_pcm, "Stereo markers require the repeated playback probe")
@@ -697,10 +699,11 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
         check(package.is_file() and not package.is_symlink() and package.stat().st_size < 24 << 20,
               "Expected private bounded audio archive")
         replacement = package.read_bytes()
-        check(digest(replacement) == audio["BOUNDED"], "Unrecognized bounded audio archive")
+        audio_pin = audio["CLOCKED" if clock_pcm else "BOUNDED"]
+        check(digest(replacement) == audio_pin, "Unrecognized bounded audio archive")
         audio["images"]["update"](image, audio["APEX"], "vendor_apex_file", audio["OLD"],
                                     lambda _: replacement)
-        original[audio["APEX"]] = audio["BOUNDED"]
+        original[audio["APEX"]] = audio_pin
         # The primary stream sends a full 4096-frame burst. Leave room
         # for the next burst while the first drains on the virtual card.
         prop = "/build.prop"
@@ -782,7 +785,7 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
         check(all(digest(read(path)) == pin for path, pin in original.items()),
               "Packaged graphics, policy or properties changed")
         if bounded_pcm:
-            print("VM silent PCM bounded APEX verified", audio["BOUNDED"])
+            print("VM silent PCM bounded APEX verified", audio_pin)
             print("VM silent PCM period multiplier verified", multiplier)
             if stream_pcm:
                 print("VM silent PCM period count verified", periods)
