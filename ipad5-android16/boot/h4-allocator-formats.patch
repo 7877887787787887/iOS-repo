@@ -1,0 +1,47 @@
+--- a/cros_gralloc/aidl/Allocator.cpp
++++ b/cros_gralloc/aidl/Allocator.cpp
+@@ -25,4 +25,10 @@
+ namespace {
+
++bool trackedFormat(int32_t format) {
++    using Pixel = ::aidl::android::hardware::graphics::common::PixelFormat;
++    return format == static_cast<int32_t>(Pixel::RGBA_10101010) ||
++           format == static_cast<int32_t>(Pixel::YCBCR_P210);
++}
++
+ inline ndk::ScopedAStatus ToBinderStatus(AllocationError error) {
+     return ndk::ScopedAStatus::fromServiceSpecificError(static_cast<int32_t>(error));
+@@ -82,4 +88,9 @@
+     }
+
++    const int32_t format = static_cast<int32_t>(mapperV4Descriptor.format);
++    if (trackedFormat(format)) {
++        ALOGI("J72Alloc allocate %d %dx%d", format, static_cast<int>(mapperV4Descriptor.width),
++              static_cast<int>(mapperV4Descriptor.height));
++    }
+     struct cros_gralloc_buffer_descriptor crosDescriptor = {};
+     if (convertToCrosDescriptor(mapperV4Descriptor, &crosDescriptor)) {
+@@ -97,4 +108,9 @@
+     }
+
++    const int32_t format = static_cast<int32_t>(descriptor.format);
++    if (trackedFormat(format)) {
++        ALOGI("J72Alloc allocate2 %d %dx%d", format, static_cast<int>(descriptor.width),
++              static_cast<int>(descriptor.height));
++    }
+     struct cros_gralloc_buffer_descriptor crosDescriptor = {};
+
+@@ -185,4 +201,13 @@
+     }
+
++    const int32_t format = static_cast<int32_t>(descriptor.format);
++    // Unsupported optional formats are a normal capability query. Use
++    // the same conversion as Gralloc4 and leave real allocations alone.
++    if (trackedFormat(format) && descriptor.layerCount == 1 &&
++        cros_gralloc_convert_format(format) == DRM_FORMAT_NONE) {
++        ALOGI("J72Alloc unsupported %d %dx%d", format, descriptor.width, descriptor.height);
++        *outResult = false;
++        return ndk::ScopedAStatus::ok();
++    }
+     struct cros_gralloc_buffer_descriptor crosDescriptor = {};
+     ndk::ScopedAStatus status = convertToCrosDescriptor(descriptor, crosDescriptor);

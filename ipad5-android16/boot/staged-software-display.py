@@ -85,7 +85,7 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
             settings_probe=False, cpu_trace=False, fallback=None, retain_system=False, packaged=False,
             pacing="off", app_art=None, sf_trace=None, server_probe=None, tablet_style=False,
             static_progress=None, service_check=False, power_probe=False, lights_probe=False, pcm_probe=None,
-            video_probe=None, yv12=None):
+            video_probe=None, yv12=None, format_service=None):
     def check(ok, detail):
         if not ok:
             raise ValueError(detail)
@@ -122,6 +122,8 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
     if service_check:
         check(packaged and reduced_motion and pacing == "check" and static_progress and tablet_style,
               "Expected packaged tablet service timing")
+    if format_service:
+        check(yv12, "Format queries require the YV12 disposable guest")
     if yv12:
         check(packaged and video_probe and pcm_probe, "YV12 requires the H4 VM pixel test")
     if reduced_motion:
@@ -535,6 +537,19 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
         audio["images"]["update"](image, audio["APEX"], "vendor_apex_file", audio["OLD"],
                                     lambda _: replacement)
         print("VM silent PCM paced APEX verified")
+        if format_service:
+            path = "/bin/hw/android.hardware.graphics.allocator-service.minigbm"
+            binary = Path(format_service)
+            check(binary.is_absolute() and binary.is_file() and not binary.is_symlink()
+                  and binary.stat().st_size <= 128 << 10, "Expected H4 allocator service")
+            service = binary.read_bytes()
+            check(original[path] == "61469b590e25199d26125632cdb1152dcbadd759512062ca5299b5943e28cd3e"
+                  and digest(service) == "08c0c1e9f33018327b3757307eab69faff583d5cbac37f5c553a1cffb556e0a5",
+                  "Unexpected H4 allocator service pair")
+            audio["images"]["update"](image, path, "hal_graphics_allocator_default_exec",
+                                       original[path], lambda _: service, mode="0755")
+            original[path] = digest(service)
+            print("VM H4 format service verified")
         # H4 targets 202504. Its framework manifest limits the HIDL
         # software store to level 8, but HalSelection defaults to HIDL.
         prop = "/build.prop"

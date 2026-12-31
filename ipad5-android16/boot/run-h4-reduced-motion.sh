@@ -5,6 +5,12 @@ umask 077
 record=0
 usage=
 video=
+format_service=
+if [[ ${1:-} == --format-service ]]; then
+    [[ $# -ge 3 && -f $2 && ! -L $2 && $3 == --yv12 ]] || exit 2
+    format_service=$(realpath -e "$2")
+    shift 2
+fi
 yv12=
 if [[ ${1:-} == --yv12 ]]; then
     [[ $# -ge 3 && -f $2 && ! -L $2 && $3 == --decode-hevc ]] || exit 2
@@ -68,7 +74,7 @@ fi
 if [[ $# -lt 6 || $# -gt 9 || ( $6 != classic && $6 != pinch ) ||
       ( $# -ge 8 && $8 != --lights && $8 != --display-cycle ) ||
       ( $# == 9 && ( $6 != classic || $8 != --display-cycle ) ) ]]; then
-    echo "Usage: $0 [--yv12 SO] [--decode-hevc DEX] [--video-codecs DIR | --codec-trace | --codec-guard LIB] [--media-profile LIB] [--clock-canvas APK] [--record | [--audio-wake DIR] --pcm PCM_MODULE] PACKAGE RESPONSIVE_VM H4_FILES CANVAS_APPS_DIR TOUCH_DIR classic|pinch [POWER_MODULE [--lights|--display-cycle [CAMERA_DIR]]]" >&2
+    echo "Usage: $0 [--format-service EXE] [--yv12 SO] [--decode-hevc DEX] [--video-codecs DIR | --codec-trace | --codec-guard LIB] [--media-profile LIB] [--clock-canvas APK] [--record | [--audio-wake DIR] --pcm PCM_MODULE] PACKAGE RESPONSIVE_VM H4_FILES CANVAS_APPS_DIR TOUCH_DIR classic|pinch [POWER_MODULE [--lights|--display-cycle [CAMERA_DIR]]]" >&2
     echo "For a combined recording use --clock-canvas APK --record --audio-wake DIR --pcm PCM_MODULE" >&2
     exit 2
 fi
@@ -82,6 +88,7 @@ touch=$(realpath -e "$5")
 # Never inherit another experiment's options.
 for key in "${!J72T_VM_@}"; do unset "$key"; done
 if [[ -n $media ]]; then export J72T_VM_MEDIA_PROFILE="$media"; fi
+if [[ -n $format_service ]]; then export J72T_VM_FORMAT_SERVICE="$format_service"; fi
 if [[ -n $yv12 ]]; then export J72T_VM_YV12="$yv12"; fi
 if [[ -n $decode ]]; then export J72T_VM_VIDEO_PROBE="$decode"; fi
 if [[ -n $video ]]; then export J72T_VM_VIDEO_CODECS="$video"; fi
@@ -126,6 +133,9 @@ tail -5 "$result/guest.log"
 if [[ -n $media ]]; then
     grep -Fxq 'VM MediaCodec audio profile library verified' "$result/guest.log"
     grep -Fxq 'VM MediaCodec Vorbis profile check passed' "$result/guest.log"
+fi
+if [[ -n $format_service ]]; then
+    grep -Fxq "VM H4 format service verified" "$result/guest.log"
 fi
 if [[ -n $yv12 ]]; then
     grep -Fxq "VM H4 YV12 allocator verified" "$result/guest.log"

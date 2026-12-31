@@ -27,7 +27,10 @@ def update(image, path, label, pin, transform, remove=(), *, mode="0644"):
     """Only called on a scratch image, never on a source or block device."""
     check(image.is_file() and not image.is_symlink() and image.stat().st_nlink == 1,
           "Expected a private regular image")
-    executable = path == "/system/bin/surfaceflinger" and label == "surfaceflinger_exec"
+    executable = (path, label) in (
+        ("/system/bin/surfaceflinger", "surfaceflinger_exec"),
+        ("/bin/hw/android.hardware.graphics.allocator-service.minigbm", "hal_graphics_allocator_default_exec"),
+    )
     check(mode == "0755" if executable else mode in ("0644", "0600"), "Unexpected file mode")
     gid = 2000 if executable else 0
     image = image.resolve()

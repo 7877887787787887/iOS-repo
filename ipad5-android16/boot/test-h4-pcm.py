@@ -14,6 +14,37 @@ closed = (1041, 690, 12100, 3, b"teardownIo: closing PCM devices")
 
 
 class GraphicsAllocation(unittest.TestCase):
+    def test_h4_optional_formats_distinguish_queries_from_allocations(self):
+        audit = runpy.run_path(str(Path(__file__).with_name("audit-h4-gralloc.py")))
+        empty = {tag: [] for tag in audit["CLIENTS"]}
+        probe = (1000, 600, 100, 4, b"J72Alloc unsupported 59 1x1")
+        second = (1000, 600, 103, 4, b"J72Alloc unsupported 60 320x240")
+        def parse(records):
+            return audit["classify"](records, empty)
+        check = audit["validate_queries"]
+        report = parse([probe, second, probe])
+        check(report)
+        self.assertEqual(report["format_calls"]["RGBA_10101010"]["unsupported"], {"1x1": 1})
+        self.assertEqual(report["format_calls"]["YCBCR_P210"]["unsupported"], {"320x240": 1})
+        with self.assertRaises(ValueError):
+            check(parse([probe]))
+        for method in (b"allocate", b"allocate2"):
+            request = (1000, 600, 110, 4, b"J72Alloc " + method + b" 59 1x1")
+            recorded = parse([probe, second, request])
+            self.assertEqual(recorded["format_calls"]["RGBA_10101010"][method.decode()], {"1x1": 1})
+            with self.assertRaises(ValueError):
+                check(recorded)
+        for wrong in ((1000, 600, 109, 4, b"J72Alloc unsupported 59"),
+                      (1000, 600, 109, 4, b"J72Alloc unsupported 61 1x1"),
+                      (1000, 600, 100, 4, second[-1]),
+                      (1000, 600, 109, 6, probe[-1]),
+                      (1000, 600, 109, 6, audit["PREFIX"] + b"0x3c")):
+            with self.assertRaises(ValueError):
+                check(parse([probe, second, wrong]))
+        errors = {**empty, b"GraphicBufferAllocator": [(1000, 601, 105, 6, b"Failed to allocate")]}
+        with self.assertRaises(ValueError):
+            check(audit["classify"]([probe, second], errors))
+
     def test_service_rejections_do_not_substitute_for_client_failures(self):
         audit = runpy.run_path(str(Path(__file__).with_name("audit-h4-gralloc.py")))
         prefix = audit["PREFIX"]

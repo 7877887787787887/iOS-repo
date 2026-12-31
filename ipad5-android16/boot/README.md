@@ -2643,6 +2643,44 @@ ActivityTaskManager record matching the component, measured duration,
 thread and time window. The observed Home timestamp still comes from
 the live monitor. No timestamp is backdated from a recovered record.
 
+### Identify H4 format queries and allocation requests
+
+The optional --adbe-formats build adds the AIDL allocator executable to
+the --adbe-yv12 output. Use the same private fixed Android pair and
+paired AOSP checkout in a fresh output directory. This uses the bundled
+aidl, hidl-gen and Android Clang. The sourced build-h4-allocator.sh
+helper shares the allocator compiler flags and linker inputs.
+
+    bash "$BOOT/build-pvr-vendor.sh" "$AOSP" "$FIXED_PAIR" "$OUTPUT/formats" --adbe-formats
+    (cd "$OUTPUT/formats" && sha256sum -c SHA256SUMS)
+
+Use these options in order before --decode-hevc in the combined test.
+
+    --format-service "$OUTPUT/formats/allocator" --yv12 "$OUTPUT/formats/libminigbm_gralloc.so"
+
+The builder checks the pinned incoming executable, inherited dependencies,
+new converter import and its export, and 16 KiB ELF alignment. The VM
+checks the old and new digests, mode 0755, UID 0, GID 2000 and original
+SELinux label on the disposable copy. The base H4 images remain unchanged.
+
+For single-layer 10-bit RGBA and P210 queries with no minigbm mapping,
+isSupported returns false using the same format converter as Gralloc4.
+These queries produce informational records with format and dimensions.
+The two allocation entry points log their own requests and still run
+normal descriptor validation. No new display or HDR capability is advertised.
+
+In a separate shell after the Camera2 launcher returns and before VM
+exit, run the optional strict check on the directory printed as Private guest.
+
+    python3 -IB "$BOOT/audit-h4-gralloc.py" --queries-only "$GUEST"
+
+This requires at least one negative capability response for each format,
+no retained allocation attempts for either, no malformed probe records,
+and no unexpected allocator warnings or errors at the scanned tags.
+The report separates counts by API and size. A missing or damaged record
+can make the evidence incomplete. Keep the JSON with the guest log.
+Use the command below for older services or to inspect other results.
+
 ### Check VM graphics allocation diagnostics
 
 Use the live private guest directory after Camera2 returns to Home.
