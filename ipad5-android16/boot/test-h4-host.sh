@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# Image-free checks for the H4 observer and the host-side driver fixtures.
+set -euo pipefail
+cd "$(dirname "$(realpath -e "$0")")"
+for script in test-staged-nvme.sh test-h4-kvm.sh run-h4-reduced-motion.sh; do
+    bash -n "$script"
+done
+for suite in test-audit-h4 test-h4-apps test-h4-systemui test-home-launch \
+             test-j72t-panel test-j72t-report test-j72t-service test-observe-staged \
+             test-profile-h4 test-ram-boot test-vkms-preview; do
+    echo "Running $suite"
+    python3 -IB "$suite.py"
+done

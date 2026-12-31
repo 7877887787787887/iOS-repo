@@ -1,6 +1,7 @@
 """Synthetic logd and path checks for the independent H4 SystemUI probe."""
 from pathlib import Path
 import runpy
+import struct
 import unittest
 
 probe = runpy.run_path(str(Path(__file__).with_name("check-h4-systemui.py")))
@@ -29,6 +30,27 @@ class SystemUI(unittest.TestCase):
                     a + b + record(am, started, 11)):
             with self.assertRaises(ValueError):
                 probe["confirm"](bad)
+
+    def test_focus_needs_the_last_delivered_launcher_channel(self):
+        channel = b"88abc com.android.launcher3/com.android.launcher3.uioverrides.QuickstepLauncher"
+
+        def event(seq, action, target=channel, pid=65, uid=1000):
+            msg = b"Focus " + action + b" " + target
+            body = (probe["FOCUS_PREFIX"] + struct.pack("<I", len(msg)) + msg
+                    + struct.pack("<BI", 2, 8) + b"reason=x")
+            return header.pack(uid, pid, 86, seq, 0, 42, len(body)) + body
+        check = probe["launcher_focused"]
+        request, grant = event(2, b"request"), event(3, b"entering")
+        self.assertTrue(check(grant + request + grant, 65, 1))
+        for invalid in (request, grant, request + grant[:-1], request + grant + event(4, b"leaving"),
+                        request + event(3, b"entering", b"b" + channel),
+                        request + event(3, b"entering", uid=10123),
+                        request + event(3, b"entering", pid=72),
+                        request + grant + event(3, b"leaving"),
+                        request + grant + event(4, b"entering", b"unrelated"),
+                        request + grant.replace(b"\x02\x08\x00", b"\x02\x09\x00")):
+            self.assertFalse(check(invalid, 65, 1))
+        self.assertFalse(check(request + grant, 65, 2))
 
     def test_reject_unrelated_directory(self):
         for name in ("/dev/shm", "/tmp/j72t-staged-aaaaaaaa", "/dev/shm/j72t-staged-"):

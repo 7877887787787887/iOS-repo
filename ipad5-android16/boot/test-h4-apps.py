@@ -190,6 +190,31 @@ class TestApps(unittest.TestCase):
         self.assertEqual(app["classic_shortcuts"](with_pinch)["profile"],
                          "tablet-canvas-apps-z2-gen2-pinch-animator-zero-shortcuts")
         marker = "VM reduced motion Home field, row and dock required\n"
+        services = ("VM startup services required\nVM Launcher3 input focus required\n" + marker +
+                    no_anim.replace("8.0s observed boot completed",
+                                    "7.9s observed main and system 16 MiB verified\n8.0s observed boot completed")
+                    .replace("24.0s observed animator duration scale verified zero",
+                                    "Android bootanim exited normally after 12.832000 s\n"
+                                    "20.0s observed boot animation finished\n"
+                                    "Android SystemUI StartServices 531 ms\n"
+                                    "22.0s observed SystemUI services ready\n"
+                                    "23.5s observed Zygote and SurfaceFlinger running\n"
+                                    "24.0s observed animator duration scale verified zero")
+                    .replace("41.0s observed display pacing verified",
+                             "24.6s observed Launcher3 input focus\n41.0s observed display pacing verified")
+                    .replace("VM H4 app drawer and Home verified",
+                             "VM H4 app drawer and Home verified\nVM SystemUI startup record rechecked after navigation"))
+        services = services.replace("All milestones observed by 24.100s", "All milestones observed by 24.600s")
+        stats = app["classic_shortcuts"](services)["startup_services"]
+        self.assertEqual(stats["input_focus_s"], 24.6)
+        self.assertEqual(stats["systemui_start_services_ms"], 531)
+        for invalid in (services.replace("7.9s observed main and system 16 MiB verified\n", ""),
+                        services.replace("24.6s observed Launcher3 input focus\n", ""),
+                        services.replace("VM Launcher3 input focus required\n", ""),
+                        services.replace("24.6s observed", "25.1s observed").replace(
+                            "All milestones observed by 24.600s", "All milestones observed by 25.100s")):
+            with self.assertRaises(ValueError):
+                app["classic_shortcuts"](invalid)
         for data in (no_anim, with_pinch):
             self.assertIn("-regions-", app["classic_shortcuts"](marker + data)["profile"])
             with self.assertRaises(ValueError):

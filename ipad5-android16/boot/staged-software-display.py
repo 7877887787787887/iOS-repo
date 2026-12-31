@@ -84,7 +84,7 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
             interactive=False, motion=False, adbe=None, panel_props=False, dual_driver=None, reduced_motion=False,
             settings_probe=False, cpu_trace=False, fallback=None, retain_system=False, packaged=False,
             pacing="off", app_art=None, sf_trace=None, server_probe=None, tablet_style=False,
-            static_progress=None):
+            static_progress=None, service_check=False):
     def check(ok, detail):
         if not ok:
             raise ValueError(detail)
@@ -116,6 +116,9 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
         check(panel_props and adbe, "CPU trace requires H4")
     if settings_probe:
         check(panel_props and adbe, "Settings probe requires H4")
+    if service_check:
+        check(packaged and reduced_motion and pacing == "check" and static_progress and tablet_style,
+              "Expected packaged tablet service timing")
     if reduced_motion:
         check(panel_props and adbe, "Motion test requires H4")
     if adbe:
@@ -265,7 +268,25 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
                        b'    write /dev/kmsg J72VM-animator-zero\n\n'
                        b'on property:debug.j72vm.motion=failed\n'
                        b'    write /dev/kmsg J72VM-animator-error\n')
-        if retain_system:
+        if service_check:
+            # Sample init state without setting properties or delaying services.
+            marker += (b'\non property:sys.boot_completed=1 && property:init.svc.zygote=running'
+                       b' && property:init.svc.surfaceflinger=running\n'
+                       b'    write /dev/kmsg J72VM-runtime-running\n')
+        if service_check:
+            # Both PID and StartServices must stay readable through the
+            # shortcut checks. logd compresses completed chunks.
+            marker += (b'\non property:init.svc.surfaceflinger=running\n'
+                       b'    exec_background u:r:shell:s0 shell shell log -- /system/bin/sh -c "'
+                       b'logcat -b system -G 16777216 && logcat -b main -G 16777216 && '
+                       b"logcat -b system -g | grep -F 'system: ring buffer is 16 MiB (' >/dev/null && "
+                       b"logcat -b main -g | grep -F 'main: ring buffer is 16 MiB (' >/dev/null && "
+                       b'setprop debug.j72vm.retention confirmed || setprop debug.j72vm.retention failed"\n\n'
+                       b'on property:debug.j72vm.retention=confirmed\n'
+                       b'    write /dev/kmsg J72VM-retention-both-16m\n\n'
+                       b'on property:debug.j72vm.retention=failed\n'
+                       b'    write /dev/kmsg J72VM-retention-error\n')
+        elif retain_system:
             marker += (b'\non property:init.svc.surfaceflinger=running\n'
                        b'    exec_background u:r:shell:s0 shell shell log -- /system/bin/sh -c "'
                        b'logcat -b system -G 4194304 && logcat -b system -g | '

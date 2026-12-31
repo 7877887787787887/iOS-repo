@@ -81,6 +81,37 @@ def shortcuts_ok(lines):
         return False
 
 
+def service_timing(log):
+    lines = log.splitlines()
+    names = ("Zygote and SurfaceFlinger running", "boot animation finished", "SystemUI services ready")
+    requested = lines.count("VM startup services required")
+    rechecked = lines.count("VM SystemUI startup record rechecked after navigation")
+    values = re.findall(r"^Android SystemUI StartServices (\d+) ms$", log, re.M)
+    animations = re.findall(r"^Android bootanim exited normally after (\d{1,4}\.\d{6}) s$", log, re.M)
+    stamps = [re.findall(r"^(\d+\.\d+)s observed " + name + "$", log, re.M) for name in names]
+    focus = re.findall(r"^(\d+\.\d+)s observed Launcher3 input focus$", log, re.M)
+    retention = re.findall(r"^(\d+\.\d+)s observed main and system 16 MiB verified$", log, re.M)
+    if (len(retention) != len(focus) or len(focus) > 1
+            or lines.count("VM Launcher3 input focus required") != len(focus)):
+        raise ValueError("Missing or duplicated input focus")
+    if not requested and not rechecked and not values and not animations and not any(stamps) and not focus:
+        return None
+    if (requested != 1 or rechecked != 1 or len(values) != 1 or len(animations) != 1
+            or any(len(row) != 1 for row in stamps)):
+        raise ValueError("Missing or duplicated startup service check")
+    runtime, finished, ui = (float(row[0]) for row in stamps)
+    boot, = re.findall(r"^(\d+\.\d+)s observed boot completed$", log, re.M)
+    if not (0 < float(boot) <= min(runtime, ui) and finished > 0 and float(animations[0]) > 0
+            and int(values[0]) <= ui * 1000):
+        raise ValueError("Inconsistent startup service times")
+    if focus and not (0 < float(retention[0]) <= float(boot) and float(focus[0]) >= max(runtime, ui, finished)):
+        raise ValueError("Startup observations out of order")
+    return dict(input_focus_s=float(focus[0]) if focus else None,
+                runtime_running_s=runtime, animation_finished_s=finished, systemui_ready_s=ui,
+                animation_duration_ms=round(float(animations[0]) * 1000, 3),
+                systemui_start_services_ms=int(values[0]))
+
+
 def evaluate(log):
     lines = log.splitlines()
     profiles = [line for line in lines if line in (PROFILE, SINGLE, INTERACTIVE)]
@@ -111,6 +142,15 @@ def evaluate(log):
         last = elapsed
         name = match[2].removesuffix(" via logd")
         seen.setdefault(name, elapsed)
+    try:
+        service = service_timing(log)
+    except ValueError:
+        return "Missing or inconsistent startup service evidence", 2
+    if service is not None:
+        if service["input_focus_s"] is not None:
+            required += ("Launcher3 input focus",)
+        required += ("Zygote and SurfaceFlinger running",
+                     "boot animation finished", "SystemUI services ready")
     faults = sorted(FAULTS.intersection(seen))
     if ("two processors" if profile == SINGLE else "one processor") in seen:
         faults.append("CPU count contradicts the VM profile")

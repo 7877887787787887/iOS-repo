@@ -5,6 +5,7 @@ on:
     paths:
       - '.github/workflows/j72t-checks.yml'
       - 'ipad5-android16/*.py'
+      - 'ipad5-android16/boot/**'
       - 'ipad5-android16/j72t-vendor-modules.list'
       - 'ipad5-android16/package-ci-drivers.sh'
 permissions:
@@ -33,6 +34,8 @@ jobs:
               exec python3 -B "$1"
             ' _
           bash -n package-ci-drivers.sh
+      - name: Run H4 host and virtual driver checks without device images
+        run: bash ipad5-android16/boot/test-h4-host.sh
   drivers:
     if: contains(github.event.head_commit.message, '[package-kernel]')
     runs-on: ubuntu-24.04

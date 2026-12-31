@@ -3,12 +3,60 @@ import mmap
 import re
 import runpy
 import sys
+import struct
 from pathlib import Path
 
-entries = runpy.run_path(str(Path(__file__).with_name("read-vm-logd.py")))["text_entries"]
+decoder = runpy.run_path(str(Path(__file__).with_name("read-vm-logd.py")))
+entries, HEADER = decoder["text_entries"], decoder["HEADER"]
 
 
-def confirm(mem):
+# InputDispatcher::dispatchFocusLocked and InputMonitor both use event
+# 62001. A focus request does not establish delivery to that channel.
+FOCUS_PREFIX = struct.pack("<IBBB", 62001, 3, 2, 2)
+FOCUS = re.compile(re.escape(FOCUS_PREFIX))
+LAUNCHER = re.compile(rb"[0-9a-f]+ com\.android\.launcher3/com\.android\.launcher3"
+                      rb"\.uioverrides\.QuickstepLauncher")
+
+
+def focus_events(mem, server, after):
+    for match in FOCUS.finditer(mem, HEADER.size):
+        pos = match.start()
+        fields = HEADER.unpack_from(mem, pos - HEADER.size)
+        uid, pid, tid, seq, _, nsec, length = fields
+        if (uid != 1000 or pid != server or not 0 < tid < 4194304
+                or not after < seq < 1 << 48 or nsec >= 10**9 or not 16 < length <= 4068):
+            continue
+        data = mem[pos:pos + length]
+        if (len(data) != length or not data.startswith(FOCUS_PREFIX)
+                or HEADER.unpack_from(mem, pos - HEADER.size) != fields):
+            continue
+        end = 11 + struct.unpack_from("<I", data, 7)[0]
+        if (end + 5 > length or data[end] != 2
+                or end + 5 + struct.unpack_from("<I", data, end + 1)[0] != length):
+            continue
+        msg = data[11:end]
+        for prefix in (b"Focus entering ", b"Focus leaving ", b"Focus request "):
+            if msg.startswith(prefix):
+                yield seq, prefix, msg[len(prefix):]
+                break
+
+
+def launcher_focused(mem, server, after):
+    # Collapse duplicate log buffers, reject ambiguous sequence numbers.
+    events = {}
+    for seq, action, channel in focus_events(mem, server, after):
+        if events.setdefault(seq, (action, channel)) != (action, channel):
+            return False
+    if not events:
+        return False
+    last = max(events)
+    action, channel = events[last]
+    return (action == b"Focus entering " and LAUNCHER.fullmatch(channel) is not None
+            and any(seq < last and event == (b"Focus request ", channel)
+                    for seq, event in events.items()))
+
+
+def service_record(mem):
     starts = set()
     for uid, pid, seq, _, msg in entries(mem, b"ActivityManager"):
         if uid != 1000:
@@ -32,7 +80,11 @@ def confirm(mem):
             finishes.add((seq, int(match[1])))
     if len(finishes) != 1:
         raise ValueError("Expected one retained SystemUI StartServices result")
-    return finishes.pop()[1]
+    return (server, start, ui, *finishes.pop())
+
+
+def confirm(mem):
+    return service_record(mem)[-1]
 
 
 def inspect(root):

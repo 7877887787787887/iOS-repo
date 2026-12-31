@@ -41,6 +41,27 @@ class StartupTests(unittest.TestCase):
             self.assertEqual(list(parse(b"failed write " + marker)), [])
             self.assertEqual(list(parse(b"\xff\xff?" + marker)), ["SF tracing " + result])
 
+    def test_service_triggers_require_kernel_records(self):
+        parse = observer["property_events"]
+        marker = b"J72VM-runtime-running"
+        self.assertEqual(list(parse(b"failed to write " + marker + b"\0")), [])
+        self.assertEqual(list(parse(b"\xff\xff?" + marker + b" extra\0")), [])
+        self.assertEqual(list(parse(b"\xff\xff?" + marker + b"\0")), ["Zygote and SurfaceFlinger running"])
+        self.assertEqual(list(parse(b"\xff\xff?J72VM-retention-both-16m\0")),
+                         ["system log retention verified", "main and system 16 MiB verified"])
+
+    def test_boot_animation_exit(self):
+        parse = observer["boot_animation"]
+        record = (b"\xff\xff?init: Service 'bootanim' (pid 631) exited with status 0 "
+                  b"oneshot service took 12.832000 seconds in background\n")
+        self.assertEqual(parse(record), "12.832000")
+        self.assertIsNone(parse(record[1:]))
+        for bad in (record * 2, record[:-1], record.replace(b"status 0", b"status 1"),
+                    record.replace(b"631", b"0"), record.replace(b"12.832", b"0.000"),
+                    b"avc: denied { read } for property=init.svc.bootanim pid=0\n" + record):
+            with self.assertRaises(ValueError):
+                parse(bad)
+
     def test_retention_markers(self):
         parse = observer["property_events"]
         self.assertEqual(list(parse(b"failed write J72VM-retention-4m\0")), [])

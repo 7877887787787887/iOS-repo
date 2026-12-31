@@ -127,7 +127,9 @@ def read(text, *, phases=None, shortcuts=False):
         raise ValueError("Incomplete launch or exit checks")
     guest, = [s for s in lines if s.startswith("Private guest: ")]
     boot, activity, home, elapsed = startup(text)
-    if int(home >= 30) != status:
+    service = suite["vm"]["service_timing"](text)
+    focus = service["input_focus_s"] if service else None
+    if int(max(home, focus or 0) >= 30) != status:
         raise ValueError("Inconsistent timing result")
     expected = {}
     swipe = (184, 392, 115)
@@ -219,9 +221,19 @@ def classic_shortcuts(text):
     opened = drawer_time(text, home, actions)
     if opened is None or any(v is None for v in actions.values()):
         raise ValueError("Missing matched gesture frame or input timestamp")
-    return {"profile": profile_name, "boot_completed_s": startup(text)[0],
+    service = suite["vm"]["service_timing"](text)
+    if service and max(service[k] for k in ("systemui_ready_s", "animation_finished_s", "runtime_running_s")) > home:
+        raise ValueError("Startup services unconfirmed at Home")
+    if service and service["input_focus_s"] is not None:
+        start = next(json.loads(s.split(" ", 3)[3])["input_since_boot_ms"]
+                     for s in text.splitlines() if s.startswith("VM touch drawer "))
+        if not home <= service["input_focus_s"] <= (start + 0.6) / 1000:
+            raise ValueError("Focus outside Home to drawer interval")
+    focus = service["input_focus_s"] if service else None
+    return {**({"startup_services": service} if service else {}),
+            "profile": profile_name, "boot_completed_s": startup(text)[0],
             "home_s": home, "drawer_open_s": round(opened, 4), "actions_ms": actions,
-            "under_30_seconds": home < 30 and opened < 30}
+            "under_30_seconds": max(home, opened, focus or 0) < 30}
 
 
 def summarize(paths, *, require_drawer=False):

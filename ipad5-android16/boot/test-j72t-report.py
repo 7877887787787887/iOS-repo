@@ -59,6 +59,24 @@ class ExitScan(unittest.TestCase):
             self.assertEqual(evaluate(log + bad)[1], 2)
         self.assertEqual(evaluate(log + complete + done)[1], 0)
 
+    def test_strict_startup_services(self):
+        request = "VM startup services required\n"
+        probe = ["Android bootanim exited normally after 12.832000 s\n",
+                 "19.1s observed Zygote and SurfaceFlinger running\n",
+                 "20.0s observed boot animation finished\n",
+                 "Android SystemUI StartServices 540 ms\n",
+                 "21.4s observed SystemUI services ready\n"]
+        recheck = "VM SystemUI startup record rechecked after navigation\n"
+        normal = header + request + events + "".join(probe) + home + recheck
+        self.assertEqual(evaluate(normal)[1], 0)
+        self.assertEqual(module["service_timing"](normal)["systemui_start_services_ms"], 540)
+        self.assertIsNone(module["service_timing"](self.run_log))
+        for proof in [request, recheck] + probe:
+            for replacement in ("", proof * 2):
+                self.assertEqual(evaluate(normal.replace(proof, replacement))[1], 2)
+        self.assertEqual(evaluate(normal.replace("540 ms", "26000 ms"))[1], 2)
+        self.assertEqual(evaluate(normal.replace(probe[-1], "") + probe[-1].replace("21.4", "30.0"))[1], 1)
+
     def test_repeated_navigation_requires_each_gesture_and_setting(self):
         log = (self.run_log + "VM exit scan finished\nVM H4 app drawer and Home verified\n"
                "VM animator setting check required\nVM repeated navigation required\n")

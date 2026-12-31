@@ -1,5 +1,7 @@
 """Report fixed milestones from the isolated guest's kernel and Android logs."""
 import mmap
+import re
+import os
 from pathlib import Path
 import runpy
 import sys
@@ -45,15 +47,34 @@ EVENTS = (
 )
 
 
+def boot_animation(log):
+    # init/sigchld_handler.cpp records a oneshot elapsed time on successful
+    # exit. Do not request the private init.svc.bootanim property in vendor.
+    prefix = b"\xff\xff?init: Service 'bootanim' (pid "
+    if b"denied" in log and re.search(rb"denied[^\n\0]*property=init\.svc\.bootanim ", log):
+        raise ValueError("Denied bootanim property access")
+    count = log.count(prefix)
+    if not count:
+        return None
+    match = re.search(re.escape(prefix) + rb"([1-9]\d{0,6})\) exited with status 0 oneshot service took "
+                      rb"(\d{1,4}\.\d{6}) seconds in background\n", log)
+    if count != 1 or not match or int(match[1]) >= 4194304 or float(match[2]) <= 0:
+        raise ValueError("Inconsistent bootanim process exit")
+    return match[2].decode("ascii")
+
+
 def property_events(log):
     # Restrict these markers to standalone kernel records. In particular,
     # never count an init diagnostic quoting a failed /dev/kmsg write.
     for label, marker in (("SurfaceFlinger", b"J72VM-surfaceflinger-running"),
                           ("boot completed", b"J72VM-boot-finished"),
+                          ("Zygote and SurfaceFlinger running", b"J72VM-runtime-running"),
                           ("animator duration scale verified zero", b"J72VM-animator-zero"),
                           ("fallback overlay enabled", b"J72VM-fallback-enabled"),
                           ("fallback overlay failed", b"J72VM-fallback-error"),
                           ("system log retention verified", b"J72VM-retention-4m"),
+                          ("system log retention verified", b"J72VM-retention-both-16m"),
+                          ("main and system 16 MiB verified", b"J72VM-retention-both-16m"),
                           ("system log retention failed", b"J72VM-retention-error"),
                           ("Settings ART verified", b"J72VM-settings-prebuilt"),
                           ("extra ART speed", b"J72VM-apps-speed"),
@@ -264,6 +285,20 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                     if marker in log:
                         print(f"{time.monotonic()-start:.3f}s observed {name}", flush=True)
                         seen.add(name)
+                if timed_home and os.getenv("J72T_VM_SERVICE_CHECK") == "1":
+                    animation = boot_animation(log)
+                    if animation and "boot animation finished" not in seen:
+                        print(f"Android bootanim exited normally after {animation} s", flush=True)
+                        print(f"{time.monotonic()-start:.3f}s observed boot animation finished", flush=True)
+                        seen.add("boot animation finished")
+                if (timed_home and os.getenv("J72T_VM_SERVICE_CHECK") == "1" and
+                        "boot completed" in seen and "SystemUI services ready" not in seen):
+                    check = runpy.run_path(str(Path(__file__).with_name("check-h4-systemui.py")))
+                    start_record = check["service_record"](ram)
+                    duration = start_record[-1]
+                    print(f"Android SystemUI StartServices {duration} ms", flush=True)
+                    print(f"{time.monotonic()-start:.3f}s observed SystemUI services ready", flush=True)
+                    seen.add("SystemUI services ready")
                 # printk can rate-limit init service messages. A structured
                 # renderer event proves activity independently of init's PID.
                 if (timed_home and time.monotonic() - start < 40 and "boot completed" in seen and
@@ -315,12 +350,16 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                         else:
                             print("VM runtime failure: missing AR24 launcher frame", flush=True)
                             raise SystemExit(1)
+                    if timed_home and os.getenv("J72T_VM_SERVICE_CHECK") == "1":
+                        # Confirm delivery before the first automated gesture.
+                        if not check["launcher_focused"](ram, *start_record[:2]):
+                            raise ValueError("Missing Quickstep input focus")
+                        print(f"{time.monotonic()-start:.3f}s observed Launcher3 input focus", flush=True)
                     if portrait:
                         for event in sorted(set(decoder["native_faults"](ram))):
                             print(f"{time.monotonic()-start:.3f}s observed {event} via logd", flush=True)
                         print("VM native signal scan finished", flush=True)
                         if (path.parent / "h4-selftest").is_file():
-                            import os
                             if os.environ.get("J72T_VM_CPU_TRACE") == "1":
                                 samples = list(decoder["worker_samples"](ram))
                                 print(f"VM diagnostic retained {len(samples)} CPU records", flush=True)
@@ -349,6 +388,10 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                                         print(line, flush=True)
                             runner = runpy.run_path(str(Path(__file__).with_name("h4-input-check.py")))
                             runner["run"](path.parent, Path(os.environ["J72T_VM_H4_CHECK"]), origin=start)
+                            if os.getenv("J72T_VM_SERVICE_CHECK") == "1":
+                                if check["service_record"](ram) != start_record:
+                                    raise ValueError("SystemUI process evidence changed")
+                                print("VM SystemUI startup record rechecked after navigation", flush=True)
                             if trace:
                                 events = timeline["wake_report"](ram, marks, samples)
                                 for line in events or ["VM Launcher trace unavailable or incomplete"]:

@@ -27,7 +27,7 @@ export J72T_VM_PACKAGE_DEVICES=1 J72T_VM_RETAIN_SYSTEM=1 J72T_VM_BOUND_LAUNCH=1
 export J72T_VM_DIRECT_INIT=1 J72T_VM_PACING=check J72T_VM_FILES_TEST=1
 export J72T_VM_TABLET_STYLE="$bundle" J72T_VM_CPU_ICONS=1 J72T_VM_LAUNCHER_CANVAS=1
 export J72T_VM_STATIC_PROGRESS="$apps/progress/J72tVmfallback.apk"
-export J72T_VM_APP_CANVAS="$apps/apps" J72T_VM_NO_ANIM=1
+export J72T_VM_APP_CANVAS="$apps/apps" J72T_VM_NO_ANIM=1 J72T_VM_SERVICE_CHECK=1
 export J72T_VM_CLASSIC_TOUCH="$touch/j72t-vm-touch.ko" J72T_VM_SHORTCUT_TEST=1
 result=$(mktemp -d "$vm/h4-reduced-XXXXXXXX")
 echo "Guest log $result/guest.log"
@@ -36,4 +36,5 @@ bash "$boot/test-h4-kvm.sh" "$vm" "$files" > "$result/guest.log" 2>&1 || status=
 tail -5 "$result/guest.log"
 python3 -IB "$boot/report-h4-apps.py" --classic-shortcuts "$result/guest.log" | tee "$result/report.json"
 grep -Fq "\"profile\": \"${profile}-animator-zero-regions-shortcuts\"" "$result/report.json"
+grep -Eq '"input_focus_s": [0-9]' "$result/report.json"
 exit "$status"

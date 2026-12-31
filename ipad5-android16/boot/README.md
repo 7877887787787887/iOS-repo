@@ -2097,6 +2097,34 @@ Choose pinch for the last argument to use the diagnostic launcher.
 The helper verifies the extracted files before starting the test.
 The private add-on contains no guest logs or data partitions.
 
+The runner exports J72T_VM_SERVICE_CHECK=1. The test verifies
+Android init's successful boot animation exit with positive duration.
+A guest init action requires sys.boot_completed and both Zygote and
+SurfaceFlinger running at the same time. It avoids the private
+bootanim service property. The VM sets and verifies a 16 MiB limit on
+each of the main and system log buffers, retaining more startup
+records for the final check. The observer pairs the SystemUI process
+start with its service completion and checks that the same record
+remains after navigation. Retained SystemUI death and ANR messages
+fail this check.
+
+After a full Home frame, the observer reads the Android input
+dispatcher's event 62001 records before the first simulated swipe.
+It checks the same system_server PID used for SystemUI startup. A
+QuickstepLauncher focus request and a subsequent delivered focus
+event must name the same window. A later departure or focus on another
+window does not count. The report includes the cost of collecting this
+evidence. Missing log records leave readiness unconfirmed.
+
+The startup_services object in report.json includes host elapsed
+seconds from the VM launch clock. Its two duration fields in ms come
+from Android. They describe work that can overlap other startup and
+must not be added to the elapsed measurements. The new runner needs
+a numeric input_focus_s. For older logs with no focus probe, that
+field is absent or null. The first verified input response remains
+the timed drawer frame, strictly before 30 seconds. The remaining
+navigation checks and final exit scan run after this deadline.
+
 For an independent SystemUI check on a live guest, wait until the
 first drawer appears, then use its guest.log in a second host shell.
 The optional scan takes CPU time. Record its use with the measurements.

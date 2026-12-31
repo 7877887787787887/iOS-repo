@@ -315,6 +315,14 @@ if dual_driver:
             and os.environ.get("J72T_VM_ADBE"), "Expected a VM H4 panel")
 no_anim = os.getenv("J72T_VM_NO_ANIM", "0")
 require(no_anim in ("0", "1"), "Invalid VM animator option")
+service_check = os.getenv("J72T_VM_SERVICE_CHECK", "0")
+require(service_check in ("0", "1"), "Invalid VM service check option")
+if service_check == "1":
+    require(no_anim == "1" and paired and os.getenv("J72T_VM_SHORTCUT_TEST") == "1"
+            and os.getenv("J72T_VM_APP_CANVAS") and os.getenv("J72T_VM_CLASSIC_TOUCH"),
+            "Service timing requires the reduced-motion Canvas and classic touch guest")
+    print("VM startup services required")
+    print("VM Launcher3 input focus required")
 if no_anim == "1":
     require(((not package_home and sys.argv[7]) or (paired and os.getenv("J72T_VM_PACKAGE_DEVICES") == "1"))
             and os.environ.get("J72T_VM_H4_CHECK"), "Expected automated H4 motion trial")
@@ -391,7 +399,7 @@ if package_home and os.getenv("J72T_VM_PACKAGE_DEVICES") == "1":
                        settings_probe=bool(package_overlay) or pacing != "off", pacing=pacing,
                        app_art=app_art, sf_trace=sf_trace,
                        server_probe=server_filter if server_trace == "1" else None, tablet_style=style is not None,
-                       static_progress=static_progress, reduced_motion=no_anim == "1")
+                       static_progress=static_progress, reduced_motion=no_anim == "1", service_check=service_check == "1")
     if shadow is not None:
         experiment = runpy.run_path(str(src / ("h4-tablet-style.py" if style else "h4-launcher-shadow.py")))
         require(hashes["system.img"] == experiment["art"]["SYSTEM"], "Wrong launcher baseline")
