@@ -438,7 +438,8 @@ if package_home and os.getenv("J72T_VM_PACKAGE_DEVICES") == "1":
                        server_probe=server_filter if server_trace == "1" else None, tablet_style=style is not None,
                        static_progress=static_progress, reduced_motion=no_anim == "1", service_check=service_check == "1",
                        power_probe=bool(power_probe), lights_probe=lights == "1",
-                       pcm_probe=os.getenv("J72T_VM_PCM"))
+                       pcm_probe=os.getenv("J72T_VM_PCM"), video_probe=os.getenv("J72T_VM_VIDEO_PROBE"),
+                       yv12=os.getenv("J72T_VM_YV12"))
     if shadow is not None:
         experiment = runpy.run_path(str(src / ("h4-tablet-style.py" if style else "h4-launcher-shadow.py")))
         require(hashes["system.img"] == experiment["art"]["SYSTEM"], "Wrong launcher baseline")

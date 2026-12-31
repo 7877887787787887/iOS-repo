@@ -19,6 +19,52 @@ WINDOW_TAG = struct.pack("<IBBBiB", 30009, 3, 4, 0, 0, 0)
 WINDOW_RECORD = re.compile(re.escape(WINDOW_TAG))
 
 
+def split_display(mem, offset, components):
+    # logd uses virtual memory. A payload starting at a 16K boundary
+    # can be far from its header in the guest physical RAM snapshot.
+    page = 16384
+    if offset % page or offset + 128 + HEADER.size > len(mem):
+        return
+    body = mem[offset:offset+128]
+    length = 26 + struct.unpack_from("<I", body, 17)[0]
+    name = body[21:length-5]
+    if (name not in components or length != len(name) + 26 or body[16] != 2
+            or body[length-5] or not body.startswith(WINDOW_TAG)):
+        return
+    ms = struct.unpack_from("<i", body, length-4)[0]
+    if not 0 < ms < 60000:
+        return
+    following = HEADER.unpack_from(mem, offset+length)
+    uid, pid, tid, seq, sec, ns, size = following
+    if not (uid == 1000 and 0 < pid < 4194304 and 0 < tid < 4194304
+            and 1 < seq < 1 << 48 and ns < 10**9 and 0 < size <= 4068):
+        return
+    matches = []
+    for edge in range(page, len(mem)+1, page):
+        fields = HEADER.unpack_from(mem, edge-HEADER.size)
+        u, p, t, n, s, sub, count = fields
+        if ((u, p, count) == (uid, pid, length) and 0 < t < 4194304 and sub < 10**9
+                and n and 0 < seq-n <= 64 and 0 <= (sec-s)*10**9 + ns-sub <= 200000000):
+            matches.append((edge-HEADER.size, fields))
+    if len(matches) != 1:
+        return
+    start, fields = matches[0]
+    # Require the independent ActivityTaskManager log with the same thread,
+    # measured duration and component. A bare payload never proves Home.
+    duration = (f"{ms//1000}s" if ms >= 1000 else "") + (f"{ms%1000}ms" if ms%1000 else "")
+    msg = b"\x04ActivityTaskManager\0Displayed " + name + b" for user 0: +" + duration.encode() + b"\0"
+    for hit in re.finditer(re.escape(msg), mem):
+        if hit.start() < HEADER.size:
+            continue
+        h = HEADER.unpack_from(mem, hit.start()-HEADER.size)
+        if (h[:3] == fields[:3] and h[6] == len(msg) and 0 < h[3]-fields[3] <= 128
+                and h[5] < 10**9 and 0 <= (h[4]-fields[4])*10**9+h[5]-fields[5] <= 500000000
+                and HEADER.unpack_from(mem, start) == fields and mem[offset:offset+length] == body[:length]
+                and HEADER.unpack_from(mem, offset+length) == following):
+            yield name.decode(), ms
+            return
+
+
 def window_timings(mem, begin=0, end=None):
     # Android 16 ActivityMetricsLogger.logAppDisplayed writes event 30009
     # before the text log. Read only user 0 and the two known components.
@@ -33,6 +79,7 @@ def window_timings(mem, begin=0, end=None):
         uid, pid, tid, seq, _, nsec, length = fields
         if not (uid == 1000 and 0 < pid < 4194304 and 0 < tid < 4194304
                 and 0 < seq < 1 << 48 and nsec < 10**9 and 26 < length <= 128):
+            yield from split_display(mem, match.start(), components)
             continue
         payload = mem[start + HEADER.size:start + HEADER.size + length]
         if (len(payload) != length or HEADER.unpack_from(mem, start) != fields

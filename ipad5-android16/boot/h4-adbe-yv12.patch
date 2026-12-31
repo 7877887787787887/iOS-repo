@@ -1,0 +1,13 @@
+diff --git a/dumb_driver.c b/dumb_driver.c
+--- a/dumb_driver.c
++++ b/dumb_driver.c
+@@ -75,3 +75,9 @@ static int adbe_init(struct driver *drv)
+ 	drv_modify_combination(drv, DRM_FORMAT_ARGB8888, &LINEAR_METADATA, BO_USE_SCANOUT);
++	/* Codec2 software output. Never advertise a YV12 display plane. */
++	static const uint32_t cpu_formats[] = { DRM_FORMAT_YVU420_ANDROID };
++	drv_add_combinations(drv, cpu_formats, ARRAY_SIZE(cpu_formats), &LINEAR_METADATA,
++			     BO_USE_LINEAR | BO_USE_SW_READ_RARELY | BO_USE_SW_READ_OFTEN |
++				 BO_USE_SW_WRITE_RARELY | BO_USE_SW_WRITE_OFTEN);
++
+ 	return 0;
+ }

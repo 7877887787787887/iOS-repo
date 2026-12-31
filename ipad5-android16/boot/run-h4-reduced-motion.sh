@@ -5,6 +5,18 @@ umask 077
 record=0
 usage=
 video=
+yv12=
+if [[ ${1:-} == --yv12 ]]; then
+    [[ $# -ge 3 && -f $2 && ! -L $2 && $3 == --decode-hevc ]] || exit 2
+    yv12=$(realpath -e "$2")
+    shift 2
+fi
+decode=
+if [[ ${1:-} == --decode-hevc ]]; then
+    [[ $# -ge 3 && -f $2 && ! -L $2 && $3 == --video-codecs ]] || exit 2
+    decode=$(realpath -e "$2")
+    shift 2
+fi
 if [[ ${1:-} == --video-codecs ]]; then
     [[ $# -ge 5 && -d $2 && ! -L $2 && $3 == --clock-canvas &&
        ( $5 == --audio-wake || ( $5 == --record && ${6:-} == --audio-wake ) ) ]] || exit 2
@@ -56,7 +68,7 @@ fi
 if [[ $# -lt 6 || $# -gt 9 || ( $6 != classic && $6 != pinch ) ||
       ( $# -ge 8 && $8 != --lights && $8 != --display-cycle ) ||
       ( $# == 9 && ( $6 != classic || $8 != --display-cycle ) ) ]]; then
-    echo "Usage: $0 [--video-codecs DIR | --codec-trace | --codec-guard LIB] [--media-profile LIB] [--clock-canvas APK] [--record | [--audio-wake DIR] --pcm PCM_MODULE] PACKAGE RESPONSIVE_VM H4_FILES CANVAS_APPS_DIR TOUCH_DIR classic|pinch [POWER_MODULE [--lights|--display-cycle [CAMERA_DIR]]]" >&2
+    echo "Usage: $0 [--yv12 SO] [--decode-hevc DEX] [--video-codecs DIR | --codec-trace | --codec-guard LIB] [--media-profile LIB] [--clock-canvas APK] [--record | [--audio-wake DIR] --pcm PCM_MODULE] PACKAGE RESPONSIVE_VM H4_FILES CANVAS_APPS_DIR TOUCH_DIR classic|pinch [POWER_MODULE [--lights|--display-cycle [CAMERA_DIR]]]" >&2
     echo "For a combined recording use --clock-canvas APK --record --audio-wake DIR --pcm PCM_MODULE" >&2
     exit 2
 fi
@@ -70,6 +82,8 @@ touch=$(realpath -e "$5")
 # Never inherit another experiment's options.
 for key in "${!J72T_VM_@}"; do unset "$key"; done
 if [[ -n $media ]]; then export J72T_VM_MEDIA_PROFILE="$media"; fi
+if [[ -n $yv12 ]]; then export J72T_VM_YV12="$yv12"; fi
+if [[ -n $decode ]]; then export J72T_VM_VIDEO_PROBE="$decode"; fi
 if [[ -n $video ]]; then export J72T_VM_VIDEO_CODECS="$video"; fi
 if [[ -n $usage ]]; then export J72T_VM_CODEC_USAGE="$usage"; fi
 if [[ -n $clock ]]; then export J72T_VM_CLOCK_CANVAS="$clock"; fi
@@ -112,6 +126,13 @@ tail -5 "$result/guest.log"
 if [[ -n $media ]]; then
     grep -Fxq 'VM MediaCodec audio profile library verified' "$result/guest.log"
     grep -Fxq 'VM MediaCodec Vorbis profile check passed' "$result/guest.log"
+fi
+if [[ -n $yv12 ]]; then
+    grep -Fxq "VM H4 YV12 allocator verified" "$result/guest.log"
+fi
+if [[ -n $decode ]]; then
+    grep -Fxq "VM HEVC pixel probe staged" "$result/guest.log"
+    grep -Fxq "VM HEVC pixels verified" "$result/guest.log"
 fi
 if [[ -n $video ]]; then
     grep -Fxq "VM HEVC resource and surface policy verified" "$result/guest.log"

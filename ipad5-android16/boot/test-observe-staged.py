@@ -296,6 +296,28 @@ class StartupTests(unittest.TestCase):
             for prefix, end in ((b"invalid write ", b"\0"), (b"\xff\xff?", b" incomplete\0")):
                 self.assertFalse(list(parse(prefix + token + end)))
 
+    def test_window_payload_on_nonadjacent_16k_page(self):
+        name = b"com.android.launcher3/.uioverrides.QuickstepLauncher"
+        body = decoder["WINDOW_TAG"] + struct.pack("<iBI", 124, 2, len(name)) + name + struct.pack("<Bi", 0, 2159)
+        header = decoder["HEADER"].pack
+        text = b"\x04ActivityTaskManager\0Displayed " + name + b" for user 0: +2s159ms\0"
+        raw = bytearray(49152)
+        event = header(1000, 833, 854, 12982, 88, 0, len(body))
+        next_record = header(1000, 833, 1320, 12986, 88, 8000000, 93)
+        confirmation = header(1000, 833, 854, 12992, 88, 18000000, len(text)) + text
+        raw[16384-len(event):16384] = event
+        raw[32768:32768+len(body+next_record)] = body+next_record
+        raw[300:300+len(confirmation)] = confirmation
+        parse = decoder["window_timings"]
+        self.assertEqual(list(parse(raw, 32768)), [(name.decode(), 2159)])
+        for index in (300, 308, 312, 300+len(confirmation)-5, 16384-len(event), 16384-2,
+                      32768+16, 32768+len(body)-4, 32768+len(body)+4):
+            bad = bytearray(raw)
+            bad[index] ^= 128
+            self.assertEqual(list(parse(bad)), [], index)
+        raw[-len(event):] = event
+        self.assertEqual(list(parse(raw)), [])
+
     def test_binary_display_record(self):
         name = b"com.android.launcher3/.uioverrides.QuickstepLauncher"
         payload = (struct.pack("<IBBBiBiBI", 30009, 3, 4, 0, 0, 0, 124, 2, len(name))

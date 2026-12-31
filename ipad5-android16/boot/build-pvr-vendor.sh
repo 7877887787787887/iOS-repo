@@ -2,8 +2,9 @@
 # Build the J72t Android 16 PowerVR allocator without a retained Soong output.
 set -euo pipefail
 umask 077
-[[ $# == 3 || ( $# == 4 && ( $4 == --opaque-scanout || $4 == --adbe-local ) ) ]] || exit 2
+[[ $# == 3 || ( $# == 4 && ( $4 == --opaque-scanout || $4 == --adbe-local || $4 == --adbe-yv12 ) ) ]] || exit 2
 opaque=${4:-}
+if [[ $opaque == --adbe-yv12 ]]; then opaque=--adbe-local; fi
 export LC_ALL=C
 b=$(dirname "$(realpath "$0")")
 a=$(realpath -e "${1:?AOSP checkout}")
@@ -47,6 +48,9 @@ git -C external/minigbm archive 10d2dbeec1d248e7a040ecab225a075caa34b2bf |tar -x
     if [[ $opaque != --adbe-local ]]; then
         bash "$b/../j72t-ui-product/scripts/stage-pvr-allocator.sh" "$PWD" 1 j72t_ui
     else
+        if [[ $4 == --adbe-yv12 ]]; then
+            git apply --no-index "$b/h4-adbe-yv12.patch"
+        fi
         # Keep the default allocator behavior, including compression. Do not
         # read a vendor debug property from every app that maps a buffer.
         test "$(grep -Fc 'minigbm_debug = drv_get_os_option(MINIGBM_DEBUG);' drv.c)" = 1

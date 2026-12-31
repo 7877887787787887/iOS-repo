@@ -119,6 +119,25 @@ class SilentPcm(unittest.TestCase):
             with self.assertRaises(ValueError):
                 check([decision], rows, errors, missing)
 
+    def test_video_pixels_require_a_complete_same_process_decode(self):
+        check = pcm["hevc_pixels"]
+        start = (2000, 1230, 800, 4, b"begin software HEVC")
+        end = (2000, 1230, 910, 4, b"HEVC frames=3 samples=18432 timestamps=3 eos=1")
+        created = (2000, 1230, 810, 4, b"Created component [c2.android.hevc.decoder] for [c2.android.hevc.decoder]")
+        bound = (2000, 1230, 820, 3, b"[c2.android.hevc.decoder] buffers are bound to CCodec for this session")
+        cap = (2000, 1230, 850, 3, b"[c2.android.hevc.decoder#324] absent index=0x60010821 descriptors=35")
+        self.assertEqual(check([end, start, end], [cap], [bound, created]), start[:2])
+        for wrong in ([], [created], [(2000, 1037, *created[2:]), bound], [created, (*bound[:2], 880, *bound[3:])]):
+            with self.assertRaises(ValueError):
+                check([start, end], [cap], wrong)
+        for wrong in ([start], [start, (2000, 1113, *end[2:])], [start, (*end[:4], end[4][:-1] + b"0")],
+                      [start, end, (2000, 1230, 912, 6, b"launch-failed")]):
+            with self.assertRaises(ValueError):
+                check(wrong, [cap], [bound, created])
+        for wrong in ([], [(2000, 1400, *cap[2:])], [(*cap[:2], 911, *cap[3:])]):
+            with self.assertRaises(ValueError):
+                check([start, end], wrong, [bound, created])
+
     def test_hevc_report_needs_cross_process_evidence(self):
         from unittest.mock import patch
         check = runpy.run_path(str(Path(__file__).with_name("report-j72t-vm.py")))["codec_capabilities"]
@@ -127,7 +146,16 @@ class SilentPcm(unittest.TestCase):
         audio = ("VM Codec2 Vorbis capability library verified\n"
                  'VM Codec2 Vorbis decisions {"resources": 1, "usage": 1}\n')
         with patch.dict(check.__globals__, media_profile=lambda _: {"hevc_missing_picture_service": 0}):
-            self.assertEqual(check(audio + start + ready)["hevc_descriptors"], 35)
+            basic = check(audio + start + ready)
+            self.assertEqual(basic["hevc_descriptors"], 35)
+            self.assertNotIn("hevc_decode", basic)
+            staged = "VM HEVC pixel probe staged\n"
+            verified = "VM HEVC pixels verified\n"
+            result = check(staged + audio + start + verified + ready)
+            self.assertEqual(result["hevc_decode"], dict(frames=3, samples=18432, timestamps=3, eos=True))
+            for bad in (staged + start + ready, start + verified + ready, staged + verified + start + ready):
+                with self.assertRaises(ValueError):
+                    check(audio + bad)
             for bad in (start, ready, ready + start, start + ready + ready, start + ready.replace("35", "0")):
                 with self.assertRaises(ValueError):
                     check(audio + bad)

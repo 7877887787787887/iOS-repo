@@ -2574,6 +2574,63 @@ were lost or split across noncontiguous pages. This tests decoder
 configuration only. Decoded video pixels and physical acceleration need
 separate checks.
 
+### Decode a short HEVC sample in the guest
+
+The optional H4VideoProbe test uses Android MediaCodec with the software
+HEVC decoder, no surface, default flags and flexible 4:2:0 output.
+Build with the matching SDK 36, JDK 21 and bundled D8. Independently
+check the Java samples on a host with FFmpeg.
+
+    bash "$BOOT/build-h4-video-probe.sh" "$AOSP" "$OUTPUT/h4-video.dex"
+    python3 -IB "$BOOT/test-h4-video-reference.py"
+
+Prepend --decode-hevc "$OUTPUT/h4-video.dex" to the --video-codecs
+command. Staging verifies the DEX hash and uses the same shell context
+as the silent audio test. The probe starts 65 seconds after Android's
+boot-complete signal, outside the 30 second startup measurement.
+No internet connection or external video is needed.
+
+The three 64x64 IDR pictures are original constant-color test frames
+encoded with libx265, preset ultrafast, keyint 20, QP 4, no B frames and
+no information SEI. Their shared VPS/SPS/PPS are supplied in csd-0.
+The probe checks every sample using the Android plane strides, with
+Y values 32, 128 and 224 in order, Cb 96 and Cr 160. Presentation
+timestamps start at 1,000,000 microseconds and advance by 40,000.
+An end-of-stream buffer, successful release and the corresponding
+software codec logs in the probe process are required. The independent
+system HEVC configuration and all audio checks remain required.
+This covers pixel accuracy for three intra frames. It does not measure
+sustained frame rate, screen presentation, GPU decoding or inter frames.
+
+### Allow CPU-only YV12 in the disposable H4 decoder test
+
+The original H4 ADBE backend accepts RGB display buffers. Codec2 also
+needs a linear YV12 buffer for software HEVC output. Build the opt-in
+allocator from the pinned fixed pair with the same AOSP tree. Use a new
+private output directory. The builder checks both images, exports,
+dependencies and 16 KiB load alignment.
+
+    bash "$BOOT/build-pvr-vendor.sh" "$AOSP" "$FIXED_PAIR" "$OUTPUT/yv12" --adbe-yv12
+
+Start the combined invocation above with these arguments in order,
+then continue with --clock-canvas and the remaining H4 options.
+
+    --yv12 "$OUTPUT/yv12/libminigbm_gralloc.so" --decode-hevc "$OUTPUT/h4-video.dex" --video-codecs "$OUTPUT/video"
+
+The guest stager checks the source and replacement hashes, reads the
+new bytes and SELinux label back and verifies the other protected
+files. This option adds only a linear software read/write format.
+YV12 stays unavailable for scanout, hardware video and GPU rendering.
+Omit --yv12 to reproduce the original allocator. Keep both original
+images unchanged. The preview is simulated by a VKMS module.
+
+The VM log reader also handles a display event with its payload at
+the beginning of a noncontiguous 16 KiB page. It requires a unique
+header at a page end, a compatible following header, and a separate
+ActivityTaskManager record matching the component, measured duration,
+thread and time window. The observed Home timestamp still comes from
+the live monitor. No timestamp is backdated from a recovered record.
+
 ### Audit retained H4 volume setup
 
 During the combined run, after the audio probe has completed, use the

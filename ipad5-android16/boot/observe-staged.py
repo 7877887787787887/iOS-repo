@@ -479,8 +479,14 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                                     if pair or os.getenv("J72T_VM_CODEC_USAGE") not in (None, "trace"):
                                         rows = list(decoder["text_entries"](ram, b"J72Codec"))
                                         if pair:
+                                            clients = list(decoder["text_entries"](ram, b"CCodec"))
+                                            if os.getenv("J72T_VM_VIDEO_PROBE"):
+                                                key = audio["hevc_pixels"](
+                                                    decoder["text_entries"](ram, b"J72Video"), rows, clients)
+                                                rows = [r for r in rows if r[:2] != key]
+                                                print("VM HEVC pixels verified", flush=True)
                                             count = audio["video_check"](
-                                                rows, decoder["text_entries"](ram, b"CCodec"),
+                                                rows, clients,
                                                 audio["resource_failures"](ram, decoder["HEADER"]), video)
                                             print("VM HEVC ByteBuffer verified descriptors=" + str(count), flush=True)
                                             rows = [r for r in rows if not r[4].startswith(b"[c2.android.hevc.decoder#")]

@@ -84,7 +84,8 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
             interactive=False, motion=False, adbe=None, panel_props=False, dual_driver=None, reduced_motion=False,
             settings_probe=False, cpu_trace=False, fallback=None, retain_system=False, packaged=False,
             pacing="off", app_art=None, sf_trace=None, server_probe=None, tablet_style=False,
-            static_progress=None, service_check=False, power_probe=False, lights_probe=False, pcm_probe=None):
+            static_progress=None, service_check=False, power_probe=False, lights_probe=False, pcm_probe=None,
+            video_probe=None, yv12=None):
     def check(ok, detail):
         if not ok:
             raise ValueError(detail)
@@ -121,6 +122,8 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
     if service_check:
         check(packaged and reduced_motion and pacing == "check" and static_progress and tablet_style,
               "Expected packaged tablet service timing")
+    if yv12:
+        check(packaged and video_probe and pcm_probe, "YV12 requires the H4 VM pixel test")
     if reduced_motion:
         check(panel_props and adbe, "Motion test requires H4")
     if adbe:
@@ -158,6 +161,18 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
         original = {path: digest(read(path)) for path in protected}
         check(digest(b"") not in original.values(), "Missing H4 graphics or policy input")
         cmds, files = [], []
+        if yv12:
+            path = "/lib64/libminigbm_gralloc.so"
+            binary = Path(yv12)
+            check(binary.is_file() and not binary.is_symlink() and binary.stat().st_size < 2 << 20,
+                  "Expected private YV12 allocator")
+            allocator = binary.read_bytes()
+            check(original[path] == "56d08ffbb9427607b9da0586e6e608f5cda6abe6ea918780d2f1fd54d9e555cd"
+                  and digest(allocator) == "da3c1d21eb843ec2cb753c73d8e7bee3ea281e1038bb75474bfa60dc0c1b661b",
+                  "Unexpected H4 YV12 allocator pair")
+            original[path] = digest(allocator)
+            cmds.append("rm " + path)
+            files.append((path, allocator, "same_process_hal_file"))
         if dual_driver:
             target = "/lib64/hw/vulkan.pastel.so"
             check(original[target] == DRIVER and
@@ -357,6 +372,19 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
                        b'    write /dev/kmsg J72VM-sf-trace-' + expected + b'\n\n'
                        b'on property:debug.j72vm.sftrace=failed\n'
                        b'    write /dev/kmsg J72VM-sf-trace-error\n')
+        if video_probe:
+            dex = Path(video_probe)
+            check(pcm_probe and lights_probe and dex.is_absolute() and dex.is_file()
+                  and not dex.is_symlink() and dex.stat().st_size < 65536, "Expected HEVC test DEX")
+            payload = dex.read_bytes()
+            check(digest(payload) == "4fc02659de71c8e3d69ea758f1ad5afdb68cf6feb28e43923bdd7889cff16e53",
+                  "Unexpected HEVC test DEX")
+            files.append(("/etc/j72vm-video.dex", payload, "vendor_configs_file"))
+            marker += (b'\non property:sys.boot_completed=1\n'
+                       b'    exec_background u:r:shell:s0 shell shell log -- /system/bin/sh -c "'
+                       b'sleep 65; CLASSPATH=/vendor/etc/j72vm-video.dex /system/bin/app_process64 '
+                       b'/system/bin H4VideoProbe j72t-vm-hevc || log -p e -t J72Video launch-failed"\n')
+            print("VM HEVC pixel probe staged")
         if pcm_probe:
             probe = Path(pcm_probe).with_name("h4-pcm.dex")
             check(lights_probe and probe.is_absolute() and probe.is_file() and not probe.is_symlink()
@@ -530,4 +558,6 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
         run("debugfs", "-R", f"ea_get -f {context}.check {path} security.selinux", image)
         check(Path(context + ".check").read_bytes() == Path(context).read_bytes(), "Bad guest label")
     check(all(not read(path) for path in unsupported), "Unexpected VM Bluetooth hardware")
+    if yv12:
+        print("VM H4 YV12 allocator verified")
     return manifest.replace(pin.encode(), digest(image.read_bytes()).encode())

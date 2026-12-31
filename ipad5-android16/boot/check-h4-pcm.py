@@ -106,6 +106,29 @@ def resource_failures(mem, header):
             yield uid, pid, seq, mem[start], message[:-1]
 
 
+def hevc_pixels(probe, decisions, codecs):
+    rows = sorted(set(probe), key=lambda r: r[2])
+    if (len(rows) != 2 or rows[0][:2] != rows[1][:2] or rows[0][0] != 2000
+            or rows[0][3:] != (4, b"begin software HEVC")
+            or rows[1][3:] != (4, b"HEVC frames=3 samples=18432 timestamps=3 eos=1")):
+        raise ValueError("Incomplete HEVC pixel test")
+    key = rows[0][:2]
+    def belongs(row):
+        return row[:2] == key and rows[0][2] < row[2] < rows[1][2]
+    created = b"Created component [c2.android.hevc.decoder] for [c2.android.hevc.decoder]"
+    bound = b"[c2.android.hevc.decoder] buffers are bound to CCodec for this session"
+    events = sorted({(r[2], r[3], r[4]) for r in codecs if belongs(r)
+                     and (r[4].startswith(b"Created component") or b"buffers are bound to CCodec" in r[4])})
+    caps = {r for r in decisions if r[:2] == key}
+    if len(caps) != 1 or [r[1:] for r in events] != [(4, created), (3, bound)]:
+        raise ValueError("Missing HEVC probe configuration")
+    cap, = caps
+    if (not belongs(cap) or not events[0][0] < events[1][0] < cap[2] or cap[3] != 3
+            or not re.fullmatch(rb"\[c2\.android\.hevc\.decoder#\d{1,3}\] absent index=0x60010821 descriptors=[1-9]\d{0,3}", cap[4])):
+        raise ValueError("Unrelated HEVC probe decision")
+    return key
+
+
 def video_check(decisions, codecs, resources, picture_errors):
     if picture_errors or any(True for _ in resources):
         raise ValueError("Retained video picture or resource error")
