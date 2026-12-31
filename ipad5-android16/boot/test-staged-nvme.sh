@@ -276,6 +276,20 @@ if mode.startswith("--vm-dual-") or service_path:
         for module in ("nvme-core.ko", "nvme.ko"):
             shutil.copyfile(modules / module, storage / module)
         print("VM only: replacing both storage modules with the paired kernel build")
+if os.getenv("J72T_VM_SCHEDULER"):
+    path = Path(os.environ["J72T_VM_SCHEDULER"])
+    require(package_home and bound_launch == "1" and not mode and not service_path
+            and os.getenv("J72T_VM_H4_CHECK") and os.getenv("J72T_VM_FORMAT_SERVICE")
+            and path.is_absolute() and not path.is_symlink() and path.is_file()
+            and 0 < path.stat().st_size < 16 << 20, "Expected H4 scheduler VM profile")
+    pin = "6cc665d2b00e6a77dd1daa7b6195aad537031289bc7875387ec4994f2ea415c7"
+    variant = c["verified_bytes"](path.read_bytes(), pin, "scheduling")
+    require(variant[56:60] == b"ARMd" and b"420-dual" in variant
+            and b"J72t dual timed trial enabled for 420 seconds" in variant
+            and b"Linux version 7.3.0-rc1-j72t-android-dev16k " in variant
+            and b"J72VM sched " in variant, "Wrong H4 scheduling kernel")
+    Path("Image").write_bytes(variant)
+    print("VM H4 scheduling kernel verified")
 Path("guest.gz").write_bytes(initrd)
 script = files["j72t-preinit"]
 directory = c["image_root"](script, hashes).name

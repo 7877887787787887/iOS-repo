@@ -5,6 +5,12 @@ umask 077
 record=0
 usage=
 video=
+scheduler=
+if [[ ${1:-} == --scheduler ]]; then
+    [[ $# -ge 3 && -f $2 && ! -L $2 && $3 == --format-service ]] || exit 2
+    scheduler=$(realpath -e "$2")
+    shift 2
+fi
 format_service=
 if [[ ${1:-} == --format-service ]]; then
     [[ $# -ge 3 && -f $2 && ! -L $2 && $3 == --yv12 ]] || exit 2
@@ -88,6 +94,7 @@ touch=$(realpath -e "$5")
 # Never inherit another experiment's options.
 for key in "${!J72T_VM_@}"; do unset "$key"; done
 if [[ -n $media ]]; then export J72T_VM_MEDIA_PROFILE="$media"; fi
+if [[ -n $scheduler ]]; then export J72T_VM_SCHEDULER="$scheduler"; fi
 if [[ -n $format_service ]]; then export J72T_VM_FORMAT_SERVICE="$format_service"; fi
 if [[ -n $yv12 ]]; then export J72T_VM_YV12="$yv12"; fi
 if [[ -n $decode ]]; then export J72T_VM_VIDEO_PROBE="$decode"; fi
@@ -130,6 +137,9 @@ echo "Guest log $result/guest.log"
 status=0
 bash "$boot/test-h4-kvm.sh" "$vm" "$files" > "$result/guest.log" 2>&1 || status=$?
 tail -5 "$result/guest.log"
+if [[ -n $scheduler ]]; then
+    grep -Fxq 'VM H4 scheduling kernel verified' "$result/guest.log"
+fi
 if [[ -n $media ]]; then
     grep -Fxq 'VM MediaCodec audio profile library verified' "$result/guest.log"
     grep -Fxq 'VM MediaCodec Vorbis profile check passed' "$result/guest.log"

@@ -41,13 +41,48 @@ def summarize(server, rows):
                 generic_failure_messages=summaries, other_or_incomplete_errors=other)
 
 
-def audit(ram):
+PREFIX = b"\xff\xff?J72VM sched "
+MOVE = re.compile(rb"(cpu|cpuset|blkio) (foreground|background|root|top-app|restricted) "
+                  rb"writer=([1-9]\d{0,6}) target=([1-9]\d{0,6}) from=0 to=([01]) result=0 end")
+
+
+def placements(server, ram):
+    # Require a kernel-ring prefix, exclude the format string in rodata.
+    changed, unconfirmed = {}, {}
+    pos = 0
+    while (pos := ram.find(PREFIX, pos)) != -1:
+        pos += len(PREFIX)
+        row = MOVE.match(ram, pos)
+        if not row or not 1 < int(row[3]) < 4194304 or not 1 < int(row[4]) < 4194304:
+            raise ValueError("Failed or invalid kernel scheduling record")
+        key = row[1].decode() + ":" + row[2].decode()
+        bucket = changed if row[5] == b"1" else unconfirmed
+        if key in bucket or row[3] == row[4]:
+            raise ValueError("Duplicate or self-directed placement")
+        bucket[key] = (int(row[3]), int(row[4]))
+    for group, controllers in (("top-app", ("cpu", "cpuset")),
+                               ("background", ("cpu", "cpuset", "blkio"))):
+        entries = [changed.get(c + ":" + group) for c in controllers]
+        if not entries[0] or len(set(entries)) != 1 or entries[0][0] != server:
+            raise ValueError("Missing coordinated system_server move to " + group)
+    return dict(changed_groups=sorted(changed), unconfirmed_groups=sorted(unconfirmed))
+
+
+def audit(ram, verify=False):
     server = reader["service"](ram)[0]
     rows = reader["entries"](ram, b"libprocessgroup")
-    return summarize(server, ((pid, seq, level, msg) for _, pid, seq, level, msg in rows))
+    report = summarize(server, ((pid, seq, level, msg) for _, pid, seq, level, msg in rows))
+    if verify:
+        report.update(placements(server, ram))
+    return report
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
-        sys.exit("Usage: audit-h4-scheduling.py PRIVATE_H4_GUEST_DIR")
-    print(json.dumps(reader["inspect"](Path(sys.argv[1]), audit), indent=2, sort_keys=True))
+    verify = sys.argv[1:2] == ["--placements"]
+    if len(sys.argv) != 2 + int(verify):
+        sys.exit("Usage: audit-h4-scheduling.py [--placements] PRIVATE_H4_GUEST_DIR")
+    result = reader["inspect"](Path(sys.argv[-1]), lambda ram: audit(ram, verify))
+    print(json.dumps(result, indent=2, sort_keys=True))
+    if verify and any(result[key] for key in ("denied_writes", "generic_failure_messages",
+                                               "other_or_incomplete_errors", "unconfirmed_groups")):
+        sys.exit("Process-group errors or unconfirmed membership")

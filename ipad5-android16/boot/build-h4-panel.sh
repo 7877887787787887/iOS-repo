@@ -3,6 +3,8 @@
 set -euo pipefail
 umask 077
 dual=0
+sched=0
+if [[ ${1:-} == --vm-scheduling ]]; then dual=1; sched=1; shift; fi
 if [[ ${1:-} == --vm-dual ]]; then dual=1; shift; fi
 [[ $# == 3 ]] || { echo "Expected WORKSPACE ORIGINAL_SERVICE_BUILD NEW_OUTPUT" >&2; exit 2; }
 here=$(dirname "$(realpath "$0")")
@@ -75,7 +77,10 @@ dest.write_text(s)
 DUAL
     reboot="$out/reboot.c"
 fi
-export old out src h4 reboot
+if ((sched)); then
+    python3 -IB "$here/prepare-h4-scheduling.py" "$src/kernel/cgroup/cgroup-v1.c" "$out/cgroup-v1.c"
+fi
+export old out src h4 reboot sched
 unshare -Ur -m bash -se <<'BUILD'
 set -eo pipefail
 mount --make-rprivate /
@@ -85,6 +90,7 @@ mount --bind "$old/fw/firmware" /opt/j72t
 mount --bind "$reboot" "$src/kernel/reboot.c"
 mount --bind "$old/udc.c" "$src/drivers/usb/gadget/udc/core.c"
 mount --bind "$out/adbe_h4.c" "$h4"
+if ((sched)); then mount --bind "$out/cgroup-v1.c" "$src/kernel/cgroup/cgroup-v1.c"; fi
 make -C "$src" O="$out/build" -j"$(nproc)" Image.gz
 BUILD
 cd "$out/build"
@@ -101,4 +107,5 @@ if ((dual)); then
     grep -aFq 'J72t dual timed trial enabled for 420 seconds' arch/arm64/boot/Image
     grep -aFq '420-dual' arch/arm64/boot/Image
 fi
+if ((sched)); then grep -aqF 'J72VM sched ' arch/arm64/boot/Image; fi
 sha256sum arch/arm64/boot/Image.gz

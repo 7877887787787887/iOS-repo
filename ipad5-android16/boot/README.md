@@ -2692,6 +2692,44 @@ Missing records do not prove that a format works.
 
     python3 -IB "$BOOT/audit-h4-gralloc.py" "$GUEST"
 
+### Test Android process placement on the dual H4 VM
+
+Build a separate private variant with the same inputs as the dual timer.
+The pinned Orchard source stays unmodified. Keep the original package,
+and use this alternative kernel only in the disposable QEMU guest.
+
+    bash "$BOOT/build-h4-panel.sh" --vm-scheduling "$BASE" "$ORIGINAL_SERVICE" "$NEW_OUTPUT"
+
+Copy `$NEW_OUTPUT/build/arch/arm64/boot/Image.gz` to the VM host. The
+launcher requires the compressed digest
+`6cc665d2b00e6a77dd1daa7b6195aad537031289bc7875387ec4994f2ea415c7`.
+Prepend `--scheduler "$PRIVATE_KERNEL"` to the `--format-service`
+arguments. Omit the scheduler option to revert. The wrapper verifies
+the original private package first and changes only the temporary Image.
+
+[Android's v1 write path](https://android.googlesource.com/kernel/common/+/refs/heads/android16-6.12/kernel/cgroup/cgroup-v1.c)
+checks CAP_SYS_NICE for scheduling across UIDs. The experimental path
+requires both QEMU and J72t compatible strings, the initial user namespace
+and that capability on the writer and the opener. It only extends process
+writes to the CPU (optionally with cpuacct), cpuset and blkio roots or
+their foreground, background, top-app and restricted children. The thread
+path, other controllers, existing UID checks and SELinux policy are unchanged.
+
+Run the following in a second shell when the guest log first reports
+`VM classic Z2 swipe verified`. Capture this early because the kernel ring
+can overwrite the initial moves before the Camera2 check. Repeat the
+aggregate audit without `--placements` after Camera2 to count late errors.
+
+    python3 -IB "$BOOT/audit-h4-scheduling.py" --placements "$GUEST"
+
+The kernel records the first change and first unsuccessful check per
+controller and destination on the new path. This is bounded evidence.
+The audit requires the same system_server target across the CPU and cpuset
+top-app moves, and a matching set across all three background moves.
+It fails on retained process-group errors, invalid records or unconfirmed
+membership, including a zero return with the target absent. Use the
+aggregate report below for earlier kernels.
+
 ### Count process-group scheduling errors
 
 While the private VM is running after navigation, use the retained
