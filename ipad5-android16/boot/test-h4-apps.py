@@ -177,6 +177,11 @@ python3() {
             for other in (sample(28), dict(sample(28), hwc_predict=1 - mode)):
                 with self.assertRaisesRegex(ValueError, "prediction settings"):
                     run(iter([trial, other]), pair)
+            traced = dict(sample(28), tour_trace=mode)
+            self.assertEqual(run(iter([traced, traced]), pair)["tour_trace"], mode)
+            for other in (sample(28), dict(sample(28), tour_trace=1 - mode)):
+                with self.assertRaisesRegex(ValueError, "transaction trace"):
+                    run(iter([traced, other]), pair)
         cached = dict(sample(28), sf_layer_cache=True)
         uncached = dict(sample(28), sf_layer_cache=False)
         for row in (cached, uncached):
@@ -499,6 +504,22 @@ python3() {
         with self.assertRaises(ValueError):
             measure(rows[1:])
 
+    def test_transaction_trace_requires_recorded_six_burst(self):
+        import subprocess
+        shell = Path(__file__).with_name("run-h4-reduced-motion.sh").read_text()
+        parse = shell[:shell.index('[[ $(uname -m)')] + '\n[[ $record == 1 && $six_burst == 1 ]]\necho "$tour_trace"'
+        args = ["--bound-tablet", "--six-burst-pcm", "--record", str(Path(__file__).resolve()),
+                "tablet", "vm", "h4", "apps", "touch", "classic", "module", "--display-cycle"]
+        def run(mode, tail):
+            return subprocess.run(["bash", "-c", parse, "test", "--sf-transaction-trace", mode, *tail],
+                                  capture_output=True, text=True)
+        for mode in ("0", "1"):
+            result = run(mode, args)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stdout.strip(), mode)
+        for mode, tail in (("2", args), ("0", args[1:]), ("1", []), ("", args), ("0", args[:2]+args[3:])):
+            self.assertEqual(run(mode, tail).returncode, 2)
+
     def test_hwc_profile_requires_timed_six_burst(self):
         import subprocess
         shell = Path(__file__).with_name("run-h4-reduced-motion.sh").read_text()
@@ -606,14 +627,15 @@ echo "$reprime"
         verify = lambda patch: options("\n".join(evidence[:-1] + patch + evidence[-1:]))
         self.assertIs(verify(extra)["sf_gl_backpressure"], False)
         for mode in (0, 1):
-            request = f"VM HWC prediction requested {mode}"
-            observed = f"7.200s observed HWC prediction {mode}"
-            home = "24.000s observed AR24 launcher frame"
-            self.assertEqual(verify([request, observed, home])["hwc_predict"], mode)
-            for bad in ([request], [observed], [request, home, observed], [observed, request, home],
-                        [request, observed[:-1] + str(1 - mode), home], [request, observed, observed, home]):
-                with self.assertRaises(ValueError):
-                    verify(bad)
+            for label, key in (("HWC prediction", "hwc_predict"), ("SF transaction trace", "tour_trace")):
+                request = f"VM {label} requested {mode}"
+                observed = f"7.200s observed {label} {mode}"
+                home = "24.000s observed AR24 launcher frame"
+                self.assertEqual(verify([request, observed, home])[key], mode)
+                for bad in ([request], [observed], [request, home, observed], [observed, request, home],
+                            [request, observed[:-1] + str(1 - mode), home], [request, observed, observed, home]):
+                    with self.assertRaises(ValueError):
+                        verify(bad)
         for state in ("false", "true"):
             request = "VM SurfaceFlinger layer cache requested " + state
             marker = "7.200s observed SF layer cache " + state

@@ -1,6 +1,6 @@
-# Android 16 on iPad 5 cellular ? J72t
+# Android 16 on iPad 5 cellular · J72t
 
-**December 31, 2026 ? iPad6,12 ? Apple A9 S8003 ? API 36**
+**December 31, 2026 · iPad6,12 · Apple A9 S8003 · API 36**
 
 An earlier iPad trial reached Android framework completion at about 53 seconds.
 Launcher3 had no input focus and SystemUI crashed. The current tablet321 pair
@@ -41,8 +41,8 @@ this iPad remains unconfirmed.
 | CPU | A9 kernel support on hardware. Physical recovery trials used one CPU. The VM uses two virtual CPUs. | Both cores during native Android use. |
 | NVMe | Physical image mounts succeeded. | Reliable live handoff and persistent storage. |
 | Apple Z2 | 1,110 physical input reports and 2,054 position events. | Android touch-to-display latency. |
-| PowerVR and Vulkan | Kernel initialization and isolated GPU readback passed for all 3,145,728 pixels at 1536 ? 2048. | Stable Android composition and presentation on the panel. |
-| Apple display controller | The physical Linux panel ran at 1536 ? 2048 and 60 Hz. Isolated framebuffer imports succeeded. | Android scanout and sustained 60 FPS. |
+| PowerVR and Vulkan | Kernel initialization and isolated GPU readback passed for all 3,145,728 pixels at 1536 × 2048. | Stable Android composition and presentation on the panel. |
+| Apple display controller | The physical Linux panel ran at 1536 × 2048 and 60 Hz. Isolated framebuffer imports succeeded. | Android scanout and sustained 60 FPS. |
 | Android renderer | The tablet321 vendor selects SwiftShader with ANGLE. A separate PowerVR HAL is packaged. | Native acceleration under the full Android service stack. |
 | BCM4355 Wi-Fi | Firmware initialized and wlan0 appeared. Offline service and library checks passed. | Android association and sustained traffic. |
 | Bluetooth | Patch loaded with an address warning. | Pairing and reconnection. |

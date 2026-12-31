@@ -97,7 +97,7 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
             static_progress=None, service_check=False, power_probe=False, lights_probe=False, pcm_probe=None,
             video_probe=None, layer_probe=False, ui_sample=False, ui_driver=None, ui_control=False, ui_timing=False,
             ui_geometry=False, ui_spin=False, composer=None, yv12=None, format_service=None, wake_policy=None, input_policy=False,
-            volume_groups=False, hwc_predict=None, layer_cache="default", six_burst=False, check_motion=False, sf_overlap=False, sleep_audit=False, tap=None, tap_dex=None,
+            volume_groups=False, tour_trace=None, hwc_predict=None, layer_cache="default", six_burst=False, check_motion=False, sf_overlap=False, sleep_audit=False, tap=None, tap_dex=None,
             bounded_pcm=False, repeat_pcm=False, pattern_pcm=False, stream_pcm=False, dma_pcm=None,
             clock_pcm=False, timing_pcm=False, resume_pcm=False, submitted_pcm=False, steady_pcm=False, active_pcm=False,
             reprime_pcm=False):
@@ -110,6 +110,9 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
     check(not sleep_audit or (packaged and lights_probe and not volume_groups),
           "Sleep log audit requires a dedicated tablet power sampler")
     cache_trial = layer_cache != "default"
+    check(tour_trace is None or (tour_trace in ("0", "1") and six_burst and reprime_pcm
+          and packaged and reduced_motion and tap == "packaged-pcm" and not cache_trial
+          and not sf_overlap and hwc_predict is None), "Invalid transaction trace profile")
     check(hwc_predict is None or (hwc_predict in ("0", "1") and six_burst and reprime_pcm
           and not cache_trial and not sf_overlap and tap == "packaged-pcm" and reduced_motion),
           "Unexpected HWC prediction profile")
@@ -399,6 +402,10 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
                   b"    write /dev/kmsg J72VM-surfaceflinger-running\n\n"
                   b"on property:sys.boot_completed=1\n"
                   b"    write /dev/kmsg J72VM-boot-finished\n")
+        if tour_trace is not None:
+            marker += (b'\non property:init.svc.surfaceflinger=running && property:debug.sf.enable_transaction_tracing='
+                       + tour_trace.encode() + b'\n    write /dev/kmsg J72VM-tour-trace-' + tour_trace.encode()
+                       + b'\n\non property:sys.boot_completed=1\n')
         if hwc_predict is not None:
             marker += (b'\non property:init.svc.surfaceflinger=running && property:debug.sf.predict_hwc_composition_strategy='
                        + hwc_predict.encode() + b'\n    write /dev/kmsg J72VM-hwc-predict-' + hwc_predict.encode()
@@ -758,6 +765,11 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
         settings = key + f"={multiplier}\n".encode()
         if stream_pcm:
             settings += count + f"={periods}\n".encode()
+        if tour_trace is not None:
+            trace_key = b"debug.sf.enable_transaction_tracing"
+            check(trace_key not in source, "Conflicting transaction trace property")
+            settings += trace_key + b"=" + tour_trace.encode() + b"\n"
+            print("VM SF transaction trace requested", tour_trace)
         if hwc_predict is not None:
             key_hwc = b"debug.sf.predict_hwc_composition_strategy"
             check(key_hwc not in source, "Conflicting HWC prediction property")

@@ -561,6 +561,7 @@ if package_home and os.getenv("J72T_VM_PACKAGE_DEVICES") == "1":
                        server_probe=server_filter if server_trace == "1" else None, tablet_style=style is not None,
                        static_progress=static_progress, reduced_motion=no_anim == "1", service_check=service_check == "1",
                        power_probe=bool(power_probe), lights_probe=lights == "1",
+                       tour_trace=os.getenv("J72T_VM_TOUR_TRACE"),
                        hwc_predict=os.getenv("J72T_VM_HWC_PREDICT"),
                        layer_cache=layer_cache, sf_overlap=sf_overlap == "1", check_motion=check_motion == "1",
                        sleep_audit=tablet_package == "1" and cycle == "1",

@@ -563,6 +563,15 @@ Keep those flags in the same order for --prepare-boot, --prepare-init-log,
 each preceding stage. Recording changes the digest. Leave --timed-touch
 off because the additional gestures change its expected contact count.
 The runner still enforces the end-to-end 30 second limit when recording.
+For a VM-only comparison, insert --sf-transaction-trace 0 or
+--sf-transaction-trace 1 after --native-scan and before --bound-tablet.
+Apply the same arguments at every stage and generate a fresh digest.
+The experiment sets debug.sf.enable_transaction_tracing only in the
+temporary vendor image. The report requires init to observe the selected
+property while SurfaceFlinger runs, before the first Home frame. It
+rejects mixed settings within a repeated series. This is a property
+check. The older standalone H4 probe also queries SurfaceFlinger itself.
+Omitting this option keeps the packaged setting.
 Report preparation separately when the fixture is created from scratch.
 
 It pins the prepared bytes, including the sparse disk layout, kernel,

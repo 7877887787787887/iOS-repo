@@ -304,15 +304,17 @@ def vm_options(text):
         if "bound_tablet_system" not in result:
             raise ValueError("Tap requires the unchanged tablet system")
         result["original_audio_apex"] = tap
-    prediction = [s for s in lines if "HWC prediction" in s]
-    if prediction:
+    for label, key in (("HWC prediction", "hwc_predict"), ("SF transaction trace", "tour_trace")):
+        evidence = [s for s in lines if label in s]
+        if not evidence:
+            continue
         homes = [s for s in lines if "observed AR24 launcher frame" in s]
-        if (len(prediction) != 2 or len(homes) != 1 or "bound_tablet_system" not in result
-                or not re.fullmatch(r"VM HWC prediction requested [01]", prediction[0])
-                or not re.fullmatch(r"\d+\.\d+s observed HWC prediction " + prediction[0][-1], prediction[1])
-                or lines.index(prediction[1]) >= lines.index(homes[0])):
-            raise ValueError("Invalid HWC prediction evidence")
-        result["hwc_predict"] = int(prediction[0][-1])
+        if (len(evidence) != 2 or len(homes) != 1 or "bound_tablet_system" not in result
+                or not re.fullmatch(r"VM " + label + r" requested [01]", evidence[0])
+                or not re.fullmatch(r"\d+\.\d+s observed " + label + " " + evidence[0][-1], evidence[1])
+                or lines.index(evidence[1]) >= lines.index(homes[0])):
+            raise ValueError("Invalid " + label + " evidence")
+        result[key] = int(evidence[0][-1])
     cache = [s for s in lines if s.startswith("VM SurfaceFlinger layer cache requested")]
     proof = [s for s in lines if "SF layer cache" in s]
     if cache or proof:
@@ -827,6 +829,7 @@ def prepared_series(logs):
     panel = None
     layer_cache = None
     prediction = None
+    trace_setting = None
     audited = None
     touch_timing = []
     for text in logs:
@@ -855,6 +858,9 @@ def prepared_series(logs):
         if times and prediction != result.get("hwc_predict"):
             raise ValueError("Inconsistent HWC prediction settings")
         prediction = result.get("hwc_predict")
+        if times and trace_setting != result.get("tour_trace"):
+            raise ValueError("Inconsistent SF transaction trace settings")
+        trace_setting = result.get("tour_trace")
         if times and layer_cache != result.get("sf_layer_cache"):
             raise ValueError("Inconsistent SurfaceFlinger cache selection")
         layer_cache = result.get("sf_layer_cache")
@@ -882,6 +888,7 @@ def prepared_series(logs):
             **({"compositor_audited_each_boot": True} if audited else {}),
             **({"z2_medians_by_boot": touch_timing} if touch_timing else {}),
             **({"hwc_predict": prediction} if prediction is not None else {}),
+            **({"tour_trace": trace_setting} if trace_setting is not None else {}),
             **({"sf_layer_cache": layer_cache} if layer_cache is not None else {}),
             **({"audio_components": identity, "playback": playback} if playback else {}),
             "host_preparation_s": setup,

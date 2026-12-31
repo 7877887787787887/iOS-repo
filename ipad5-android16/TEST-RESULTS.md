@@ -4770,7 +4770,7 @@ launch path. Setup took 18.89 s. Android reported boot completion
 The drawer check including setup took 46.096 s. This run missed
 the end-to-end 30 s goal. Physical performance remains unmeasured.
 
-### Prepared recording and VM observer fixes 489?490
+### Prepared recording and VM observer fixes 489 and 490
 
 Recording now participates in the configuration digest for the prepared
 six-burst profile. The first trial took 1.57 s from runner entry to QEMU
@@ -4806,7 +4806,7 @@ counts were zero. No physical iPad trial ran.
 The 36.61 s tour captured 262 updates with seven missed and no black
 samples. A separate read-only header observer matched all 30 sampled
 timestamps in the two swipe windows through 420 ms after release.
-The virtual CPU threads were busy about 82?86 percent with less than
+The virtual CPU threads were busy about 82 to 86 percent with less than
 0.5 percent runnable wait in those windows, sampled every 50 ms.
 
 | Swipe | Changed views | Missed during motion | Observed changes/s | Longest gap without loss |

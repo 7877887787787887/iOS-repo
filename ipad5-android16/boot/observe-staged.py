@@ -71,6 +71,8 @@ def property_events(log):
     # Restrict these markers to standalone kernel records. In particular,
     # never count an init diagnostic quoting a failed /dev/kmsg write.
     for label, marker in (("SurfaceFlinger", b"J72VM-surfaceflinger-running"),
+                          ("SF transaction trace 0", b"J72VM-tour-trace-0"),
+                          ("SF transaction trace 1", b"J72VM-tour-trace-1"),
                           ("HWC prediction 0", b"J72VM-hwc-predict-0"),
                           ("HWC prediction 1", b"J72VM-hwc-predict-1"),
                           ("SF layer cache true", b"J72VM-layer-cache-true"),
@@ -544,8 +546,9 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                                 nonlocal power_blank
                                 nonlocal playing, camera_early, early_volume, power_early, live_audit, sf_start
                                 if verify_graphics and sf_start is None and "virtual panel dimensions" in seen:
-                                    sf_start = graphics["live_sf_area"](ram)
-                                    print("VM SurfaceFlinger property tree before sleep", sf_start, flush=True)
+                                    sf_start = sf_probe.sample(ram, final=power or blank or audit)
+                                    if sf_start is not None:
+                                        print("VM SurfaceFlinger property tree before sleep", sf_start, flush=True)
                                 if audit:
                                     if power_early is None or live_audit is not None:
                                         raise ValueError("Invalid live Android power checkpoint")
@@ -630,6 +633,7 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                             verify_graphics = expanded and bool(os.getenv("J72T_VM_PREPARED"))
                             if verify_graphics:
                                 graphics = runpy.run_path(str(Path(__file__).with_name("audit-graphics-services.py")))
+                                sf_probe = graphics["LiveProperty"]()
                                 live_ids = graphics["live_domains"](ring())
                                 print("VM graphics service domains", live_ids, flush=True)
                             timing = runner["run"](path.parent, Path(os.environ["J72T_VM_H4_CHECK"]),

@@ -67,11 +67,30 @@ class DuplicateSnapshot(ValueError):
     """Two complete, byte-identical property pages in a live scan."""
 
 
-def live_sf_area(mem):
+class LiveProperty:
+    """Carry a duplicate observation across the three navigation checkpoints."""
+
+    def __init__(self):
+        self.page = None
+        self.attempts = 0
+
+    def sample(self, mem, *, final=False):
+        self.attempts += 1
+        try:
+            return live_sf_area(mem, previous=self.page)
+        except DuplicateSnapshot as duplicate:
+            if final or self.attempts >= 3:
+                raise
+            self.page = duplicate.page
+            print("VM pending unique SurfaceFlinger tree", flush=True)
+            return None
+
+
+def live_sf_area(mem, *, previous=None):
     # A page migration can overlap the linear RAM scan. Require a
     # subsequent unique, unchanged tree before accepting the observation.
     try:
-        return sf_area(mem)
+        return sf_area(mem, previous=previous)
     except DuplicateSnapshot as duplicate:
         print("VM rescanning duplicate SurfaceFlinger snapshot", flush=True)
         for delay in (.025, .075, .15):

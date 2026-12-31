@@ -98,6 +98,27 @@ class ServiceCheck(unittest.TestCase):
                     live(conflict)
             sleep.assert_not_called()
 
+    def test_checkpoint_rescan_rejects_persistent_or_changed_trees(self):
+        from unittest.mock import patch
+        page = self.page()
+        other = self.page()
+        struct.pack_into("<I", other, 4, 2)
+        with patch.object(audit["time"], "sleep"):
+            probe = audit["LiveProperty"]()
+            self.assertIsNone(probe.sample(page + page))
+            self.assertEqual(probe.sample(page), 488)
+            probe = audit["LiveProperty"]()
+            self.assertIsNone(probe.sample(page + page))
+            with self.assertRaisesRegex(ValueError, "Changed SurfaceFlinger snapshot"):
+                probe.sample(other)
+            probe = audit["LiveProperty"]()
+            self.assertIsNone(probe.sample(page + page))
+            self.assertIsNone(probe.sample(page + page))
+            with self.assertRaises(audit["DuplicateSnapshot"]):
+                probe.sample(page + page)
+            with self.assertRaises(audit["DuplicateSnapshot"]):
+                audit["LiveProperty"]().sample(page + page, final=True)
+
     def test_missing_tree_diagnoses_orphan_without_accepting_it(self):
         page = self.page()
         struct.pack_into("<I", page, 128+16, 0)
