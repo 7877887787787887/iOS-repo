@@ -67,8 +67,9 @@ end-to-end Vulkan import and physical J72t behavior remain unproven. A
 declared-HAL provider passed VM tests using Android's real Binder service
 manager, allocator and mapper. A bounded resolver passed real VM allocator
 restart and paused-service tests, as well as concurrent metadata queries.
-Vendor mapper calls, Android property startup, enforcing policy and physical
-GPU behavior remain unverified. The AHB extension remains unadvertised.
+Vendor mapper calls, Android property startup and enforcing policy have since
+passed a full VM boot probe; physical GPU behavior remains unverified. The AHB
+extension remains unadvertised.
 [Diagnostic and evidence](TEST-RESULTS.md#bounded-binder-resolver-and-real-hung-allocator-vm-diagnostic-552).
 
 ## Performance and next acceptance test
@@ -119,3 +120,7 @@ Launcher3 was reported displayed in that same VM boot. Details and limitations:
 This does not establish working PowerVR acceleration, touch interaction, or a
 usable Android home screen on the physical iPad. Those remain to be tested and
 fixed when the iPad is available.
+
+The latest provider also rejects incorrect color-component metadata. A new
+enforcing VM boot tested real RGBA, RGBX and BGRA allocations through it.
+[Results](TEST-RESULTS.md#mapper-color-component-validation-and-full-boot-vm-retest).

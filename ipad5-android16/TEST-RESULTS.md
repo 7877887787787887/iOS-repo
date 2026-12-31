@@ -8970,3 +8970,32 @@ The test exercises Android allocator and mapper integration, not PowerVR Vulkan
 image import. It does not demonstrate a physical iPad home screen, physical
 touch input, GPU acceleration, or a boot under 30 seconds on the iPad. The
 experimental Android hardware-buffer extension remains unadvertised.
+
+## Mapper color-component validation and full-boot VM retest
+
+The experimental mapper decoder previously checked the component count and
+serialized fields, but accepted incorrect component identities, offsets and
+sizes. It now requires the correct 8-bit R, G, B and, where applicable, A
+components and their byte positions for ABGR8888, XBGR8888 and ARGB8888.
+Component order in the metadata may vary. Unknown or repeated components,
+incorrect offsets and sizes, and alpha in the RGBX layout are rejected.
+The expectations match the local Android minigbm plane-layout definitions.
+
+The captured RGBA metadata, synthetic RGBX and BGRA metadata, malformed
+components and existing mapper adapter tests passed on the host with address
+and undefined-behavior sanitizers. A rebuilt provider was then tested during a
+full Android VM boot with SELinux enforcing. The VM-only probe allocated real
+RGBA, RGBX and BGRA buffers, accepted each correct layout, rejected an
+incorrect pitch for each, and released them; its service exited successfully.
+Android also reported Launcher3 displayed in the same boot.
+[Verification record](boot/pvr-component-formats-vm555.txt).
+
+The revised provider SHA-256 is
+0d287eff67b15853d754c6b17f064b0c0d63d076b38c0e2d026e547ea253a8d2;
+the three-format probe SHA-256 is
+835b76a92a0251f4b155b55f449ebd9465b880dfb3c0cd4e2fefea830bed2dab.
+The VM used an isolated modified copy of vendor.img, whose SHA-256 was
+bd7ca2c7179b57b59ea6846b4a749a1bcbf3292ae48cdf3c97a26b3688e796ea.
+It does not test a real PowerVR image import or physical display, and does not
+establish that the iPad will boot or render correctly. The change remains
+experimental and was not installed on the iPad.

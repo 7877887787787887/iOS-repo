@@ -12,7 +12,8 @@ import struct
 import sys
 
 HEADER = struct.Struct("<IIIQIIH")
-PROBE = b"\x04J72Mapper\0BOOT PASS real allocator and declared mapper\0"
+PROBES = (b"\x04J72Mapper\0BOOT PASS real allocator and declared mapper\0",
+          b"\x04J72Mapper\0BOOT PASS RGBA RGBX BGRA allocator and declared mapper\0")
 LAUNCHER = re.compile(
     rb"\x04ActivityTaskManager\0Displayed com\.android\.launcher3/"
     rb"[^\x00\r\n]{1,250} for user 0: \+[^\x00\r\n]{1,40}\0"
@@ -67,18 +68,19 @@ def main():
         if any(b"j72t-mapper-pro" in denial for denial in denials):
             raise SystemExit("Probe received an SELinux denial")
         probe_records = []
-        offset = 0
-        while (offset := ram.find(PROBE, offset)) >= 0:
-            record = log_record(ram, offset, len(PROBE))
-            if record and record[0] == int(pid):
-                probe_records.append(record)
-            offset += len(PROBE)
+        for probe in PROBES:
+            offset = 0
+            while (offset := ram.find(probe, offset)) >= 0:
+                record = log_record(ram, offset, len(probe))
+                if record and record[0] == int(pid):
+                    probe_records.append((record, probe))
+                offset += len(probe)
         if not probe_records:
             raise SystemExit("Missing matching Android logd probe result")
         homes = []
         for match in LAUNCHER.finditer(ram):
             record = log_record(ram, match.start(), len(match.group()))
-            if record and abs(record[2] - probe_records[0][2]) < 120:
+            if record and abs(record[2] - probe_records[0][0][2]) < 120:
                 homes.append((record, match.group()[1:].replace(b"\0", b" ").decode().strip()))
                 break
         if not homes:
@@ -86,7 +88,7 @@ def main():
         print("PASS Android init reached boot-complete with SELinux enforcing")
         print("PASS VM-only probe used surfaceflinger domain and declared allocator/mapper")
         print(f"PASS probe pid={pid.decode()} exited 0 and emitted a matching logd record")
-        print("LOG J72Mapper: BOOT PASS real allocator and declared mapper")
+        print("LOG " + probe_records[0][1][1:].replace(b"\0", b" ").decode().strip())
         print("PASS Launcher3 displayed event was recorded in the same VM boot")
         print("LOG " + homes[0][1])
         print("LIMIT: virtual hardware; no physical GPU import or touch interaction tested")

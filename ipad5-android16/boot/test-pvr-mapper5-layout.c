@@ -24,6 +24,24 @@ int main(void) {
     reset(); set64(69,2); assert(!check(sizeof f,sizeof m,sizeof p));
     reset(); set64(77,5); assert(!check(sizeof f,sizeof m,sizeof p));
     reset(); set64(85,UINT64_MAX); assert(!check(sizeof f,sizeof m,sizeof p));
+    /* A valid plane must describe the actual channels, not just their count. */
+    const size_t component=85, entry=8+57+24, fields=8+57;
+    reset(); set64(component+fields,2048); assert(!check(sizeof f,sizeof m,sizeof p));
+    reset(); set64(component+fields,1); assert(!check(sizeof f,sizeof m,sizeof p));
+    reset(); set64(component+fields+8,16); assert(!check(sizeof f,sizeof m,sizeof p));
+    reset(); set64(component+fields+16,16); assert(!check(sizeof f,sizeof m,sizeof p));
+    /* BGRA's red and blue components are in opposite byte positions. */
+    reset(); f[70]='R';
+    set64(component+fields,4096); set64(component+2*entry+fields,1024);
+    assert(j72_m5_decode(f,sizeof f,m,sizeof m,p,sizeof p,0x34325241,1536,48,6144,&out));
+    set64(component+fields,1024);
+    assert(!j72_m5_decode(f,sizeof f,m,sizeof m,p,sizeof p,0x34325241,1536,48,6144,&out));
+    /* RGBX has no alpha component; remove the captured fourth entry. */
+    reset(); f[69]='X'; set64(77,3);
+    memmove(p+component+3*entry,p+component+4*entry,sizeof p-(component+4*entry));
+    assert(j72_m5_decode(f,sizeof f,m,sizeof m,p,sizeof p-entry,0x34324258,1536,48,6144,&out));
+    set64(component+fields,1073741824);
+    assert(!j72_m5_decode(f,sizeof f,m,sizeof m,p,sizeof p-entry,0x34324258,1536,48,6144,&out));
     /* Four component entries, each with an eight-byte length, 57-byte name,
        and three eight-byte fields, precede the plane fields. */
     const size_t plane=69+16+4*(8+57+24);

@@ -61,11 +61,32 @@ static bool j72_m5_decode(const uint8_t *fourcc_data, size_t fourcc_size,
     if (format != expected_fourcc || !j72_m5_header(&m, 8) || !j72_m5_u64(&m, &v) ||
         v != 0 || m.pos != m.size || !j72_m5_header(&p, 15) ||
         !j72_m5_u64(&p, &planes) || planes != 1 ||
-        !j72_m5_u64(&p, &components) || components < 1 || components > 4) return false;
+        !j72_m5_u64(&p, &components) ||
+        components != (expected_fourcc == UINT32_C(0x34324258) ? 3u : 4u)) return false;
+    unsigned seen = 0;
     for (uint64_t i = 0; i < components; ++i) {
+        uint64_t component, component_offset, component_bits;
         if (!j72_m5_string(&p, "android.hardware.graphics.common.PlaneLayoutComponentType") ||
-            !j72_m5_u64(&p, &v) || !j72_m5_u64(&p, &v) || !j72_m5_u64(&p, &v)) return false;
+            !j72_m5_u64(&p, &component) || !j72_m5_u64(&p, &component_offset) ||
+            !j72_m5_u64(&p, &component_bits) || component_bits != 8) return false;
+        unsigned bit;
+        uint64_t expected_offset;
+        switch (component) {
+        case UINT64_C(1024): /* red */
+            bit = 1; expected_offset = expected_fourcc == UINT32_C(0x34325241) ? 16 : 0; break;
+        case UINT64_C(2048): /* green */
+            bit = 2; expected_offset = 8; break;
+        case UINT64_C(4096): /* blue */
+            bit = 4; expected_offset = expected_fourcc == UINT32_C(0x34325241) ? 0 : 16; break;
+        case UINT64_C(1073741824): /* alpha */
+            bit = 8; expected_offset = 24; break;
+        default: return false;
+        }
+        if ((seen & bit) || component_offset != expected_offset ||
+            (bit == 8 && expected_fourcc == UINT32_C(0x34324258))) return false;
+        seen |= bit;
     }
+    if (seen != (expected_fourcc == UINT32_C(0x34324258) ? 7u : 15u)) return false;
     if (!j72_m5_u64(&p, &offset) || !j72_m5_u64(&p, &bits) ||
         !j72_m5_u64(&p, &stride) || !j72_m5_u64(&p, &w) || !j72_m5_u64(&p, &h) ||
         !j72_m5_u64(&p, &size) || !j72_m5_u64(&p, &hs) || !j72_m5_u64(&p, &vs) ||
