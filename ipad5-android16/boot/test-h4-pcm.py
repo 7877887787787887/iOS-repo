@@ -83,6 +83,48 @@ class SilentPcm(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     check(bad)
 
+    def test_codec_guard_requires_probe_and_both_indices(self):
+        check = pcm["capability_check"]
+        tap = (2000, 2049, 12090, 4, b"SoundPool decoded Effect_Tick.ogg")
+        usage = (2000, 2049, 12042, 3, b"[c2.android.vorbis.decoder#6] absent index=0x5200081c descriptors=30")
+        resources = (1000, 805, 8000, 3, b"[c2.android.vorbis.decoder#608] absent index=0x60010821 descriptors=30")
+        def probe(rows, faults=(), server=()):
+            return check([app], [tap], rows, faults, server)
+        self.assertEqual(probe([usage, usage, resources]), dict(resources=1, usage=1))
+        for bad in ([], [usage], [resources], [resources, (2000, 2011, *usage[2:])],
+                    [resources, (*usage[:2], 12100, *usage[3:])],
+                    [resources, (*usage[:4], usage[4].replace(b"30", b"0"))],
+                    [resources, usage, (*usage[:2], 12045, *usage[3:])]):
+            with self.assertRaises(ValueError):
+                probe(bad)
+        with self.assertRaisesRegex(ValueError, "interface"):
+            probe([usage, resources], [(1046, 700, 12047, 6, b"We have a failed config")])
+        with self.assertRaisesRegex(ValueError, "resource"):
+            probe([usage, resources], server=[(1013, 733, 12029, 6, b"required system resources: 6")])
+
+    def test_codec_report_requires_consistent_evidence(self):
+        from unittest.mock import patch
+        check = runpy.run_path(str(Path(__file__).with_name("report-j72t-vm.py")))["codec_capabilities"]
+        stage = "VM Codec2 Vorbis capability library verified\n"
+        trace = "VM Codec2 output usage diagnostic enabled\n"
+        detail = 'VM Codec2 Vorbis decisions {"resources": 1, "usage": 12}\n'
+        self.assertIsNone(check(""))
+        with self.assertRaises(ValueError):
+            check(stage + detail)
+        with patch.dict(check.__globals__, media_profile=lambda _: True):
+            self.assertEqual(check(trace), {"mode": "trace"})
+            self.assertEqual(check(stage + detail)["unadvertised"]["usage"], 12)
+            for bad in (stage, detail, detail + stage, stage + detail + detail, trace + detail,
+                        stage + detail.replace("12", "0"), stage + detail.replace("12", "true")):
+                with self.assertRaises(ValueError):
+                    check(bad)
+
+    def test_codec_build_rejects_unpaired_library(self):
+        code = runpy.run_path(str(Path(__file__).with_name("h4-codec-usage.py")))
+        for name, args in (("link", (bytes(910072), {})), ("trace", (bytes(910072),))):
+            with self.assertRaises((ValueError, SystemExit)):
+                code[name](*args)
+
     def test_media_library_rejects_other_images(self):
         media = runpy.run_path(str(Path(__file__).with_name("h4-media-profile.py")))
         with self.assertRaisesRegex(ValueError, "original H4"):

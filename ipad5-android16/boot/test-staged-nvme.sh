@@ -466,6 +466,9 @@ if package_home and os.getenv("J72T_VM_PACKAGE_DEVICES") == "1":
                     require(os.getenv("J72T_VM_AUDIO_WAKE"), "Media test requires combined guest")
                     media = runpy.run_path(str(src / "h4-media-profile.py"))
                     updated = media["stage"](root / "system.img", Path(os.environ["J72T_VM_MEDIA_PROFILE"]))
+                    if os.getenv("J72T_VM_CODEC_USAGE"):
+                        codec = runpy.run_path(str(src / "h4-codec-usage.py"))
+                        updated = codec["stage"](root / "system.img", os.environ["J72T_VM_CODEC_USAGE"])
         manifest = manifest.replace(hashes["system.img"].encode(), updated.encode())
         require(c["manifest"](manifest)["system.img"] == updated, "Missing launcher image pin")
         with (root / "system.img").open("rb") as stream:

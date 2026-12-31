@@ -2490,6 +2490,51 @@ a matching HEVC creation followed by the warning immediately before
 its HEVC buffer binding. The JSON report counts those video warnings
 separately. These checks cover only the retained log entries.
 
+### Trace and test H4 Vorbis capabilities
+
+Run the combined command above with --codec-trace before --media-profile
+to retain the output usage request while logging its index and return
+status in CCodecBufferChannel. The status is the client's return value
+from config(). In the paired C2 headers, status 6 means C2_BAD_INDEX.
+The diagnostic still submits the unsupported request.
+
+Build the alternative on Linux using the same original system and AOSP
+tree. Run the paired source test in a new directory.
+
+    python3 -IB "$BOOT/h4-codec-usage.py" "$H4_SYSTEM_IMG" "$AOSP" "$OUTPUT/codec260.so"
+    python3 -IB "$BOOT/test-h4-codec-usage.py" "$AOSP" "$OUTPUT/codec-cases"
+    (cd "$OUTPUT/codec-cases" && g++ -std=c++17 -O2 -Wall -Werror test-h4-codec-usage.cpp -o check && ./check)
+
+The fixture applies h4-vorbis-capabilities.patch to scratch source
+files and compares its decision method with the VM helper under 128
+combinations. It exercises advertised, absent and unknown capabilities
+for several components. Repeat on ARM64 Linux with the same fixture
+directory. A full Android rebuild would use the source patch in the
+paired AOSP tree. The fixture does not compile that entire tree.
+
+For the ARM64 guest, supply --codec-guard "$OUTPUT/codec260.so" before
+--media-profile instead of --codec-trace. The runner checks the original
+library hash, replacement and final system copy. Neither mode modifies
+the original disk. Omit both options to return to the previous profile.
+
+The optional VM build compiles h4-codec-usage.cpp and links the adapter
+from h4-codec-calls.inc for this single libsfplugin_ccodec build. The
+paired initialize() stores the reflector only after querySupportedParams
+succeeds. The adapter reads the same descriptors under the existing
+configuration lock, using the exact Vorbis component name and a bounded
+numeric instance ID. It retains the two original calls on unknown or
+advertised capabilities. On this internal start path the low bit still
+carries buffer binding. An upper-bit marker carries the output decision
+to the non-surface path. The surface path stays intact. The software
+Vorbis decoder already asks for CPU read/write access in fetchLinearBlock.
+
+The guard reports unadvertised output usage and resource requests. The
+observer requires the usage decision in the playback probe plus a
+resource decision, positive Vorbis configuration, successful SoundPool
+decoding and no retained component interface or media server resource
+errors. The counters describe log entries and can miss entries that
+cross noncontiguous pages. They are independent of boot deadlines.
+
 ### Audit retained H4 volume setup
 
 During the combined run, after the audio probe has completed, use the

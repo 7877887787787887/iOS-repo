@@ -181,8 +181,29 @@ def media_profile(log):
             "hevc_missing_picture_service": int(rows[1].split()[-1])}
 
 
+def codec_capabilities(log):
+    rows = [line for line in log.splitlines() if line.startswith("VM Codec2 ")]
+    if not rows:
+        return None
+    if not media_profile(log):
+        raise ValueError("Codec decisions require the combined media test")
+    if rows == ["VM Codec2 output usage diagnostic enabled"]:
+        return {"mode": "trace"}
+    prefix = "VM Codec2 Vorbis decisions "
+    if (len(rows) != 2 or rows[0] != "VM Codec2 Vorbis capability library verified"
+            or not rows[1].startswith(prefix)):
+        raise ValueError("Incomplete Vorbis capability evidence")
+    values = json.loads(rows[1][len(prefix):])
+    if (not isinstance(values, dict) or set(values) != {"resources", "usage"}
+            or not all(type(n) is int and n > 0 for n in values.values())
+            or rows[1] != prefix + json.dumps(values, sort_keys=True)):
+        raise ValueError("Invalid Vorbis capability counters")
+    return {"mode": "guard", "unadvertised": values}
+
+
 def service_timing(log):
     media_profile(log)
+    codec_capabilities(log)
     startup_wake(log)
     silent_pcm(log)
     camera_guard(log)

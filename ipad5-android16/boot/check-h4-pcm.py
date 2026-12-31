@@ -83,6 +83,32 @@ def picture_profile(probe, tap, codecs, media):
     return video
 
 
+def capability_check(probe, tap, decisions, faults, resources):
+    # picture_profile has already checked both boundaries and decoder order.
+    start, = set(probe)
+    finish, = set(tap)
+    rows = set(decisions)
+    relevant = {row for row in rows if row[:2] == start[:2] and start[2] < row[2] < finish[2]}
+    if not relevant or not rows:
+        raise ValueError("Missing capability evidence")
+    result = {"usage": 0, "resources": 0}
+    for row in rows:
+        match = re.fullmatch(rb"\[c2\.android\.vorbis\.decoder#\d{1,3}\] absent index="
+                             rb"(0x5200081c|0x60010821) descriptors=([1-9]\d{0,3})", row[4])
+        if not match or row[3] != 3 or int(match[2]) > 4096:
+            raise ValueError("Unexpected capability evidence")
+        field = "usage" if match[1] == b"0x5200081c" else "resources"
+        result[field] += 1
+    if (sum(b"index=0x5200081c " in row[4] for row in relevant) != 1
+            or not result["resources"]):
+        raise ValueError("Missing Vorbis tuning decision")
+    if any(row[3] >= 6 for row in faults):
+        raise ValueError("Retained component interface error")
+    if any(row[3] >= 6 and b"required system resources" in row[4] for row in resources):
+        raise ValueError("Retained component resource error")
+    return result
+
+
 def verify(playback, probe, system, alsa, audio_pid, server, after):
     if not playback:
         raise ValueError("Missing kernel PCM start")

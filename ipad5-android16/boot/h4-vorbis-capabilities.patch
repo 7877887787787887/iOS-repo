@@ -1,0 +1,53 @@
+--- a/frameworks/av/media/codec2/sfplugin/CCodecConfig.h
++++ b/frameworks/av/media/codec2/sfplugin/CCodecConfig.h
+@@ -114,2 +114,9 @@
+     std::shared_ptr<StandardParams> mStandardParams;
++
++    // H4 software Vorbis allocates CPU-readable linear buffers directly.
++    // Unknown capabilities, other codecs and advertised requests stay unchanged.
++    bool missingVorbisTuning(const std::string& name, C2Param::Index index) const {
++        return name == "c2.android.vorbis.decoder" && mReflector && !mParamDescs.empty()
++                && mSupportedIndices.count(index) == 0;
++    }
+ 
+--- a/frameworks/av/media/codec2/sfplugin/CCodec.cpp
++++ b/frameworks/av/media/codec2/sfplugin/CCodec.cpp
+@@ -1874,3 +1874,4 @@
+     // Query required system resources for the current configuration
+-    if (mCodecResources) {
++    if (mCodecResources && !config->missingVorbisTuning(
++            comp->getName(), C2ResourcesNeededTuning::PARAM_TYPE)) {
+         // TODO: Should we fail the configuration if this query fails?
+@@ -2199,2 +2200,3 @@
+     bool buffersBoundToCodec = false;
++    bool configureOutputUsage = true;
+     {
+@@ -2202,2 +2204,4 @@
+         const std::unique_ptr<Config> &config = *configLocked;
++        configureOutputUsage = !config->missingVorbisTuning(
++                comp->getName(), C2StreamUsageTuning::output::PARAM_TYPE);
+         inputFormat = config->mInputFormat;
+@@ -2216,3 +2220,3 @@
+ 
+-    err2 = mChannel->start(inputFormat, outputFormat, buffersBoundToCodec);
++    err2 = mChannel->start(inputFormat, outputFormat, buffersBoundToCodec, configureOutputUsage);
+     if (err2 != OK) {
+--- a/frameworks/av/media/codec2/sfplugin/CCodecBufferChannel.h
++++ b/frameworks/av/media/codec2/sfplugin/CCodecBufferChannel.h
+@@ -144,3 +144,3 @@
+             const sp<AMessage> &outputFormat,
+-            bool buffersBoundToCodec);
++            bool buffersBoundToCodec, bool configureOutputUsage = true);
+ 
+--- a/frameworks/av/media/codec2/sfplugin/CCodecBufferChannel.cpp
++++ b/frameworks/av/media/codec2/sfplugin/CCodecBufferChannel.cpp
+@@ -1700,3 +1700,3 @@
+         const sp<AMessage> &outputFormat,
+-        bool buffersBoundToCodec) {
++        bool buffersBoundToCodec, bool configureOutputUsage) {
+     C2StreamBufferTypeSetting::input iStreamFormat(0u);
+@@ -2078,3 +2078,3 @@
+                     maxDequeueCount);
+-        } else {
++        } else if (configureOutputUsage) {
+             // configure CPU read consumer usage

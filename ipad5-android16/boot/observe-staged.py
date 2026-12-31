@@ -475,6 +475,14 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                                         decoder["text_entries"](ram, b"MediaCodec"))
                                     print("VM MediaCodec HEVC missing picture service", video, flush=True)
                                     print("VM MediaCodec Vorbis profile check passed", flush=True)
+                                    if os.getenv("J72T_VM_CODEC_USAGE") not in (None, "trace"):
+                                        caps = audio["capability_check"](
+                                            probe, decoder["text_entries"](ram, b"J72SFX"),
+                                            decoder["text_entries"](ram, b"J72Codec"),
+                                            decoder["text_entries"](ram, b"Codec2-ComponentInterface"),
+                                            decoder["text_entries"](ram, b"mediaserver"))
+                                        print("VM Codec2 Vorbis decisions", json.dumps(caps, sort_keys=True),
+                                              flush=True)
                             if trace:
                                 events = timeline["wake_report"](ram, marks, samples)
                                 for line in events or ["VM Launcher trace unavailable or incomplete"]:
