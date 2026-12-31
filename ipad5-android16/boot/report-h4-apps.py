@@ -336,6 +336,25 @@ def vm_options(text):
         result["systemui_driver_calls"] = gpu["validate"](json.loads(payloads[0].split(" ", 4)[4]))
     if lines.count("VM expanded init log verified") != int("init_kernel_logging_requested" in result):
         raise ValueError("Missing or duplicate expanded log proof")
+    prefix = "VM graphics service domains "
+    proof = "VM graphics domains matched init properties and logd"
+    records = [s for s in lines if s.startswith(prefix)]
+    expanded = ("init_kernel_logging_requested" in result and
+                any(s.startswith("Verified H4 digest ") for s in lines))
+    if expanded or records or proof in lines:
+        if not expanded or len(records) != 1 or lines.count(proof) != 1:
+            raise ValueError("Incomplete live graphics checks")
+        match = re.fullmatch(r"\{'vendor\.graphics\.allocator': ([1-9]\d{0,6}), "
+                             r"'vendor\.hwcomposer-3': ([1-9]\d{0,6}), "
+                             r"'surfaceflinger': ([1-9]\d{0,6})\}", records[0][len(prefix):])
+        stages = ["VM expanded init log verified", records[0],
+                  "VM SystemUI startup record rechecked after navigation", proof]
+        if (not match or len(set(match.groups())) != 3 or max(map(int, match.groups())) >= 4194304
+                or any(lines.count(stage) != 1 for stage in stages)
+                or sorted(stages, key=lines.index) != stages):
+            raise ValueError("Invalid graphics identities or ordering")
+        result["graphics_service_pids"] = dict(zip(("allocator", "composer", "surfaceflinger"),
+                                                   map(int, match.groups())))
     required = "VM H4 RGB10_A2 windows required"
     verified = "VM H4 window pixels and queues verified"
     if required in lines or verified in lines:

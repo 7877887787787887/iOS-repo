@@ -4,8 +4,14 @@ set -euo pipefail
 umask 077
 read -r launch_start _ < /proc/uptime
 prepared=
+expanded_boot=0
 case ${1:-} in
     --prepare-boot) prepared=create; shift ;;
+    --prepare-init-log|--boot-init-log)
+        [[ ${2:-} =~ ^[0-9a-f]{64}$ ]] || exit 2
+        if [[ $1 == --prepare-init-log ]]; then prepared=init-$2
+        else prepared=$2; expanded_boot=1; fi
+        shift 2 ;;
     --boot-prepared) [[ ${2:-} =~ ^[0-9a-f]{64}$ ]] || exit 2; prepared=$2; shift 2 ;;
 esac
 native_scan=0
@@ -132,7 +138,7 @@ if [[ ${1:-} == --boot-event || ${1:-} == --event-control ]]; then
     event=$(realpath -e "$2")
     shift 2
 fi
-init_log=0
+init_log=$expanded_boot
 if [[ ${1:-} == --init-log ]]; then
     [[ ${2:-} == --press || ${2:-} == --immediate-taskbar || ${2:-} == --volume-groups ]] || exit 2
     init_log=1
@@ -376,7 +382,7 @@ status=0
 export J72T_VM_LAUNCH_START="$launch_start"
 bash "$boot/test-h4-kvm.sh" "$vm" "$files" > "$result/guest.log" 2>&1 || status=$?
 tail -5 "$result/guest.log"
-if [[ $prepared == create ]]; then
+if [[ $prepared == create || $prepared == init-* ]]; then
     [[ $status == 0 ]]
     grep -Eq '^Prepared H4 digest [0-9a-f]{64}$' "$result/guest.log"
     exit 0
@@ -400,6 +406,9 @@ fi
 if [[ $init_log == 1 ]]; then
     grep -Fxq 'VM init kernel logging requested' "$result/guest.log"
     grep -Fxq 'VM expanded init log verified' "$result/guest.log"
+    if [[ $expanded_boot == 1 ]]; then
+        grep -Fxq 'VM graphics domains matched init properties and logd' "$result/guest.log"
+    fi
 fi
 if [[ -n $feedback ]]; then
     grep -Fxq 'VM software press feedback verified' "$result/guest.log"

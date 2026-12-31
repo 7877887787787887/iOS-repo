@@ -109,6 +109,39 @@ class TestApps(unittest.TestCase):
                 app["preparation"]("\n".join(bad), 22)
 
     @unittest.skipUnless(Path("/dev/shm").is_dir(), "Linux tmpfs")
+    def test_init_log_variant(self):
+        import os
+        from unittest.mock import patch
+        variant = runpy.run_path(str(Path(__file__).with_name("derive-h4-init.py")))
+        helper = variant["prepared"]
+        with tempfile.TemporaryDirectory(dir="/dev/shm") as temp, patch.dict(os.environ, {}, clear=True):
+            root = Path(temp)
+            fixture = root / "fixture"
+            fixture.mkdir()
+            args = b"test nr_cpus=2 j72t_return=420-dual console=null\n"
+            for name in helper["FILES"]:
+                (fixture / name).write_bytes(b"sample")
+            (fixture / "args").write_bytes(args)
+            (fixture / "preparation.log").write_bytes(b"VM H4 service timer required\n")
+            token = helper["prepare"](fixture, root)
+            digest = variant["derive"](token, root)
+            self.assertNotEqual(token, digest)
+            self.assertEqual(helper["identity"](fixture), token)
+            self.assertEqual((fixture / "args").read_bytes(), args)
+            new = root / ("h4-boot-" + digest)
+            self.assertTrue((new / "disk1").samefile(fixture / "disk1"))
+            self.assertFalse((new / "args").samefile(fixture / "args"))
+            self.assertEqual((new / "args").read_bytes(), args.rstrip() + variant["SUFFIX"] + b"\n")
+            self.assertNotEqual(helper["identity"](new), digest)
+            with patch.dict(os.environ, J72T_VM_INIT_LOG="1"):
+                self.assertEqual(helper["identity"](new), digest)
+            with self.assertRaises(FileExistsError):
+                variant["derive"](token, root)
+            self.assertEqual(helper["identity"](fixture), token)
+            with self.assertRaises(ValueError):
+                variant["derive"](digest, root)
+
+    @unittest.skipUnless(Path("/dev/shm").is_dir(), "Linux tmpfs")
     def test_paired_verification(self):
         from hashlib import sha256
         helper = runpy.run_path(str(Path(__file__).with_name("prepared-h4.py")))
@@ -464,6 +497,23 @@ class TestApps(unittest.TestCase):
                     lines[:1] + lines[1:3][::-1] + lines[3:]):
             with self.assertRaises(ValueError):
                 read("\n".join(bad))
+
+    def test_live_graphics_report(self):
+        lines = ["Verified H4 digest " + "b"*64, "VM init kernel logging requested",
+                 "VM expanded init log verified",
+                 "VM graphics service domains {'vendor.graphics.allocator': 672, "
+                 "'vendor.hwcomposer-3': 683, 'surfaceflinger': 707}",
+                 "VM SystemUI startup record rechecked after navigation",
+                 "VM graphics domains matched init properties and logd"]
+        report = app["vm_options"]
+        log = "\n".join(lines)
+        self.assertEqual(report(log)["graphics_service_pids"],
+                         dict(allocator=672, composer=683, surfaceflinger=707))
+        for bad in (log.replace("683", "672"), log.replace("707", "4194304"),
+                    "\n".join(lines[:-1]), "\n".join(lines[:3] + lines[4:]),
+                    "\n".join(lines[:4]+lines[4:][::-1]), log+"\n"+lines[3]):
+            with self.assertRaises(ValueError):
+                report(bad)
 
     def test_vm_options_keep_full_power_evidence(self):
         samples = {"primary": 4, "copy": 3, "uptime_s": [34.1, 60.6, 90.1, 120.4]}

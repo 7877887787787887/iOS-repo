@@ -4031,6 +4031,37 @@ restored the wake frame. It FAILED the overall check because the
 normal boot animation exit was not observed. No valid full startup
 time is claimed for 416. The VM does not exercise physical PowerVR.
 
+### Expanded init logging and live SELinux identities, trials 417-419
+
+Derived a separately hashed diagnostic configuration from the original
+read-only prepared H4 disk. The VM requested a 512 KiB kernel log and
+printk.devkmsg=on. All three runs observed normal bootanim status 0.
+The missing record from 416 cannot establish the original cause.
+
+417 failed the audio check for missing or conflicting speaker or tap
+records. Live inspection independently matched service manager caller
+contexts, init PIDs, retained properties and logd. 418 failed the
+post-navigation SurfaceFlinger state check. The previous observer did
+not distinguish absent from conflicting records. The final reader
+rejects missing data and conflicts and ignores empty property names
+without a populated value. The audio check gathers speaker evidence
+during navigation and the actual SoundPool callback before power
+testing. It combines those records with the exit scan and still
+requires a single consistent result for each.
+
+419 passed with SELinux enforcing. Service manager UID 1000 caller
+records matched the expected allocator, composer and SurfaceFlinger
+domains and init PIDs 667, 685 and 702 respectively. The same PIDs
+matched logd and service properties after navigation. Android reported
+boot completion at 20.611 s, AR24 Home at 24.770 s and focus at
+24.995 s. The drawer matched at 26.4684 s, or 28.6284 s including
+2.16 s per-launch preparation. One-time fixture creation is separate.
+All 22 actions passed. The wake frame returned in 786708 us, with no
+retained DRM errors or audio underruns. Both audio records were present
+before power testing. Replay matched the saved JSON and separately
+rejected removal of either graphics marker, animation exit, SoundPool
+success or expanded log verification. This was a virtual display test.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.

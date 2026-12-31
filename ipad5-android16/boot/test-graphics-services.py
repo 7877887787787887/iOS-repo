@@ -28,8 +28,27 @@ def fixture(*, counter=0, state=b"running", uid=1000, duplicate=False, extra=b""
 
 
 class ServiceCheck(unittest.TestCase):
+    def test_service_domains(self):
+        start = b"\xff\xff?init: ... started service '%s' has pid %d\n"
+        caller = (b"\xff\xff?servicemanager: Caller(pid=%d,uid=1000,sid=u:r:%s:s0) Found "
+                  b"android.hardware.graphics.%s/default in device VINTF manifest.\n")
+        alloc, comp = b"allocator.IAllocator", b"composer3.IComposer"
+        log = b"".join(start % (name, 660+i) for i, name in enumerate(audit["SERVICES"]))
+        log += caller % (660, b"hal_graphics_allocator_default", alloc)
+        log += caller % (661, b"hal_graphics_composer_default", comp)
+        log += caller % (662, b"surfaceflinger", alloc)
+        log += caller % (662, b"surfaceflinger", comp)
+        check = audit["live_domains"]
+        self.assertEqual(check(log)["surfaceflinger"], 662)
+        for bad in (log[:-1], log[1:], log+log, log.replace(b"uid=1000", b"uid=0"),
+                    log.replace(b"pid=660", b"pid=665"), log.replace(b"composer_default", b"wrong"),
+                    log + caller % (663, b"surfaceflinger", comp)):
+            with self.assertRaises(ValueError):
+                check(bad)
+
     def test_matching_copies(self):
-        data = fixture()
+        data = fixture(extra=bytes(96) + b"init.svc.surfaceflinger\0")
+        data += bytes(-len(data) % 4)
         self.assertEqual(audit["check"](data + data, decoder)["vendor.hwcomposer-3"], (661, 6100000000))
 
     def test_conflicts(self):

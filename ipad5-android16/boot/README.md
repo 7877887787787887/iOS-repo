@@ -493,6 +493,23 @@ Rebuild after changing inputs, including files replaced at the same
 paths. The digest identifies the saved copy and cannot establish that
 it reflects subsequent edits. Omit both options for fresh staging.
 
+For service diagnostics, derive a second verified profile from this
+same prepared fixture once. Keep all arguments and paths identical.
+
+    bash run-h4-reduced-motion.sh --prepare-init-log "$DIGEST" "${args[@]}"
+    # Save the new digest as LOG_DIGEST. Use it for subsequent runs.
+    bash run-h4-reduced-motion.sh --boot-init-log "$LOG_DIGEST" "${args[@]}"
+
+This verifies the baseline digest before sharing immutable files and
+writing separate arguments and preparation metadata. Only this VM
+gets log_buf_len=512K and printk.devkmsg=on. The observer requires
+the expanded ring and an explicit normal bootanim exit. It matches
+each init PID with UID 1000 and its SELinux caller domain in service
+manager records before input, then checks the same PIDs against
+retained init properties and logd after navigation. A missing record
+fails verification. The regular prepared boot retains its original
+log settings. Neither profile changes the tablet images.
+
 Prepared launches check the pinned archive and the saved disk concurrently.
 The launcher waits for both checks to succeed before starting QEMU.
 The early boot observer searches allocated ranges of the tmpfs memory

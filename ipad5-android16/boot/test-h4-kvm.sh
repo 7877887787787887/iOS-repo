@@ -77,6 +77,11 @@ if [[ -n ${J72T_VM_PACKAGE:-} ]]; then
             pin=23ea92c3363d922199275c1a667fff0d4f1c74eac262a79dcc6437de9f613c85
         fi
     fi
+    if [[ ${J72T_VM_PREPARED:-} == init-* ]]; then
+        [[ ${J72T_VM_SUBMITTED_PCM:-} == active && ${J72T_VM_BOUND_TABLET:-} == 1 ]]
+        python3 -IB "$src/derive-h4-init.py"
+        exit 0
+    fi
     bash "$src/test-staged-nvme.sh" --vm-j72t "$J72T_VM_PACKAGE/trial" "$J72T_VM_PACKAGE/pair" \
         pci/pci-host-generic.ko "$pin" \
         "$panel/vkms.ko" 2>&1 | tee "$results/guest.log"

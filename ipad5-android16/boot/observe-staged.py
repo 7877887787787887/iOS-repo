@@ -509,6 +509,8 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                             audio = None
                             audio_counts = set()
                             audio_marks = set()
+                            tap_events = set()
+                            speaker_events = set()
                             stream_marks = set()
                             dma_marks = set()
                             refills = set()
@@ -536,6 +538,11 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                                 if power:
                                     if power_early is not None:
                                         raise ValueError("Repeated power checkpoint")
+                                    # The active probe decodes the tap only after the 32 s stream.
+                                    if verify_graphics and audio:
+                                        tap_events.update(decoder["text_entries"](ram, b"J72SFX"))
+                                        print("VM speaker and tap records before power",
+                                              len(speaker_events), len(tap_events), flush=True)
                                     cycle_probe = runpy.run_path(str(Path(__file__).with_name("check-h4-cycle.py")))
                                     # Keep the driver's measured geometry and marker counts even
                                     # when the later Android power checks abort the combined trial.
@@ -569,6 +576,8 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                                 if audio:
                                     playing |= audio["started"](ring(), audio_pid)
                                     audio_counts.update(audio["counter_evidence"](ring()))
+                                    if verify_graphics and playing and not speaker_events:
+                                        speaker_events.update(decoder["text_entries"](ram, b"J72PCM"))
                                     if pcm_mode in ("pattern", "stream"):
                                         audio_marks.update(audio["marker_evidence"](ring()))
                                         if pcm_mode == "stream":
@@ -582,6 +591,11 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                                     current = ram[offset:end if end >= 0 else offset + 524288]
                                     navigation_evidence(current, seen, time.monotonic()-start,
                                                         bool(os.environ.get("J72T_VM_CLASSIC_TOUCH")))
+                            verify_graphics = expanded and bool(os.getenv("J72T_VM_PREPARED"))
+                            if verify_graphics:
+                                graphics = runpy.run_path(str(Path(__file__).with_name("audit-graphics-services.py")))
+                                live_ids = graphics["live_domains"](ring())
+                                print("VM graphics service domains", live_ids, flush=True)
                             timing = runner["run"](path.parent, Path(os.environ["J72T_VM_H4_CHECK"]),
                                                    origin=start, ring=ring, checkpoint=checkpoint,
                                                    focus_delivered=focus_delivered)
@@ -589,6 +603,11 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                                 if check["service_record"](ram) != start_record:
                                     raise ValueError("SystemUI process evidence changed")
                                 print("VM SystemUI startup record rechecked after navigation", flush=True)
+                                if verify_graphics:
+                                    retained = graphics["check"](ram, decoder)
+                                    if live_ids != {name: pid for name, (pid, _) in retained.items()}:
+                                        raise ValueError("Graphics PID changed during navigation")
+                                    print("VM graphics domains matched init properties and logd", flush=True)
                                 if os.getenv("J72T_VM_UI_DRIVER"):
                                     jit_rows = decoder["text_entries"](ram, b"J72UiJit")
                                     if os.getenv("J72T_VM_UI_TIMING") == "1":
@@ -660,7 +679,8 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                                 print("VM Camera2 zero devices handled", flush=True)
                             if audio:
                                 playing |= audio["started"](ring(), audio_pid)
-                                probe = list(decoder["text_entries"](ram, b"J72PCM"))
+                                speaker_events.update(decoder["text_entries"](ram, b"J72PCM"))
+                                probe = list(speaker_events)
                                 if pcm_mode == "stream":
                                     # Preserve the long probe even if an earlier short track fails.
                                     pcm_ring = ring()
@@ -691,7 +711,8 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                                         if timing_pcm:
                                             print("VM PCM refill samples", sorted(refills), flush=True)
                                 codec_clients = list(decoder["text_entries"](ram, b"Codec2Client"))
-                                tap_events = set(decoder["text_entries"](ram, b"J72SFX"))
+                                tap_events.update(decoder["text_entries"](ram, b"J72SFX"))
+                                print("VM unique speaker and tap records", len(set(probe)), len(tap_events), flush=True)
                                 audio["decoded"](probe, tap_events,
                                                  decoder["text_entries"](ram, b"AS.SfxHelper"),
                                                  decoder["text_entries"](ram, b"SoundPool::Sound"),
