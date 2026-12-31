@@ -4916,6 +4916,44 @@ median delay of 72.3 ms across all 22 actions. Keep the default.
 The two individual trials cannot establish an overall speed gain.
 The physical iPad was not part of this comparison.
 
+### VM preview scheduling experiment 497
+
+Two independent builds of the optional prefetch module matched SHA-256
+8d42e61591bf8ed02fd31708f6dff7d30b802f49f3f8be27057bb190af915593.
+401 host tests passed across 25 suites. GitHub validation 53026232551
+passed. Trial 497 used the same requested 6 ms phase as 496, two virtual
+CPUs, the tablet321 base and a fresh prepared disk. Only the desktop
+replay required the additional scheduler evidence for this first trial.
+
+Android reported completion at 20.561 s, Home appeared at 24.434 s,
+and focus arrived at 24.658 s. The drawer opened at 26.588 s, or
+28.158 s including launch preparation. All 22 actions passed. There
+were zero errors in the six retained DRM categories and no black frames
+in audited previews. The recorder retained 260 frames and missed 11
+over the whole tour. All 480 encoded frames of the scroll clip decoded.
+
+| Missed swipe preview | Copy elapsed ms | Guest runnable delay ms |
+| --- | ---: | ---: |
+| 1834 | 34.602 | 33.956 |
+| 1840 | 34.670 | 33.783 |
+| 1846 | 33.781 | 33.081 |
+| 1868 | 34.017 | 33.154 |
+| 1874 | 33.877 | 33.204 |
+
+All five gaps coincided with involuntary guest switches. Uninterrupted
+samples peaked at 1.636 ms down and 1.299 ms up. Across 1124 commits
+all 12 samples longer than 10 ms included a switch. Pi thread schedstat
+samples covered roughly 65 to 202 s after launch. Maximum observed
+run-delay increments were 4.642 and 3.846 ms for the two busy threads.
+Host accounting is separate and is not synchronized per guest commit.
+
+Compared with 496 the recorded down/up changes fell from 14/13 to
+13/12, and median submission intervals were 43.622/43.813 ms.
+Nine of 22 actions improved with a paired median slowdown of 17.4 ms.
+Keep prefetch experimental. Investigate guest scheduling of the preview
+work separately from the 32 ms median gap after flip return. A missing
+preview does not establish a dropped physical frame. No iPad was used.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.
