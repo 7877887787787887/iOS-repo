@@ -5140,6 +5140,26 @@ reported that Android hardware-buffer support and its properties entry
 point were absent. Do not advertise the extension or select PowerVR
 for Android composition based on this source inspection alone.
 
+### Tablet321 PowerVR binary identity
+
+Extracted /lib64/hw/vulkan.j72s.so from the verified Tablet321 vendor
+image read-only. Its SHA-256 is
+1e20bb676579bf027e6298a6afebb0c10bfd4d3f7c56bab565bc76737ecf604e
+and ELF build ID is 0f63369eb7e9db38bd5e927f7dff5a501a601e1b.
+Its embedded version reports Mesa 27.0.0-devel (git-7df85604e5).
+The retained source excerpts under outputs/ipad5-android16/mesa-7df85604
+carry the matching revision label. The PowerVR physical-device excerpt
+advertises EXT_external_memory_dma_buf. Its device allocation excerpt
+handles IMPORT_MEMORY_FD_INFO_KHR. These extracted snippets alone do
+not establish their provenance or all build flags, and the embedded
+version string is not a reproducible-build proof.
+
+The separate AOSP Mesa checkout at commit 1ab807486dbc8cd2a1bb6c10d2ebebc5e545faca
+is an older tree and should not be assumed to produce the installed
+binary. The prior physical finding of absent Android hardware-buffer
+support remains the relevant runtime evidence. No extension was enabled
+and no device was modified.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.
