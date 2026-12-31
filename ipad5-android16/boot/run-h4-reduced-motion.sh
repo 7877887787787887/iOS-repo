@@ -2,8 +2,8 @@
 # Fresh ARM64 KVM guest from extracted private H4 and Canvas add-ons.
 set -euo pipefail
 umask 077
-if [[ $# != 6 || ( $6 != classic && $6 != pinch ) ]]; then
-    echo "Usage: $0 PACKAGE RESPONSIVE_VM H4_FILES CANVAS_APPS_DIR TOUCH_DIR classic|pinch" >&2
+if [[ ( $# != 6 && $# != 7 ) || ( $6 != classic && $6 != pinch ) ]]; then
+    echo "Usage: $0 PACKAGE RESPONSIVE_VM H4_FILES CANVAS_APPS_DIR TOUCH_DIR classic|pinch [POWER_MODULE]" >&2
     exit 2
 fi
 [[ $(uname -m) == aarch64 && -r /dev/kvm && -w /dev/kvm ]] || exit 2
@@ -15,6 +15,11 @@ apps=$(realpath -e "$4")
 touch=$(realpath -e "$5")
 # Never inherit another experiment's options.
 for key in "${!J72T_VM_@}"; do unset "$key"; done
+if [[ $# == 7 ]]; then
+    [[ -f $7 && ! -L $7 ]] || exit 2
+    J72T_VM_POWER=$(realpath -e "$7")
+    export J72T_VM_POWER
+fi
 profile=tablet-canvas-apps-z2-gen2
 bundle=$apps/bundle
 if [[ $6 == pinch ]]; then
@@ -37,4 +42,5 @@ tail -5 "$result/guest.log"
 python3 -IB "$boot/report-h4-apps.py" --classic-shortcuts "$result/guest.log" | tee "$result/report.json"
 grep -Fq "\"profile\": \"${profile}-animator-zero-regions-shortcuts\"" "$result/report.json"
 grep -Eq '"input_focus_s": [0-9]' "$result/report.json"
+if [[ $# == 7 ]]; then grep -Fq '"synthetic_power": [' "$result/report.json"; fi
 exit "$status"

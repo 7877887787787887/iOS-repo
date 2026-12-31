@@ -317,6 +317,16 @@ no_anim = os.getenv("J72T_VM_NO_ANIM", "0")
 require(no_anim in ("0", "1"), "Invalid VM animator option")
 service_check = os.getenv("J72T_VM_SERVICE_CHECK", "0")
 require(service_check in ("0", "1"), "Invalid VM service check option")
+power_probe = os.getenv("J72T_VM_POWER")
+if power_probe:
+    require(service_check == "1" and sys.argv[12] == "1", "VM power requires H4 service checks")
+    power_path = Path(power_probe)
+    require(power_path.is_absolute() and power_path.is_file() and not power_path.is_symlink()
+            and power_path.stat().st_size < 1048576, "Invalid VM power module path")
+    power_module = power_path.read_bytes()
+    require(sha(power_module) == "12052411058446c7540e9f0a3527f89a041b5077b15e94ca9af31dd7eda9d661",
+            "Unexpected QEMU power module")
+    print("VM synthetic power required")
 if service_check == "1":
     require(no_anim == "1" and paired and os.getenv("J72T_VM_SHORTCUT_TEST") == "1"
             and os.getenv("J72T_VM_APP_CANVAS") and os.getenv("J72T_VM_CLASSIC_TOUCH"),
@@ -399,7 +409,8 @@ if package_home and os.getenv("J72T_VM_PACKAGE_DEVICES") == "1":
                        settings_probe=bool(package_overlay) or pacing != "off", pacing=pacing,
                        app_art=app_art, sf_trace=sf_trace,
                        server_probe=server_filter if server_trace == "1" else None, tablet_style=style is not None,
-                       static_progress=static_progress, reduced_motion=no_anim == "1", service_check=service_check == "1")
+                       static_progress=static_progress, reduced_motion=no_anim == "1", service_check=service_check == "1",
+                       power_probe=bool(power_probe))
     if shadow is not None:
         experiment = runpy.run_path(str(src / ("h4-tablet-style.py" if style else "h4-launcher-shadow.py")))
         require(hashes["system.img"] == experiment["art"]["SYSTEM"], "Wrong launcher baseline")
@@ -616,6 +627,9 @@ if sys.argv[8] in ("2", "6") and not packaged:
     require(script.count(cpu_guard) == 1, "Unexpected CPU guard")
     script = script.replace(cpu_guard, cpu_guard.replace(b"= 0 ]", b"= 0-1 ]" if sys.argv[8] == "2" else b"= 0-5 ]"))
 if sys.argv[12] == "1":
+    if power_probe:
+        Path("extra/j72t-vm-power.ko").write_bytes(power_module)
+        script = script.replace(hook, b'    "$bb" insmod /j72t-vm-power.ko\n'+hook)
     if os.environ.get("J72T_VM_TOUCH"):
         touch = Path(os.environ["J72T_VM_TOUCH"]).read_bytes()
         if "J72T_VM_CLASSIC_TOUCH" in os.environ:
@@ -763,6 +777,7 @@ if [[ ${J72T_VM_INPUT:-0} == 1 ]]; then
             -device usb-tablet,bus=j72usb.0,id=j72tablet)
     if [[ -n ${J72T_VM_TOUCH:-} ]]; then
         fdtput virt.dtb / j72t-vm-touch
+        if [[ -n ${J72T_VM_POWER:-} ]]; then fdtput virt.dtb / j72t-vm-power; fi
         touch touch-enabled
     fi
     touch input-enabled

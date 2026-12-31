@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Compile the direct input module for the disposable virt guest only.
+# Compile the input or power module for the disposable virt guest only.
 set -euo pipefail
 umask 077
-[[ $# == 4 || ($# == 6 && ( $5 == --classic || $5 == --pinch )) ]] || { echo "Usage: $0 CANDIDATE SAVED_BUILD AOSP NEW_OUTPUT [--classic|--pinch TOUCH_BUILD]" >&2; exit 2; }
+[[ $# == 4 || ($# == 5 && $5 == --power) || ($# == 6 && ( $5 == --classic || $5 == --pinch )) ]] || { echo "Usage: $0 CANDIDATE SAVED_BUILD AOSP NEW_OUTPUT [--power | --classic|--pinch TOUCH_BUILD]" >&2; exit 2; }
 candidate=$(realpath -e "$1")
 old=$(realpath -e "$2")
 clang=$(realpath -e "$3/prebuilts/clang/host/linux-x86/clang-r547379/bin")
@@ -21,8 +21,10 @@ export ARCH=arm64 LLVM=1 LOCALVERSION=-j72t-android-dev16k
 cp "$old/.config" "$old/Module.symvers" "$d/build/"
 make -s -C "$src" -j6 O="$d/build" modules_prepare
 cmp "$old/.config" "$d/build/.config"
-cp "$(dirname "$0")/j72t-vm-touch.c" "$d/module/"
-echo 'obj-m := j72t-vm-touch.o' >"$d/module/Makefile"
+module=j72t-vm-touch
+if [[ $# == 5 ]]; then module=j72t-vm-power; fi
+cp "$(dirname "$0")/$module.c" "$d/module/"
+echo "obj-m := $module.o" >"$d/module/Makefile"
 if [[ $# == 6 ]]; then
     here=$(dirname "$(realpath "$0")")
     cp "$here/j72t-vm-classic.inc" "$d/module/"
@@ -33,4 +35,4 @@ if [[ $# == 6 ]]; then
     fi
 fi
 make -s -C "$src" -j6 O="$d/build" M="$d/module" modules
-sha256sum "$d/module/j72t-vm-touch.ko"
+sha256sum "$d/module/$module.ko"

@@ -392,6 +392,10 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                                 if check["service_record"](ram) != start_record:
                                     raise ValueError("SystemUI process evidence changed")
                                 print("VM SystemUI startup record rechecked after navigation", flush=True)
+                            if os.environ.get("J72T_VM_POWER"):
+                                power = runpy.run_path(str(Path(__file__).with_name("check-h4-power.py")))
+                                power["verify"](decoder["text_entries"](ram, b"J72VMPower"))
+                                print("VM synthetic power verified offline USB AC unplugged", flush=True)
                             if trace:
                                 events = timeline["wake_report"](ram, marks, samples)
                                 for line in events or ["VM Launcher trace unavailable or incomplete"]:

@@ -2140,6 +2140,52 @@ is the service startup duration in Android. Missing or overwritten
 records prevent confirmation. The scan cannot prove every service
 stayed healthy or establish the host timestamp of the completion.
 
+### Check the H4 battery icon and Android power reporting in QEMU
+
+This optional diagnostic is for the reduced-motion Canvas trial above.
+It creates busless parents for two simulated Linux power supplies so
+ueventd can use the unchanged vendor file contexts. It uses no I2C,
+HDQ or Lightning hardware. The test module requires both QEMU and
+J72t compatible strings plus the guest-only j72t-vm-power flag. It
+rejects pre-existing battery or lightning supplies. Never install it
+in an iPad image or use these synthetic readings for charge decisions.
+
+On the build host, use the same pinned candidate, saved kernel build
+and AOSP checkout as the virtual touch module. Choose a new directory.
+
+    bash "$BOOT/build-vm-touch.sh" "$CANDIDATE" "$SAVED_BUILD" "$AOSP" "$NEW_OUTPUT" --power
+    sha256sum "$NEW_OUTPUT/module/j72t-vm-power.ko"
+
+The expected module SHA256 is
+12052411058446c7540e9f0a3527f89a041b5077b15e94ca9af31dd7eda9d661.
+Copy just that file to a private VM host directory and set POWER_MODULE
+to its absolute path there. Use the verified extracted reduced-motion
+bundle as REDUCED. In the same ARM64 KVM environment as above run
+
+    (cd "$REDUCED" && sha256sum -c SHA256SUMS)
+    bash "$BOOT/run-h4-reduced-motion.sh" "$PACKAGE" "$RESPONSIVE_VM" "$H4_FILES" "$REDUCED/canvas" "$REDUCED/classic" classic "$POWER_MODULE"
+
+The VM kernel emits change events. Android reads through the packaged
+Health HAL with SELinux enforcing. Read-only dumpsys battery samples at
+guest uptime 34, 60, 90 and 120 seconds must match the scripted states
+in order. Values are test inputs, independent of real charging rates.
+
+| Source | Level | Reported grant | Expected status |
+|---|---|---|---|
+| Offline | 62% | 0 | Discharging |
+| USB SDP | 62% | 500 mA at 5 V | Charging |
+| Dedicated DCP | 63% | 2100 mA at 5 V | Charging on AC |
+| Unplugged | 63% | 0 | Discharging |
+
+The Home status icon is compared at four navigation checkpoints
+against two reviewed 6 by 9 pixel regions of the fixed preview.
+This check depends on the wallpaper, scale and navigation timing.
+Inspect the saved screen if a new layout or slower run fails it.
+Missing, frozen or conflicting BatteryService samples must fail.
+The report includes synthetic_power only for this diagnostic.
+Omit the module argument to return to the ordinary guest. The
+original disk images and reduced-motion archive remain unchanged.
+
 ### Compare taskbar shadow drawing on the packaged launcher
 
 On the x86-64 build host, use the pinned Android 16 tree and a fresh

@@ -81,6 +81,16 @@ def shortcuts_ok(lines):
         return False
 
 
+def synthetic_power(log):
+    lines = [line for line in log.splitlines() if line.startswith(("VM synthetic power", "VM battery icons"))]
+    if not lines:
+        return None
+    if lines != ["VM synthetic power required", "VM battery icons verified offline charging unplugged",
+                 "VM synthetic power verified offline USB AC unplugged"]:
+        raise ValueError("Incomplete synthetic power evidence")
+    return ["offline", "USB", "AC", "unplugged"]
+
+
 def service_timing(log):
     lines = log.splitlines()
     names = ("Zygote and SurfaceFlinger running", "boot animation finished", "SystemUI services ready")
@@ -91,6 +101,8 @@ def service_timing(log):
     stamps = [re.findall(r"^(\d+\.\d+)s observed " + name + "$", log, re.M) for name in names]
     focus = re.findall(r"^(\d+\.\d+)s observed Launcher3 input focus$", log, re.M)
     retention = re.findall(r"^(\d+\.\d+)s observed main and system 16 MiB verified$", log, re.M)
+    if synthetic_power(log) and not focus:
+        raise ValueError("Synthetic power requires input focus checks")
     if (len(retention) != len(focus) or len(focus) > 1
             or lines.count("VM Launcher3 input focus required") != len(focus)):
         raise ValueError("Missing or duplicated input focus")

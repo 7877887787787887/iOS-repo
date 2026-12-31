@@ -16,6 +16,22 @@ command = runpy.run_path(str(here / "capture-vm-frame.py"))["command"]
 DRAWER = "d32fd465c78d516a573a6b672cbca90ee156a0454cbc8dea91f88199cba6a59c"
 
 
+def check_power_icon(name, rgb):
+    # Home frames from the fixed H4 Canvas wallpaper. Keep samples clear of edges
+    # where the 46, 76 and 106 second source transitions could race navigation.
+    if name in ("home", "homeFiles"):
+        expected = "308d305fbf46132a56ed9398d40b20886dc6d8353fbfa584e6bc7e4be9c31874"
+    elif name in ("leave2", "fileexit"):
+        expected = "d51d7ce61d26bf289a1e30e4782f02c4c0227e07028e9e714782b10dcbb352cf"
+    else:
+        return
+    icon = b"".join(rgb[(384*y+365)*3:(384*y+371)*3] for y in range(2, 11))
+    if len(rgb) != 384*512*3 or hashlib.sha256(icon).hexdigest() != expected:
+        raise ValueError("Unexpected VM battery icon on " + name)
+    if name == "homeFiles":
+        print("VM battery icons verified offline charging unplugged", flush=True)
+
+
 def drawer(fmt, rgb):
     # Both rows of icons and labels were identical in two reviewed portrait boots.
     if fmt != "AR24" or len(rgb) != 384*512*3:
@@ -190,6 +206,8 @@ def check(work, output, origin=None, stream=None):
             if seq > previous and match(fmt, rgb):
                 with (output / (name + ".png")).open("xb") as out:
                     out.write(vk["png"](rgb))
+                if os.environ.get("J72T_VM_POWER"):
+                    check_power_icon(name, rgb)
                 return seq
             time.sleep(.08)
         if seq > previous:
