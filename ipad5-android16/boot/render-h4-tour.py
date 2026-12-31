@@ -15,7 +15,7 @@ def stamp(seconds):
     return f"0:00:{t // 100:02d}.{t % 100:02d}"
 
 
-def markers(events):
+def markers(events, trails=False):
     # ASS vector circle, 2x preview coordinates. Retain each tap briefly for visibility.
     out = """[Script Info]
 ScriptType: v4.00+
@@ -36,7 +36,15 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             fade = r"\fad(0,260)" if final else ""
             if not (0 <= x < WIDTH and 0 <= y < HEIGHT and 0 <= t <= end < 60):
                 raise ValueError("Unexpected tour input")
-            out += (f"Dialogue: 0,{stamp(t)},{stamp(end)},Touch,,0,0,0,,"
+            if trails and i:
+                # Connect only recorded positions, fading each segment separately.
+                # A tap has no previous point. Never draw ahead of an input.
+                _, prev_x, prev_y = points[i-1]
+                path = f"m {2*prev_x} {2*prev_y} l {2*x} {2*y}"
+                out += (f"Dialogue: 0,{stamp(t)},{stamp(t+.24)},Touch,,0,0,0,,"
+                        + r"{\an7\pos(0,0)\bord4\shad0\3c&HFF8037&\3a&H30&\fad(0,240)\p1}"
+                        + path + "\n")
+            out += (f"Dialogue: 1,{stamp(t)},{stamp(end)},Touch,,0,0,0,,"
                     + r"{\an7\pos(" + f"{2*x-17},{2*y-17})" + fade + r"\p1}" + shape + "\n")
     return out
 
@@ -97,7 +105,7 @@ def render(folder, output, clean, guided=False):
     with tempfile.TemporaryDirectory() as tmp:
         filters = "scale=768:1024:flags=lanczos"
         if not clean:
-            (Path(tmp) / "touch.ass").write_text(markers(data["events"]))
+            (Path(tmp) / "touch.ass").write_text(markers(data["events"], trails=guided))
             filters += ",ass=touch.ass"
         metadata = []
         if guided:

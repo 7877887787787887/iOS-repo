@@ -184,8 +184,10 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
             check(binary.is_file() and not binary.is_symlink() and binary.stat().st_size < 2 << 20,
                   "Expected private YV12 allocator")
             allocator = binary.read_bytes()
+            fp16 = digest(allocator) == "28e952c72166ac35120856ab03ee501c6a28e7026e96e50db1b524fdfb967eac"
             check(original[path] == "56d08ffbb9427607b9da0586e6e608f5cda6abe6ea918780d2f1fd54d9e555cd"
-                  and digest(allocator) == "da3c1d21eb843ec2cb753c73d8e7bee3ea281e1038bb75474bfa60dc0c1b661b",
+                  and (digest(allocator) == "da3c1d21eb843ec2cb753c73d8e7bee3ea281e1038bb75474bfa60dc0c1b661b"
+                       or fp16),
                   "Unexpected H4 YV12 allocator pair")
             original[path] = digest(allocator)
             cmds.append("rm " + path)
@@ -616,4 +618,6 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
             print("VM H4 two HID country labels verified")
     if yv12:
         print("VM H4 YV12 allocator verified")
+        if fp16:
+            print("VM H4 FP16 client allocator verified")
     return manifest.replace(pin.encode(), digest(image.read_bytes()).encode())

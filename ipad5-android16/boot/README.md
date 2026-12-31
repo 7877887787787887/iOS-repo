@@ -2327,7 +2327,9 @@ guest exits with FFmpeg including libx264 and libass.
 
 The guided version places the VM label, gesture captions and progress
 outside the preview in a 768 by 1200 frame. It follows the nine actions
-in the saved event log. The guided MP4 also has ten chapters, starting
+in the saved event log. During a swipe the guide connects consecutive
+touch points as they arrive. Each segment fades after 240 ms. A tap
+uses only the dot. The guided MP4 also has ten chapters, starting
 with Home and then each gesture at its caption time. The clean export
 keeps the screen alone. Use a fresh filename for each render.
 
@@ -2879,6 +2881,34 @@ Complete permission failures are grouped by target path and by writer.
 The root path is shown as /. Generic follow-up messages and incomplete
 records have separate counters. A low count alone cannot verify successful
 process placement. The logs omit the controller and may lose records.
+
+### Test FP16 client layers in the disposable H4 VM
+
+Android's surfaceless Vulkan query tests three usage bits together
+for the FP16 window format. It requests texture sampling, rendering
+and compositor access. Minigbm can satisfy this for client composition
+without registering FP16 as a display plane. The optional build keeps
+the CPU YV12 change and adds a linear eight-byte RGBA half-float pixel
+to the render formats. Only texture requests eligible for client
+composition lose the scanout bit. The screen still uses 8-bit output.
+
+    bash "$BOOT/build-pvr-vendor.sh" "$AOSP" "$FIXED_PAIR" "$OUTPUT/fp16" --adbe-fp16
+
+Use a new output directory and a Linux host C compiler. The build runs
+test-h4-fp16 against the same patched backend and minigbm lookup code.
+It checks 1- and 1536-pixel strides, protected and camera usage, hardware
+decode, scanout rejection, 8-bit layer behavior and CPU YV12 access.
+It never opens a display device. Use the existing H4 video test with
+the following allocator options in place of the previous pair.
+
+    --format-service "$OUTPUT/formats/allocator" --yv12 "$OUTPUT/fp16/libminigbm_gralloc.so"
+
+Keep the original source and vendor hashes. Check the guest log for
+`VM H4 FP16 client allocator verified` and the normal YV12 confirmation.
+The optional library is pinned separately. Use the original YV12 library
+to repeat the baseline. Compare HWUI messages across the full tour.
+An EGL configuration match alone cannot establish physical display
+gamut, HDR support or hardware acceleration.
 
 ### Check press feedback and retain early VM diagnostics
 

@@ -30,6 +30,17 @@ class GuidedTour(unittest.TestCase):
         with self.assertRaises(ValueError):
             render["chapters"]([("Apps", [(.351, 100, 150)], .4), *events[1:]], 11)
 
+    def test_guided_swipe_uses_recorded_points_only(self):
+        swipe = ("Scroll down", [(1., 182, 397), (1.08, 182, 352), (1.15, 182, 310)], 1.2)
+        inputs = [swipe, events[2]]
+        marked = render["markers"](inputs, trails=True)
+        segments = [line for line in marked.splitlines() if line.startswith("Dialogue: 0,")]
+        self.assertEqual(len(segments), 2)
+        self.assertIn("0:00:01.08,0:00:01.32", segments[0])
+        self.assertTrue(segments[0].endswith("m 364 794 l 364 704"))
+        self.assertTrue(segments[1].endswith("m 364 704 l 364 620"))
+        self.assertNotIn("Dialogue: 0,", render["markers"](inputs))
+
     def test_wrong_tour_rejected(self):
         for data, end in [(events[:-1], 11), (events[::-1], 11), (events, 8)]:
             with self.assertRaises(ValueError):
