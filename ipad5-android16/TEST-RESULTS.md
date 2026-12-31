@@ -1383,6 +1383,43 @@ battery life, panel or iPad boot evidence. The optional time-to-full,
 state-of-health, date, charging state and policy nodes remained
 absent in the guest. Graphics still used software rendering.
 
+### Android Lights and virtual J72t backlight, 2026-12-30
+
+The pinned s8003-j72t.dtb and matching iPad 5 source both specify
+1973 for the maximum brightness. The optional Linux backlight class
+device supplies this range at the HAL's expected sysfs path. The
+combined module built identically three times. Rebuilding the earlier
+battery-only module also reproduced its original hash. The original
+launch104 kernel, tree, ramdisk and Android pair matched the manifest.
+
+| Guest | Boot completed | Visible Home | Input focus | Open drawer |
+|---|---:|---:|---:|---:|
+| 231 | 20.729 s | 24.091 s | 25.137 s | 27.2719 s |
+| 232 | 21.116 s | 25.401 s | 26.443 s | 28.7329 s |
+
+The first guest checked DisplayManager readbacks and four virtual
+backlight levels with the same system UID and writer PID. The second
+guest also required the PID of android.hardware.light-service.j72s
+at every sample. Use the second log with the current stricter report
+tool. These measurements include read-only checks of guest memory
+by the host. Both runs used the reduced-motion Canvas configuration,
+classic touch, two virtual CPUs, 2 GiB and SELinux enforcing.
+
+The VM reported a starting level of 0.39763778. The kernel saw
+789 at startup, 402 for a request of 0.2, 1578 for 0.8 and 789
+after restoration. The framework first maps the request to 8-bit
+grayscale. The Android HAL then scales to the board range. The
+initial and restored framework values also agreed. All four
+BatteryService states, battery icon checks, 22 timed actions and
+SystemUI continuity passed in each guest. The retained DRM checks
+reported zero failures in the six monitored categories.
+
+The image-free H4 suite passed 190 checks. GitHub run 52873810881
+passed independent validation on 7812470. No physical iPad was
+involved. This exercises the packaged HAL through Linux class I/O
+in QEMU. Physical backlight levels, DWI hardware commands, panel
+wake and hardware rendering still require on-device verification.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.
