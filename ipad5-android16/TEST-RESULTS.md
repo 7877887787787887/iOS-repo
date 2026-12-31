@@ -1344,6 +1344,45 @@ the host sanitizer fixture. The clean checkout host tests passed
 the project directory for the image-free checks. See the
 [VM instructions](boot/README.md#run-a-reduced-motion-tablet-vm).
 
+### Battery and Lightning reporting in the styled H4 VM, 2026-12-30
+
+The two CPU, 2 GiB ARM64 KVM guest used the J72t portrait profile,
+Android 16, classic Gen2 input and the reduced-motion Canvas apps.
+Both builds of the optional virtual supply module matched the SHA256
+in the boot README. The saved launch104 files including system.img
+and vendor.img still matched the pre-test manifest.
+
+Trial 228 stopped before launch because a Python validation function
+was called before its definition. Trial 229 ran after that fix. The
+host sampled the guest's retained Android and kernel logs during 229.
+BatteryService reported unplugged, USB 500 mA, dedicated AC 2100 mA,
+and unplugged at 34.23, 60.25, 90.27 and 120.30 guest seconds.
+Both online samples gave 5 V. Both offline samples cleared the source
+and current limit. Settings also showed USB charging. The first
+Home, two charging frames and a later unplugged Home provided two
+distinct status icon patterns for an automated check in trial 230.
+
+| Guest | Boot completed | Visible Home | Input focus | Open drawer |
+|---|---:|---:|---:|---:|
+| 229 | 20.561 s | 24.357 s | 25.393 s | 27.5322 s |
+| 230 | 20.732 s | 25.082 s | 26.123 s | 28.0178 s |
+
+Times start at VM launch. The first open drawer met the 30 s target
+in both runs. Subsequent actions and power tests ran for over two
+minutes. Both passed 22 timed actions, SystemUI continuity and the
+final retained DRM check with zero counted failures. The second
+guest verified all four status icon samples and all four power
+states automatically. A local replay rejected four deliberately
+swapped charging and discharging icons. All 184 image-free H4 tests
+passed locally, and GitHub run 52872383084 passed independent checks
+for code commit 61db894.
+
+These readings demonstrate Android's response to scripted Linux
+power supplies. They provide no physical charger, gauge, thermal,
+battery life, panel or iPad boot evidence. The optional time-to-full,
+state-of-health, date, charging state and policy nodes remained
+absent in the guest. Graphics still used software rendering.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.
