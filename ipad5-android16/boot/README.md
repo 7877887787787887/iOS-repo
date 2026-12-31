@@ -5091,7 +5091,22 @@ framebuffer active and return no fence.
 The timed burst submits 181 nonblocking atomic changes. The client
 waits for each output fence, checks successful sync_file status and
 passes the signaled fence into the next submission. This exercises
-descriptor handoff. It does not simulate an unfinished GPU producer.
+descriptor handoff. To add an unsignaled producer after that burst,
+build the separate guest module and pass it as the sixth argument.
+
+    bash build-vm-fence.sh CANDIDATE SAVED_BUILD AOSP NEW_OUTPUT
+    bash test-android-ipc.sh FIXTURE IMAGE_PAIR PROBE ADBE_BUFFERS IPC_FLIP NEW_OUTPUT/module/j72t-vm-fence.ko
+
+Use the same pinned development kernel configuration and Module.symvers
+as the VM button fixture. Only the isolated guest receives the extra
+device-tree compatible string. Keep this module out of native images.
+The module creates one software fence per open. The test submits the
+next framebuffer with the unsignaled fence and waits 180 ms. Readiness
+of the acquire fence, output fence or DRM event during this wait fails
+the test. After release, the host verifies the next primary sequence,
+the new RGB sample and its guest boot timestamp against the release
+request. That interval measures kernel sampling, excluding physical
+panel latency. The software fence substitutes for a GPU producer.
 Each redraw rewrites all 3145728 pixels of a rotating set of three
 buffers. The client verifies each DRM completion cookie, CRTC and
 active framebuffer. The host computes throughput from 181 consecutive

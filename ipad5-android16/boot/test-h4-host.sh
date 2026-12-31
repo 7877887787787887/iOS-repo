@@ -6,7 +6,7 @@ tmp=$(mktemp -d)
 trap 'rm -f "$tmp/test-output"; rmdir "$tmp"' EXIT
 cc -std=gnu11 -Wall -Werror -pthread test-h4-output.c -o "$tmp/test-output"
 "$tmp/test-output"
-for script in test-android-ipc.sh ipc-init.sh build-h4-output.sh build-h4-scan.sh build-h4-monopipe.sh build-h4-tap.sh build-h4-composer.sh build-h4-video-probe.sh build-h4-panel.sh build-h4-allocator.sh build-pvr-vendor.sh test-h4-pcm-position.sh test-staged-nvme.sh test-h4-kvm.sh run-h4-reduced-motion.sh build-vm-touch.sh sample-h4-power.sh sample-h4-ui.sh sample-h4-lights.sh sample-h4-sleep.sh; do
+for script in build-vm-fence.sh test-android-ipc.sh ipc-init.sh build-h4-output.sh build-h4-scan.sh build-h4-monopipe.sh build-h4-tap.sh build-h4-composer.sh build-h4-video-probe.sh build-h4-panel.sh build-h4-allocator.sh build-pvr-vendor.sh test-h4-pcm-position.sh test-staged-nvme.sh test-h4-kvm.sh run-h4-reduced-motion.sh build-vm-touch.sh sample-h4-power.sh sample-h4-ui.sh sample-h4-lights.sh sample-h4-sleep.sh; do
     bash -n "$script"
 done
 for suite in test-ipc-preview test-audit-h4 test-h4-apps test-h4-cycle test-h4-dropbox test-h4-frequency test-h4-hid test-h4-lights test-h4-pcm test-h4-power test-h4-scan test-h4-scheduling test-h4-systemui test-h4-tour test-h4-wakeup test-home-launch \

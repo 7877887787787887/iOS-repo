@@ -2,12 +2,17 @@
 # Private ARM64 KVM guest. No network, host block devices or persistent writes.
 set -euo pipefail
 umask 077
-[[ $# -ge 3 && $# -le 5 ]] || { echo "Usage: $0 FIXTURE IMAGE_PAIR PROBE [ADBE_BUFFERS [IPC_FLIP]]" >&2; exit 64; }
+[[ $# -ge 3 && $# -le 6 ]] || { echo "Usage: $0 FIXTURE IMAGE_PAIR PROBE [ADBE_BUFFERS [IPC_FLIP [VM_FENCE_KO]]]" >&2; exit 64; }
 fixture=$(realpath "$1")
 pair=$(realpath "$2")
 probe=$(realpath "$3")
 buffers=
 flip=
+module=
+if [[ $# == 6 ]]; then
+    module=$(realpath "$6")
+    set -- "${@:1:5}"
+fi
 if [[ $# == 5 ]]; then flip=$(realpath "$5"); fi
 if [[ $# -ge 4 ]]; then buffers=$(realpath "$4"); fi
 here=$(dirname "$(realpath "$0")")
@@ -34,10 +39,16 @@ mkdir extra
 observer=()
 fliparg=
 if [[ -n "$flip" ]]; then
-    check 1ee6c015cee630679dc309815ea09f47d63116eede9f89cdba7d2a8469f1431f "$flip"
+    check b38f7313758a463d875bc925b0433429aa4f7d999148670aafa6b76aa77b88b2 "$flip"
     install -m755 "$flip" extra/ipc-flip
     observer=(python3 "$here/ipc-preview.py")
     fliparg=" j72vm.flip=1"
+fi
+if [[ -n "$module" ]]; then
+    check 09671083fde56bee90d9a503764b3784f2ffc68e24f1be80fd197230a43470dd "$module"
+    install -m600 "$module" extra/j72t-vm-fence.ko
+    fliparg+=" j72vm.hold=1"
+    touch hold-request
 fi
 cc -O2 -Wall -Wextra -Werror -static -Wl,-z,max-page-size=16384 -o extra/ipc-user "$here/ipc-user.c"
 chmod 755 extra/ipc-user
@@ -54,6 +65,9 @@ cpu=(-smp 2 -m 2048 -nodefaults -display none -nic none -cpu host -accel kvm)
 machine=virt,gic-version=2,highmem=off
 qemu-system-aarch64 -machine "$machine",dumpdtb=virt.dtb "${cpu[@]}"
 fdtput -t s virt.dtb / compatible apple,j72t apple,s8003 apple,arm-platform linux,dummy-virt
+if [[ -n "$module" ]]; then
+    fdtput -t s virt.dtb / compatible apple,j72t apple,s8003 apple,arm-platform linux,dummy-virt j72t,ipc-fence-test
+fi
 node=/reserved-memory/nvme-hmb@0
 fdtput -p -t x virt.dtb "$node" reg 8 7ee00000 0 1200000
 fdtput virt.dtb "$node" no-map
@@ -78,7 +92,7 @@ status=0
     -append 'rdinit=/j72t-ipc androidboot.hardware=j72t androidboot.fstab_suffix=j72t nr_cpus=2 j72t_return=420-dual console=null j72vm.ipc=1'"$fliparg" \
     "${disks[@]}" || status=$?
 python3 - "$#" "$here" <<'PY'
-import mmap,re,sys,runpy
+import mmap,re,sys,runpy,os
 with open('ram','rb') as f, mmap.mmap(f.fileno(),0,access=mmap.ACCESS_READ) as ram:
     reports=set(re.findall(rb'J72IPC_BEGIN\n([\x20-\x7e\n\t\r]{1,12050}\nRC=\d+\n)J72IPC_END\n',ram))
     if len(reports)!=1:
@@ -115,6 +129,14 @@ with open('ram','rb') as f, mmap.mmap(f.fileno(),0,access=mmap.ACCESS_READ) as r
         if sys.argv[1]=='5':
             layout.extend(layout[-3:])
             runpy.run_path(sys.argv[2]+'/ipc-preview.py')['atomic_evidence'](lines)
+            holds=[s for s in lines if s.startswith('PASS VKMS held')]
+            if len(holds)!=int(os.path.exists('hold-request')):
+                raise SystemExit("Wrong producer evidence count")
+            if holds:
+                match=re.fullmatch(r'PASS VKMS held (\d+) release (\d+)',holds[0])
+                if not match: raise SystemExit("Bad hold record")
+                with open('hold-times','w') as out:
+                    print(*match.groups(),file=out)
             ids=re.findall(r'^PASS VKMS frame (\d+) id (\d+)$',report,re.M)
             if [n for n,_ in ids]!=['0','1','2']:
                 raise SystemExit("Missing display events")

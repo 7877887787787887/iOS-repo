@@ -4394,6 +4394,34 @@ directly on a virtual card and CPU painting. Outstanding checks
 include an unsignaled producer fence, the physical display pipeline
 and native GPU rendering.
 
+### Unsignaled producer during atomic presentation, trials 464-471
+
+The pinned guest has SYNC_FILE with SW_SYNC disabled. Two independent
+module builds using its pinned development kernel ABI produced SHA-256
+09671083fde56bee90d9a503764b3784f2ffc68e24f1be80fd197230a43470dd.
+The VM module requires linux,dummy-virt, apple,j72t and the dedicated
+j72t,ipc-fence-test compatible. Only the six-input runner enables it.
+
+464-466 held the last submission for 180.198, 180.181 and 180.143 ms.
+The corresponding primary samples followed release requests by 39,
+32 and 40 microseconds. The separate preceding redraw burst missed
+two refreshes in 464 and none in 465 or 466. 467 passed without the
+optional module. Removing the acquire dependency in 468 returned 83.
+A stale errno obscured that result, so the final probe logs poll events.
+
+470 passed with the final ARM64 executable. The timed burst covered
+180 intervals in 3000011 us, followed by a separate hold of 180.204 ms.
+Primary sequence advanced from 378 to 380, framebuffer 46 to 48.
+The host matched 196608 sampled pixels of the new pattern. The kernel
+sample followed the release request by 27 microseconds. In 471 a
+private copy again omitted the input dependency. The acquire fence
+remained pending while the output fence and page flip were already
+ready. The guest exited 83 and the host rejected the run.
+
+381 tests passed in 25 host suites. This exercises VKMS with a manual
+software producer in a private guest. No hardware kernel or image
+was replaced. Panel timing and native PowerVR remain unverified.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.

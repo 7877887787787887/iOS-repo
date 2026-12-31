@@ -42,16 +42,24 @@ def capture(command):
             seen.add(seq)
             if index == 2:
                 target = seq + 181 * 2
-            if index == 3:
+            if index == (4 if os.path.exists("hold-request") else 3):
                 break
         return vm.wait()
+
+
+def check_release(times, previous, current, delta):
+    start, release = times
+    if delta != 2 or not 0 < previous < start < release <= current or release-start < 180000000:
+        raise ValueError("Primary did not wait for producer")
+    print(f"PASS held {(release-start)/1e6:.3f} ms, update {(current-release)/1e6:.3f} ms after release request")
 
 
 def verify(ids):
     if len(ids) != 3 or len(set(ids)) != 3 or min(ids) <= 0:
         raise ValueError("Expected three distinct primary buffers")
     last = stamp = 0
-    for i, expected in enumerate(ids + [ids[0]]):
+    held = os.path.exists("hold-request")
+    for i, expected in enumerate(ids + ids[:2 if held else 1]):
         with open(f"frame-{i}", "rb") as f:
             data = f.read()
         seq, magic, w, h, fmt, fb, ns = struct.unpack_from("<6IQ", data)
@@ -60,10 +68,13 @@ def verify(ids):
             raise ValueError("Wrong primary plane identity or timing")
         if i == 3 and seq - last != 181 * 2:
             raise ValueError("Incorrect timed primary update count")
+        if i == 4:
+            with open("hold-times") as times:
+                check_release(list(map(int, times.read().split())), stamp, ns, seq-last)
         last, stamp = seq, ns
         for j, (pixel,) in enumerate(struct.iter_unpack("<I", data[32:])):
             y, x = divmod(j, w)
-            expected_pixel = ((y * 4 * 1536 + x * 4) * 37 + (i + 1 if i < 3 else 184) * 0x13579b) & 0xffffff
+            expected_pixel = ((y * 4 * 1536 + x * 4) * 37 + (i + 1 if i < 3 else i + 181) * 0x13579b) & 0xffffff
             if pixel != expected_pixel:
                 raise ValueError(f"Wrong RGB sample in frame {i} at {x*4},{y*4}")
         print(f"PASS primary AR24 id {fb} sequence {seq} samples {w*h}")

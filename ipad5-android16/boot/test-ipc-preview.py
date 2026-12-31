@@ -20,6 +20,17 @@ class DisplayTiming(unittest.TestCase):
             cadence(ticks)
         return output.getvalue()
 
+    def test_held_update(self):
+        check = probe["check_release"]
+        with contextlib.redirect_stdout(io.StringIO()):
+            check([100, 180000100], 90, 180000120, 2)
+        for start, release, stamp, step in ((90, 180000100, 180000120, 2),
+                                             (100, 180000099, 180000120, 2),
+                                             (100, 180000100, 180000099, 2),
+                                             (100, 180000100, 180000120, 4)):
+            with self.assertRaises(ValueError):
+                check([start, release], 90, stamp, step)
+
     def test_atomic_contract(self):
         rows = ["PASS VKMS atomic missing FB and bad fence rejected valid tested unchanged",
                 "PASS VKMS atomic 181 output fences 180 input fences"]

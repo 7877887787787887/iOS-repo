@@ -163,7 +163,7 @@ if [[ $opaque == --adbe-local ]]; then
                 -Wl,-z,max-page-size=16384,-z,now,-z,relro,--no-undefined,--dynamic-linker=/system/bin/linker64 \
                 "$d"/{probe-crt.o,flip.o,libminigbm_gralloc.so,lib/libcutils.so,lib/libc++.so,lib/libc.so} -o "$d/ipc-flip"
         )
-        echo "1ee6c015cee630679dc309815ea09f47d63116eede9f89cdba7d2a8469f1431f  ipc-flip" |sha256sum -c -
+        echo "b38f7313758a463d875bc925b0433429aa4f7d999148670aafa6b76aa77b88b2  ipc-flip" |sha256sum -c -
         sha256sum ipc-flip >> SHA256SUMS
     fi
     if [[ $4 == --adbe-formats ]]; then

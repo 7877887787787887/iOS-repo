@@ -84,6 +84,12 @@ if [ -x /adbe-buffers ]; then
     "$bb" chroot "$r" /data/ipc-user /data/adbe-buffers
 fi
 if [ -x /ipc-flip ]; then
+    if [ -f /j72t-vm-fence.ko ]; then
+        "$bb" grep -qw 'j72vm.hold=1' /proc/cmdline
+        "$bb" insmod /j72t-vm-fence.ko
+        [ -c /dev/j72t-vm-fence ]
+        "$bb" chown 1000:1003 /dev/j72t-vm-fence
+    fi
     "$bb" cp /ipc-flip "$r/data/"
     "$bb" chroot "$r" /data/ipc-user /data/ipc-flip
 fi
