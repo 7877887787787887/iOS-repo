@@ -5101,6 +5101,14 @@ mounts or device changes occur. The complete host suite passed 405 tests
 in 26 suites. These checks do not execute the privileged physical path
 and do not establish that the images are staged on the iPad.
 
+### Tablet321 staging binding check
+
+The Orchard probe's Tablet321 image hashes and expected stage directory
+now have a host test against h4-tablet-codec.py's actual package binding.
+The check passed with the four existing selection tests. This confirms
+that the runner and package builder name the same staged image pair.
+It does not establish that either image is present on the iPad.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.

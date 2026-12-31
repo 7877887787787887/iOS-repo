@@ -1,5 +1,6 @@
 """Test Orchard probe selection before any privileged operation."""
 import os
+import runpy
 from pathlib import Path
 import subprocess
 import tempfile
@@ -38,6 +39,20 @@ class OrchardSelection(unittest.TestCase):
         self.assertIn("--mount", args)
         self.assertIn("--net", args)
         self.assertIn("--pid", args)
+
+    def test_tablet_stage_matches_build_binding(self):
+        tablet = runpy.run_path(str(RUNNER.with_name("h4-tablet-codec.py")))
+        stage = tablet["stage_name"](tablet["PAIR"])
+        script = RUNNER.read_text(encoding="utf-8")
+        system = tablet["PAIR"]["system.img"]
+        vendor = tablet["PAIR"]["vendor.img"]
+        branch = script.split('if [[ $3 == staged-tablet321 ]]; then', 1)[1].split(
+            'elif [[ $3 == staged-adbe ]]; then', 1
+        )[0]
+        self.assertIn("system_pin=" + system, branch)
+        self.assertIn("vendor=" + vendor, branch)
+        self.assertIn('cd "/j72t-android-stage-${system_pin:0:8}-${vendor:0:8}"', branch)
+        self.assertEqual(stage, "j72t-android-stage-" + system[:8] + "-" + vendor[:8])
 
     def test_wrong_probe_refused_before_privilege(self):
         run = self.run_probe("--gralloc-ipc", "staged-tablet321")
