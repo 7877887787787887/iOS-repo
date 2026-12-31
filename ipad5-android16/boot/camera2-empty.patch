@@ -1,0 +1,31 @@
+--- a/packages/apps/Camera2/src/com/android/camera/CameraActivity.java
++++ b/packages/apps/Camera2/src/com/android/camera/CameraActivity.java
+@@ -1456,4 +1456,11 @@
+             mCameraController.setCameraExceptionHandler(
+                     new CameraExceptionHandler(mCameraExceptionCallback, mMainHandler));
++            if (mCameraController.getNumberOfCameras() == 0) {
++                android.widget.Toast.makeText(this, R.string.error_cannot_connect_camera,
++                        android.widget.Toast.LENGTH_SHORT).show();
++                android.util.Log.i("J72Camera", "no camera devices");
++                finish();
++                return;
++            }
+         } catch (AssertionError e) {
+             Log.e(TAG, "Creating camera controller failed.", e);
+--- a/packages/apps/Camera2/src/com/android/camera/SetActivitiesCameraReceiver.java
++++ b/packages/apps/Camera2/src/com/android/camera/SetActivitiesCameraReceiver.java
+@@ -37,5 +37,4 @@
+     @Override
+     public void onReceive(Context context, Intent intent) {
+-        // Disable camera-related activities if there is no camera.
+         int component_state = (CHECK_BACK_CAMERA_ONLY
+             ? hasBackCamera(context) : hasCamera(context))
+@@ -43,4 +42,8 @@
+             : PackageManager.COMPONENT_ENABLED_STATE_DISABLED;
+
++        // H4 VM only. Leave the launcher available to retry after a zero-device result.
++        if (component_state == PackageManager.COMPONENT_ENABLED_STATE_DISABLED) {
++            return;
++        }
+         Log.i(TAG, "component state is " + component_state);
+         for (int i = 0; i < ACTIVITIES.length; i++) {

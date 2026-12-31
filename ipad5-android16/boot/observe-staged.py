@@ -410,6 +410,9 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                                 cycle["framework"](decoder["text_entries"](ram, b"PowerManagerService"),
                                                    start_record[0], start_record[1])
                                 print("VM display cycle verified", json.dumps(timing, sort_keys=True), flush=True)
+                            if os.getenv("J72T_VM_CAMERA"):
+                                check["camera_guard"](ram, *start_record[:2])
+                                print("VM Camera2 zero devices handled", flush=True)
                             if trace:
                                 events = timeline["wake_report"](ram, marks, samples)
                                 for line in events or ["VM Launcher trace unavailable or incomplete"]:

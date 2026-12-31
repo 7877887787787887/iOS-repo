@@ -17,6 +17,43 @@ def frame(fmt=b"XR24", seq=2, fb=5, width=384):
 
 
 class TestVMDriver(unittest.TestCase):
+    def test_tour_retains_exact_frames_and_releases_input(self):
+        from unittest.mock import Mock, patch
+        import json
+        tour = runpy.run_path(str(Path(__file__).with_name("record-h4-tour.py")))
+        clock = Mock()
+        clock.monotonic.side_effect = lambda: clock.now
+        clock.now = 0
+        def advance(seconds):
+            clock.now += seconds
+        clock.sleep.side_effect = advance
+        command = Mock()
+        moves = [("Scroll", 184, 392, 115, .16, 1)]
+        with tempfile.TemporaryDirectory() as folder, patch.dict(tour["record"].__globals__,
+                time=clock, TOUR=moves, command=command):
+            dest = Path(folder)
+            tour["record"](frame(), None, dest)
+            data = json.loads((dest / "tour.json").read_text())
+            self.assertEqual(data["frames"], [[0, 2]])
+            self.assertEqual((dest / "2.rgb").read_bytes(), sample(frame())[-1])
+            self.assertEqual(command.call_args_list[0].kwargs["events"][-1]["data"]["down"], True)
+            self.assertEqual(command.call_args_list[-1].kwargs["events"][-1]["data"]["down"], False)
+            self.assertEqual(data["events"][0][1][-1][1:], [184, 115])
+            self.assertAlmostEqual(data["duration"], 2.7, delta=.01)
+
+    def test_tour_rejects_broken_timeline_and_outside_touch(self):
+        import json
+        video = runpy.run_path(str(Path(__file__).with_name("render-h4-tour.py")))
+        self.assertIn(r"\pos(83,71)", video["markers"]([("Tap", [[1, 50, 44]], 1.05)]))
+        with self.assertRaises(ValueError):
+            video["markers"]([("Tap", [[1, 390, 44]], 1.05)])
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            for frames in ([], [[0, 2], [1, 2]], [[1, 2], [.9, 4]], [[0, 2], [3.5, 4]]):
+                (root / "tour.json").write_text(json.dumps(dict(duration=3, frames=frames)))
+                with self.assertRaises(ValueError):
+                    video["render"](root, root / "out.mp4", False)
+
     def test_sf_worker_source_guard(self):
         driver = runpy.run_path(str(Path(__file__).with_name("build-h4-swiftshader.py")))
         generate, patch = driver["generate"], driver["sf_config"]

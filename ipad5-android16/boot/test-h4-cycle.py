@@ -118,6 +118,19 @@ class DisplayCycle(unittest.TestCase):
             with self.assertRaises(ValueError):
                 probe["check_button"](Path("/invalid"))
 
+    def test_camera_report_requires_both_observers_and_cycle(self):
+        check = runpy.run_path(str(here / "report-j72t-vm.py"))["camera_guard"]
+        marker = "VM Camera2 required\n"
+        frame = "VM Camera2 launcher restored\n"
+        event = "VM Camera2 zero devices handled\n"
+        cycle = PREFIX + json.dumps(TIMES) + "\n"
+        self.assertIsNone(check(cycle))
+        self.assertEqual(check(marker + cycle + frame + event), "zero devices handled, launcher restored")
+        for bad in (marker + frame + event, cycle + marker + event, marker + cycle + frame,
+                    marker + cycle + event + frame, cycle + frame + event, marker + cycle + frame + event * 2):
+            with self.assertRaises(ValueError):
+                check(bad)
+
     def test_require_each_observation(self):
         self.assertIsNone(report("VM display pacing check required"))
         self.assertEqual(report(PREFIX + json.dumps(TIMES)), TIMES)

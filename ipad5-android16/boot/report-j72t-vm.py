@@ -130,7 +130,18 @@ def display_cycle(log):
     return data
 
 
+def camera_guard(log):
+    lines = [line for line in log.splitlines() if line.startswith("VM Camera2")]
+    if not lines:
+        return None
+    if lines != ["VM Camera2 required", "VM Camera2 launcher restored",
+                 "VM Camera2 zero devices handled"] or not display_cycle(log):
+        raise ValueError("Missing or inconsistent Camera2 evidence")
+    return "zero devices handled, launcher restored"
+
+
 def service_timing(log):
+    camera_guard(log)
     display_cycle(log)
     virtual_backlight(log)
     lines = log.splitlines()

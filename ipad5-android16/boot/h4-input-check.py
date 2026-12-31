@@ -286,10 +286,27 @@ def check(work, output, origin=None, stream=None, ring=None):
     with (output / "input.json").open("x") as out:
         json.dump(stats, out, indent=2)
     print("VM H4 app drawer and Home verified", flush=True)
+    if os.getenv("J72T_VM_RECORD_TOUR") == "1":
+        if not quick or len(stats) != 22 or os.getenv("J72T_VM_POWER"):
+            raise ValueError("Tour requires the standard reduced motion shortcut test")
+        tour = runpy.run_path(str(here / "record-h4-tour.py"))
+        tour["capture"](work, output / "recording", stream)
+        print("VM gesture tour captured", flush=True)
     if os.getenv("J72T_VM_DISPLAY_CYCLE") == "1":
         cycle = runpy.run_path(str(here / "check-h4-cycle.py"))
-        return cycle["cycle"](work, stream, command, ring, vk["snapshot"], expect,
-                              vk["launcher_sample"], drawer, measure, samples, origin)
+        result = cycle["cycle"](work, stream, command, ring, vk["snapshot"], expect,
+                                vk["launcher_sample"], drawer, measure, samples, origin)
+        if os.getenv("J72T_VM_CAMERA"):
+            before = vk["snapshot"](work)[0]
+            measure(work, 184, 392, 150, 4, 115, match=drawer_sample, origin=origin)
+            seq = expect("cameraDrawer", drawer, before)
+            measure(work, 118, 89, 65, 6, None, origin=origin)
+            # Allow a short Toast to clear before checking the underlying launcher.
+            seq = expect("cameraReturn", drawer, seq)
+            measure(work, 302, 498, 65, 4, None, origin=origin)
+            expect("cameraHome", vk["launcher_sample"], seq)
+            print("VM Camera2 launcher restored", flush=True)
+        return result
 
 
 def run(work, destination, origin=None, ring=None):

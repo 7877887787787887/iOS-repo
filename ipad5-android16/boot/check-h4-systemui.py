@@ -56,6 +56,26 @@ def launcher_focused(mem, server, after):
                     for seq, event in events.items()))
 
 
+def camera_guard(mem, server, after):
+    starts = set()
+    for uid, pid, seq, _, msg in entries(mem, b"ActivityManager"):
+        if uid != 1000 or pid != server or seq <= after:
+            continue
+        match = re.match(rb"Start proc ([1-9][0-9]{0,6}):com\.android\.camera2/", msg)
+        if match:
+            starts.add((int(match[1]), seq))
+        if b"com.android.camera2" in msg and (b"has died" in msg or b"ANR in" in msg):
+            raise ValueError("Camera2 died or stopped responding")
+    handled = {(uid, pid, seq) for uid, pid, seq, level, msg in entries(mem, b"J72Camera")
+               if uid >= 10000 and level == 4 and msg == b"no camera devices"}
+    if len(starts) != 1 or len(handled) != 1:
+        raise ValueError("Missing unique Camera2 start and zero-device event")
+    camera, start = starts.pop()
+    _, pid, end = handled.pop()
+    if camera != pid or pid == server or end <= start:
+        raise ValueError("Wrong Camera2 process or log sequence")
+
+
 def service_record(mem):
     starts = set()
     for uid, pid, seq, _, msg in entries(mem, b"ActivityManager"):

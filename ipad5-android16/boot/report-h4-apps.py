@@ -233,10 +233,12 @@ def classic_shortcuts(text):
     power = suite["vm"]["synthetic_power"](text)
     lights = suite["vm"]["virtual_backlight"](text)
     cycle = suite["vm"]["display_cycle"](text)
+    camera = suite["vm"]["camera_guard"](text)
     return {**({"startup_services": service} if service else {}),
             **({"synthetic_power": power} if power else {}),
             **({"virtual_backlight": lights} if lights else {}),
             **({"display_cycle": cycle} if cycle else {}),
+            **({"camera_guard": camera} if camera else {}),
             "profile": profile_name, "boot_completed_s": startup(text)[0],
             "home_s": home, "drawer_open_s": round(opened, 4), "actions_ms": actions,
             "under_30_seconds": max(home, opened, focus or 0) < 30}

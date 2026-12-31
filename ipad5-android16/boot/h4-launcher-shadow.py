@@ -115,6 +115,13 @@ def repack(aosp, original, temp, dest, edits, key_name, cert):
 
 
 def build(system, aosp, output, *, style=None, validate=None, cpu_icons=False, canvas=False):
+    def prepare(original, temp, dest):
+        make_apk(aosp, original, temp, dest, style=style, cpu_icons=cpu_icons, canvas=canvas)
+    build_app(system, aosp, output, REL, prepare, validate or inventory)
+
+
+def build_app(system, aosp, output, relative, prepare, validate):
+    name = Path(relative).name
     check(digest(system) == art["SYSTEM"] and not output.exists(), "Expected original H4 and new output")
     check(shutil.disk_usage("/dev/shm").free > 2 << 30, "Insufficient workspace")
     compiler = aosp / "prebuilts/module_sdk/art/current/host-exports/x86_64/bin/dex2oat64"
@@ -126,20 +133,20 @@ def build(system, aosp, output, *, style=None, validate=None, cpu_icons=False, c
         stage = Path(tmp) / "bundle"
         audit["extract"](system, root / "source")
         sysroot = root / "source/system"
-        src = sysroot / REL
-        apk = Path(tmp) / (NAME + ".apk")
-        make_apk(aosp, src / apk.name, Path(tmp), apk, style=style, cpu_icons=cpu_icons, canvas=canvas)
-        for name in ("apex", "originals"):
-            (root / name).mkdir()
+        src = sysroot / relative
+        apk = Path(tmp) / (name + ".apk")
+        prepare(src / apk.name, Path(tmp), apk)
+        for subdir in ("apex", "originals"):
+            (root / subdir).mkdir()
         for path in sorted((sysroot / "apex").iterdir()):
             if path.suffix in (".apex", ".capex"):
                 audit["unpack_apex"](path, root / "apex", avb, root / "originals")
-        ref = src / "oat/arm64" / (NAME + ".odex")
-        api["compile_app"](compiler, sysroot, root / "apex", ref, apk, stage, REL)
+        ref = src / "oat/arm64" / (name + ".odex")
+        api["compile_app"](compiler, sysroot, root / "apex", ref, apk, stage, relative)
         apk.rename(stage / apk.name)
-        (validate or inventory)(stage)
+        validate(stage)
         stage.rename(output)
-        print("PASS Launcher3 test APK, ARM64 speed code and VDEX")
+        print("PASS", name, "test APK, ARM64 speed code and VDEX")
 
 
 FILES = {

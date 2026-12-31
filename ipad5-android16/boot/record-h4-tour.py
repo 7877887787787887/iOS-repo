@@ -1,0 +1,92 @@
+"""Capture the styled H4 gesture tour from the private VKMS preview."""
+import json
+import mmap
+import os
+from pathlib import Path
+import runpy
+import stat
+import time
+
+here = Path(__file__).parent
+vk = runpy.run_path(str(here / "read-vkms-preview.py"))
+command = runpy.run_path(str(here / "capture-vm-frame.py"))["command"]
+
+# Label, x, start y, end y, seconds in contact, seconds to next input.
+TOUR = [
+    ("Apps", 184, 392, 115, .16, 2.9),
+    ("Settings", 118, 168, 168, .07, 4.4),
+    ("Scroll down", 182, 397, 138, .52, 3.8),
+    ("Scroll up", 182, 130, 410, .49, 3.8),
+    ("Home", 302, 498, 498, .07, 3.5),
+    ("Files", 221, 391, 391, .07, 4.5),
+    ("Home", 302, 498, 498, .07, 3.4),
+    ("Clock", 57, 44, 44, .07, 4.6),
+    ("Home", 302, 498, 498, .07, 4.0),
+]
+
+
+def capture(work, output, stream):
+    # The caller has checked the private test endpoint and completed all 22 actions.
+    _, _, fmt, _, rgb = vk["snapshot"](work)
+    if not vk["launcher_sample"](fmt, rgb):
+        raise ValueError("Expected the unlocked styled test launcher")
+    output.mkdir(mode=0o700)
+    with os.fdopen(os.open(work / "ram", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as f:
+        st = os.fstat(f.fileno())
+        if not stat.S_ISREG(st.st_mode) or st.st_size != 2 << 30 or st.st_uid != os.getuid():
+            raise ValueError("Unexpected test VM")
+        with mmap.mmap(f.fileno(), vk["SIZE"], access=mmap.ACCESS_READ, offset=vk["OFFSET"]) as window:
+            record(window, stream, output)
+    _, _, fmt, _, rgb = vk["snapshot"](work)
+    if not vk["launcher_sample"](fmt, rgb):
+        raise ValueError("Tour did not return Home")
+
+
+def record(window, stream, dest):
+    frames, events = [], []
+    start = time.monotonic()
+
+    def send(items):
+        command(stream, "input-send-event", events=items)
+
+    def button(down):
+        return dict(type="btn", data=dict(button="left", down=down))
+
+    def axis(a, value, maximum):
+        return dict(type="abs", data=dict(axis=a, value=round(value * 32767 / maximum)))
+
+    def until(target):
+        while time.monotonic() < target:
+            seq = int.from_bytes(window[:4], "little")
+            if seq and not seq & 1 and (not frames or frames[-1][1] != seq):
+                t = time.monotonic()
+                sample = vk["sample"](window)
+                if sample:
+                    seq = sample[0] * 2
+                    if len(frames) >= 1600:
+                        raise RuntimeError("Capture size limit")
+                    with (dest / f"{seq}.rgb").open("xb") as file:
+                        file.write(sample[-1])
+                    frames.append((t - start, seq))
+            time.sleep(.003)
+
+    until(start + 1.7)
+    for label, x, y, end, hold, duration in TOUR:
+        stamp = time.monotonic()
+        send([axis("x", x, 383), axis("y", y, 511), button(True)])
+        points = [(stamp - start, x, y)]
+        try:
+            if end != y:
+                for i in range(1, 13):
+                    until(stamp + hold * i / 13)
+                    row = round(y + (end - y) * i / 12)
+                    points.append((time.monotonic() - start, x, row))
+                    send([axis("y", row, 511)])
+            until(stamp + hold)
+        finally:
+            send([button(False)])
+        events.append((label, points, time.monotonic() - start))
+        until(stamp + duration)
+    data = dict(duration=time.monotonic() - start, frames=frames, events=events)
+    with (dest / "tour.json").open("x") as file:
+        json.dump(data, file)

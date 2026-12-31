@@ -14,6 +14,23 @@ def record(tag, text, seq, pid=65, uid=1000):
 
 
 class SystemUI(unittest.TestCase):
+    def test_camera_requires_guard_from_the_launched_process(self):
+        check = probe["camera_guard"]
+        start = record(b"ActivityManager", b"Start proc 171:com.android.camera2/u0a9 for activity", 21)
+        event = record(b"J72Camera", b"no camera devices", 24, 171, 10009)
+        check(start + event, 65, 5)
+        check(event + start + event, 65, 5)
+        for bad in (start, event, start.replace(b"171:", b"172:") + event,
+                    start + record(b"J72Camera", b"no camera devices", 20, 171, 10009),
+                    start + record(b"J72Camera", b"no camera devices", 24, 171, 1000),
+                    start + event + record(b"J72Camera", b"no camera devices", 25, 171, 10009),
+                    start + event + record(b"ActivityManager", b"ANR in com.android.camera2", 29)):
+            with self.assertRaises(ValueError):
+                check(bad, 65, 5)
+        for server, after in ((64, 5), (65, 22)):
+            with self.assertRaises(ValueError):
+                check(start + event, server, after)
+
     def test_bind_process_start_to_service_completion(self):
         am, timing = b"ActivityManager", b"SystemUIBootTiming"
         started = b"Start proc 120:com.android.systemui/u0a1 for service"

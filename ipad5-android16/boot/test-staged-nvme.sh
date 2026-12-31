@@ -371,6 +371,12 @@ require(cpu_icons in ("0", "1") and (cpu_icons == "0" or (
         style and paired and not dual_driver and (static_progress is None or canvas == "1"))),
         "CPU icon test requires the styled bound H4 control")
 app_canvas = os.getenv("J72T_VM_APP_CANVAS")
+pinch = os.getenv("J72T_VM_PINCH_TEST", "0")
+camera = os.getenv("J72T_VM_CAMERA")
+if camera is not None:
+    require(cycle == "1" and app_canvas and pinch == "0" and Path(camera).is_absolute(),
+            "Camera2 requires classic Canvas with the display cycle")
+    print("VM Camera2 required")
 if app_canvas is not None:
     require(canvas == "1" and paired and static_progress and Path(app_canvas).is_absolute(),
             "App Canvas needs the static Canvas H4 profile")
@@ -378,7 +384,6 @@ shortcuts = os.getenv("J72T_VM_SHORTCUT_TEST", "0")
 require(shortcuts in ("0", "1") and (shortcuts == "0" or
         (canvas == "1" and os.getenv("J72T_VM_NAV_TEST", "0") == "0"
          and os.getenv("J72T_VM_SWIPE_TEST", "0") == "0")), "Shortcut test requires a Canvas app guest")
-pinch = os.getenv("J72T_VM_PINCH_TEST", "0")
 require(pinch in ("0", "1") and (pinch == "0" or (
     os.getenv("J72T_VM_CLASSIC_TOUCH") and canvas == "1" and shortcuts == "1"
     and static_progress and paired)), "Pinch needs the Z2 launcher shortcut test")
@@ -439,6 +444,9 @@ if package_home and os.getenv("J72T_VM_PACKAGE_DEVICES") == "1":
             apps = runpy.run_path(str(src / "h4-app-canvas.py"))
             updated = apps["stage"](root / "system.img", Path(app_canvas), pinch=pinch == "1")
             print("VM only: software Canvas apps Settings and DocumentsUI")
+            if camera:
+                guard = runpy.run_path(str(src / "h4-camera.py"))
+                updated = guard["stage"](root / "system.img", Path(camera))
         manifest = manifest.replace(hashes["system.img"].encode(), updated.encode())
         require(c["manifest"](manifest)["system.img"] == updated, "Missing launcher image pin")
         with (root / "system.img").open("rb") as stream:

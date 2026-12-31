@@ -2288,6 +2288,57 @@ results cannot establish physical suspend depth, power use, actual
 backlight output, or time to the first illuminated physical pixel.
 Return to the ordinary guest by omitting both optional arguments.
 
+### Record a real-time navigation video
+
+Use the six standard reduced-motion arguments with classic touch.
+The optional tour starts after the 22 timed actions. It adds a drawer
+swipe, a Settings launch, two opposing list swipes, Files, Clock and
+Home presses. Keep the result private. The capture stores only the
+384 by 512 preview and the tour's input coordinates and times.
+It never reads the physical display.
+
+    bash "$BOOT/run-h4-reduced-motion.sh" --record "$PACKAGE" "$RESPONSIVE_VM" "$H4_FILES" "$REDUCED/canvas" "$REDUCED/classic" classic
+
+Use the directory printed after Recording as TOUR. Encode after the
+guest exits with FFmpeg including libx264 and libass.
+
+    python3 -IB "$BOOT/render-h4-tour.py" "$TOUR" "$OUTPUT/gestures.mp4"
+    python3 -IB "$BOOT/render-h4-tour.py" "$TOUR" "$OUTPUT/clean.mp4" --clean
+
+Both files preserve the monotonic capture timeline. The 30 fps encoder
+holds each captured frame until the next one. The 768 by 1024 video is
+a 2x enlargement. Neither the encoded rate nor the dimensions measure
+physical iPad display performance. The first version draws a small
+marker over each input and briefly fades it after release.
+
+### Camera2 on the styled VM without a camera
+
+The private H4 image has Camera2 installed. When Android reports zero cameras,
+the VM add-on uses Camera2's translated connection error and finishes the
+activity before module setup. In the VM, Camera2's boot receiver leaves the
+launcher alias available for retries. A positive count continues into normal setup.
+This is a check of the unavailable-device path only.
+
+For the pinned H4 APK, build on the x86-64 host with the same Android 16 tree.
+The builder checks the input hash and signer, inserts the guard at the
+controller initialization site, re-signs with the AOSP test key, and
+recompiles matching ARM64 ODEX and VDEX files. For a separate AOSP source
+build the equivalent change is in camera2-empty.patch, relative to the
+platform root. Only the pinned APK build is tested in this VM.
+
+    python3 -IB "$BOOT/h4-camera.py" "$PACKAGE/pair/system.img" "$AOSP" "$NEW_CAMERA_DIR"
+    patch --dry-run -p1 -d "$AOSP" < "$BOOT/camera2-empty.patch"
+
+Copy the new directory privately to the KVM host. Run the display cycle above
+with classic touch and append that directory as the ninth argument.
+
+    bash "$BOOT/run-h4-reduced-motion.sh" "$PACKAGE" "$RESPONSIVE_VM" "$H4_FILES" "$REDUCED/canvas" "$REDUCED/classic" classic "$CYCLE_MODULE" --display-cycle "$CAMERA_DIR"
+
+After wake, the test opens the drawer and selects Camera. It requires the
+same drawer layout, a working return to Home and a zero-device event from the Camera2 process started by
+the verified system server. The report records camera_guard. Omit the last
+directory to use the original Camera2. All staging is on disposable H4 copies.
+
 ### Compare taskbar shadow drawing on the packaged launcher
 
 On the x86-64 build host, use the pinned Android 16 tree and a fresh

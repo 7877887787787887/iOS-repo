@@ -2,8 +2,16 @@
 # Fresh ARM64 KVM guest from extracted private H4 and Canvas add-ons.
 set -euo pipefail
 umask 077
-if [[ ( $# != 6 && $# != 7 && ( $# != 8 || ( $8 != --lights && $8 != --display-cycle ) ) ) || ( $6 != classic && $6 != pinch ) ]]; then
-    echo "Usage: $0 PACKAGE RESPONSIVE_VM H4_FILES CANVAS_APPS_DIR TOUCH_DIR classic|pinch [POWER_MODULE [--lights|--display-cycle]]" >&2
+record=0
+if [[ ${1:-} == --record ]]; then
+    shift
+    [[ $# == 6 && $6 == classic ]] || exit 2
+    record=1
+fi
+if [[ $# -lt 6 || $# -gt 9 || ( $6 != classic && $6 != pinch ) ||
+      ( $# -ge 8 && $8 != --lights && $8 != --display-cycle ) ||
+      ( $# == 9 && ( $6 != classic || $8 != --display-cycle ) ) ]]; then
+    echo "Usage: $0 [--record] PACKAGE RESPONSIVE_VM H4_FILES CANVAS_APPS_DIR TOUCH_DIR classic|pinch [POWER_MODULE [--lights|--display-cycle [CAMERA_DIR]]]" >&2
     exit 2
 fi
 [[ $(uname -m) == aarch64 && -r /dev/kvm && -w /dev/kvm ]] || exit 2
@@ -15,7 +23,13 @@ apps=$(realpath -e "$4")
 touch=$(realpath -e "$5")
 # Never inherit another experiment's options.
 for key in "${!J72T_VM_@}"; do unset "$key"; done
-if [[ $# == 8 ]]; then
+if [[ $record == 1 ]]; then export J72T_VM_RECORD_TOUR=1; fi
+if [[ $# == 9 ]]; then
+    [[ -d $9 && ! -L $9 ]] || exit 2
+    J72T_VM_CAMERA=$(realpath -e "$9")
+    export J72T_VM_CAMERA
+fi
+if [[ $# -ge 8 ]]; then
     export J72T_VM_LIGHTS=1
     if [[ $8 == --display-cycle ]]; then export J72T_VM_DISPLAY_CYCLE=1; fi
 fi
@@ -43,10 +57,15 @@ echo "Guest log $result/guest.log"
 status=0
 bash "$boot/test-h4-kvm.sh" "$vm" "$files" > "$result/guest.log" 2>&1 || status=$?
 tail -5 "$result/guest.log"
+if [[ $record == 1 ]]; then
+    grep -Fxq "VM gesture tour captured" "$result/guest.log"
+    echo "Recording $(sed -n 's/^Private results //p' "$result/guest.log")/touch/recording"
+fi
 python3 -IB "$boot/report-h4-apps.py" --classic-shortcuts "$result/guest.log" | tee "$result/report.json"
 grep -Fq "\"profile\": \"${profile}-animator-zero-regions-shortcuts\"" "$result/report.json"
 grep -Eq '"input_focus_s": [0-9]' "$result/report.json"
 if [[ $# -ge 7 ]]; then grep -Fq '"synthetic_power": [' "$result/report.json"; fi
-if [[ $# == 8 ]]; then grep -Fq '"virtual_backlight": {' "$result/report.json"; fi
+if [[ $# == 9 ]]; then grep -Fq '"camera_guard": "' "$result/report.json"; fi
+if [[ $# -ge 8 ]]; then grep -Fq '"virtual_backlight": {' "$result/report.json"; fi
 if [[ ${J72T_VM_DISPLAY_CYCLE:-0} == 1 ]]; then grep -Fq '"display_cycle": {' "$result/report.json"; fi
 exit "$status"
