@@ -5065,6 +5065,16 @@ Place its vkms.ko beside derive-h4-panel.py as vkms-timing.ko. Keep
 the standard panel module in place. For all four preparation stages
 and the final --boot-panel run use the recorded six-burst profile
 with --native-scan --panel-timing --bound-tablet --six-burst-pcm --record.
+To compare compositor timing, optionally put --sf-phase-ms 1 or
+--sf-phase-ms 6 immediately before --panel-timing on every command.
+Use a new fixture per setting. This writes the corresponding value
+in nanoseconds to ro.surface_flinger.vsync_sf_event_phase_offset_ns
+only in the temporary VM vendor copy. Init must observe that value
+while SurfaceFlinger is running before Home. The default leaves the
+property alone. Compare submission intervals, gaps between flips
+and submissions, and input latency as well as startup. A property
+observation does not establish that a frame met its deadline.
+
 The overlay builder checks the timing module digest. No physical module
 is modified or installed.
 

@@ -182,6 +182,11 @@ python3() {
             for other in (sample(28), dict(sample(28), tour_trace=1 - mode)):
                 with self.assertRaisesRegex(ValueError, "transaction trace"):
                     run(iter([traced, other]), pair)
+        phased = dict(sample(28), sf_phase_ms=6)
+        self.assertEqual(run(iter([phased, phased]), pair)["sf_phase_ms"], 6)
+        for other in (sample(28), dict(sample(28), sf_phase_ms=1)):
+            with self.assertRaisesRegex(ValueError, "phase settings"):
+                run(iter([phased, other]), pair)
         cached = dict(sample(28), sf_layer_cache=True)
         uncached = dict(sample(28), sf_layer_cache=False)
         for row in (cached, uncached):
@@ -504,6 +509,23 @@ python3() {
         with self.assertRaises(ValueError):
             measure(rows[1:])
 
+    def test_phase_requires_timed_panel_tour(self):
+        import subprocess
+        shell = Path(__file__).with_name("run-h4-reduced-motion.sh").read_text()
+        parse = shell[:shell.index('[[ $(uname -m)')] + '\n[[ $record == 1 && $panel_timing == 1 ]]\necho "$sf_phase"'
+        args = ["--panel-timing", "--bound-tablet", "--six-burst-pcm", "--record",
+                str(Path(__file__).resolve()), "tablet", "vm", "h4", "apps", "touch", "classic",
+                "module", "--display-cycle"]
+        def run(mode, tail):
+            return subprocess.run(["bash", "-c", parse, "test", "--prepare-boot", "--native-scan",
+                                   "--sf-phase-ms", mode, *tail], capture_output=True, text=True)
+        for mode in ("1", "6"):
+            result = run(mode, args)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stdout.strip(), mode)
+        for mode, tail in (("0", args), ("2", args), ("6", args[1:]), ("1", []), ("6", args[:3]+args[4:])):
+            self.assertEqual(run(mode, tail).returncode, 2)
+
     def test_transaction_trace_requires_recorded_six_burst(self):
         import subprocess
         shell = Path(__file__).with_name("run-h4-reduced-motion.sh").read_text()
@@ -626,6 +648,16 @@ echo "$reprime"
                  "7.200s observed SF GL backpressure disabled"]
         verify = lambda patch: options("\n".join(evidence[:-1] + patch + evidence[-1:]))
         self.assertIs(verify(extra)["sf_gl_backpressure"], False)
+        for phase in (1, 6):
+            request = f"VM SF phase ms requested {phase}"
+            observed = f"7.200s observed SF phase ms {phase}"
+            home = "24.000s observed AR24 launcher frame"
+            self.assertEqual(verify([request, observed, home])["sf_phase_ms"], phase)
+            for bad in ([request], [observed], [request, home, observed], [observed, request, home],
+                        [request, observed[:-1] + str(7-phase), home], [request, observed, observed, home],
+                        [request[:-1]+"0", observed[:-1]+"0", home]):
+                with self.assertRaises(ValueError):
+                    verify(bad)
         for mode in (0, 1):
             for label, key in (("HWC prediction", "hwc_predict"), ("SF transaction trace", "tour_trace")):
                 request = f"VM {label} requested {mode}"

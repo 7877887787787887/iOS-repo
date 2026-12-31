@@ -71,6 +71,8 @@ def property_events(log):
     # Restrict these markers to standalone kernel records. In particular,
     # never count an init diagnostic quoting a failed /dev/kmsg write.
     for label, marker in (("SurfaceFlinger", b"J72VM-surfaceflinger-running"),
+                          ("SF phase ms 1", b"J72VM-sf-phase-1"),
+                          ("SF phase ms 6", b"J72VM-sf-phase-6"),
                           ("SF transaction trace 0", b"J72VM-tour-trace-0"),
                           ("SF transaction trace 1", b"J72VM-tour-trace-1"),
                           ("HWC prediction 0", b"J72VM-hwc-predict-0"),
