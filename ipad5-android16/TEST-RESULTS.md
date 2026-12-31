@@ -8785,3 +8785,31 @@ installed on the iPad. Its reproducible SHA-256 is
 The VM has no physical PowerVR GPU. This is not an end-to-end Vulkan image
 import or presentation test. The experimental AHB extension remains
 unadvertised and the provider has not been installed or verified on the iPad.
+
+## Android shared-property-area VM diagnostic 547
+
+The isolated VM no longer preloads a property interception library for this
+test. A VM-only helper creates an actual Android shared property area using
+bionic's property-area APIs and an AOSP-serialized minimal property-info
+trie, then explicitly seeds servicemanager.ready=true. The guest starts the
+image's real Android service manager and minigbm allocator, verifies the
+allocator through the service manager, and runs the declared Mapper 5
+provider against seven real allocations. It accepted valid layouts and
+rejected wrong pitches. The no-GPU ICD and Binder RPC checks passed.
+[Guest output](boot/pvr-property-area-vm547.txt).
+
+The [VM runner](boot/test-pvr-property-area-vm.sh) checks the generated
+property inputs and all result markers. The [input builder](boot/build-pvr-test-properties.sh)
+uses the pinned AOSP serializer and Android bionic libraries; property-info
+SHA-256 is b91c140bad30c3b43a576892fae0ab4cdc25ea1c8c163cc36533e18cc8df58a5
+and the helper binary SHA-256 is
+eb2cb2f9bff01200a780ea3abd27af20aef3940eae03f828568d27c4b3acf027.
+No property-interception shim is loaded in the guest.
+
+This is still a deliberately minimal property setup: a test helper, not
+Android init's property service, creates the area and pre-seeds the ready
+value. The guest uses permissive SELinux and a manually extended library
+search path, and has no physical PowerVR GPU. Production property startup,
+enforced policy and linker namespaces, stale readiness, Vulkan image import
+and physical display remain unverified. Do not deploy the diagnostic helper
+or experimental provider to the iPad.

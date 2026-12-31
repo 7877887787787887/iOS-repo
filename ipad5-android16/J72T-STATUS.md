@@ -65,11 +65,11 @@ tests. The experimental driver can now call a device-specific provider when
 Mesa reports an unknown layout. Host mock and Android VM diagnostics passed;
 end-to-end Vulkan import and physical J72t behavior remain unproven. A
 declared-HAL provider passed a VM test using Android's real Binder service
-manager, allocator service and vendor mapper, with a simulated readiness
-property and permissive SELinux. Full Android startup, production linker
-namespaces, stale readiness and physical GPU behavior remain unverified.
-The AHB extension remains unadvertised.
-[Diagnostic and evidence](TEST-RESULTS.md#real-android-service-manager-vm-diagnostic-545).
+manager, allocator service, shared property area and vendor mapper. A test
+helper pre-seeded the ready property; SELinux was permissive. Full Android
+property startup, production linker namespaces, stale readiness and the
+physical GPU remain unverified. The AHB extension remains unadvertised.
+[Diagnostic and evidence](TEST-RESULTS.md#android-shared-property-area-vm-diagnostic-547).
 
 ## Performance and next acceptance test
 
