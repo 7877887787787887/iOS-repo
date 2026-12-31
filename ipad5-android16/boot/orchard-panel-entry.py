@@ -209,7 +209,23 @@ def main(mode, kind='panel'):
         os.sync()
         raise
 
-def launch_files(files, root):
+LAUNCH_PROFILES = {
+    'launch104': ('7374c43ab7eaf48661f2344eedad72454d5648ac130c237776ebbd3f7da2ca58', 14934793),
+    'tablet321': ('652778c45a525a538e5aa4a753ebeb4bf8ddf57e5189fc59daf82732c59b1ac7', 14934848),
+}
+LAUNCH_NAMES = ('linux', 'initrd', 's8003-j72t.dtb', 'images.sha256', 'required-args.txt', 'HOST-ONLY.txt')
+
+
+def launch_files(files, root, profile='launch104'):
+    require(profile in LAUNCH_PROFILES, 'Unknown launch profile')
+    if profile == 'tablet321':
+        require(set(files) == set(LAUNCH_NAMES), 'Unexpected tablet321 files')
+        listing = ''.join(f"{hashlib.sha256(files[name]).hexdigest()}  {name}\n" for name in LAUNCH_NAMES).encode('ascii')
+        require(hashlib.sha256(listing).hexdigest() == LAUNCH_PROFILES[profile][0], 'Wrong tablet321 payloads')
+        plan = runpy.run_path(str(Path(__file__).with_name('plan-tablet321-entry.py')))
+        tag = plan['TAG']
+        text = plan['make_entry'](root, files['required-args.txt'].decode('ascii'))
+        return tag, {f"/{tag}/{n}": files[n] for n in ('linux', 'initrd', plan['BOARD'])}, text
     tag = "dev-j72t-android-65acc02e"
     board = "s8003-j72t.dtb"
     text = (f"title Android 16 J72t H4 dual 420s\nversion 7.3.0-rc1-j72t-android-dev16k\n"
@@ -220,9 +236,9 @@ def launch_files(files, root):
     return tag, {f"/{tag}/{n}": files[n] for n in ("linux", "initrd", board)}, text
 
 
-def publish_launch(volume, files, root, verify):
+def publish_launch(volume, files, root, verify, profile='launch104'):
     """Write payloads first, then publish a complete entry without replacing any file."""
-    tag, blobs, text = launch_files(files, root)
+    tag, blobs, text = launch_files(files, root, profile)
     directory = volume / tag
     entry = volume / "loader/entries" / (tag + ".conf")
     pending = entry.with_suffix(".pending")
@@ -260,12 +276,12 @@ def publish_launch(volume, files, root, verify):
         raise
 
 
-def read_launch(stream):
-    sizes = {"linux": 11251509, "initrd": 14934793, "s8003-j72t.dtb": 54509,
+def read_launch(stream, profile='launch104'):
+    require(profile in LAUNCH_PROFILES, 'Unknown launch profile')
+    sizes = {"linux": 11251509, "initrd": LAUNCH_PROFILES[profile][1], "s8003-j72t.dtb": 54509,
              "images.sha256": 154, "required-args.txt": 137, "HOST-ONLY.txt": 41}
     listing = stream.read(470)
-    require(hashlib.sha256(listing).hexdigest() ==
-            "7374c43ab7eaf48661f2344eedad72454d5648ac130c237776ebbd3f7da2ca58",
+    require(hashlib.sha256(listing).hexdigest() == LAUNCH_PROFILES[profile][0],
             "Wrong launch trial")
     files = {}
     for row in listing.decode("ascii").splitlines():

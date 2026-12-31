@@ -5,6 +5,7 @@ The caller creates the empty 512 MiB FAT image and mounts it at ./volume in
 /dev/shm/j72t-bootcopy-*. No physical disk or live iPad is accessed.
 """
 import hashlib
+import io
 import os
 from pathlib import Path
 import runpy
@@ -50,16 +51,33 @@ def main(trial):
     check(hashlib.sha256(listing).hexdigest() == TRIAL_LIST, "Unexpected tablet321 trial")
     rows = [line.split("  ") for line in listing.decode("ascii").splitlines()]
     check(tuple(name for _, name in rows) == NAMES, "Unexpected trial inventory")
-    files = {}
+    chunks = []
     for pin, name in rows:
         path = trial / name
         check(path.is_file() and not path.is_symlink(), "Missing regular trial file")
-        files[name] = path.read_bytes()
-        check(hashlib.sha256(files[name]).hexdigest() == pin, "Changed trial payload")
+        data = path.read_bytes()
+        check(hashlib.sha256(data).hexdigest() == pin, "Changed trial payload")
+        chunks.append(data)
+    stream = listing + b"".join(chunks)
+    files = app["read_launch"](io.BytesIO(stream), "tablet321")
+    try:
+        app["read_launch"](io.BytesIO(stream), "launch104")
+    except RuntimeError:
+        pass
+    else:
+        raise RuntimeError("Tablet321 trial accepted as launch104")
     root = str(uuid.UUID(int=1))  # synthetic, never the iPad's root
-    tag = plan["TAG"]
-    entry_text = plan["make_entry"](root, files["required-args.txt"].decode("ascii"))
-    blobs = {f"/{tag}/{name}": files[name] for name in ("linux", "initrd", plan["BOARD"])}
+    tag, blobs, entry_text = app["launch_files"](files, root, "tablet321")
+    check(tag == plan["TAG"] and entry_text == plan["make_entry"](root, files["required-args.txt"].decode("ascii")),
+          "Writer does not match independently checked tablet321 entry")
+    changed = dict(files)
+    changed["initrd"] = changed["initrd"][:-1] + bytes([changed["initrd"][-1] ^ 1])
+    try:
+        app["launch_files"](changed, root, "tablet321")
+    except RuntimeError:
+        pass
+    else:
+        raise RuntimeError("Changed tablet321 payload accepted")
     plan["validate_entry"](reader, root, entry_text, {Path(k).name: len(v) for k, v in blobs.items()})
 
     # These tiny placeholder files are only a synthetic pre-existing entry.
@@ -104,14 +122,12 @@ def main(trial):
     inspect(False)
     before = inventory()
     publish = app["publish_launch"]
-    # Reuse the existing writer with this exact, independently validated entry.
-    publish.__globals__["launch_files"] = lambda _files, _root: (tag, blobs, entry_text)
     for failure in range(5):
         def fail():
             raise OSError("injected")
         try:
             with patch.object(os, "fsync", side_effect=[None] * failure + [OSError("injected")]):
-                publish(VOLUME, files, root, fail)
+                publish(VOLUME, files, root, fail, "tablet321")
         except OSError as exc:
             check(str(exc) == "injected", "Unexpected failure")
         else:
@@ -119,17 +135,18 @@ def main(trial):
         check(inventory() == before, "Rollback changed synthetic files")
         inspect(False)
     print("PASS rollback across four writes and post-publication validation")
-    publish(VOLUME, files, root, lambda: inspect(True))
+    publish(VOLUME, files, root, lambda: inspect(True), "tablet321")
     after = inventory()
     check(all(after.get(name) == value for name, value in before.items()), "Existing synthetic files changed")
     try:
-        publish(VOLUME, files, root, lambda: None)
+        publish(VOLUME, files, root, lambda: None, "tablet321")
     except RuntimeError as exc:
         check(str(exc) == "Launch path occupied", "Unexpected collision result")
     else:
         raise RuntimeError("Collision accepted")
     check(inventory() == after, "Collision changed synthetic files")
     inspect(True)
+    print("PASS bound tablet321 reader and writer; mixed profile and changed initrd rejected")
     print("PASS tablet321 payload bytes, entry, collision rejection and synthetic Omarchy default")
     print("LIMIT: disposable FAT only; live iPad storage and recovery remain untested")
 

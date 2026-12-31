@@ -9056,3 +9056,20 @@ This test did not read or write the iPad's storage. The FAT image was not a
 copy of the current live boot volume and did not model GPT discovery or an
 actual reboot. The tablet321 entry remains unregistered and no live installer
 was run. A real board, storage, recovery and display trial remains necessary.
+
+## Tablet321 entry writer profile
+
+The existing entry writer now has an explicit tablet321 profile. Before
+constructing its entry, the profile checks the full ordered set of trial-file
+digests; its stream reader also uses the tablet321 manifest and initrd length.
+The previous launch104 profile remains the default. In a disposable FAT test,
+the tablet321 reader and writer were used directly, rather than substituting a
+test function for entry construction. Readback, synthetic-default retention,
+duplicate rejection and all five injected rollback positions passed. The test
+also rejected a modified initrd and a tablet321 stream presented as launch104.
+Both real trial profiles passed a separate read check, and each rejected the
+other profile's stream. [Captured FAT result](boot/tablet321-fat-profile-test.txt).
+
+This adds a callable writer profile for controlled tests; it does not add a
+live tablet321 installation command or register an entry on the iPad. The FAT
+test used a synthetic volume and does not establish physical boot or recovery.

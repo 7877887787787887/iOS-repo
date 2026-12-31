@@ -272,6 +272,8 @@ If the test is interrupted, unmount `"$work/volume"` before removing the
 temporary directory. The test refuses a mount not backed by that workspace's
 image and creates only synthetic pre-existing boot files. It checks FAT and
 the entry writer, not a physical GPT or installed boot configuration.
+The writer now recognizes the pinned tablet321 trial as an explicit callable
+profile; the existing live command-line modes do not install that profile.
 
     python3 -IB h4-tablet-codec.py "$TABLET" "$CODEC"
     python3 -IB test-h4-dual.py --codec-tablet "$CODEC/trial"

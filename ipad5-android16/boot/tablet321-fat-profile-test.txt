@@ -1,0 +1,4 @@
+PASS rollback across four writes and post-publication validation
+PASS bound tablet321 reader and writer; mixed profile and changed initrd rejected
+PASS tablet321 payload bytes, entry, collision rejection and synthetic Omarchy default
+LIMIT: disposable FAT only; live iPad storage and recovery remain untested

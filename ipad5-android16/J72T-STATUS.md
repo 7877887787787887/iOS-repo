@@ -132,3 +132,6 @@ Orchard entry. It has not installed or tested an entry on the iPad.
 [Results](TEST-RESULTS.md#tablet321-offline-physical-entry-preparation).
 Publication and rollback were also tested on a disposable FAT filesystem with
 the real trial payloads and a synthetic Omarchy entry. [Results](TEST-RESULTS.md#tablet321-entry-on-a-disposable-fat-filesystem).
+The writer now recognizes tablet321 as a separate pinned profile, tested on a
+disposable FAT volume. It has no live installation command or registered
+entry. [Results](TEST-RESULTS.md#tablet321-entry-writer-profile).
