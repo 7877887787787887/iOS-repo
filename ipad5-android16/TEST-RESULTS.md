@@ -2378,6 +2378,36 @@ composer capability queries and a wide-gamut configuration mismatch.
 The VM does not establish native PowerVR acceleration or touchscreen,
 audio, charging, storage or sleep operation on physical hardware.
 
+### FP16 client layers and guided swipes in the H4 VM, 2026-12-31
+
+Trial 288 used a disposable ARM64 guest with the FP16 client allocator.
+Two builds matched and rebuilding the previous YV12 option reproduced
+the previous library. The host test checked 12 usage combinations,
+plane count and 8-byte strides including a 1536-pixel row. All 270 host
+tests in 21 suites passed on both the desktop and Pi.
+
+Android reported boot completion at 21.343 seconds. SystemUI was ready
+at 22.918, Home appeared at 24.866, input focus arrived at 25.900 and
+the drawer matched at 28.240. These times start at guest launch after
+staging. All 22 navigation checks passed. The first Settings and Files
+opens took 2610 and 2614 ms. Shortcut opens took 1527 ms for Settings,
+1815 for Files, 1460 for Clock and 1410 for Search.
+
+The nine-gesture recording retained 242 preview updates with three
+skipped. The audit found ten distinct samples scrolling down, nine
+scrolling back up and zero black frames. Both real-time MP4s decoded
+fully and matched their copies by SHA-256. The guided version shows
+each swipe and has ten verified chapter starts. The 36.63 second
+exports hold the latest preview between updates.
+
+Retained HWUI wide-gamut configuration errors fell from eight in 287 to
+zero with the new allocator. No retained DRM errors or SELinux denials
+were found. The optional format audit saw only capability queries for
+RGBA_10101010 and YCBCR_P210. Seven warnings about a separate 101010-2
+configuration remain, along with delayed frames. The VM used ANGLE
+on SwiftShader. Physical FP16 rendering, display gamut and PowerVR
+acceleration remain unverified.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.
