@@ -100,6 +100,19 @@ def property_events(log):
             yield label
 
 
+def navigation_evidence(log, observed, elapsed, classic):
+    # The fixed printk window can wrap before the optional post-wake or
+    # recording checks finish. Keep first observations, including failures.
+    if (classic and "classic Z2 swipe" not in observed
+            and b"J72VM classic Z2 tracked upward swipe and release" in log):
+        print("VM classic Z2 swipe verified", flush=True)
+        observed.add("classic Z2 swipe")
+    for event in property_events(log):
+        if event.startswith("display pacing ") and event not in observed:
+            print(f"{elapsed:.3f}s observed {event}", flush=True)
+            observed.add(event)
+
+
 def scan_windows(ram, decoder, cache, durations=None):
     # A full RAM pass takes over two seconds on a Pi. AOSP places the next
     # display record near FallbackHome, sometimes in a neighboring region.
@@ -390,8 +403,13 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                             runner = runpy.run_path(str(Path(__file__).with_name("h4-input-check.py")))
                             def ring():
                                 return ram[max(0, offset-131072):offset+131072]
+                            def checkpoint():
+                                if os.environ.get("J72T_VM_PACING", "off") != "off":
+                                    current = ram[offset:end if end >= 0 else offset + 524288]
+                                    navigation_evidence(current, seen, time.monotonic()-start,
+                                                        bool(os.environ.get("J72T_VM_CLASSIC_TOUCH")))
                             timing = runner["run"](path.parent, Path(os.environ["J72T_VM_H4_CHECK"]),
-                                                   origin=start, ring=ring)
+                                                   origin=start, ring=ring, checkpoint=checkpoint)
                             if os.getenv("J72T_VM_SERVICE_CHECK") == "1":
                                 if check["service_record"](ram) != start_record:
                                     raise ValueError("SystemUI process evidence changed")
@@ -423,9 +441,8 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                             if (os.environ.get("J72T_VM_SETTINGS_ART") or os.environ.get("J72T_VM_FALLBACK_APK")
                                     or os.environ.get("J72T_VM_PACING", "off") != "off"):
                                 final = ram[offset:end if end >= 0 else offset + 524288]
-                                if (os.environ.get("J72T_VM_CLASSIC_TOUCH") and
-                                        b"J72VM classic Z2 tracked upward swipe and release" in final):
-                                    print("VM classic Z2 swipe verified", flush=True)
+                                navigation_evidence(final, seen, time.monotonic()-start,
+                                                    bool(os.environ.get("J72T_VM_CLASSIC_TOUCH")))
                                 for event in set(property_events(final)) - seen:
                                     if event.startswith(("Settings ART ", "extra ART ", "SF tracing ", "SF workers ",
                                                          "fallback overlay ", "system server ART ",

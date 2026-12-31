@@ -1468,6 +1468,54 @@ validation passed on 0f35e64 in run 52876176382. These results apply
 to the ARM64 VM. Physical GPIO, panel timing, suspend and battery
 life on the iPad require separate testing.
 
+### Camera2 and the styled Android 16 VM, 2026-12-30
+
+Trial 237 reached Home but failed the input focus gate. A separate
+diagnostic on that same guest opened Camera through the drawer.
+CameraActivity reached CaptureModule.init, which requested the facing
+of camera zero. AndroidCameraDeviceInfo.getCharacteristics indexed a
+zero-length array and the app crashed. This reproduced the earlier
+wake failure without a power-button gesture.
+
+Trial 238 used a guarded Camera2. The same app process reported zero
+devices, and focus returned to the launcher. The frame check failed.
+The original SetActivitiesCameraReceiver disables the launcher alias
+when no camera feature is advertised. The captured drawer showed eight
+apps instead of nine. Trial 239 kept the alias available for retries
+in the VM. The exact nine-icon drawer came back after the tap, the
+Home control worked and the process-bound event passed. The reported
+suspend duration was 2030 ms and the wake-to-Home time was 179.8 ms.
+Two local builds produced identical APK, ODEX and VDEX files. The
+equivalent platform source patch passed a dry run.
+
+Trial 239 remains incomplete. Boot completion took 21.937 s, Home
+26.891 s, focus 28.077 s and the drawer 30.2981 s. The final kernel
+log scan lacked the classic Z2 swipe and scheduler period markers.
+A successful camera-path check cannot establish an overall pass.
+This VM has no camera hardware. Neither capture nor a physical iPad
+boot was tested.
+
+### Real-time styled navigation recording, 2026-12-30
+
+Trial 240 used the normal reduced-motion guest without the camera
+experiment. The system completed boot in 21.546 s. The first verified
+Home frame arrived in 25.296 s, input focus in 26.333 s and the drawer
+in 28.3036 s. The host then completed all 22 actions and captured
+a separate continuous 36.61 s navigation sequence. The two exported
+copies differ by touch indicators. Checks on the original frames found
+Home, the drawer, Settings, a changed list, the original Settings list,
+Home, Downloads, Home, Clock and Home in order. The two list swipes
+each produced ten distinct captured content frames. The 30 fps H.264
+output uses repeated frames. These measurements do not imply 30 or 60
+unique frames per second.
+
+Trial 240 was incomplete in the original report. A concurrent read of
+the same kernel log observed the Z2 swipe record and 60 Hz scheduler
+period marker, then saw both disappear before the exit scan. The updated
+observer checks after navigation actions as well as on exit. It retains
+evidence of pacing errors even when a success is also present. The
+original report remains unchanged.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.

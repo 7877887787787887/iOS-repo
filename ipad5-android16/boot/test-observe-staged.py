@@ -19,6 +19,33 @@ def event(tag, message, seq=1997):
 
 
 class StartupTests(unittest.TestCase):
+    def test_navigation_evidence_survives_ring_wrap_and_does_not_mask_error(self):
+        observe = observer["navigation_evidence"]
+        swipe = b"J72VM classic Z2 tracked upward swipe and release"
+        ok = b"\xff\xff?J72VM-display-60hz\0"
+        fail = b"\xff\xff?J72VM-display-error\0"
+        seen = set()
+        with redirect_stdout(io.StringIO()) as out:
+            observe(swipe, seen, 33, True)
+            observe(swipe + ok, seen, 47, True)
+            observe(swipe + ok, seen, 82, True)
+            observe(b"overwritten", seen, 184, True)
+            observe(fail, seen, 185, True)
+        self.assertEqual(out.getvalue().splitlines(), [
+            "VM classic Z2 swipe verified",
+            "47.000s observed display pacing verified",
+            "185.000s observed display pacing failed"])
+        self.assertIn("display pacing failed", seen)
+
+    def test_navigation_evidence_rejects_partial_pacing_and_unrequested_touch(self):
+        seen = set()
+        with redirect_stdout(io.StringIO()) as out:
+            observer["navigation_evidence"](
+                b"J72VM classic Z2 tracked upward swipe and release\xff\xff?J72VM-display-60hz",
+                seen, 41, False)
+        self.assertFalse(seen)
+        self.assertFalse(out.getvalue())
+
     def test_server_status(self):
         parse = observer["property_events"]
         for token, result in (("speed", "speed"), ("speed-profile", "speed-profile"), ("error", "failed")):

@@ -198,7 +198,7 @@ def pinch_input(stream, expand):
             send(button("left", False))
 
 
-def check(work, output, origin=None, stream=None, ring=None):
+def check(work, output, origin=None, stream=None, ring=None, checkpoint=None):
     def expect(name, match, previous=0):
         deadline = time.monotonic() + 10
         while time.monotonic() < deadline:
@@ -264,6 +264,8 @@ def check(work, output, origin=None, stream=None, ring=None):
         final = settings_uncovered if second else match
         seq = expect(name, final, seq)
         stats[name] = result
+        if checkpoint and name in ("return", "leave", "fileexit"):
+            checkpoint()
         channel = "VM swipe" if name.startswith(("open", "close")) else "VM touch"
         if name.startswith(("apps", "settings", "leave")):
             channel = "VM app"
@@ -309,7 +311,7 @@ def check(work, output, origin=None, stream=None, ring=None):
         return result
 
 
-def run(work, destination, origin=None, ring=None):
+def run(work, destination, origin=None, ring=None, checkpoint=None):
     work = work.resolve(strict=True)
     endpoint = work / "state.sock"
     if (work.parent != Path("/dev/shm") or not re.fullmatch("j72t-staged-[a-zA-Z0-9]{8}", work.name)
@@ -329,7 +331,7 @@ def run(work, destination, origin=None, ring=None):
                 raise RuntimeError("VM already stopped")
             try:
                 destination.mkdir(mode=0o700)
-                return check(work, destination, origin, stream, ring)
+                return check(work, destination, origin, stream, ring, checkpoint)
             finally:
                 # Allow the harness to scan retained logd data before guest RAM is released.
                 command(stream, "quit")
