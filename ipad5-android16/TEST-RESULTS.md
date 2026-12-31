@@ -4505,6 +4505,58 @@ cannot prove a starvation fix or a latency improvement. These are silent
 VM probes only. The Linux host ran 384 tests in 25 suites and the
 separate Java and C stereo harness passed all four ring sizes.
 
+### VM memory allocation, gesture timings and sleep evidence, 478 and 479
+
+478 preallocated the same 2048 MiB shared RAM file with two QEMU
+threads in an isolated mount namespace. The temporary experiment added
+prealloc=on,prealloc-threads=2 to memory-backend-file in bench433.
+479 used the standard on-demand mapping. Guest capacity, 16 KiB pages,
+two virtual CPUs, 1536 by 2048 VKMS and six-burst audio were unchanged.
+Sampled QEMU process counters from /proc/PID/stat every half second
+with 16384-byte host pages. By five seconds RSS was 136368 and
+135637 pages respectively. Neither showed a major fault through Home.
+There is little host paging left to avoid by the time apps open.
+
+478 reached boot complete at 21.184 s, Home at 25.153 s and the
+drawer at 28.0319 s, or 29.9919 s with reported setup. Its 8.1 ms
+nominal margin falls below the host timer resolution. This was a
+failed trial. The display blanked, brightness and Home returned,
+and the Android sleep audit recorded both events. The independent
+PowerManagerService reader recovered only wake sequence 20582 from
+both snapshots. Preserve that failure. Preallocation stays disabled.
+
+479 includes the Python interpreter startup in measured preparation.
+The launch endpoint now rounds up after the monotonic stopwatch starts.
+The display cycle takes an extra PowerManagerService snapshot during
+the existing blank wait. It retains all entries through the ordering
+and conflict checks and still requires both independent sources.
+
+Median times in ms. Each interval is calculated per action first.
+The first two columns measure four drawer app launches. Other columns
+measure time from input to first matching screen. The older trials
+were replayed through the same response code including 478's complete
+22 action windows before the later power failure.
+
+| Run | Input to first commit | First content to destination | Drawer app | Shortcut | Home | Swipe |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 476 | 198.55 | 1392.65 | 2012.2 | 1409.85 | 1647.3 | 740.1 |
+| 477 | 206.95 | 1450 | 2056.85 | 1576.05 | 1646.9 | 772.4 |
+| 478 | 202.85 | 1462.25 | 2081.7 | 1649 | 1681.1 | 707.3 |
+| 479 | 198.5 | 1794.05 | 2305.05 | 1440.45 | 1747.3 | 717.7 |
+
+479 reported boot complete at 20.471 s and Home at 24.532 s.
+The drawer matched at 26.543 s or 28.483 s with setup. The new
+blank check captured off 19872. Both later checks recovered off
+19872 and on 20032. Android audit 20345 matched before and after
+exit. Home returned 936.638 ms after brightness restoration. All
+128 stream markers passed with zero feeding underruns.
+
+The run still failed. The SurfaceFlinger property check found the
+expected offset 900 before sleep but no keyed tree among 165 headers
+after navigation or at retry. Zero errors in the six retained DRM
+categories does not replace the missing property evidence.
+No physical iPad was used. 385 tests passed across 25 host suites.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.

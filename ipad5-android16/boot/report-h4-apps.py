@@ -504,7 +504,7 @@ def body_timing(data):
                 commits_per_second=round(len(gaps)*1e9/sum(gaps), 2) if gaps and not skipped else None)
 
 
-def response_times(rows):
+def response_times(rows, *, intervals=False):
     """Separate input-to-frame, visible changes and destination matches."""
     groups = {"swipe": [], "home": [], "drawer_app": [], "shortcut": []}
     for name, data in rows:
@@ -522,14 +522,22 @@ def response_times(rows):
         if (any(type(v) not in (int, float) or not 0 <= v <= data["duration_s"] * 1000 + 5 for v in times)
                 or not commit <= content <= major <= target or (nav is not None and nav < commit)):
             raise ValueError("Inconsistent preview timing for " + name)
-        groups[group].append((commit, content, major, target, nav))
+        # Pair thresholds within the same input before taking medians.
+        # Host observation times include guest processing and sampling.
+        if intervals:
+            groups[group].append((commit, content - commit, major - content,
+                                  target - major, target - content))
+        else:
+            groups[group].append((commit, content, major, target, nav))
     if [len(group) for group in groups.values()] != [5, 9, 4, 4]:
         raise ValueError("Incomplete tablet gesture groups")
     result = {}
     for name, group in groups.items():
         # A commit alone can contain the previous picture. Navigation and
         # body probes sample disjoint pixel regions. Do not merge the two.
-        keys = ("commit", "content", "major", "target", "nav")
+        keys = (("input_to_commit", "commit_to_content", "content_to_major",
+                 "major_to_target", "content_to_target") if intervals else
+                ("commit", "content", "major", "target", "nav"))
         result[name] = {"count": len(group), **{
             key: None if None in values else round(median(values), 2)
             for key, values in zip(keys, zip(*group))}}
@@ -666,6 +674,7 @@ def classic_shortcuts(text):
                      for line in text.splitlines()
                      if re.match(r"VM (?:touch|app|Files|shortcut) \w+ \{", line)]
         options["median_response_ms"] = response_times(responses)
+        options["median_intervals_ms"] = response_times(responses, intervals=True)
         if any("body_commits" in data for _, data in responses):
             if len(dict(responses)) != 22 or not all("body_commits" in data for _, data in responses):
                 raise ValueError("Partial primary trace set")

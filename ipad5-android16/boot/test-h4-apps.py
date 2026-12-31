@@ -101,6 +101,23 @@ python3() {
                 self.assertEqual(run.returncode, int(failure != "none"), run.stderr)
                 self.assertEqual("stage" in run.stdout.splitlines(), failure == "none")
 
+    def test_launch_clock_includes_interpreter_start(self):
+        import subprocess
+        import time
+        shell = Path(__file__).with_name("test-staged-nvme.sh").read_text()
+        start = shell.index("    # Include interpreter launch")
+        fragment = shell[start:shell.index('\nfi', start)]
+        before = time.monotonic_ns()
+        lower = time.clock_gettime_ns(time.CLOCK_BOOTTIME)
+        cmd = 'extended=(); J72T_VM_LAUNCH_START=1\n' + fragment + '\necho "${extended[1]}"'
+        marker, arg = subprocess.check_output(["bash", "-eu", "-c", cmd], text=True).splitlines()
+        self.assertRegex(marker, r"^H4 host timing launch [0-9]+\.[0-9]{2}$")
+        tick = int(marker.split()[-1].replace(".", "")) * 10000000
+        self.assertLessEqual(lower, tick)
+        self.assertLess(tick, time.clock_gettime_ns(time.CLOCK_BOOTTIME) + 10000000)
+        self.assertLessEqual(before, int(arg.removeprefix("--start-ns=")))
+        self.assertLessEqual(int(arg.removeprefix("--start-ns=")), time.monotonic_ns())
+
     def test_preparation(self):
         measure = app["preparation"]
         phases = "entry verify verified stage filesystem disk launch".split()
@@ -373,6 +390,15 @@ python3() {
         measure = app["response_times"]
         self.assertEqual(measure(rows)["home"], dict(count=9, commit=60, nav=68,
                                                      content=604, major=925, target=1026))
+        # Content and destination ranks differ. Subtracting their
+        # separate medians would give 300 ms instead of 110 ms.
+        varied = [(name, data.copy()) for name, data in rows]
+        for (_, row), start, end in zip(varied[:5], (100, 200, 300, 500, 600),
+                                       (600, 300, 410, 600, 1000), strict=True):
+            row.update(first_ms=start, major_ms=start + 20, match_ms=end)
+        self.assertEqual(measure(varied, intervals=True)["swipe"], dict(
+            count=5, input_to_commit=60, commit_to_content=240, content_to_major=20,
+            major_to_target=90, content_to_target=110))
         rows[0][1]["nav_ms"] = None
         self.assertIsNone(measure(rows)["swipe"]["nav"])
         for field, value in (("first_ms", 59), ("major_ms", 603), ("major_ms", 1027),

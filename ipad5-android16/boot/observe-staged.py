@@ -534,10 +534,12 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                                 audio_pid = audio["route"](ring())
                                 print("VM silent PCM speaker route verified", flush=True)
                             camera_early = None
+                            power_blank = None
                             power_early = None
                             live_audit = None
                             sf_start = None
-                            def checkpoint(*, camera=False, power=False, audit=False):
+                            def checkpoint(*, camera=False, power=False, audit=False, blank=False):
+                                nonlocal power_blank
                                 nonlocal playing, camera_early, early_volume, power_early, live_audit, sf_start
                                 if verify_graphics and sf_start is None and "virtual panel dimensions" in seen:
                                     sf_start = graphics["sf_area"](ram)
@@ -550,8 +552,16 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                                         lambda: decoder["text_entries"](ram, b"J72VMPmAudit"), *start_record[:2])
                                     print("VM live sleep audit observed", live_audit, flush=True)
                                     return
+                                if blank:
+                                    if power_blank is not None or power_early is not None:
+                                        raise ValueError("Unexpected blank checkpoint")
+                                    cycle_probe = runpy.run_path(str(Path(__file__).with_name("check-h4-cycle.py")))
+                                    power_blank = list(decoder["power_entries"](ram, start_record[0]))
+                                    print("VM blank power events", cycle_probe["transitions"](
+                                        power_blank, *start_record[:2]), flush=True)
+                                    return
                                 if power:
-                                    if power_early is not None:
+                                    if power_blank is None or power_early is not None:
                                         raise ValueError("Repeated power checkpoint")
                                     # The active probe decodes the tap only after the 32 s stream.
                                     if verify_graphics and audio:
@@ -680,6 +690,9 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                                         raise ValueError("Missing power checkpoint")
                                     print("VM late power events", cycle["transitions"](
                                         pm_entries, *start_record[:2]), flush=True)
+                                    # Merge raw records before checking order and audit bounds.
+                                    # transitions() deduplicates exact event copies across scans.
+                                    pm_entries.extend(power_blank)
                                     pm_entries.extend(power_early)
                                     audit_seq = cycle["sleep_audit"](decoder["text_entries"](
                                         ram, b"J72VMPmAudit"), *start_record[:2])

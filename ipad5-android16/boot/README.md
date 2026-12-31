@@ -135,6 +135,25 @@ group's navigation median unknown. The app checks still require a
 matching RGB preview. None of these clocks measures physical touch
 or panel latency.
 
+The median_intervals_ms fields subtract timestamps within each gesture
+before computing group medians. input_to_commit measures the wait for
+the first captured update. commit_to_content measures how long it then
+took to cross the 32-sample threshold. content_to_major uses the 1024-
+sample threshold. major_to_target ends at the matching destination.
+content_to_target combines the last two intervals per gesture. Medians
+of individual stages need not add up to the median total.
+
+The H4 timer starts the monotonic guest stopwatch before sampling the
+host setup endpoint. Round that endpoint up to a centisecond to pair
+with the truncated /proc/uptime entry reading. This allows up to 20 ms
+of conservative rounding across both readings. Older logs ended the
+setup measurement before starting the Python stopwatch.
+
+The bound tablet display cycle samples system_server power messages
+during the existing 2.5 s blank interval, again after Home restores,
+and during the exit check. All observations enter the same sequence
+and conflict checks. The separate Android sleep audit remains required.
+
 The per-action primary_through_match report uses body_commits rows
 from input to the first target match. Each row records elapsed host
 milliseconds, guest commit nanoseconds, kernel sequence and whether any

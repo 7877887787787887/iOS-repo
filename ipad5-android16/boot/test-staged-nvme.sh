@@ -1164,10 +1164,17 @@ fi
 touch ram
 if [[ ${J72T_VM_HOME:-0} == 1 ]]; then
     echo "VM exit scan required"
-    if [[ -n ${J72T_VM_LAUNCH_START:-} ]]; then read -r stamp _ < /proc/uptime; echo "H4 host timing launch $stamp"; fi
-    # Measure from immediately before launching the observer and emulator.
-    python3 -c 'import time; print(time.monotonic_ns())' > clock-start
-    extended+=(--timed-home "--start-ns=$(cat clock-start)")
+    # Include interpreter launch in setup. Entry uses /proc/uptime (boottime
+    # truncated to centiseconds). Round the end up after starting the guest
+    # stopwatch so neither rounding nor the clock handoff hides setup time.
+    read -r start_ns stamp < <(python3 -c '
+import time
+start = time.monotonic_ns()
+end = time.clock_gettime_ns(time.CLOCK_BOOTTIME)
+seconds, fraction = divmod((end + 9999999) // 10000000, 100)
+print(start, f"{seconds}.{fraction:02d}")')
+    if [[ -n ${J72T_VM_LAUNCH_START:-} ]]; then echo "H4 host timing launch $stamp"; fi
+    extended+=(--timed-home "--start-ns=$start_ns")
 fi
 "${observer_affinity[@]}" python3 -B "$src/observe-staged.py" "$((limit-3))" ${display:+--vkms} "${extended[@]}" "${observe_recovery[@]}" &
 observer=$!

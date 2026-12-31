@@ -394,7 +394,12 @@ log() { printf '%s\\n' "$*"; }
             button()
         home, drawer = object(), object()
         touch = Mock(return_value={"match_ms": 400})
-        def checkpoint(*, power):
+        def checkpoint(*, power=False, blank=False):
+            if blank:
+                self.assertEqual(button.call_count, 1)
+                frame.assert_not_called()
+                touch.assert_not_called()
+                return
             self.assertTrue(power)
             self.assertEqual(button.call_count, 2)
             self.assertEqual(frame.call_count, 1)
@@ -404,7 +409,7 @@ log() { printf '%s\\n' "$*"; }
         with patch.dict(call.__globals__, check_button=Mock()), patch("time.sleep"), patch("builtins.print"):
             data = call(None, None, cmd, lambda: next(states), lambda _: (6,),
                         frame, home, drawer, touch, {home: 1, drawer: 2}, 0, checkpoint=observe)
-        observe.assert_called_once_with(power=True)
+        self.assertEqual([c.kwargs for c in observe.call_args_list], [{"blank": True}, {"power": True}])
         self.assertEqual(button.call_count, 2)
         self.assertEqual([c.kwargs for c in frame.call_args_list], [{"restore_ms": 156050}, {}, {}])
         self.assertEqual([c.args for c in frame.call_args_list],

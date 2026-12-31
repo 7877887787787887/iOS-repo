@@ -154,7 +154,10 @@ def cycle(work, stream, command, ring, snapshot, expect, home, drawer, measure, 
     off = pulse()
     first, blank = wait_level(off, 1)
     print("VM display blank observed", flush=True)
-    time.sleep(2.5)
+    wake_at = time.monotonic() + 2.5
+    if checkpoint:
+        checkpoint(blank=True)
+    time.sleep(max(0, wake_at - time.monotonic()))
     if state(ring()) != first:
         raise ValueError("Backlight returned before wake button")
     previous = snapshot(work)[0]
