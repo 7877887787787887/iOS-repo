@@ -16,14 +16,20 @@ ad08da87c17c9432e673c81bd472b041ed0f77a23221190abb1a4066ba08d1eb  vkms.ko
 56d08ffbb9427607b9da0586e6e608f5cda6abe6ea918780d2f1fd54d9e555cd  j72t-adbe-local.so
 HASH
 cd "$base"
-echo '4eafd4bc43e591d00fcde74ebfcc666018e0e74404bb487bd9e60504c85978fb  SHA256SUMS' | sha256sum -c -
-sha256sum --quiet -c SHA256SUMS
+read -r verify_begin _ < /proc/uptime
+python3 -IB "$src/verify-h4-archive.py"
+read -r verify_end _ < /proc/uptime
 if [[ ${J72T_VM_BOUND_TABLET:-0} == 1 && ${J72T_VM_RECORD_TOUR:-0} == 1 ]]; then
     results=$(mktemp -d /dev/shm/h4-result-XXXXXXXX)
 else
     results=$(mktemp -d "$PWD/h4-result-XXXXXXXX")
 fi
 echo "Private results $results"
+if [[ -n ${J72T_VM_LAUNCH_START:-} ]]; then
+    echo "H4 host timing entry $J72T_VM_LAUNCH_START"
+    echo "H4 host timing verify $verify_begin"
+    echo "H4 host timing verified $verify_end"
+fi
 unset VM_CHUNK_CHECK VM_SWITCH_INPUTS ANS_VM_BUILD J72T_VM_INTERACTIVE J72T_VM_HOLD_DEV
 export J72T_VM_ACCEL=kvm J72T_VM_KMS_ALLOCATOR=1 J72T_VM_HOME=1 J72T_VM_INPUT=1
 export J72T_VM_TOUCH="$PWD/j72t-vm-touch.ko" J72T_VM_RESTORE="$PWD/verify-images"

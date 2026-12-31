@@ -47,6 +47,47 @@ def log(frame=29.8, driver="packaged", late=None):
 
 
 class TestApps(unittest.TestCase):
+    def test_preparation(self):
+        measure = app["preparation"]
+        phases = "entry verify verified stage filesystem disk launch".split()
+        rows = [f"H4 host timing {name} {i}.01" for i, name in enumerate(phases)]
+        self.assertEqual(measure("", 28), {})
+        data = measure("\n".join(rows), 28)
+        self.assertEqual(data["runner_to_ready_s"], 34)
+        self.assertEqual(data["host_preparation_s"], 6)
+        self.assertEqual(data["host_phases_s"]["archive"], 1)
+        self.assertIsNone(measure("\n".join(rows), None)["runner_to_ready_s"])
+        for broken in (rows[:-1], rows[::-1], rows*2, rows[:-1]+["H4 host timing launch 1.00"]):
+            with self.assertRaises(ValueError):
+                measure("\n".join(broken), 28)
+
+    def test_archive_hashes(self):
+        from hashlib import sha256
+        verify = runpy.run_path(str(Path(__file__).with_name("verify-h4-archive.py")))["verify"]
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            image = root / "system.img"
+            image.write_bytes(b"image")
+            manifest = root / "SHA256SUMS"
+            line = sha256(b"image").hexdigest().encode() + b"  system.img\n"
+            manifest.write_bytes(line)
+            digest = sha256(line).hexdigest()
+            self.assertEqual(verify(root, digest), 1)
+            with self.assertRaises(ValueError):
+                verify(root)
+            image.write_bytes(b"bad")
+            with self.assertRaises(ValueError):
+                verify(root, digest)
+            image.write_bytes(b"image")
+            for bad in (b"", line*2, line.replace(b"system", b"../system"), line+b"?"):
+                manifest.write_bytes(bad)
+                with self.assertRaises(ValueError):
+                    verify(root, sha256(bad).hexdigest())
+            manifest.write_bytes(line)
+            image.unlink()
+            with self.assertRaises(ValueError):
+                verify(root, digest)
+
     def test_native_marker_search(self):
         lines = ["VM native log marker search " + s for s in ("required", "enabled", "exit scan")]
         options = app["vm_options"]

@@ -2818,6 +2818,22 @@ Return to the ordinary guest by omitting both optional arguments.
 ### Record a real-time navigation video
 
 Use the six standard reduced-motion arguments with classic touch.
+The timing report for new shortcut runs includes host_phases_s,
+host_preparation_s and runner_to_ready_s. The first two measure host
+work with /proc/uptime at centisecond resolution. The last adds the
+guest time to the latest of Home, launcher input focus and the open
+drawer. It is absent from older reports and null when the guest lacks
+readiness evidence. The guest timer begins just before the observer
+and QEMU launch. Its 30 s result covers the guest only. Host timing
+starts inside run-h4-reduced-motion.sh and excludes SSH connection
+time, downloads and the delay before Bash begins.
+
+Keep verify-h4-archive.py beside test-h4-kvm.sh. The verifier uses
+Python 3.11 or newer and the same pinned SHA256SUMS file. Every
+listed file is checked, including the original archive image pair
+when the test uses a separate tablet package. No previous digest
+result is cached.
+
 The optional tour starts after the 22 timed actions. It adds a drawer
 swipe, a Settings launch, two opposing list swipes, Files, Clock and
 Home presses. Keep the result private. The capture stores only the

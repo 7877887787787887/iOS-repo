@@ -425,6 +425,26 @@ def response_times(rows):
     return result
 
 
+def preparation(text, ready):
+    rows = [line for line in text.splitlines() if line.startswith("H4 host timing")]
+    if not rows:
+        return {}
+    times = []
+    names = ("entry", "verify", "verified", "stage", "filesystem", "disk", "launch")
+    for name, line in zip(names, rows, strict=True):
+        match = re.fullmatch(r"H4 host timing " + name + r" ([0-9]+)\.([0-9]{2})", line)
+        if not match:
+            raise ValueError("Invalid H4 host timing")
+        times.append(int(match[1]) * 100 + int(match[2]))
+    if sorted(times) != times or times[-1] == times[0]:
+        raise ValueError("Nonmonotonic H4 host timing")
+    stages = ("runner", "archive", "preflight", "staging", "filesystem", "configuration")
+    parts = {k: (b-a)/100 for k, a, b in zip(stages, times[:-1], times[1:], strict=True)}
+    elapsed = (times[-1] - times[0])/100
+    return {"host_phases_s": parts, "host_preparation_s": elapsed,
+            "runner_to_ready_s": round(elapsed + ready, 4) if ready is not None else None}
+
+
 def classic_shortcuts(text):
     _, profile_name, home, actions = read(text, shortcuts=True)
     if profile_name not in ("tablet-canvas-static-z2-gen2-shortcuts",
@@ -473,6 +493,7 @@ def classic_shortcuts(text):
     # service recheck or verified focus. Keep their timing, never credit a pass.
     ready = max(home, focus, opened) if focus is not None else None
     options = vm_options(text)
+    options.update(preparation(text, ready))
     if options.get("bound_tablet_system"):
         options["median_response_ms"] = response_times(
             (line.split()[2], json.loads(line.split(" ", 3)[3]))

@@ -3784,6 +3784,28 @@ verified 14336 position frames and eight releases. The AOSP package
 and hardware boot files are unchanged. This uses a test-only vendor
 copy and a silent virtual card. It provides no physical iPad result.
 
+### Host preparation and full VM launch timing, December 31
+
+On the Pi, six interleaved checks of the same 23 files (1740486074
+bytes) took 7.2167, 7.1765 and 7.1678 seconds with sha256sum and
+1.4149, 1.3054 and 1.3057 seconds with the Python verifier. The new
+median saves 5.87 seconds on archive validation. No digest is reused.
+These are warm host filesystem measurements.
+
+In trial 368, runner setup took 0.26 s, archive verification 1.31 s,
+preflight 0.34 s, staging 8.27 s, filesystem creation 8.99 s and
+configuration 0.07 s. The host total was 19.24 s. After VM launch,
+boot completion took 21.970 s, Home 26.108 s, launcher input focus
+26.496 s and the app drawer 27.7082 s. The combined time from the
+runner to the drawer was about 46.95 seconds. Only the guest interval
+met the 30 s goal. These times cannot predict physical tablet startup.
+
+All 22 navigation targets and the display cycle passed. The one-second
+clip completed in 1356 ms on a route already open for 2803 ms. All 128
+stream markers arrived in one interval. The report replay matched
+byte for byte and rejected 35 altered audio records. Both readers
+passed 341 tests in 22 suites on the desktop and the Pi.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.

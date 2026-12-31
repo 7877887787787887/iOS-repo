@@ -2,6 +2,7 @@
 # Fresh ARM64 KVM guest from extracted private H4 and Canvas add-ons.
 set -euo pipefail
 umask 077
+read -r launch_start _ < /proc/uptime
 native_scan=0
 if [[ ${1:-} == --native-scan ]]; then
     native_scan=1
@@ -363,6 +364,7 @@ export J72T_VM_CLASSIC_TOUCH="$touch/j72t-vm-touch.ko" J72T_VM_SHORTCUT_TEST=1
 result=$(mktemp -d "$vm/h4-reduced-XXXXXXXX")
 echo "Guest log $result/guest.log"
 status=0
+export J72T_VM_LAUNCH_START="$launch_start"
 bash "$boot/test-h4-kvm.sh" "$vm" "$files" > "$result/guest.log" 2>&1 || status=$?
 tail -5 "$result/guest.log"
 if [[ $bound_tablet == 1 ]]; then
