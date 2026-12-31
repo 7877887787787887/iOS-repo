@@ -25,6 +25,11 @@ TOUR = [
 ]
 
 
+def moves(y, end, hold):
+    # Sample Settings swipes at 120 Hz. Keep the launcher gesture unchanged.
+    return round(hold * 120) - 1 if end != y and hold >= .4 else 12
+
+
 def capture(work, output, stream):
     # The caller has checked the private test endpoint and completed all 22 actions.
     _, _, fmt, _, rgb = vk["snapshot"](work)
@@ -91,9 +96,10 @@ def record(window, stream, dest):
         points = [(stamp - start, x, y)]
         try:
             if end != y:
-                for i in range(1, 13):
-                    until(stamp + hold * i / 13)
-                    row = round(y + (end - y) * i / 12)
+                count = moves(y, end, hold)
+                for i in range(1, count + 1):
+                    until(stamp + hold * i / (count + 1))
+                    row = round(y + (end - y) * i / count)
                     points.append((time.monotonic() - start, x, row))
                     send([axis("y", row, 511)])
             until(stamp + hold)

@@ -8,7 +8,8 @@ import runpy
 
 here = Path(__file__).resolve().parent
 checks = runpy.run_path(str(here / "h4-input-check.py"))
-tour = runpy.run_path(str(here / "record-h4-tour.py"))["TOUR"]
+recorder = runpy.run_path(str(here / "record-h4-tour.py"))
+tour = recorder["TOUR"]
 size = 384 * 512 * 3
 
 
@@ -31,12 +32,13 @@ def timings(data):
         raise ValueError("Incomplete preview timeline")
     times = [frames[0][0]]
     prev = times[0]
-    for (label, points, up), (name, x, y, end, _, _) in zip(events, tour):
-        if (label != name or len(points) != (1 if y == end else 13)
+    for (label, points, up), (name, x, y, end, hold, _) in zip(events, tour):
+        count = len(points) - 1
+        if (label != name or count not in ((0,) if y == end else (12, recorder["moves"](y, end, hold)))
                 or not prev < points[0][0] <= points[-1][0] < up < duration):
             raise ValueError("Unexpected gesture order")
         for i, (stamp, px, py) in enumerate(points):
-            if (px != x or py != round(y + (end-y)*i/12)
+            if (px != x or py != round(y + (end-y)*i/max(count, 1))
                     or (i and stamp <= points[i-1][0])):
                 raise ValueError("Unexpected touch path")
         times.append(points[0][0])
@@ -59,6 +61,8 @@ def audit(folder):
         first = None
         last = False
         content = set()
+        changes = []
+        previous = initial if name == "down" else (bottom if name == "up" else None)
         dark = count = 0
         while cursor < len(frames) and frames[cursor][0] < stop:
             t, seq = frames[cursor]
@@ -76,6 +80,9 @@ def audit(folder):
             if name in ("down", "up"):
                 key = hashlib.sha256(rgb[60*1152:446*1152]).digest()
                 content.add(key)
+                if key != previous:
+                    changes.append(t)
+                    previous = key
             if test:
                 last = not blank and test("AR24", rgb)
                 if last and first is None:
@@ -92,7 +99,13 @@ def audit(folder):
         if name in ("down", "up"):
             if len(content) < 3 or (initial == key) != (name == "up"):
                 raise ValueError("Unconfirmed scroll and return")
+            if name == "down":
+                bottom = key
             row["distinct_content"] = len(content)
+            row["changes"] = len(changes)
+            row["first_change_ms"] = round((changes[0] - start) * 1000, 1)
+            row["longest_change_gap_ms"] = round(max(b - a for a, b in zip(changes, changes[1:])) * 1000, 1)
+            row["motion_span_ms"] = round((changes[-1] - changes[0]) * 1000, 1)
         summary[name] = row
     return summary
 

@@ -69,6 +69,21 @@ class TourAudit(unittest.TestCase):
         self.assertTrue(black(header + bytes(420 * 1152) + footer))
         self.assertFalse(black(b"\x1a\x23\x7e" * 384 * 512))
 
+    def test_dense_swipe_timeline(self):
+        self.assertEqual(render["FPS"], 60)
+        rows = []
+        for k, (name, x, y, end, hold, _) in enumerate(self.audit["tour"], 1):
+            count = {"Apps": 12, "Scroll down": 61, "Scroll up": 58}.get(name, 0)
+            if count:
+                self.assertEqual(self.audit["recorder"]["moves"](y, end, hold), count)
+            path = [(k + hold*i/(count+1), x, round(y+(end-y)*i/max(count, 1))) for i in range(count+1)]
+            rows.append((name, path, k + hold))
+        data = dict(duration=10, frames=[[0., 2], [9.9, 4]], events=rows)
+        self.assertEqual(self.audit["timings"](data), list(range(11)))
+        rows[2][1].pop(4)
+        with self.assertRaises(ValueError):
+            self.audit["timings"](data)
+
     def test_gesture_geometry_and_order(self):
         rows = []
         for k, (name, x, y, end, _, _) in enumerate(self.audit["tour"], 1):
@@ -145,6 +160,10 @@ class TourAudit(unittest.TestCase):
                 frames.append([t, 2*i])
             (root / "tour.json").write_text(json.dumps(dict(events=events, frames=frames, duration=10)))
             report = self.audit["audit"](root)
+            self.assertEqual(report["down"]["first_change_ms"], 100.)
+            self.assertEqual(report["down"]["changes"], 3)
+            self.assertEqual(report["down"]["longest_change_gap_ms"], 200.)
+            self.assertEqual(report["down"]["motion_span_ms"], 300.)
             self.assertEqual(report["clock"], dict(first_ms=600., black_ms=500., black_frames=2))
             (root / "30.rgb").write_bytes(bytes(self.audit["size"]))
             with self.assertRaisesRegex(ValueError, "final screen for clock"):

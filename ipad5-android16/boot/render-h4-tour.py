@@ -6,7 +6,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 
-FPS = 30
+FPS = 60
 WIDTH, HEIGHT = 384, 512
 
 

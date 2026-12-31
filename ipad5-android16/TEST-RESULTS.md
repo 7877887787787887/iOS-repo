@@ -4743,6 +4743,33 @@ check_symbol_version explain why it can satisfy the LIBSYNC request.
 A differently versioned default export is rejected by the host test.
 This static check cannot establish on-device acceleration or scanout.
 
+### Higher input cadence and real-time VM video 488
+
+The same Settings swipe distances and nominal contact times now
+use 62 and 59 positions including initial contact. Actual durations
+were 521 and 493 ms. The earlier trial 362 used 13 positions each.
+The new recording had 256 captured updates and four missed updates.
+All 22 navigation checks and the clear-screen tour passed. Host
+validation passed 394 tests in 25 suites.
+
+| Direction | Trial 362 views | Trial 488 views | First change | Longest gap | First to last change |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Down | 14 | 14 | 99.2 ms | 86.1 ms | 645.6 ms |
+| Up | 10 | 13 | 96.5 ms | 51.7 ms | 548.7 ms |
+
+The 8 s real-time excerpt decoded to 480 frames and retained all
+27 visible changes. A separate motion preview uses simulated positions
+and is excluded from measurements. A single comparison across VM
+builds cannot isolate input rate. The gesture spans still imply only
+about 20 and 22 changes/s. The 60 fps encoding holds each screen until
+the next captured update.
+
+The recording mode built its temporary disk from scratch in the
+launch path. Setup took 18.89 s. Android reported boot completion
+20.905 s from guest launch and Launcher display at 24.772 s.
+The drawer check including setup took 46.096 s. This run missed
+the end-to-end 30 s goal. Physical performance remains unmeasured.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.

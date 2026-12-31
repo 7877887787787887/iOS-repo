@@ -252,6 +252,12 @@ new kernel. The audit compares vendor firmware bytes and checks the
 J72t Wi-Fi PCI path, module alias, HAL factory, init bindings, VINTF
 and both framework JARs. Association still requires an on-device test.
 
+The graphics audit compares strong imports from both Vulkan HALs, the
+system loader and three ANGLE libraries with their direct providers.
+It checks versioned imports by provider and honors the Bionic global
+fallback for libraries without the requested version node. This offline
+check cannot reproduce runtime linker namespaces or GPU presentation.
+
     python3 -IB audit-h4-package.py --codec-tablet "$CODEC" "$AOSP/prebuilts"
     python3 -IB audit-h4-versions.py --codec-tablet "$CODEC" "$DUAL_KERNEL_BUILD" "$SAVED_BUILD"
     python3 -IB test-storage-trace.py "$CODEC/trial/initrd"
@@ -3107,7 +3113,13 @@ uses only the dot. The guided MP4 also has ten chapters, starting
 with Home and then each gesture at its caption time. The clean export
 keeps the screen alone. Use a fresh filename for each render.
 
-All files preserve the monotonic capture timeline. The 30 fps encoder
+The recorder schedules Settings movement at approximately 120 Hz
+and leaves tap and app drawer timing unchanged. The audit also accepts
+the earlier 12-step recordings. Compare distinct list views and gaps
+between observed changes when evaluating motion. An input sample may
+arrive between refreshes and Android may combine several events.
+
+All files preserve the monotonic capture timeline. The 60 fps encoder
 holds each captured frame until the next one. The 768 by 1024 video is
 a 2x enlargement. Neither the encoded rate nor the dimensions measure
 physical iPad display performance. The first version draws a small
