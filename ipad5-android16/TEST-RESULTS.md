@@ -4992,6 +4992,23 @@ requires J72T_VM_EXPERIMENT_NICE=1 while building the prefetch variant,
 and explicitly pinning the resulting digest in an isolated VM fixture.
 Never use this option for a physical driver.
 
+### VM copy priority repeat 499
+
+A second independent experimental module build matched the 498 digest.
+The repeat passed 22 navigation actions and its timing replay, with no
+black captured frames. Android completion took 21.013 s and the prepared
+runner reached the drawer in 28.973 s including 1.57 s preparation.
+Trial 498 took 29.3152 s and trial 497 took 28.158 s.
+
+The downward swipe retained 15 changes with one missed preview. The
+return retained 13 changes with one missed preview. Long copy intervals
+remained, with maxima 35.114 and 34.596 ms. Median submission intervals
+were 43.936 and 43.681 ms. The two priority runs remain slower to reach
+the drawer than the single baseline and retain 34-35 ms copy stalls.
+Keep the option experimental. A controlled repeated baseline is needed
+before attributing changed preview counts to priority. The observations
+are from the VM and do not measure the physical iPad.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.
