@@ -55,8 +55,10 @@ def check(server, playback, audio, policy, effects, *, groups=None):
                     b"default strategy: -1, number of volume groups parsed: 15"):
                 raise ValueError("Unexpected VM audio HAL configuration")
             configs.add((pid, seq))
-        if len(configs) != 1 or result["invalid_curve_before_ranges"] or result["invalid_curve_during_or_after"]:
-            raise ValueError("Missing explicit VM volume groups or invalid curve")
+        before, after = result["invalid_curve_before_ranges"], result["invalid_curve_during_or_after"]
+        if len(configs) != 1 or before or after:
+            raise ValueError(f"VM volume audit failed: distinct HAL configs={len(configs)}, "
+                             f"invalid curves before ranges={before}, during or after={after}")
         result["engine_groups"] = 15
         result["engine_seq"] = configs.pop()[1]
     return result

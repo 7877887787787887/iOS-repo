@@ -108,13 +108,18 @@ class ProcessGroups(unittest.TestCase):
 
 
 class VolumeStartup(unittest.TestCase):
-    def test_engine_groups_require_hal_and_all_correct_factors(self):
+    @staticmethod
+    def engine_fixture():
         volume = runpy.run_path(str(Path(__file__).with_name("audit-h4-volume.py")))
         rows = [(1000, 812, 5300 + i, 4,
                  b"updateIndexFactors() stream:%d index min/max:%d/%d indexStepFactor:%.1f" %
                  (i, lo, hi, 3.5 if i == 0 else 1.0)) for i, (lo, hi) in volume["RANGES"].items()]
         config = (1041, 652, 903, 3, b"getEngineConfig: number of strategies parsed: 0, "
                   b"default strategy: -1, number of volume groups parsed: 15")
+        return volume, rows, config
+
+    def test_engine_groups_require_hal_and_all_correct_factors(self):
+        volume, rows, config = self.engine_fixture()
         check = volume["check"]
         got = check(812, 16000, rows, [], [], groups=[config])
         self.assertEqual((got["engine_seq"], got["streams"]), (903, 11))
@@ -141,6 +146,19 @@ class VolumeStartup(unittest.TestCase):
         rows[0] = (*rows[0][:4], rows[0][4].replace(b"3.5", b"1.0"))
         with self.assertRaises(ValueError):
             check(812, 16000, rows, [], [], groups=[config])
+
+    def test_engine_audit_distinguishes_missing_evidence_from_bad_curves(self):
+        volume, rows, config = self.engine_fixture()
+        bad = (1041, 670, 1200, 6, b"invalid volume index range in the curve:")
+        late = (*bad[:2], 6000, *bad[3:])
+        other = (*config[:2], 905, *config[3:])
+        for groups, policy, counts in [([], [], (0, 0, 0)), ([config, other], [], (2, 0, 0)),
+                                       ([config], [bad, bad, late], (1, 1, 1)), ([], [late], (0, 0, 1))]:
+            n, early, later = counts
+            with self.subTest(counts=counts), self.assertRaisesRegex(
+                    ValueError, f"distinct HAL configs={n}, invalid curves before ranges={early}, "
+                                f"during or after={later}"):
+                volume["check"](812, 16000, rows, policy, [], groups=groups)
 
     def test_explicit_groups_preserve_points_and_internal_fallback(self):
         from xml.etree import ElementTree as ET

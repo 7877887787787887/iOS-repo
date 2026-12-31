@@ -2563,6 +2563,59 @@ does not demonstrate a latency improvement. Keep the service opt-in
 while repeating wake and frame tests. Native iPad boot, hardware
 rendering, power management and input remain unverified.
 
+### Launcher3 navigation buttons and a new gesture recording, 2026-12-31
+
+The optional VM build changes the taskbar show delay from 250 ms to
+zero. The AOSP delay protects fingerprint transitions. These tests
+use an unlocked VM and do not exercise a fingerprint sensor. Two
+builds produced matching APK, ODEX and VDEX files. Compared with the
+press-feedback build, the DEX executable change was the delay constant.
+The regular launcher and the physical boot files remain unchanged.
+
+| Trial | Delay | Android complete | Home frame | Input focus | Drawer matched | Home with all buttons after brightness restore |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 299 | 250 ms | 21.065 s | 26.235 s | 27.292 s | 29.468 s | 807 ms |
+| 300 | 0 ms | 20.561 s | 24.182 s | 25.228 s | 27.454 s | 599 ms |
+| 301 | 0 ms | 21.833 s | 25.185 s | 26.231 s | 28.170 s | 377 ms |
+
+Startup times begin at guest launch after staging. The last column
+uses guest time and checks the first sampled Home frame with all three
+navigation glyphs matching the pre-blank reference. For trial 300 the
+looser Home check matched at 482 ms with 39 white Back pixels. The
+full check required 40 Back, 51 Home and 55 Recents pixels. Replaying
+the saved preview frames confirmed the 599 ms measurement. The control
+is a single run. These measurements cannot establish a consistent
+speedup or physical display latency.
+
+Trial 299 passed the combined suite. Trial 300 passed 22 navigation
+actions and silent playback but **failed** the volume audit. Its early
+snapshot held no engine configuration. The old error also covered
+invalid curves, so the exact reason remains open. The audit now reports
+counts for distinct configurations and invalid curves before and after
+stream setup, with the same pass criteria. The updated tests exercise
+missing, conflicting and repeated evidence.
+
+Trial 301 passed the combined suite. The separate early observer saw
+HAL sequence 922, and the built-in audit retained it through playback.
+All 15 volume groups and 11 streams passed. The post-exit scan did
+not find that configuration again. This illustrates the limits of
+retained logs without explaining trial 300. Both hosts passed the
+updated 288 checks in 21 suites.
+
+The real-time tour recorded nine gestures and 235 preview updates.
+Four preview updates were skipped. The recording showed nine distinct
+content samples scrolling down in Settings and ten scrolling back up.
+No black preview frames were detected. The guided and clean 36.63 s
+MP4s each decoded 1099 frames and the ten guided chapter times were
+verified. The export holds the last captured image between updates.
+It does not measure the physical panel refresh rate.
+
+The retained logs included seven skipped-frame messages and one
+SELinux denial for init writing to the tracefs error_report_end
+directory. The longest retained SystemUI buffer swap took 4497 ms.
+No policies were relaxed. These results cover the VM with SwiftShader.
+Native boot, display, touch and physical audio remain unverified.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.
