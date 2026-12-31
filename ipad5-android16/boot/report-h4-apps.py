@@ -573,7 +573,8 @@ def classic_shortcuts(text):
 def prepared_series(logs):
     """Include every supplied launch and require distinct cold guests."""
     guests, entries, fixtures = set(), set(), set()
-    times = []
+    times, setup = [], []
+    panel = None
     for text in logs:
         result = classic_shortcuts(text)
         guest, = re.findall(r"^Private guest: (/dev/shm/j72t-staged-[A-Za-z0-9]{8})$", text, re.M)
@@ -589,10 +590,17 @@ def prepared_series(logs):
                 and text.splitlines().count("VM exit scan finished") == 1):
             raise ValueError("Expected a complete prepared tablet trial")
         fixtures.add(result["prepared_fixture_sha256"])
+        if times and panel != result.get("virtual_panel"):
+            raise ValueError("Inconsistent virtual panel evidence")
+        panel = result.get("virtual_panel")
+        setup.append(result["host_preparation_s"])
         times.append(result["runner_to_ready_s"])
     if len(times) < 2 or len(fixtures) != 1:
         raise ValueError("Need at least two launches from the same fixture")
     return {"prepared_fixture_sha256": fixtures.pop(), "runner_to_ready_s": times,
+            **({"virtual_panel": panel} if panel else {}),
+            "host_preparation_s": setup,
+            "minimum_margin_ms": round((30 - max(times)) * 1000, 3),
             "median_s": round(median(times), 5), "slowest_s": max(times),
             "all_runner_to_ready_under_30_seconds": max(times) < 30}
 

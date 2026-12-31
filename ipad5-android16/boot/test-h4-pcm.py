@@ -462,6 +462,13 @@ class SilentPcm(unittest.TestCase):
             pcm["continuity"](previous, {**data, "first": 10128, "last": 1534128, "advanced": 1536000})
         with self.assertRaisesRegex(ValueError, "one marked virtual PCM interval, found 2"):
             read(marks={*stamps, (688, 85100, 1, 0, 6032, 6032)})
+        split = [(688, 84588, 99350, 708608, 708608), (688, 99472, 119430, 970752, 957440)]
+        marks = {(688, 84588, 59, 0, 6032, 702032), (688, 99472, 69, 69, 5424, 821424)}
+        with self.assertRaisesRegex(ValueError, r"gap 122 ms, queued minus advanced 0 frames, "
+                                                r"markers 59\+69, AudioTrack underruns 0"):
+            read(rows=split, marks=marks)
+        with self.assertRaisesRegex(ValueError, "found 2$"):
+            read(rows=split + split[:1], marks=marks)
         for bad in (set(), {(687, 80100, 128, 0, 6032, 1530032)}):
             with self.assertRaises(ValueError):
                 read(marks=bad)

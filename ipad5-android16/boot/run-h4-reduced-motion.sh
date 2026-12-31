@@ -288,7 +288,8 @@ if [[ -n $prepared ]]; then
 fi
 if [[ $native_scan == 1 ]]; then
     export J72T_VM_NATIVE_SCAN=1
-    if ! scan_check=$(python3 -IB "$boot/test-h4-scan.py" 2>&1); then
+    # Prepared launches test the scanner alongside tablet verification.
+    if [[ ! $prepared =~ ^[0-9a-f]{64}$ ]] && ! scan_check=$(python3 -IB "$boot/test-h4-scan.py" 2>&1); then
         echo "$scan_check" >&2
         exit 1
     fi
@@ -388,6 +389,11 @@ echo "Guest log $result/guest.log"
 status=0
 export J72T_VM_LAUNCH_START="$launch_start"
 bash "$boot/test-h4-kvm.sh" "$vm" "$files" > "$result/guest.log" 2>&1 || status=$?
+if (( status != 0 )); then
+    # Preserve the primary failure instead of reporting an incomplete summary.
+    tail -30 "$result/guest.log" >&2
+    exit "$status"
+fi
 tail -5 "$result/guest.log"
 if [[ $prepared == create || $prepared == init-* || $prepared == panel-* ]]; then
     [[ $status == 0 ]]

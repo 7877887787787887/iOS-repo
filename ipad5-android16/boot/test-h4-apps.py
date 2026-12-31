@@ -47,6 +47,45 @@ def log(frame=29.8, driver="packaged", late=None):
 
 
 class TestApps(unittest.TestCase):
+    def test_prepared_parallel_checks(self):
+        import subprocess
+        script = Path(__file__).with_name("test-h4-kvm.sh").read_text()
+        begin = script.index("        tablet_mode=--tablet")
+        end = script.index("    fi\n    if [[ ${J72T_VM_PREPARED:-} == panel-", begin)
+        # Each mock waits for its peer. Sequential execution cannot pass.
+        setup = """
+src=.
+J72T_VM_PACKAGE=/fixture
+J72T_VM_NATIVE_SCAN=1
+J72T_VM_PREPARED=""" + "a" * 64 + """
+python3() {
+    case "$2" in
+        ./test-h4-scan.py) name=scan; peer=dual ;;
+        ./test-h4-dual.py) name=dual; peer=scan ;;
+        *) exit 3 ;;
+    esac
+    touch "$name"
+    for i in {1..100}; do
+        if [[ -f $peer ]]; then
+            echo "$name finished"
+            [[ $name != "$fail" ]]
+            return
+        fi
+        sleep 0.01
+    done
+    return 4
+}
+"""
+        for failure in ("none", "scan", "dual"):
+            with tempfile.TemporaryDirectory() as cwd:
+                run = subprocess.run(["bash", "-eu", "-c",
+                                      "fail=" + failure + setup + script[begin:end] + "echo stage"],
+                                     cwd=cwd, capture_output=True, text=True, timeout=5)
+                self.assertIn("scan finished", run.stdout)
+                self.assertIn("dual finished", run.stdout)
+                self.assertEqual(run.returncode, int(failure != "none"), run.stderr)
+                self.assertEqual("stage" in run.stdout.splitlines(), failure == "none")
+
     def test_preparation(self):
         measure = app["preparation"]
         phases = "entry verify verified stage filesystem disk launch".split()
@@ -73,7 +112,7 @@ class TestApps(unittest.TestCase):
                     f"H4 host timing entry {i}.00\nVM exit scan finished\n")
         def sample(time):
             return dict(prepared_fixture_sha256="a"*64, bound_tablet_system=True,
-                        startup_evidence_complete=True, display_cycle=True,
+                        startup_evidence_complete=True, display_cycle=True, host_preparation_s=2,
                         silent_pcm={"active_before_request_ms": 2500},
                         host_phases_s={"archive_and_fixture": 1.45}, runner_to_ready_s=time)
         def run(rows, logs):
@@ -82,6 +121,14 @@ class TestApps(unittest.TestCase):
         pair = [log(1), log(2)]
         self.assertTrue(run(iter([sample(28), sample(29.99)]), pair)["all_runner_to_ready_under_30_seconds"])
         self.assertFalse(run(iter([sample(28), sample(30)]), pair)["all_runner_to_ready_under_30_seconds"])
+        panel = dict(sample(28), virtual_panel={"hz": 60})
+        data = run(iter([panel, dict(panel, runner_to_ready_s=29.8)]), pair)
+        self.assertEqual(data["minimum_margin_ms"], 200)
+        self.assertEqual(data["host_preparation_s"], [2, 2])
+        self.assertEqual(data["virtual_panel"], {"hz": 60})
+        for rows in ([panel, sample(28)], [sample(28), panel]):
+            with self.assertRaises(ValueError):
+                run(iter(rows), pair)
         for logs in (pair[:1], [log(1)]*2, [log(1), log(2).replace("2.00", "1.00")]):
             with self.assertRaises(ValueError):
                 run(iter([sample(28)]*2), logs)

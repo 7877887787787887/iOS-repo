@@ -4104,6 +4104,28 @@ require a runner-to-ready time strictly below 30 seconds in addition to
 the guest timing check. All 42 Linux app tests passed including missing
 evidence and the exact boundary. These two runs measure the VM only.
 
+### Parallel prepared checks and failed continuous playback in 424, 2026-12-31
+
+424 ran both preflight checks concurrently. Setup took 1.89 s after
+2.14 and 2.13 s in 422 and 423. Android boot completed at 21.005 s,
+Home appeared at 25.431 s and focus at 25.656 s. Drawer input at
+25942.5 ms plus 1015.8 ms to match and host setup gives 28.8483 s.
+This is an intermediate timing only. The full run FAILED.
+
+HAL PID 683 stopped at 99350 ms with 708608 frames queued and advanced.
+Its final refill preceded stop by 211662 us. It restarted at 99472 ms.
+The 128 markers split into 59 and 69. The second interval reported 69
+sequence errors despite zero AudioTrack underruns. The Settings shortcut
+input at host elapsed 99086.3 ms is a possible load correlation only.
+No retained DRM errors were counted. Keep this failure out of passing
+series and require uninterrupted playback on subsequent runs.
+
+The updated diagnostic preserves the failure and reports the gap only
+for unambiguous matching driver counters. The shell propagates the
+original failure before creating a summary. Linux passed 36 PCM tests
+and 43 app tests, including independent failure injection for both
+parallel checks. A driver correction remains outstanding.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.

@@ -190,7 +190,23 @@ def streamed(rows, audio_pid, prior, events, taps, stamps, previous):
             or event[3] != 4):
         raise ValueError("Invalid streaming AudioTrack record")
     request, complete, frames, underruns, final, at_head, drained, presented, age = map(int, message.groups())
-    driver = single(set(stamps), "marked virtual PCM interval")
+    markers = sorted(set(stamps))
+    if len(markers) > 1:
+        detail = f"Expected one marked virtual PCM interval, found {len(markers)}"
+        # Only attribute a restart when two distinct, ordered intervals
+        # match the same HAL and each has exactly one driver counter.
+        if len(markers) == 2 and all(m[0] == audio_pid for m in markers):
+            left, right = markers
+            a, b = left[1], right[1]
+            first_run = [r for r in rows if r[:2] == (audio_pid, a)]
+            second_run = [r for r in rows if r[:2] == (audio_pid, b)]
+            if len(first_run) == len(second_run) == 1 and a < first_run[0][2] < b < second_run[0][2]:
+                _, _, stop, queued, advanced = first_run[0]
+                detail += (f"; HAL {audio_pid} stopped at {stop} ms, restarted at {b} ms, "
+                           f"gap {b - stop} ms, queued minus advanced {queued - advanced} frames, "
+                           f"markers {left[2]}+{right[2]}, AudioTrack underruns {underruns}")
+        raise ValueError(detail)
+    driver = single(markers, "marked virtual PCM interval")
     pid, start, blocks, errors, first, last = driver
     if pid != audio_pid:
         raise ValueError("Unexpected streaming HAL")

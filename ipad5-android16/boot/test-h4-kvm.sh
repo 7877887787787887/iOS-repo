@@ -69,12 +69,24 @@ if [[ -n ${J72T_VM_PACKAGE:-} ]]; then
     fi
     if [[ ${J72T_VM_BOUND_TABLET:-0} == 1 ]]; then
         [[ ${J72T_VM_BOUND_LAUNCH:-0} == 1 ]] || exit 2
+        tablet_mode=--tablet
         if [[ ${J72T_VM_TAP:-} == packaged || ${J72T_VM_TAP:-} == packaged-pcm ]]; then
-            python3 -IB "$src/test-h4-dual.py" --codec-tablet "$J72T_VM_PACKAGE/trial"
+            tablet_mode=--codec-tablet
             pin=db8617831c863193bd0ee2405b3eb5c6a3e46894b844a2417de16f7963a7a02c
         else
-            python3 -IB "$src/test-h4-dual.py" --tablet "$J72T_VM_PACKAGE/trial"
             pin=23ea92c3363d922199275c1a667fff0d4f1c74eac262a79dcc6437de9f613c85
+        fi
+        if [[ ${J72T_VM_PREPARED:-} =~ ^[0-9a-f]{64}$ && ${J72T_VM_NATIVE_SCAN:-0} == 1 ]]; then
+            # Independent read-only checks. Join both before staging even on failure.
+            python3 -IB "$src/test-h4-scan.py" &
+            scan_pid=$!
+            checks=0
+            python3 -IB "$src/test-h4-dual.py" "$tablet_mode" "$J72T_VM_PACKAGE/trial" || checks=1
+            wait "$scan_pid" || checks=1
+            (( checks == 0 )) || exit 1
+            echo "H4 scanner and tablet checks passed"
+        else
+            python3 -IB "$src/test-h4-dual.py" "$tablet_mode" "$J72T_VM_PACKAGE/trial"
         fi
     fi
     if [[ ${J72T_VM_PREPARED:-} == panel-* ]]; then

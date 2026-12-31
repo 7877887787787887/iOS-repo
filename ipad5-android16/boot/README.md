@@ -527,6 +527,11 @@ This command checks each full trial, rejects duplicate guest directories
 or start times, and counts a launch at exactly 30 seconds as a miss.
 It includes host preparation on every launch. The single-run field
 verified_startup_under_30_seconds still measures guest startup alone.
+Prepared runs must also pass runner_to_ready_under_30_seconds. The
+runner overlaps the native scanner self-test with tablet verification
+and waits for both before staging. The series report lists setup times
+in launch order and the smallest margin across all launches. A series
+cannot mix virtual panel evidence with missing panel evidence.
 
 The exit scan also prints retained Android ActivityTaskManager display
 durations for Settings and Files. These start inside Android, while
