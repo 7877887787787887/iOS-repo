@@ -164,8 +164,29 @@ class TourAudit(unittest.TestCase):
             self.assertEqual(report["down"]["changes"], 3)
             self.assertEqual(report["down"]["longest_change_gap_ms"], 200.)
             self.assertEqual(report["down"]["motion_span_ms"], 300.)
+            self.assertNotIn("guest_motion_ms", report["down"])
+            data = json.loads((root / "tour.json").read_text())
+            stamps = [round((t + 100) * 1e9) for t, _ in frames]
+            for invalid in (stamps[:-1], stamps[::-1], [1] * len(stamps), None):
+                with self.assertRaisesRegex(ValueError, "guest commit"):
+                    self.audit["timings"](dict(data, guest_ns=invalid))
+            data["guest_ns"] = stamps
+            (root / "tour.json").write_text(json.dumps(data))
+            down = self.audit["audit"](root)["down"]
+            self.assertEqual(down["guest_changes_per_s"], 6.67)
+            self.assertEqual(down["max_gap_without_capture_loss_ms"], 200.)
+            self.assertEqual(down["missed_captures"], 0)
+            # Drop a sequence number between the first and second changes.
+            for i in reversed(range(4, len(frames))):
+                seq = data["frames"][i][1]
+                (root / f"{seq}.rgb").rename(root / f"{seq+2}.rgb")
+                data["frames"][i][1] += 2
+            (root / "tour.json").write_text(json.dumps(data))
+            down = self.audit["audit"](root)["down"]
+            self.assertEqual(down["missed_captures"], 1)
+            self.assertEqual(down["max_gap_without_capture_loss_ms"], 100.)
             self.assertEqual(report["clock"], dict(first_ms=600., black_ms=500., black_frames=2))
-            (root / "30.rgb").write_bytes(bytes(self.audit["size"]))
+            (root / "32.rgb").write_bytes(bytes(self.audit["size"]))
             with self.assertRaisesRegex(ValueError, "final screen for clock"):
                 self.audit["audit"](root)
 

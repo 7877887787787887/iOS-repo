@@ -72,6 +72,32 @@ class ServiceCheck(unittest.TestCase):
             with self.assertRaises(ValueError):
                 find(bad)
 
+    def test_live_duplicate_needs_an_unchanged_unique_rescan(self):
+        from unittest.mock import patch
+        live = audit["live_sf_area"]
+        page = self.page()
+        other = self.page()
+        struct.pack_into("<I", other, 4, 2)
+        for replacement, error in (
+                (page, None), (page + page, audit["DuplicateSnapshot"]),
+                (bytes(len(page)), audit["MissingProperty"]),
+                (other, ValueError), (page + other, ValueError),
+                (page.replace(b"running", b"stopped"), ValueError)):
+            mem = bytearray(page + page)
+            with patch.object(audit["time"], "sleep", side_effect=lambda _: mem.__setitem__(
+                    slice(None), replacement)) as sleep:
+                if error:
+                    with self.assertRaises(error):
+                        live(mem)
+                else:
+                    self.assertEqual(live(mem), 488)
+                self.assertEqual(sleep.call_count, 3 if error is audit["DuplicateSnapshot"] else 1)
+        with patch.object(audit["time"], "sleep") as sleep:
+            for conflict in (page + other, page * 3):
+                with self.assertRaises(ValueError):
+                    live(conflict)
+            sleep.assert_not_called()
+
     def test_missing_tree_diagnoses_orphan_without_accepting_it(self):
         page = self.page()
         struct.pack_into("<I", page, 128+16, 0)

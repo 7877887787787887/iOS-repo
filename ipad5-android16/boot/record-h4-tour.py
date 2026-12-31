@@ -63,7 +63,7 @@ def save_capture(dest, data, pixels):
 def record(window, stream, dest):
     # SD storage can pause for seconds. Keep the original 1600-frame cap
     # (900 MiB of RGB at most), and write only after the last input.
-    frames, events, pixels = [], [], []
+    frames, events, pixels, guest_times = [], [], [], []
     start = time.monotonic()
 
     def send(items):
@@ -86,6 +86,7 @@ def record(window, stream, dest):
                     if len(frames) >= 1600:
                         raise RuntimeError("Capture size limit")
                     pixels.append(sample[-1])
+                    guest_times.append(round(sample[3] * 1e9))
                     frames.append((t - start, seq))
             time.sleep(.003)
 
@@ -107,7 +108,7 @@ def record(window, stream, dest):
             send([button(False)])
         events.append((label, points, time.monotonic() - start))
         until(stamp + duration)
-    data = dict(duration=time.monotonic() - start, frames=frames, events=events)
+    data = dict(duration=time.monotonic() - start, frames=frames, events=events, guest_ns=guest_times)
     save_capture(dest, data, pixels)
     skipped = sum((b-a)//2 - 1 for (_, a), (_, b) in zip(frames, frames[1:]))
     print(f"VM buffered tour frames={len(frames)} skipped={skipped}", flush=True)

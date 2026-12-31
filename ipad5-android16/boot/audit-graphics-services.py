@@ -1,6 +1,7 @@
 """Cross-check retained Bionic service properties against Android graphics logs."""
 import re
 import struct
+import time
 
 SERVICES = {
     b"vendor.graphics.allocator": b"android.hardware.graphics.allocator-service.minigbm",
@@ -62,7 +63,27 @@ def sf_offset(page):
     return prop + 128
 
 
-def sf_area(mem, expected=None):
+class DuplicateSnapshot(ValueError):
+    """Two complete, byte-identical property pages in a live scan."""
+
+
+def live_sf_area(mem):
+    # A page migration can overlap the linear RAM scan. Require a
+    # subsequent unique, unchanged tree before accepting the observation.
+    try:
+        return sf_area(mem)
+    except DuplicateSnapshot as duplicate:
+        print("VM rescanning duplicate SurfaceFlinger snapshot", flush=True)
+        for delay in (.025, .075, .15):
+            time.sleep(delay)
+            try:
+                return sf_area(mem, previous=duplicate.page)
+            except DuplicateSnapshot:
+                continue
+        raise
+
+
+def sf_area(mem, expected=None, *, previous=None):
     found = []
     headers = keyed = same_offset = running = 0
     metadata = []
@@ -82,6 +103,8 @@ def sf_area(mem, expected=None):
         if offset is not None:
             if sf_offset(mem[base:base+PAGE]) != offset:
                 raise ValueError("Unstable SurfaceFlinger property location")
+            if previous is not None and page != previous:
+                raise ValueError("Changed SurfaceFlinger snapshot during rescan")
             found.append(offset)
             # No property values or memory addresses in the diagnostic.
             used, serial = struct.unpack_from("<II", page)
@@ -95,8 +118,13 @@ def sf_area(mem, expected=None):
         raise MissingProperty(f"No complete SurfaceFlinger property tree, headers={headers}, "
                               f"keyed={keyed}, expected_offset={same_offset}, running={running}")
     if len(found) != 1:
-        raise ValueError(f"Expected one complete SurfaceFlinger property tree, found {len(found)}, "
-                         f"offset/used/serial={metadata[:4]}, identical_pages={identical}")
+        detail = (f"Expected one complete SurfaceFlinger property tree, found {len(found)}, "
+                  f"offset/used/serial={metadata[:4]}, identical_pages={identical}")
+        if len(found) == 2 and identical:
+            error = DuplicateSnapshot(detail)
+            error.page = first_page
+            raise error
+        raise ValueError(detail)
     return found[0]
 
 

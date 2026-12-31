@@ -323,7 +323,9 @@ touch=$(realpath -e "$5")
 # Never inherit another experiment's options.
 for key in "${!J72T_VM_@}"; do unset "$key"; done
 if [[ -n $prepared ]]; then
-    [[ $submitted == active && $bound_tablet == 1 && $native_scan == 1 && $record == 0 ]] || exit 2
+    [[ $submitted == active && $bound_tablet == 1 && $native_scan == 1 ]] || exit 2
+    # Recording is part of the prepared digest. Require the same six-burst profile at every stage.
+    [[ $record == 0 || $six_burst == 1 ]] || exit 2
     export J72T_VM_PREPARED="$prepared"
 fi
 if [[ $native_scan == 1 ]]; then

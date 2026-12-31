@@ -30,6 +30,12 @@ def timings(data):
             or not all(0 <= t < duration and type(k) is int and k > 0 and not k % 2 for t, k in frames)
             or not all(a < b and u < v for (a, u), (b, v) in zip(frames, frames[1:]))):
         raise ValueError("Incomplete preview timeline")
+    if "guest_ns" in data:
+        stamps = data["guest_ns"]
+        if (not isinstance(stamps, list) or len(stamps) != len(frames)
+                or any(type(t) is not int or t <= 0 for t in stamps)
+                or any(a >= b for a, b in zip(stamps, stamps[1:]))):
+            raise ValueError("Invalid guest commit timestamps")
     times = [frames[0][0]]
     prev = times[0]
     for (label, points, up), (name, x, y, end, hold, _) in zip(events, tour):
@@ -62,6 +68,7 @@ def audit(folder):
         last = False
         content = set()
         changes = []
+        indices = []
         previous = initial if name == "down" else (bottom if name == "up" else None)
         dark = count = 0
         while cursor < len(frames) and frames[cursor][0] < stop:
@@ -81,6 +88,7 @@ def audit(folder):
                 key = hashlib.sha256(rgb[60*1152:446*1152]).digest()
                 content.add(key)
                 if key != previous:
+                    indices.append(cursor - 1)
                     changes.append(t)
                     previous = key
             if test:
@@ -106,6 +114,17 @@ def audit(folder):
             row["first_change_ms"] = round((changes[0] - start) * 1000, 1)
             row["longest_change_gap_ms"] = round(max(b - a for a, b in zip(changes, changes[1:])) * 1000, 1)
             row["motion_span_ms"] = round((changes[-1] - changes[0]) * 1000, 1)
+            a, b = indices[0], indices[-1]
+            row["missed_captures"] = (frames[b][1] - frames[a][1]) // 2 - (b - a)
+            if "guest_ns" in data:
+                stamps = data["guest_ns"]
+                span = stamps[b] - stamps[a]
+                row["guest_motion_ms"] = round(span / 1e6, 1)
+                # Never count a missed capture as an observed content change.
+                row["guest_changes_per_s"] = round((len(indices) - 1) * 1e9 / span, 2)
+                gaps = [(stamps[j] - stamps[i]) / 1e6 for i, j in zip(indices, indices[1:])
+                        if frames[j][1] - frames[i][1] == 2 * (j - i)]
+                row["max_gap_without_capture_loss_ms"] = round(max(gaps), 2) if gaps else None
         summary[name] = row
     return summary
 

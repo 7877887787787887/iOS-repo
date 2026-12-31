@@ -544,7 +544,7 @@ def observe(path, timeout, vkms=False, entry=False, follow_home=False, recovery=
                                 nonlocal power_blank
                                 nonlocal playing, camera_early, early_volume, power_early, live_audit, sf_start
                                 if verify_graphics and sf_start is None and "virtual panel dimensions" in seen:
-                                    sf_start = graphics["sf_area"](ram)
+                                    sf_start = graphics["live_sf_area"](ram)
                                     print("VM SurfaceFlinger property tree before sleep", sf_start, flush=True)
                                 if audit:
                                     if power_early is None or live_audit is not None:

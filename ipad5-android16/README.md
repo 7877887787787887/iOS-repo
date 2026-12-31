@@ -4,7 +4,17 @@
 
 This is a development overlay for the cellular iPad6,12 with the TSMC A9. The UI build checks for `apple,j72t` and `apple,s8003` in the device tree. Shared driver filenames containing `j72s` and the kernel's `iPad6,11 Touchscreen` input name are intentional. Do not use this build for J72s.
 
-**Android boot and the home screen remain unverified on the iPad.** This directory contains source and host checks. It includes no installable images, device firmware, user data, bootloader or installation procedure. The iPhone project in the parent directory is independent.
+**Android reached framework boot completion on a physical J72t. A usable Home screen remains unverified on the iPad.** During [trial 82a606a8](TEST-RESULTS.md#usb-service-trial-and-the-j72t-panel), the Pi saw `sys.boot_completed=1` and Launcher3 around 53 seconds from kernel startup. The launcher lacked input focus and graphics buffer imports failed. This evidence applies to the earlier test pair. Current tablet321 validation uses an ARM64 VM.
+
+| Component | Verified scope |
+| --- | --- |
+| Linux and early Android startup | Orchard Linux ran on the iPad. A physical Android trial mounted read-only system and vendor images, reached Zygote and started System Server. |
+| Android Home and interaction | The VM reached Home, accepted input and passed navigation tests. The physical display still needs a successful end-to-end trial. |
+| Storage and recovery | Physical trials used temporary writable data and metadata. Some failures returned to Omarchy. Reliable recovery and persistent installation remain unverified. |
+| Graphics | The physical GPU passed isolated offscreen tests. The tablet321 vendor image selects SwiftShader with ANGLE. Physical Android acceleration remains unverified. |
+| iPadOS app | [J72Check](ipad-app/) is an unsigned file checker. Neither a signed device test nor a direct operating system switch has been demonstrated. |
+
+This directory contains source and host checks. It includes no installable images, device firmware, user data, bootloader or installation procedure. The iPhone project in the parent directory is independent.
 
 The tablet target uses 16 KiB pages, ARM64 with secondary ARM support, a 64-bit primary zygote, the PowerVR Vulkan HAL and a 1536 × 2048 panel at 320 dpi. That corresponds to 768 × 1024 dp before system insets. The product uses low-memory settings and packages product and system extension content in the system image.
 

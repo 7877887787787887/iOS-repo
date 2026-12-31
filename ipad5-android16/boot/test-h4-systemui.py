@@ -375,6 +375,33 @@ class SystemUI(unittest.TestCase):
             self.assertFalse(check(invalid, 65, 1))
         self.assertFalse(check(request + grant, 65, 2))
 
+    def test_split_request_still_needs_a_matching_grant(self):
+        page = 16384
+        channel = b"5b46cb9 com.android.launcher3/com.android.launcher3.uioverrides.QuickstepLauncher"
+
+        def event(seq, action, reason):
+            msg = b"Focus " + action + b" " + channel
+            body = (probe["FOCUS_PREFIX"] + struct.pack("<I", len(msg)) + msg
+                    + struct.pack("<BI", 2, len(reason)) + reason)
+            return header.pack(1000, 827, 854, seq, 10, 42, len(body)) + body
+        request = event(13804, b"request", b"reason=UpdateInputWindows")
+        grant = event(14183, b"entering", b"reason=x")
+        cut = header.size + 108
+        head = bytes(page-cut) + request[:cut] + bytes(page)
+        draw = (struct.pack("<IBBBI", 60004, 3, 2, 2, 22) + b"VRI[QuickstepLauncher]"
+                + struct.pack("<BI", 2, 39) + b"applyTransactionOnDraw applyImmediately")
+
+        def tail(seq=13808, sec=10):
+            return request[cut:] + header.pack(10070, 1405, 1405, seq, sec, 43, len(draw)) + draw
+        check = probe["launcher_focused"]
+        good = head + tail() + grant
+        self.assertTrue(check(good, 827, 9017))
+        for bad in (head + tail(), head + tail(13809) + grant, head + tail(sec=12) + grant,
+                    good.replace(b"reason=Update", b"reason=Hidden"),
+                    good.replace(b"VRI[", b"XXX["), good.replace(b"5b46cb9", b"5b46cc0", 1),
+                    good.ljust(3*page, b"\0") + tail()):
+            self.assertFalse(check(bad, 827, 9017))
+
     def test_split_grant_requires_unique_tail_and_next_log_header(self):
         page = 16384
         channel = b"4449572 com.android.launcher3/com.android.launcher3.uioverrides.QuickstepLauncher"

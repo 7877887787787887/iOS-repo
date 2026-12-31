@@ -278,6 +278,11 @@ python3() {
                 dest.mkdir()
                 return helper["verify_pair"](dest, token, archive, root, sha256(listing).hexdigest())
             self.assertEqual(check("valid"), 1)
+            from unittest.mock import patch
+            import os
+            with patch.dict(os.environ, J72T_VM_RECORD_TOUR="1"):
+                with self.assertRaisesRegex(ValueError, "launch configuration"):
+                    check("recording-mismatch")
             entry.write_bytes(b"bad")
             with self.assertRaisesRegex(ValueError, "archive digest"):
                 check("bad-archive")

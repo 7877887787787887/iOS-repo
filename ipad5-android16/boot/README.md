@@ -555,7 +555,16 @@ tmpfs space for both staging and the guest. For example, in Bash
     # Set DIGEST to the 64 hex digits printed by the successful preparation.
     bash run-h4-reduced-motion.sh --boot-prepared "$DIGEST" "${args[@]}"
 
-This mode requires the active PCM profile above without video recording.
+The active PCM example above runs without video recording. To record
+a prepared panel tour, use the six-burst PCM module and classic touch
+profile with --native-scan --bound-tablet --six-burst-pcm --record.
+Keep those flags in the same order for --prepare-boot, --prepare-init-log,
+--prepare-panel, --prepare-sync and --boot-panel. Use the digest from
+each preceding stage. Recording changes the digest. Leave --timed-touch
+off because the additional gestures change its expected contact count.
+The runner still enforces the end-to-end 30 second limit when recording.
+Report preparation separately when the fixture is created from scratch.
+
 It pins the prepared bytes, including the sparse disk layout, kernel,
 initramfs, command line and input checks. Each launch verifies the digest,
 creates new guest RAM and writes to temporary QEMU overlays. The marked
@@ -3118,6 +3127,12 @@ and leaves tap and app drawer timing unchanged. The audit also accepts
 the earlier 12-step recordings. Compare distinct list views and gaps
 between observed changes when evaluating motion. An input sample may
 arrive between refreshes and Android may combine several events.
+New recordings store the VKMS commit clock in guest_ns. The tour audit
+uses the first and last changed list frames to estimate visible changes
+per guest second. It reports skipped captures separately and excludes
+intervals containing them from the maximum gap without capture loss.
+A missing capture can hide an update. Neither clock measures the
+physical iPad display.
 
 All files preserve the monotonic capture timeline. The 60 fps encoder
 holds each captured frame until the next one. The 768 by 1024 video is

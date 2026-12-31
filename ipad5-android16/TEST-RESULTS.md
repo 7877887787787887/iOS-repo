@@ -4770,6 +4770,29 @@ launch path. Setup took 18.89 s. Android reported boot completion
 The drawer check including setup took 46.096 s. This run missed
 the end-to-end 30 s goal. Physical performance remains unmeasured.
 
+### Prepared recording and VM observer fixes 489?490
+
+Recording now participates in the configuration digest for the prepared
+six-burst profile. The first trial took 1.57 s from runner entry to QEMU
+launch. It observed the Home frame at 24.365 s after launch. The observer
+then missed a Quickstep focus request crossing a 16 KiB page boundary.
+A read-only check in the still-running guest found the original request
+at sequence 13804 and the grant for the same channel at 14183. The
+request reader requires the full channel, a unique continuation with
+the correct reason and a nearby Quickstep draw event. A request alone
+still fails. The failed disposable guest was stopped after inspection.
+
+490 confirmed the frame at 24.279 s and focus at 24.510 s. Two retained
+SurfaceFlinger property trees then stopped the observer. Their metadata
+matched but that reader did not compare full pages. Neither trial counts
+as a completed run. The live reader now retries up to three times only
+for a pair of identical pages and requires a unique unchanged result.
+The final independent check still rejects duplicate trees.
+
+396 host tests passed in 25 suites. Replaying 488 produced identical
+app report bytes and matched all earlier tour metrics. One update was
+missed during the downward scroll, none on the return.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.

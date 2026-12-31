@@ -18,9 +18,9 @@ LAUNCHER = re.compile(rb"[0-9a-f]+ com\.android\.launcher3/com\.android\.launche
                       rb"\.uioverrides\.QuickstepLauncher")
 
 
-def split_grant(mem, pos, fields):
+def split_focus(mem, pos, fields):
     # SerializedLogEntry spans virtual pages. Physical pages in the guest
-    # RAM file need not be adjacent. Only recover a unique Quickstep grant
+    # RAM file need not be adjacent. Only recover a unique Quickstep event
     # with the entire action on page one and an adjacent log entry on two.
     page = 16384
     _, _, _, seq, sec, ns, length = fields
@@ -28,6 +28,38 @@ def split_grant(mem, pos, fields):
     if not 26 <= cut < length or length > 512:
         return None
     head = mem[pos:pos + cut]
+    if head[11:25] == b"Focus request ":
+        # Some event buffers omit intervening non-event log sequences.
+        # Accept only an intact Quickstep channel, the exact remaining
+        # request reason and one adjacent launcher draw record.
+        end = 11 + struct.unpack_from("<I", head, 7)[0]
+        reason = b"reason=UpdateInputWindows"
+        expected = head[:end] + struct.pack("<BI", 2, len(reason)) + reason
+        if (not end <= cut < length or len(expected) != length or expected[:cut] != head
+                or not LAUNCHER.fullmatch(head[25:end])):
+            return None
+        suffix = expected[cut:]
+        draw = (struct.pack("<IBBBI", 60004, 3, 2, 2, 22) + b"VRI[QuickstepLauncher]"
+                + struct.pack("<BI", 2, 39) + b"applyTransactionOnDraw applyImmediately")
+        matches = []
+        for base in range(0, len(mem) - len(suffix) - HEADER.size - len(draw) + 1, page):
+            offset = base + len(suffix)
+            if mem[base:offset] != suffix:
+                continue
+            fragment = mem[base:offset+HEADER.size+len(draw)]
+            uid, pid, tid, following, s, n, size = HEADER.unpack_from(fragment, len(suffix))
+            if (10000 <= uid < 20000 and 0 < pid == tid < 4194304
+                    and seq < following <= seq + 4 and n < 10**9
+                    and 0 <= (s - sec) * 10**9 + n - ns <= 10**9
+                    and size == len(draw) and fragment.startswith(suffix) and fragment.endswith(draw)):
+                matches.append((base, fragment))
+        if len(matches) != 1:
+            return None
+        base, fragment = matches[0]
+        if (mem[pos:pos+cut] == head and HEADER.unpack_from(mem, pos-HEADER.size) == fields
+                and mem[base:base+len(fragment)] == fragment):
+            return head + fragment[:len(suffix)]
+        return None
     if head[11:26] != b"Focus entering ":
         return None
     end = 11 + struct.unpack_from("<I", head, 7)[0]
@@ -69,9 +101,13 @@ def focus_events(mem, server, after):
                 or HEADER.unpack_from(mem, pos - HEADER.size) != fields):
             continue
         end = 11 + struct.unpack_from("<I", data, 7)[0]
+        # The low reason-length byte can be on page one with unrelated
+        # zero padding on page two. Length checks alone can accept it.
+        crossed = pos % 16384 + length > 16384
         if (end + 5 > length or data[end] != 2
-                or end + 5 + struct.unpack_from("<I", data, end + 1)[0] != length):
-            data = split_grant(mem, pos, fields)
+                or end + 5 + struct.unpack_from("<I", data, end + 1)[0] != length
+                or (crossed and not data[end+5:].startswith(b"reason="))):
+            data = split_focus(mem, pos, fields)
             if data is None:
                 continue
         msg = data[11:end]
