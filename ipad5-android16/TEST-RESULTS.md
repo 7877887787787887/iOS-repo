@@ -1616,6 +1616,61 @@ and both product audio policy checks passed. [Independent host checks](https://g
 passed for the Codec2 changes. The standby C++ test requires the paired
 AOSP tree and runs separately.
 
+### Standby-aware audio service in the VM, 2026-12-30
+
+Trial 249 reused the private J72t H4 pair, with two vCPUs, 2 GiB, 16 KiB
+pages and the same navigation and driver exercises as 248. The image
+preparation step used a new test-signed APEX. Its builder compiles the
+ARM64 position method into a copy of the pinned audio service and keeps
+the rest of that service including the earlier pacing change. The
+source version now consults the worker's open proxy list directly
+instead of maintaining a separate started flag.
+
+The standby method has the following independent checks.
+
+* The host C++ test compiled the original and revised J72s methods with
+  an ALSA test double and exercised input, output, failure and recovery.
+* A freestanding ARM64 test on the Pi exercised both position entries.
+  The first standalone test had a linker layout error that placed a
+  constant at address zero. After assigning a read-only segment above
+  zero, the test passed. Its 60 method bytes matched the guest method.
+* Two APEX builds matched byte for byte. Both the inner filesystem and
+  outer signature verified. The original system and vendor stayed
+  unchanged. The PC and Pi audio add-on archives matched and their
+  files matched the ones used by the guest.
+* The 212 host tests passed across 15 suites. The ARM64 and C++ tests
+  above ran separately.
+  [Independent host checks](https://github.com/7877887787787887/iOS-repo/actions/runs/52885879027)
+  passed for the new method and verifier.
+
+**Trial 249 passed the combined VM checks.** Times are host seconds
+from guest launch. They exclude private image preparation and later
+diagnostics.
+
+| Boot property | SystemUI ready | Home visible | Launcher focus | App drawer |
+| ---: | ---: | ---: | ---: | ---: |
+| 20.490 | 22.051 | 24.608 | 25.648 | 27.9399 |
+
+All 22 navigation actions completed. Synthetic power, brightness and
+the zero-camera guard passed. Following 2029 ms in suspend the Home
+frame matched 172.9 ms after wake. SELinux was enforcing. All six
+monitored graphics error counters were zero. The retained audio
+records contained the 24,000-frame stereo result and successful tap
+decode from the same process. A separate replay against the guest's
+retained RAM applied the stricter close-order check. It found 17
+later close records from that HAL and zero ALSA warnings or errors.
+The test counts later closes across the navigation sequence. It cannot
+attribute each close to a particular application's stream.
+
+Remaining issues include a display wake-lock request at sequence 5255
+before PowerManagerService entered phase 500 at sequence 5856. The
+paired source only looks up the display after systemReady. This explains
+the rejection without establishing which caller requested the lock.
+There were also Media Quality Service, Codec2 configuration and
+media resource query errors. The previous volume range and moveEffects
+messages did not appear in this snapshot. Log retention is incomplete,
+so these issues remain open. No physical iPad or speakers were tested.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.
