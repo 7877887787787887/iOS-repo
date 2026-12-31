@@ -236,6 +236,30 @@ def clock_evidence(text):
     return dict(renderer="software Canvas", updates=updates, dark_grids=dark)
 
 
+def tap_evidence(lines):
+    inputs = [line for line in lines if line.startswith(("VM tap ", "VM offline Codec2 "))]
+    seen = [line for line in lines if "observed tap " in line]
+    if not inputs and not seen:
+        return None
+    mode = "stock"
+    if len(inputs) == 2:
+        mode = "aidl"
+        pin = runpy.run_path(str(Path(__file__).with_name("h4-codec-candidate.py")))["TARGET"]
+        if inputs.pop(0) != "VM offline Codec2 candidate verified " + pin:
+            raise ValueError("Bad Codec2 candidate")
+    if (inputs != [f"VM tap {mode} original audio APEX verified"] or len(seen) != 1
+            or not re.fullmatch(r"\d+\.\d+s observed tap decoded", seen[0])
+            or any(line.startswith(("VM silent PCM", "VM tablet PCM", "VM selected AIDL"))
+                   for line in lines)):
+        raise ValueError("Missing or mixed tap decode evidence")
+    boot, = [x for x in lines if re.fullmatch(r"\d+\.\d+s observed boot completed", x)]
+    elapsed = float(seen[0].split("s ")[0]) - float(boot.split("s ")[0])
+    if not (lines.index(inputs[0]) < lines.index(boot) < lines.index(seen[0])
+            and 35 <= elapsed < 180):
+        raise ValueError("Invalid tap timing")
+    return {"selector": mode, "decoded_effect": "Effect_Tick.ogg", "playback_tested": False}
+
+
 def vm_options(text):
     lines = text.splitlines()
     result = {}
@@ -254,6 +278,11 @@ def vm_options(text):
                 or lines.count(stock) != 1 or lines.count(packaged) != 1):
             raise ValueError("Missing or mixed bound tablet evidence")
         result["bound_tablet_system"] = True
+    tap = tap_evidence(lines)
+    if tap:
+        if "bound_tablet_system" not in result:
+            raise ValueError("Tap requires the unchanged tablet system")
+        result["original_audio_apex"] = tap
     requested = "VM SurfaceFlinger overlap required"
     observed = [line for line in lines if "SF GL backpressure" in line]
     if requested in lines or observed:

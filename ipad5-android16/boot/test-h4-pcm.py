@@ -1,6 +1,7 @@
 """Evidence checks for the H4 VM audio path."""
 from pathlib import Path
 import runpy
+import tempfile
 import unittest
 
 pcm = runpy.run_path(str(Path(__file__).with_name("check-h4-pcm.py")))
@@ -11,6 +12,38 @@ started = prefix + b"playback rate=48000 channels=2 uid=1041 pid=690 end\0"
 app = (2000, 2049, 12000, 4, b"speaker frames=24000 rate=48000 channels=2")
 service = (1000, 921, 11000, 3, b"audio")
 closed = (1041, 690, 12100, 3, b"teardownIo: closing PCM devices")
+
+
+class VendorCandidate(unittest.TestCase):
+    def setUp(self):
+        self.codec = runpy.run_path(str(Path(__file__).with_name("h4-codec-candidate.py")))
+
+    def test_selector_is_the_only_property_change(self):
+        end = b"# end of file\n"
+        prefix = b"ro.config.low_ram=true\n"
+        self.assertEqual(self.codec["select"](prefix + end),
+                         prefix + b"media.c2.hal.selection=aidl\n" + end)
+        for bad in (prefix, b"media.c2.hal.selection=hidl\n" + end,
+                    b"media.c2.hal.selection=aidl\n" + end):
+            with self.assertRaises(ValueError):
+                self.codec["select"](bad)
+
+    def test_existing_output_and_untrusted_source_preserved(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            src, dst = Path(tmp) / "input", Path(tmp) / "output"
+            with src.open("wb") as data:
+                data.truncate(128 << 20)
+            dst.write_bytes(b"keep")
+            with self.assertRaises(ValueError):
+                self.codec["build"](src, dst)
+            self.assertEqual(dst.read_bytes(), b"keep")
+            with self.assertRaises(ValueError):
+                self.codec["stage"](src)
+            self.assertEqual(src.stat().st_mode & 0o200, 0o200)
+            symlink = Path(tmp) / "link"
+            symlink.symlink_to(src)
+            with self.assertRaises(ValueError):
+                self.codec["stage"](symlink)
 
 
 class GraphicsAllocation(unittest.TestCase):

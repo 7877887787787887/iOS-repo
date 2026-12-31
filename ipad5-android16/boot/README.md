@@ -59,6 +59,31 @@ service, suspend-to-idle, a power-button wake, a new Home frame and
 post-wake touch. They cannot establish charging current, speaker output
 or physical resume on the iPad.
 
+To isolate tap decoding from speaker playback, keep the original audio
+APEX. Build the small probe on a Linux x86-64 host with the Android 16
+prebuilts. The optional second command uses the original tablet vendor
+image as a read-only source. It produces an offline comparison image
+with a single additional property, `media.c2.hal.selection=aidl`.
+
+    bash build-h4-tap.sh "$AOSP" "$NEW_DIR/tap.dex"
+    python3 -IB h4-codec-candidate.py "$TABLET/pair/vendor.img" "$NEW_DIR/vendor-codec.img"
+
+Transfer the DEX privately to the ARM64 KVM host. Set TAP_DEX to that
+copy and run each command separately. Both start from the verified
+original package. The aidl run reproduces the offline vendor digest
+in the disposable copy before applying the normal VM adaptations.
+Neither loads the VM PCM module or the replacement audio APEX.
+
+    bash run-h4-reduced-motion.sh --bound-tablet --tap stock "$TAP_DEX" "$TABLET" "$RESPONSIVE_VM" "$H4_FILES" "$CANVAS" "$CLASSIC" classic "$CYCLE_MODULE" --display-cycle
+    bash run-h4-reduced-motion.sh --bound-tablet --tap aidl "$TAP_DEX" "$TABLET" "$RESPONSIVE_VM" "$H4_FILES" "$CANVAS" "$CLASSIC" classic "$CYCLE_MODULE" --display-cycle
+
+SoundPool must return a successful callback for the exact sample it
+loaded. Missing, mixed or failed evidence rejects the run, including
+the stock control. The report records the selector under
+`original_audio_apex`. A passing result covers decoding only. The
+comparison image has a different digest from the approved input to
+the package checker. Keep it separate from boot and recovery files.
+
 The observer sends the first swipe without a fixed half-second pause
 only after confirming Quickstep focus and checking the Home frame in
 the bound guest. The report splits the time from Home to observed

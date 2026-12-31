@@ -70,6 +70,8 @@ def property_events(log):
     for label, marker in (("SurfaceFlinger", b"J72VM-surfaceflinger-running"),
                           ("SF GL backpressure disabled", b"J72VM-sf-no-gl-backpressure"),
                           ("boot completed", b"J72VM-boot-finished"),
+                          ("tap decoded", b"J72VM-tap-decoded"),
+                          ("tap failed", b"J72VM-tap-error"),
                           ("Zygote and SurfaceFlinger running", b"J72VM-runtime-running"),
                           ("animator duration scale verified zero", b"J72VM-animator-zero"),
                           ("fallback overlay enabled", b"J72VM-fallback-enabled"),
@@ -138,7 +140,7 @@ def navigation_evidence(log, observed, elapsed, classic):
         observed.add("classic Z2 swipe")
     motion_evidence(log, observed, elapsed)
     for event in property_events(log):
-        if event.startswith(("display pacing ", "Settings ART ", "fallback overlay ")) and event not in observed:
+        if event.startswith(("display pacing ", "Settings ART ", "fallback overlay ", "tap ")) and event not in observed:
             print(f"{elapsed:.3f}s observed {event}", flush=True)
             observed.add(event)
 

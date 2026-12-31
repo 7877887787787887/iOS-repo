@@ -150,6 +150,19 @@ class TestApps(unittest.TestCase):
                  "7.200s observed SF GL backpressure disabled"]
         verify = lambda patch: options("\n".join(evidence[:-1] + patch + evidence[-1:]))
         self.assertIs(verify(extra)["sf_gl_backpressure"], False)
+        candidate = ("VM offline Codec2 candidate verified "
+                     "2e13bba179650c3f809623f92626dacf99a08cb11f9061a05b541cde79e2d1ae")
+        tap = [candidate, "VM tap aidl original audio APEX verified",
+               "21.200s observed boot completed", "59.400s observed tap decoded"]
+        self.assertEqual(verify(tap)["original_audio_apex"], {
+            "selector": "aidl", "decoded_effect": "Effect_Tick.ogg", "playback_tested": False})
+        self.assertEqual(verify([tap[1].replace("aidl", "stock")] + tap[2:])[
+            "original_audio_apex"]["selector"], "stock")
+        for invalid in (tap[1:], tap[:-1], tap[::-1], tap * 2, [candidate + "0"] + tap[1:],
+                        tap + ["61.000s observed tap failed"], tap + ["VM silent PCM required"],
+                        tap[:-1] + ["23.000s observed tap decoded"]):
+            with self.assertRaises(ValueError):
+                verify(invalid)
         for invalid in (extra[:-1], extra[1:], extra[::-1], extra * 2, [extra[0], extra[-1]]):
             with self.assertRaises(ValueError):
                 verify(invalid)

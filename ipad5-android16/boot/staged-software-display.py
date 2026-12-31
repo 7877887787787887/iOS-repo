@@ -97,7 +97,7 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
             static_progress=None, service_check=False, power_probe=False, lights_probe=False, pcm_probe=None,
             video_probe=None, layer_probe=False, ui_sample=False, ui_driver=None, ui_control=False, ui_timing=False,
             ui_geometry=False, ui_spin=False, composer=None, yv12=None, format_service=None, wake_policy=None, input_policy=False,
-            volume_groups=False, sf_overlap=False, sleep_audit=False):
+            volume_groups=False, sf_overlap=False, sleep_audit=False, tap=None, tap_dex=None):
     def check(ok, detail):
         if not ok:
             raise ValueError(detail)
@@ -179,6 +179,14 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
     check(pin in allowed and manifest.count(pin.encode()) == 1,
           "Unexpected native vendor")
     check(donor.is_file() and digest(donor.read_bytes()) == DONOR, "Unexpected VM donor")
+    if tap is not None:
+        check(tap in ("stock", "aidl") and packaged and sleep_audit and not pcm_probe
+              and not video_probe and tap_dex and tablet_style and pacing == "check",
+              "Expected an isolated tablet tap test")
+        if tap == "aidl":
+            candidate = runpy.run_path(str(Path(__file__).with_name("h4-codec-candidate.py")))
+            candidate["stage"](image)
+            print("VM offline Codec2 candidate verified", candidate["TARGET"])
     reserved = ("vulkan.pastel.so", "build.prop", "same_process_hal_file", "vendor_file",
                 "same_process_hal_file.check", "vendor_file.check", "display.commands",
                 "vendor_sepolicy.cil", "vendor_configs_file", "vendor_configs_file.check")
@@ -199,6 +207,9 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
                      "/bin/hw/android.hardware.graphics.allocator-service.minigbm",
                      "/etc/selinux/precompiled_sepolicy", "/build.prop")
         original = {path: digest(read(path)) for path in protected}
+        if tap:
+            audio = runpy.run_path(str(Path(__file__).with_name("build-h4-pcm-apex.py")))
+            original[audio["APEX"]] = audio["OLD"]
         check(digest(b"") not in original.values(), "Missing H4 graphics or policy input")
         cmds, files = [], []
         if wake_policy:
@@ -452,6 +463,23 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
                        b'    write /dev/kmsg J72VM-sf-trace-' + expected + b'\n\n'
                        b'on property:debug.j72vm.sftrace=failed\n'
                        b'    write /dev/kmsg J72VM-sf-trace-error\n')
+        if tap:
+            probe = Path(tap_dex)
+            check(probe.is_absolute() and probe.is_file() and not probe.is_symlink()
+                  and probe.stat().st_size < 65536, "Expected private tap probe")
+            data = probe.read_bytes()
+            check(digest(data) == "bf36a0f2dc0aeac717e17ec6327af518d86708f61fdc0870f3c15a44aa100520",
+                  "Unexpected tap DEX")
+            files.append(("/etc/j72vm-tap.dex", data, "vendor_configs_file"))
+            marker += (b'\non property:sys.boot_completed=1\n'
+                       b'    exec_background u:r:shell:s0 shell shell log -- /system/bin/sh -c "'
+                       b'sleep 37; CLASSPATH=/vendor/etc/j72vm-tap.dex /system/bin/app_process64 '
+                       b'/system/bin H4TapProbe j72t-vm-decode | grep -Fx J72T-tap-decoded >/dev/null && '
+                       b'setprop debug.j72vm.tap confirmed || setprop debug.j72vm.tap failed"\n\n'
+                       b'on property:debug.j72vm.tap=confirmed\n'
+                       b'    write /dev/kmsg J72VM-tap-decoded\n\n'
+                       b'on property:debug.j72vm.tap=failed\n'
+                       b'    write /dev/kmsg J72VM-tap-error\n')
         if video_probe:
             dex = Path(video_probe)
             check(pcm_probe and lights_probe and dex.is_absolute() and dex.is_file()
@@ -694,6 +722,8 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
     if packaged:
         check(all(digest(read(path)) == pin for path, pin in original.items()),
               "Packaged graphics, policy or properties changed")
+        if tap:
+            print(f"VM tap {tap} original audio APEX verified")
         print("PASS H4 conversion driver, companion graphics, policy and property digests"
               if dual_driver or ui_driver else "PASS packaged graphics, policy and property digests")
     for path, data, context in files:

@@ -19,6 +19,17 @@ def event(tag, message, seq=1997):
 
 
 class StartupTests(unittest.TestCase):
+    def test_tap_result_during_navigation(self):
+        seen = set()
+        observe = observer["navigation_evidence"]
+        with redirect_stdout(io.StringIO()) as out:
+            observe(b"init failed writing J72VM-tap-decoded\0", seen, 39, False)
+            observe(b"\xff\xff?J72VM-tap-decoded\0", seen, 61, False)
+            observe(b"\xff\xff?J72VM-tap-decoded\0", seen, 64, False)
+            observe(b"\xff\xff?J72VM-tap-error\0", seen, 65, False)
+        self.assertEqual(out.getvalue().splitlines(), [
+            "61.000s observed tap decoded", "65.000s observed tap failed"])
+
     def test_navigation_evidence_survives_ring_wrap_and_does_not_mask_error(self):
         observe = observer["navigation_evidence"]
         swipe = b"J72VM classic Z2 tracked upward swipe and release"
@@ -328,6 +339,8 @@ class StartupTests(unittest.TestCase):
     def test_vm_property_record(self):
         parse = observer["property_events"]
         for token, expected in ((b"J72VM-boot-finished", "boot completed"),
+                                (b"J72VM-tap-decoded", "tap decoded"),
+                                (b"J72VM-tap-error", "tap failed"),
                                 (b"J72VM-surfaceflinger-running", "SurfaceFlinger"),
                                 (b"J72VM-sf-no-gl-backpressure", "SF GL backpressure disabled"),
                                 (b"J72VM-animator-zero", "animator duration scale verified zero"),

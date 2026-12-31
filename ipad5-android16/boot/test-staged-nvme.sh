@@ -212,6 +212,10 @@ require(direct_init in ("0", "1") and (direct_init == "0" or package_home or
 packaged = package_home or (mode == "--vm-dual-service-failure" and
                             (direct_init == "1" or sys.argv[5] == "ea703e58237a08a473065a8c194cfe35e2b49a1d1d61d53c1730de595e138495"))
 tablet_package = os.getenv("J72T_VM_BOUND_TABLET", "0")
+tap = os.getenv("J72T_VM_TAP")
+require(tap is None or (tap in ("stock", "aidl") and tablet_package == "1"
+        and os.getenv("J72T_VM_DISPLAY_CYCLE") == "1" and os.getenv("J72T_VM_TAP_DEX")
+        and not os.getenv("J72T_VM_PCM")), "Tap test requires bound tablet without VM audio")
 sf_overlap = os.getenv("J72T_VM_SF_OVERLAP", "0")
 require(sf_overlap in ("0", "1") and (sf_overlap == "0" or
         (tablet_package == "1" and os.getenv("J72T_VM_PCM") and os.getenv("J72T_VM_DISPLAY_CYCLE") == "1")),
@@ -507,6 +511,7 @@ if package_home and os.getenv("J72T_VM_PACKAGE_DEVICES") == "1":
                        power_probe=bool(power_probe), lights_probe=lights == "1",
                        sf_overlap=sf_overlap == "1",
                        sleep_audit=tablet_package == "1" and cycle == "1",
+                       tap=tap, tap_dex=os.getenv("J72T_VM_TAP_DEX"),
                        pcm_probe=os.getenv("J72T_VM_PCM"), video_probe=os.getenv("J72T_VM_VIDEO_PROBE"),
                        layer_probe=os.getenv("J72T_VM_LAYERS") == "1",
                        ui_sample=os.getenv("J72T_VM_UI_SAMPLE") == "1", ui_driver=os.getenv("J72T_VM_UI_DRIVER"),
