@@ -9023,3 +9023,20 @@ f7e8f715201ad5d238377e1c668bec0bb7f7dac6e29f8e669581732a48c155f6.
 No iPad image was modified. Physical PowerVR import and presentation remain
 unverified, and the experimental Android hardware-buffer extension remains
 unadvertised.
+
+## Tablet321 offline physical-entry preparation
+
+The [offline planner](boot/plan-tablet321-entry.py) now verifies all nine
+tablet321 package files against the existing inventory, checks the kernel and
+initrd image binding, and generates a proposed J72t entry. Using a synthetic
+root PARTUUID, the pinned Orchard reader accepted the candidate and rejected
+wrong-board, wrong-root and missing-initrd controls. A synthetic Omarchy default
+remained selected. The real package's dual-CPU and 420-second timer checks
+passed 17 simulated cases; storage recovery, panel-row, CPU and GPU operating
+point tests also passed. [Captured results](boot/tablet321-entry-offline-test.txt).
+
+The root PARTUUID in that record is fictional. No real boot volume, current
+default, free space, recovery path, image staging or physical boot was checked
+or changed. No live installer or registered entry was created. The timeout
+tests do not establish successful recovery from every physical hang. The actual
+iPad and its startup and display behavior remain to be verified.

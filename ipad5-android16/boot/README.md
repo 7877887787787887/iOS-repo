@@ -243,6 +243,18 @@ the original audio APEX. The vendor image includes the AIDL selector.
 The initrd binds the new vendor digest and uses a separate path ending
 in `7158b701-2e13bba1`. No live boot profile or installer is registered.
 
+An offline planner can now verify all nine files, inspect the bound initrd,
+and print a proposed J72t boot entry. It checks the pinned Orchard boot
+reader against a simulated root and payload inventory. For an offline test,
+use a synthetic PARTUUID rather than a device identifier:
+
+    python3 -B plan-tablet321-entry.py "$CODEC" "$BOOT_READER" 00000000-0000-4000-8000-000000000001
+
+The synthetic UUID must never be used to boot the iPad. The planner does not
+check the live boot volume, install an entry, stage images, establish recovery,
+or demonstrate that the device can boot this package. The earlier statement
+that no live profile or installer is registered still applies.
+
     python3 -IB h4-tablet-codec.py "$TABLET" "$CODEC"
     python3 -IB test-h4-dual.py --codec-tablet "$CODEC/trial"
 

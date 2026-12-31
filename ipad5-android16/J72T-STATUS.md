@@ -126,3 +126,7 @@ enforcing VM boot tested real RGBA, RGBX and BGRA allocations through it.
 [Results](TEST-RESULTS.md#mapper-color-component-validation-and-full-boot-vm-retest).
 It also checks that the reported plane fits inside its DMA-BUF; boundary tests
 and another full VM boot passed. [Results](TEST-RESULTS.md#mapper-plane-backing-size-validation-and-full-boot-vm-retest).
+
+An offline tablet321 boot-entry planner now verifies the package and models an
+Orchard entry. It has not installed or tested an entry on the iPad.
+[Results](TEST-RESULTS.md#tablet321-offline-physical-entry-preparation).
