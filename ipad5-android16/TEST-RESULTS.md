@@ -2261,6 +2261,69 @@ synthetic two-contact position frames and eight releases covering all
 rows and columns of the 1536 by 2048 touch coordinate space. Contact
 order alternated on each frame. These tests do not measure physical lag.
 
+### H4 audio initialization and recorded navigation, 2026-12-31
+
+Trial 278 repeated the previous VM settings. Home accepted input at
+26.702 seconds. Only three of four synthetic power samples were retained,
+so the combined check failed. Trial 279 failed vendor readback before
+boot. Sharing one script file across the two independent power and light
+samplers kept the next disposable image at 128 MiB with intact labels.
+
+On the desktop and Pi, the three pinned vendor XML inputs produced the
+same 11856-byte engine configuration. The desktop validated the result
+against the paired Android 16 schema and checked all 260 points across
+75 curves, including the internal CALL_ASSISTANT copy of PATCH.
+Trial 280 showed the HAL parsing 15 groups before stream setup. A
+standalone scan later missed that message and failed the combined check.
+The earlier trial 277 had 12 retained invalid curve errors. The later
+scan of 280 had zero, with the two early moveEffects warnings remaining.
+
+Trial 281 retained the HAL record at sequence 827, checked all 11 stream
+ranges and step factors at 4553 through 4567, and verified silent PCM at
+15021. No invalid curve errors were retained. The two early moveEffects
+warnings remained. All four virtual power states, backlight writer,
+display cycle, safe zero-camera handling, HEVC and Vorbis checks passed.
+Boot completion took 21.511 seconds, Home 25.371 and input focus 26.425.
+The observer scanned audio records before sending the first swipe at
+30.386 seconds. The drawer opened at 31.159, failing the combined 30 s
+target. Settings first matched at 2652 ms and Files at 2900 ms. Their
+subsequent Home shortcuts matched at 1576 and 1466 ms respectively.
+
+The 36.62 second trial 281 recording contained 268 preview updates and
+seven skipped updates. The capture audit found no black frames, with 14
+distinct screen contents during the downward scroll and 12 during the
+upward scroll. Both H.264 exports decoded without error. The guided
+version had ten chapter starts matching the recorded gesture captions.
+The clean version had no chapters or visual annotations. Both use 1099
+encoded frames at 30 fps, holding sampled frames on the recorded timeline.
+These VM results do not measure physical panel refresh, touch latency,
+GPU acceleration, battery behavior or audible output on the iPad.
+
+Trial 282 deferred the observer's three early audio scans until the first
+return from the drawer. Recording was disabled in this timing run. Boot
+completion was observed at 20.662 seconds, the Home frame at 24.342,
+input focus at 25.376 and the drawer at 27.327. All four synthetic power
+states and the 15-group audio check passed. The required normal boot
+animation exit record was missing. The report rejected the run despite
+the fast Home time. The reason that line was absent is unknown.
+
+Trial 283 repeated trial 282 with the same scripts and recording off.
+The normal animation exit was present with status zero and a 12.475
+second duration. Android reported boot completion at 20.990 seconds.
+SystemUI services were ready by 22.600, the Home frame by 23.976,
+Launcher3 input focus by 25.012 and the drawer by 26.954. The first
+Settings and Files screen matches took 2664 and 2397 ms. Subsequent
+shortcut matches took 1419 ms for Settings, 1785 for Files, 1469 for
+Clock and 1755 for Search. This is a test of the ARM64 KVM guest with
+two virtual CPUs, 2 GiB of RAM, a virtual display and synthetic input.
+The recording above comes from trial 281.
+
+Trial 283 passed the combined under-30-second check and all 22 navigation
+actions. The virtual display, synthetic power cycle, 15-group audio,
+silent playback, HEVC pixels and fixed guest CPU policy passed. Both
+hosts passed 264 tests across 21 suites. Repeatability remains open
+given the missing power and animation records in earlier trials.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.
