@@ -187,7 +187,7 @@ int j72_pvr_mapper5_query(const native_handle_t *native, uint32_t format,
                           uint32_t width, uint32_t height, uint64_t pitch)
 {
     char ready[PROP_VALUE_MAX] = {};
-    if (!native || access("/dev/binder", F_OK) != 0 ||
+    if (!native || native->numFds < 1 || native->data[0] < 0 || access("/dev/binder", F_OK) != 0 ||
         __system_property_get("servicemanager.ready", ready) <= 0 || std::strcmp(ready, "true"))
         return 0;
     auto *resolver = get_resolver();
@@ -196,5 +196,6 @@ int j72_pvr_mapper5_query(const native_handle_t *native, uint32_t format,
     if (!state) return 0;
     j72_m5_ops ops{state->mapper, import_buffer, metadata, free_buffer};
     j72_m5_layout layout{};
-    return j72_m5_query(&ops, native, format, width, height, pitch, &layout) ? 1 : 0;
+    if (!j72_m5_query(&ops, native, format, width, height, pitch, &layout)) return 0;
+    return j72_m5_fits_backing(&layout, lseek(native->data[0], 0, SEEK_END)) ? 1 : 0;
 }

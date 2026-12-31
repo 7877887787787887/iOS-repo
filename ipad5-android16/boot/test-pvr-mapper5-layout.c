@@ -13,6 +13,12 @@ static void set64(size_t at, uint64_t x) { for (unsigned i=0;i<8;i++) p[at+i]=(u
 int main(void) {
     reset(); assert(check(sizeof f, sizeof m, sizeof p));
     assert(out.fourcc==0x34324241 && out.stride==6144 && out.size==294912);
+    assert(j72_m5_fits_backing(&out,294912));
+    assert(j72_m5_fits_backing(&out,294913));
+    assert(!j72_m5_fits_backing(&out,294911));
+    assert(!j72_m5_fits_backing(&out,0));
+    assert(!j72_m5_fits_backing(&out,-1));
+    assert(!j72_m5_fits_backing(NULL,294912));
     for(size_t n=0;n<sizeof f;n++) assert(!check(n,sizeof m,sizeof p));
     for(size_t n=0;n<sizeof m;n++) assert(!check(sizeof f,n,sizeof p));
     for(size_t n=0;n<sizeof p;n++) assert(!check(sizeof f,sizeof m,n));

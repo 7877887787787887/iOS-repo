@@ -124,3 +124,5 @@ fixed when the iPad is available.
 The latest provider also rejects incorrect color-component metadata. A new
 enforcing VM boot tested real RGBA, RGBX and BGRA allocations through it.
 [Results](TEST-RESULTS.md#mapper-color-component-validation-and-full-boot-vm-retest).
+It also checks that the reported plane fits inside its DMA-BUF; boundary tests
+and another full VM boot passed. [Results](TEST-RESULTS.md#mapper-plane-backing-size-validation-and-full-boot-vm-retest).

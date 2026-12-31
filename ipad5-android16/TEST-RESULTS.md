@@ -8999,3 +8999,27 @@ bd7ca2c7179b57b59ea6846b4a749a1bcbf3292ae48cdf3c97a26b3688e796ea.
 It does not test a real PowerVR image import or physical display, and does not
 establish that the iPad will boot or render correctly. The change remains
 experimental and was not installed on the iPad.
+
+## Mapper plane backing-size validation and full-boot VM retest
+
+The experimental providers now reject buffers whose mapper-reported plane size
+exceeds the extent of the first DMA-BUF, or whose extent cannot be obtained.
+The supported layouts have one plane at offset zero; this check does not add
+support for multi-plane formats. This closes a gap where internally consistent
+metadata could describe bytes beyond the supplied backing buffer. The check
+uses the same SEEK_END size mechanism already used by the experimental Vulkan
+import path. It does not remove the need for an end-to-end GPU import test.
+
+Host sanitizer tests passed the exact-size, larger, undersized, zero and failed
+extent cases. Both experimental providers compiled. In a full SELinux-enforcing
+Android VM boot, the rebuilt declared provider accepted real RGBA, RGBX and
+BGRA allocations and the VM-only probe exited successfully; Launcher3 was also
+reported displayed. [Verification record](boot/pvr-backing-bounds-vm556.txt).
+The negative extent cases were host tests, not malformed real DMA-BUF imports.
+The declared provider SHA-256 is
+e7c5e81b6740e36f853d746db9ea070ef95a64e58a8a15da3fa8960288bf7680,
+and the disposable test vendor image SHA-256 is
+f7e8f715201ad5d238377e1c668bec0bb7f7dac6e29f8e669581732a48c155f6.
+No iPad image was modified. Physical PowerVR import and presentation remain
+unverified, and the experimental Android hardware-buffer extension remains
+unadvertised.

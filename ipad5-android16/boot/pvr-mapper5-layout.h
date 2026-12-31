@@ -12,6 +12,13 @@
 struct j72_m5_bytes { const uint8_t *data; size_t size, pos; };
 struct j72_m5_layout { uint32_t fourcc; uint64_t stride, size; };
 
+/* Plane metadata cannot describe bytes outside its DMA-BUF. A negative or
+ * zero extent means the exporter could not provide a usable size. */
+static inline bool j72_m5_fits_backing(const struct j72_m5_layout *layout, int64_t extent)
+{
+    return layout && extent > 0 && layout->size > 0 && layout->size <= (uint64_t)extent;
+}
+
 static bool j72_m5_u64(struct j72_m5_bytes *b, uint64_t *out)
 {
     if (!b->data || b->pos > b->size || b->size - b->pos < 8) return false;
