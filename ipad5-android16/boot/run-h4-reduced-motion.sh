@@ -8,7 +8,7 @@ tap_mode=
 if [[ ${1:-} == --bound-tablet ]]; then
     shift
     if [[ ${1:-} == --tap ]]; then
-        [[ $# == 11 && ( $2 == stock || $2 == aidl ) && -f $3 && ! -L $3 ]] || exit 2
+        [[ $# == 11 && ( $2 == stock || $2 == aidl || $2 == packaged ) && -f $3 && ! -L $3 ]] || exit 2
         tap_mode=$2
         tap_dex=$(realpath -e "$3")
         shift 3
@@ -187,7 +187,7 @@ if [[ $# -lt 6 || $# -gt 9 || ( $6 != classic && $6 != pinch ) ||
       ( $# -ge 8 && $8 != --lights && $8 != --display-cycle ) ||
       ( $# == 9 && ( $6 != classic || $8 != --display-cycle ) ) ]]; then
     echo "Usage: $0 --bound-tablet [--record] TABLET_PACKAGE RESPONSIVE_VM H4_FILES CANVAS_APPS_DIR TOUCH_DIR classic [POWER_MODULE --display-cycle]" >&2
-    echo "Usage: $0 --bound-tablet --tap stock|aidl DEX TABLET_PACKAGE RESPONSIVE_VM H4_FILES CANVAS_APPS_DIR TOUCH_DIR classic POWER_MODULE --display-cycle" >&2
+    echo "Usage: $0 --bound-tablet --tap stock|aidl|packaged DEX TABLET_PACKAGE RESPONSIVE_VM H4_FILES CANVAS_APPS_DIR TOUCH_DIR classic POWER_MODULE --display-cycle" >&2
     echo "Usage: $0 --bound-tablet [--sf-overlap] --pcm PCM_MODULE TABLET_PACKAGE RESPONSIVE_VM H4_FILES CANVAS_APPS_DIR TOUCH_DIR classic POWER_MODULE --display-cycle" >&2
     echo "Usage: $0 [--composer EXE] [--ui-sample] [--ui-driver SO | --ui-control SO | --ui-timing SO | --ui-geometry SO | --short-spin SO] [--format-service EXE] [--yv12 SO] [--decode-hevc DEX | --decode-layers DEX] [--video-codecs DIR | --codec-trace | --codec-guard LIB] [--media-profile LIB] [--clock-canvas APK] [--record | [--audio-wake DIR] --pcm PCM_MODULE] PACKAGE RESPONSIVE_VM H4_FILES CANVAS_APPS_DIR TOUCH_DIR classic|pinch [POWER_MODULE [--lights|--display-cycle [CAMERA_DIR]]]" >&2
     echo "Combined H4 options in order include [--boot-event MODULE | --event-control MODULE] [--init-log] [--press DIR | --immediate-taskbar DIR] --volume-groups --frequency MODULE --dropbox DIR --wake-policy FILE --scheduler KERNEL" >&2

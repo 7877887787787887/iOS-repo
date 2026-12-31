@@ -40,7 +40,7 @@ final class Inspector: ObservableObject {
             return
         }
         generation += 1
-        profile = folder.lastPathComponent == "tablet308" ? "tablet308" : "launch104"
+        profile = H4Package.profile(folder.lastPathComponent)
         let id = generation
         running = true
         worker = Task.detached(priority: .userInitiated) { [weak self] in
@@ -121,7 +121,7 @@ struct PackageView: View {
                         } else if !model.result.isEmpty {
                             Text(model.result).accessibilityLabel("Result. " + model.result)
                         } else {
-                            Text("Choose the tablet308 or launch104 folder containing trial and pair. Keep its original name. The check reads each file in place and compares it with the expected SHA-256 checksum.")
+                            Text("Choose the tablet321, tablet308 or launch104 folder containing trial and pair. Keep its original name. The check reads each file in place and compares it with the expected SHA-256 checksum.")
                         }
                         Button {
                             if model.running { model.stop() } else { model.choose() }

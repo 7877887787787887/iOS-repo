@@ -41,6 +41,38 @@ class Package(unittest.TestCase):
             with self.assertRaises(ValueError):
                 delta["compare"](before, bad)
 
+    def test_codec_package_does_not_share_the_previous_stage(self):
+        spec = runpy.run_path(str(Path(__file__).with_name("h4-tablet-codec.py")))
+        old = spec["tablet"]
+        pair = spec["PAIR"]
+        self.assertEqual(pair["system.img"], old["PAIR"]["system.img"])
+        self.assertNotEqual(pair["vendor.img"], old["PAIR"]["vendor.img"])
+        name = spec["stage_name"](pair)
+        self.assertEqual(name, "j72t-android-stage-7158b701-2e13bba1")
+        self.assertNotEqual(name, spec["c"]["stage_name"](old["PAIR"]))
+        data = (name.encode() + b"\n") * 4
+        root = spec["image_root"]
+        with patch.dict(root.__globals__, SCRIPT=hashlib.sha256(data).hexdigest()):
+            self.assertEqual(root(data, pair), Path("/") / name)
+            for changed, target in ((data, old["PAIR"]), (data + b" ", pair),
+                                    (data, {**pair, "vendor.img": "2e13bba1" + "0" * 56})):
+                with self.assertRaises(ValueError):
+                    root(changed, target)
+        for check in (old["image_root"], spec["c"]["image_root"]):
+            with self.assertRaises(ValueError):
+                check(data, pair)
+
+    def test_codec_package_preserves_earlier_outputs(self):
+        spec = runpy.run_path(str(Path(__file__).with_name("h4-tablet-codec.py")))
+        with self.assertRaisesRegex(ValueError, "new private output"):
+            spec["build"](None, self.root)
+        (self.root / "trial").mkdir()
+        (self.root / "pair").mkdir()
+        (self.root / "trial/SHA256SUMS").write_text("mismatched source")
+        with self.assertRaisesRegex(ValueError, "tablet308 manifest"):
+            spec["build"](self.root, self.root / "output")
+        self.assertFalse((self.root / "output").exists())
+
     def test_tablet_preinit_is_separate_from_live_and_original_profiles(self):
         tablet = runpy.run_path(str(Path(__file__).with_name("h4-tablet-package.py")))
         original = tablet["dual"]["LAUNCH"]

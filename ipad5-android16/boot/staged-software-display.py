@@ -176,11 +176,16 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
           and image.stat().st_nlink == 1, "Expected a disposable guest copy")
     pin = digest(image.read_bytes())
     allowed = ("8aefed483b76bc23e75d1df80025a9ee9fb39cc7c013a138c6b5a1ce38debbad",) if packaged else (VENDOR, FIXED_VENDOR)
+    if tap == "packaged":
+        spec = runpy.run_path(str(Path(__file__).with_name("h4-tablet-codec.py")))
+        allowed = (spec["PAIR"]["vendor.img"],)
+        check(spec["c"]["manifest"](manifest) == spec["PAIR"]
+              and image.parent.name == spec["stage_name"](spec["PAIR"]), "Wrong Codec2 pair or path")
     check(pin in allowed and manifest.count(pin.encode()) == 1,
           "Unexpected native vendor")
     check(donor.is_file() and digest(donor.read_bytes()) == DONOR, "Unexpected VM donor")
     if tap is not None:
-        check(tap in ("stock", "aidl") and packaged and sleep_audit and not pcm_probe
+        check(tap in ("stock", "aidl", "packaged") and packaged and sleep_audit and not pcm_probe
               and not video_probe and tap_dex and tablet_style and pacing == "check",
               "Expected an isolated tablet tap test")
         if tap == "aidl":
@@ -210,6 +215,11 @@ def prepare(image, donor, manifest, *, display_donor=None, kms_allocator=False, 
         if tap:
             audio = runpy.run_path(str(Path(__file__).with_name("build-h4-pcm-apex.py")))
             original[audio["APEX"]] = audio["OLD"]
+            if tap == "packaged":
+                check(original["/build.prop"] == "49288292a170314691e9ad658ad1578002589245e531a8ba8cef676a7f2dfefb"
+                      and read("/build.prop").splitlines().count(b"media.c2.hal.selection=aidl") == 1,
+                      "Missing packaged Codec2 setting")
+                print("VM bound Codec2 vendor verified", pin)
         check(digest(b"") not in original.values(), "Missing H4 graphics or policy input")
         cmds, files = [], []
         if wake_policy:

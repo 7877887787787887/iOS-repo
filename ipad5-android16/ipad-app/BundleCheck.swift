@@ -28,10 +28,22 @@ enum H4Package {
         H4File(path: "pair/system.img", length: 1409286144, hash: "7158b7019d01b9c8684a20b19664f1162bb77652cc158324b492270d4560a774")
     ]
 
+    static let codecChanges = [
+        H4File(path: "trial/SHA256SUMS", length: 470, hash: "652778c45a525a538e5aa4a753ebeb4bf8ddf57e5189fc59daf82732c59b1ac7"),
+        H4File(path: "trial/images.sha256", length: 154, hash: "c683e14fd43cd190e0eb34db99c1bc2a9ae70875613d3effb6ab2fd1028d7793"),
+        H4File(path: "trial/initrd", length: 14934848, hash: "db8617831c863193bd0ee2405b3eb5c6a3e46894b844a2417de16f7963a7a02c"),
+        H4File(path: "pair/vendor.img", length: 134217728, hash: "2e13bba179650c3f809623f92626dacf99a08cb11f9061a05b541cde79e2d1ae")
+    ]
+
+    static func profile(_ name: String) -> String {
+        (name == "tablet308" || name == "tablet321") ? name : "launch104"
+    }
+
     static func inventory(_ name: String) -> [H4File] {
-        guard name == "tablet308" else { return files }
+        guard profile(name) != "launch104" else { return files }
+        let updates = name == "tablet321" ? codecChanges + tabletChanges : tabletChanges
         return files.map { original in
-            tabletChanges.first { $0.path == original.path } ?? original
+            updates.first { $0.path == original.path } ?? original
         }
     }
 }

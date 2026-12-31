@@ -14,20 +14,32 @@ PATHS = ("trial/HOST-ONLY.txt", "trial/SHA256SUMS", "trial/images.sha256",
          "trial/initrd", "pair/vendor.img", "pair/system.img")
 
 
+def profile(tablet):
+    if tablet == "tablet321":
+        return "tablet321"
+    if type(tablet) is not bool:
+        raise ValueError("Invalid offline tablet profile")
+    return "tablet308" if tablet else "launch104"
+
+
 def inventory(tablet=False):
     source = (ROOT / "ipad-app/BundleCheck.swift").read_text(encoding="utf-8")
     matches = re.findall(r'H4File\(path: "([^"]+)", length: (\d+), hash: "([a-f0-9]{64})"\)', source)
-    original, changes = matches[:len(PATHS)], matches[len(PATHS):]
+    original = matches[:len(PATHS)]
+    changes, codec = matches[len(PATHS):len(PATHS)+4], matches[len(PATHS)+4:]
     if (tuple(path for path, _, _ in original) != PATHS
             or tuple(path for path, _, _ in changes) != ("trial/SHA256SUMS", "trial/images.sha256",
-                                                          "trial/initrd", "pair/system.img")):
+                                                          "trial/initrd", "pair/system.img")
+            or tuple(path for path, _, _ in codec) != ("trial/SHA256SUMS", "trial/images.sha256",
+                                                       "trial/initrd", "pair/vendor.img")):
         raise ValueError("Unexpected iPad package inventory")
-    return {path: (int(size), digest) for path, size, digest in (matches if tablet else original)}
+    rows = {"launch104": original, "tablet308": original + changes, "tablet321": matches}
+    return {path: (int(size), digest) for path, size, digest in rows[profile(tablet)]}
 
 
 def check_archive(archive, tablet=False):
     specs = inventory(tablet)
-    prefix = "tablet308/" if tablet else "launch104/"
+    prefix = profile(tablet) + "/"
     with zipfile.ZipFile(archive) as source:
         if source.namelist() != [prefix + path for path in specs]:
             raise ValueError("Unexpected ZIP member list")
@@ -50,7 +62,7 @@ def export(root, destination, tablet=False):
                 item = root / name
                 if item.parent.is_symlink() or item.is_symlink() or not item.is_file() or item.stat().st_size != size:
                     raise ValueError("Missing or unexpected input " + name)
-                meta = zipfile.ZipInfo(("tablet308/" if tablet else "launch104/") + name)
+                meta = zipfile.ZipInfo(profile(tablet) + "/" + name)
                 meta.create_system = 3
                 meta.external_attr = 0o100400 << 16
                 meta.compress_type = zipfile.ZIP_DEFLATED
@@ -65,7 +77,10 @@ if __name__ == "__main__":
     os.umask(0o077)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive", type=Path)
-    parser.add_argument("--tablet", action="store_true", help="Use the offline tablet308 profile")
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--tablet", action="store_true", help="Use the offline tablet308 profile")
+    group.add_argument("--codec-tablet", dest="tablet", action="store_const", const="tablet321",
+                       help="Use the offline tablet321 profile")
     parser.add_argument("--from-package", type=Path, help="Export the private package directory")
     args = parser.parse_args()
     if args.from_package:

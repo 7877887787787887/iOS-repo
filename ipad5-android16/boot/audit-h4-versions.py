@@ -10,8 +10,10 @@ require = dual["require"]
 versions = runpy.run_path(str(here.parent / "kernel/check-module-versions.py"))
 
 
-def check(package, kernel, modules, *, tablet=False):
-    variant = runpy.run_path(str(here / "h4-tablet-package.py")) if tablet else None
+def check(package, kernel, modules, *, tablet=False, codec=False):
+    tablet = tablet or codec
+    module = "h4-tablet-codec.py" if codec else "h4-tablet-package.py"
+    variant = runpy.run_path(str(here / module)) if tablet else None
     expected = variant["PAIR"] if tablet else dual["LAUNCH"]
     initrd_pin = variant["INITRD"] if tablet else dual["LAUNCH_INITRD"]
     image = (package / "trial/linux").read_bytes()
@@ -46,8 +48,8 @@ def check(package, kernel, modules, *, tablet=False):
 
 
 if __name__ == "__main__":
-    tablet = sys.argv[1:2] == ["--tablet"]
+    tablet = sys.argv[1:2] in (["--tablet"], ["--codec-tablet"])
     args = sys.argv[1 + int(tablet):]
     if len(args) != 3:
-        sys.exit("Expected [--tablet] H4_LAUNCH_PACKAGE KERNEL_BUILD_DIR MODULE_BUILD_DIR")
-    check(*(Path(p) for p in args), tablet=tablet)
+        sys.exit("Expected [--tablet|--codec-tablet] H4_LAUNCH_PACKAGE KERNEL_BUILD_DIR MODULE_BUILD_DIR")
+    check(*(Path(p) for p in args), tablet=tablet, codec=sys.argv[1] == "--codec-tablet")

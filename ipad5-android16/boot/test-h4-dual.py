@@ -11,12 +11,13 @@ tools = runpy.run_path(str(Path(__file__).with_name("bind-h4-dual.py")))
 sha = tools["sha"]
 if not __debug__:
     sys.exit("Enable assertions")
-tablet = sys.argv[1:2] == ["--tablet"]
+tablet = sys.argv[1:2] in (["--tablet"], ["--codec-tablet"])
 args = sys.argv[1 + int(tablet):]
 if len(args) != 1:
-    sys.exit("Expected [--tablet] TRIAL")
+    sys.exit("Expected [--tablet|--codec-tablet] TRIAL")
 trial = Path(args[0])
-variant = runpy.run_path(str(Path(__file__).with_name("h4-tablet-package.py"))) if tablet else None
+module = "h4-tablet-codec.py" if sys.argv[1] == "--codec-tablet" else "h4-tablet-package.py"
+variant = runpy.run_path(str(Path(__file__).with_name(module))) if tablet else None
 listing = (trial / "SHA256SUMS").read_bytes()
 launch = sha(listing) == tools['LAUNCH_LIST']
 if tablet:
@@ -41,7 +42,8 @@ image_root = tools["c"]["image_root"]
 if tablet:
     pins = variant["PAIR"]
     image_root = variant["image_root"]
-assert image_root(script, pins).name == tools["c"]["stage_name"](pins)
+stage_name = (variant or {}).get("stage_name", tools["c"]["stage_name"])
+assert image_root(script, pins).name == stage_name(pins)
 for changed, pair in ((script + b" ", pins), (script, {**pins, "vendor.img": "0" * 64}),
                       (script, {**pins, "system.img": "1" * 64})):
     try:

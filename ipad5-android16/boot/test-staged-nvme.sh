@@ -213,7 +213,7 @@ packaged = package_home or (mode == "--vm-dual-service-failure" and
                             (direct_init == "1" or sys.argv[5] == "ea703e58237a08a473065a8c194cfe35e2b49a1d1d61d53c1730de595e138495"))
 tablet_package = os.getenv("J72T_VM_BOUND_TABLET", "0")
 tap = os.getenv("J72T_VM_TAP")
-require(tap is None or (tap in ("stock", "aidl") and tablet_package == "1"
+require(tap is None or (tap in ("stock", "aidl", "packaged") and tablet_package == "1"
         and os.getenv("J72T_VM_DISPLAY_CYCLE") == "1" and os.getenv("J72T_VM_TAP_DEX")
         and not os.getenv("J72T_VM_PCM")), "Tap test requires bound tablet without VM audio")
 sf_overlap = os.getenv("J72T_VM_SF_OVERLAP", "0")
@@ -229,7 +229,7 @@ if tablet_package == "1":
                 "UI_DRIVER", "DUAL_DRIVER", "HWC_TEST", "CAMERA", "AUDIO_WAKE", "DROPBOX",
                 "PRESS", "VIDEO_CODECS", "MEDIA_PROFILE", "SCHEDULER", "FREQ", "EVENT")),
             "Expected the dedicated tablet package test")
-    tablet_spec = runpy.run_path(str(src / "h4-tablet-package.py"))
+    tablet_spec = runpy.run_path(str(src / ("h4-tablet-codec.py" if tap == "packaged" else "h4-tablet-package.py")))
     print("VM H4 bound tablet required")
 if packaged:
     spec = runpy.run_path(str(src / "bind-h4-dual.py"))
@@ -347,7 +347,8 @@ if os.getenv("J72T_VM_SCHEDULER"):
 Path("guest.gz").write_bytes(initrd)
 script = files["j72t-preinit"]
 directory = (tablet_spec or c)["image_root"](script, hashes).name
-require(directory == c["stage_name"](hashes), "Expected staged images")
+stage_name = (tablet_spec or {}).get("stage_name", c["stage_name"])
+require(directory == stage_name(hashes), "Expected staged images")
 root = Path("fs") / directory
 root.mkdir(mode=0o700)
 for name in c["PARTS"]:
@@ -357,6 +358,8 @@ for name in c["PARTS"]:
     (root/name).chmod(0o400)
     with (root/name).open("rb") as f:
         c["verify_image"](f, hashes[name], name)
+if tap == "packaged":
+    print("VM bound Codec2 initrd verified", sha(initrd))
 dual_driver = os.environ.get("J72T_VM_DUAL_DRIVER")
 vk_setting = os.environ.get("J72T_VM_DIRECT_VK", "0")
 require(vk_setting in ("0", "1") and (vk_setting == "0" or dual_driver),

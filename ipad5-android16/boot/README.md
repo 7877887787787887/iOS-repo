@@ -143,6 +143,37 @@ The original launch104 check remains available without --tablet.
     python3 -IB export-h4-check.py --tablet "$ARCHIVE" --from-package "$TABLET"
     python3 -IB export-h4-check.py --tablet "$ARCHIVE"
 
+### Offline tablet321 package with Codec2
+
+Start from a verified tablet308 directory. Use a fresh CODEC directory
+and a new ARCHIVE path. This profile retains the tablet308 system and
+the original audio APEX. The vendor image includes the AIDL selector.
+The initrd binds the new vendor digest and uses a separate path ending
+in `7158b701-2e13bba1`. No live boot profile or installer is registered.
+
+    python3 -IB h4-tablet-codec.py "$TABLET" "$CODEC"
+    python3 -IB test-h4-dual.py --codec-tablet "$CODEC/trial"
+    python3 -IB audit-h4-package.py --codec-tablet "$CODEC" "$AOSP/prebuilts"
+    python3 -IB audit-h4-versions.py --codec-tablet "$CODEC" "$DUAL_KERNEL_BUILD" "$SAVED_BUILD"
+    python3 -IB test-storage-trace.py "$CODEC/trial/initrd"
+    python3 -IB test-panel-rows.py "$CODEC/trial/initrd"
+    python3 -IB test-h4-operating-points.py "$CODEC/trial/s8003-j72t.dtb"
+    python3 -IB ../test-j72t-touch.py --launch "$CODEC" --touch-build "$TOUCH_BUILD"
+    python3 -IB export-h4-check.py --codec-tablet "$ARCHIVE" --from-package "$CODEC"
+    python3 -IB export-h4-check.py --codec-tablet "$ARCHIVE"
+
+Keep the extracted folder named tablet321. The updated offline iPadOS
+checker uses this name to select its nine expected file hashes. Older
+checker builds lack the new profile. The checker only reads files.
+
+On the ARM64 KVM host, use the same TAP_DEX and display-cycle fixtures
+as the comparison above. The packaged mode requires tablet321 and
+checks its vendor digest and selector before the VM adaptations. It
+does not insert the selector at startup. The other tap modes continue
+to require tablet308.
+
+    bash run-h4-reduced-motion.sh --bound-tablet --tap packaged "$TAP_DEX" "$CODEC" "$RESPONSIVE_VM" "$H4_FILES" "$CANVAS" "$CLASSIC" classic "$CYCLE_MODULE" --display-cycle
+
 ### Offline verification of the two-core H4 launch package
 
 Run from this directory in the Linux build environment. Use the trusted

@@ -237,12 +237,19 @@ def clock_evidence(text):
 
 
 def tap_evidence(lines):
-    inputs = [line for line in lines if line.startswith(("VM tap ", "VM offline Codec2 "))]
+    inputs = [line for line in lines if line.startswith(("VM tap ", "VM offline Codec2 ", "VM bound Codec2 "))]
     seen = [line for line in lines if "observed tap " in line]
     if not inputs and not seen:
         return None
     mode = "stock"
-    if len(inputs) == 2:
+    if len(inputs) == 3:
+        mode = "packaged"
+        spec = runpy.run_path(str(Path(__file__).with_name("h4-tablet-codec.py")))
+        if inputs[:2] != ["VM bound Codec2 initrd verified " + spec["INITRD"],
+                          "VM bound Codec2 vendor verified " + spec["PAIR"]["vendor.img"]]:
+            raise ValueError("Wrong packaged Codec2 evidence")
+        inputs = inputs[2:]
+    elif len(inputs) == 2:
         mode = "aidl"
         pin = runpy.run_path(str(Path(__file__).with_name("h4-codec-candidate.py")))["TARGET"]
         if inputs.pop(0) != "VM offline Codec2 candidate verified " + pin:

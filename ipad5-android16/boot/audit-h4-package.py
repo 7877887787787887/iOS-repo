@@ -422,8 +422,10 @@ def check_operating_points(blob):
     print("PASS native J72t template, two Twister cores, seven CPU and four GPU operating points")
 
 
-def audit(package, prebuilts, *, tablet=False):
-    variant = runpy.run_path(str(HERE / "h4-tablet-package.py")) if tablet else None
+def audit(package, prebuilts, *, tablet=False, codec=False):
+    tablet = tablet or codec
+    module = "h4-tablet-codec.py" if codec else "h4-tablet-package.py"
+    variant = runpy.run_path(str(HERE / module)) if tablet else None
     expected = variant["PAIR"] if tablet else d["LAUNCH"]
     listing_pin = variant["LIST"] if tablet else d["LAUNCH_LIST"]
     initrd_pin = variant["INITRD"] if tablet else d["LAUNCH_INITRD"]
@@ -457,8 +459,8 @@ def audit(package, prebuilts, *, tablet=False):
 
 if __name__ == "__main__":
     os.umask(0o077)
-    tablet = sys.argv[1:2] == ["--tablet"]
+    tablet = sys.argv[1:2] in (["--tablet"], ["--codec-tablet"])
     args = sys.argv[1 + int(tablet):]
     if len(args) != 2:
-        raise SystemExit("Expected [--tablet] H4_LAUNCH_PACKAGE AOSP_PREBUILTS")
-    audit(Path(args[0]), Path(args[1]), tablet=tablet)
+        raise SystemExit("Expected [--tablet|--codec-tablet] H4_LAUNCH_PACKAGE AOSP_PREBUILTS")
+    audit(Path(args[0]), Path(args[1]), tablet=tablet, codec=sys.argv[1] == "--codec-tablet")

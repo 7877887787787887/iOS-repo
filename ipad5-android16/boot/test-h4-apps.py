@@ -158,6 +158,16 @@ class TestApps(unittest.TestCase):
             "selector": "aidl", "decoded_effect": "Effect_Tick.ogg", "playback_tested": False})
         self.assertEqual(verify([tap[1].replace("aidl", "stock")] + tap[2:])[
             "original_audio_apex"]["selector"], "stock")
+        spec = runpy.run_path(str(Path(__file__).with_name("h4-tablet-codec.py")))
+        packaged = ["VM bound Codec2 initrd verified " + spec["INITRD"],
+                    "VM bound Codec2 vendor verified " + spec["PAIR"]["vendor.img"],
+                    "VM tap packaged original audio APEX verified", *tap[2:]]
+        self.assertEqual(verify(packaged)["original_audio_apex"]["selector"], "packaged")
+        for invalid in (packaged[1:], [packaged[1], packaged[0], *packaged[2:]],
+                        [candidate, *packaged[2:]], [packaged[0], packaged[1] + "0", *packaged[2:]],
+                        packaged + ["VM silent PCM required"], packaged + [candidate]):
+            with self.assertRaises(ValueError):
+                verify(invalid)
         for invalid in (tap[1:], tap[:-1], tap[::-1], tap * 2, [candidate + "0"] + tap[1:],
                         tap + ["61.000s observed tap failed"], tap + ["VM silent PCM required"],
                         tap[:-1] + ["23.000s observed tap decoded"]):
