@@ -9,8 +9,15 @@ and raw test results private. No connected iPad is required.
 
     python3 -I -B test-audit-h4.py
     python3 -IB test-h4-operating-points.py "$PACKAGE/trial/s8003-j72t.dtb"
+    python3 -IB audit-h4-versions.py "$PACKAGE" "$DUAL_KERNEL_BUILD" "$SAVED_BUILD"
     python3 -I -B audit-h4-package.py "$PACKAGE" "$AOSP/prebuilts"
     python3 -B ../test-j72t-touch.py --launch "$PACKAGE" --touch-build "$TOUCH_BUILD"
+
+For the symbol version check, use the dual kernel build directory
+containing the packaged Image.gz and vmlinux.symvers. The saved module
+build must contain the paired Module.symvers and .config. All imported
+symbol CRCs are compared with the table for this build. A match cannot
+guarantee probe success on the tablet.
 
 The operating point test modifies temporary copies and rejects incorrect
 CPU and GPU tables, disabled cores, incorrect firmware references and
