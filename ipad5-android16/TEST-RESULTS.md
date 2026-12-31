@@ -5026,6 +5026,16 @@ four runs. These small samples do not show a clear priority benefit.
 The default remains unchanged. Physical Android performance remains
 unmeasured.
 
+### Offline native probe archive recheck
+
+The retained J72t-ADBE-probe-385.zip and J72t-ADBE-Binder-388.zip
+passed ZIP CRC checks. Every file listed in each embedded SHA256SUMS
+matched its archived contents. The adbe-buffers binary in both archives
+and gralloc-ipc in 388 have ELF64 ARM64 headers. These checks establish
+archive integrity and architecture only. They do not establish that
+either binary works with the current physical kernel, SELinux policy,
+driver or Android images. The iPad was unavailable for a native test.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.
