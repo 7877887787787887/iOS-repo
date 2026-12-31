@@ -3050,6 +3050,61 @@ This is a separate offline candidate. The tablet archive and its
 checker are unchanged. Physical boot, speaker output, touch response
 and hardware acceleration on the J72t remain unverified for this build.
 
+### Offline tablet321 and two fresh ARM64 KVM boots, 2026-12-31
+
+The desktop and Pi independently built the Codec2 tablet package
+from tablet308. The system, kernel, physical device tree, audio APEX
+and recovery payload stayed unchanged. The new vendor digest is bound
+in images.sha256 outside and inside the initrd. Four paths in preinit
+now use j72t-android-stage-7158b701-2e13bba1. Both earlier and new
+profiles rejected crossed manifests, boot scripts and image bindings.
+The live checker still rejects both offline profiles.
+
+The private tablet321 ZIP was 724205724 bytes, SHA256
+`4549873f4228d6b6107366c35875a0339752fd3e361723b3f9fd94e786bdfe90`.
+Both ZIPs passed the nine-file checks against their own compiled
+inventories and were rejected by each other's profile. The package
+audit checked 118 APKs, 38 APEX packages, 11854 ELF dependency
+references, 5848 aligned segments and 3640 imports across 43 modules.
+The guest link check classified 16 links as runtime or optional.
+Both saved touch builds matched the vendor module and passed 14336
+simulated positions and eight releases apiece.
+
+The packaged audio audit compares seven XML files with AOSP and
+checks the service binary, Codec2 selector, ALSA card, I2S clocks,
+speaker, headphone and microphone routes and the MCA and CS42L81
+device-tree links. The j72s-speaker and j72s-mic endpoint names
+also appear in the paired J72t StreamPrimary implementation. Both
+the source and staged policy passed the Android audio schema. Eight
+CPU/GPU mutations and ten audio mutations were rejected on temporary
+copies. These checks do not demonstrate audible output or recording.
+
+| Guest | Boot complete | Home | Input focus | Drawer | Wake to Home |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 321 | 21.021 s | 25.904 s | 26.938 s | 28.8693 s | 1011.6 ms |
+| 322 | 21.145 s | 25.315 s | 26.352 s | 28.0486 s | 1232.5 ms |
+
+Both timed runs used the pinned initrd and verified the packaged
+selector before applying virtual hardware adaptations. Neither run
+patched the selector, installed the PCM fixture or replaced the audio
+APEX. Both decoded Effect_Tick.ogg, completed 22 navigation actions,
+passed the power and wake checks and retained no errors in the six
+monitored DRM categories. Trial 322 rejected two incomplete navigation
+button frames on wake. The desktop reproduced both reports byte for
+byte. First Settings opens took 2550.6 and 2922.7 ms. Files took
+2338.2 and 2353.8 ms.
+
+Times start at VM launch and exclude preparation. Both machines passed
+320 host tests in 21 suites. The two-vCPU guest
+uses software rendering, VKMS and simulated touch. These trials
+cannot establish native iPad boot time, physical GPU acceleration,
+charging, touch response or automatic hardware recovery.
+
+[Linux validation](https://github.com/7877887787787887/iOS-repo/actions/runs/52944175103)
+and the [unsigned checker build](https://github.com/7877887787787887/iOS-repo/actions/runs/52944174987)
+passed for b105146. The downloaded IPA matched the workflow checksum.
+The checker verifies files in place and has no boot or installation function.
+
 ### FAT32 trial on a copy of the boot files, 2026-12-27
 
 The Pi read the GPT header and active boot files from the live iPad.

@@ -7,7 +7,6 @@ import tempfile
 
 here = Path(__file__).resolve().parent
 audit = runpy.run_path(str(here / "audit-h4-package.py"))
-check = audit["check_operating_points"]
 cases = (
     ("/", "j72t-vm-policy-khz", "u", ["2500000"], "Expected native"),
     ("/cpus/cpu@1", "performance-domains", "u", ["99"], "Wrong CPU table"),
@@ -18,6 +17,18 @@ cases = (
     ("/soc/gpu@201000000", "firmware-name", "s", ["missing.bin"], "Wrong GPU"),
     ("/soc/gpu@201000000", "operating-points-v2", "u", ["2"], "Wrong GPU"),
 )
+audio_cases = (
+    ("/sound", "simple-audio-card,name", "s", ["Virtual PCM"], "Wrong J72t ALSA"),
+    ("/sound", "simple-audio-card,routing", "s", ["Speakers", "SPKOUT"], "Missing physical"),
+    ("/sound", "simple-audio-card,bitclock-master", "u", ["1"], "Wrong I2S clock"),
+    ("/sound", "simple-audio-card,frame-master", "u", ["1"], "Wrong I2S clock"),
+    ("/sound/simple-audio-card,cpu", "sound-dai", "u", ["1"], "Wrong audio link cpu"),
+    ("/sound/simple-audio-card,codec", "sound-dai", "u", ["1"], "Wrong audio link codec"),
+    ("/soc/spi@20a084000/audio-codec@0", "compatible", "s", ["test"], "Missing J72t audio"),
+    ("/soc/mca@20a0a0000", "status", "s", ["disabled"], "Missing J72t audio"),
+    ("/soc/spi@20a084000/audio-codec@0", "status", "s", ["disabled"], "Disabled audio endpoint"),
+    ("/sound", "status", "s", ["disabled"], "Disabled audio endpoint"),
+)
 
 
 def verify(template):
@@ -27,20 +38,23 @@ def verify(template):
     with tempfile.TemporaryDirectory() as folder:
         blob = Path(folder) / "test.dtb"
         blob.write_bytes(source)
-        check(blob)
-        for node, field, fmt, values, expected in cases:
+        for check, changes in ((audit["check_operating_points"], cases), (audit["check_audio_board"], audio_cases)):
             blob.write_bytes(source)
-            subprocess.run(["fdtput", "-t", fmt, blob, node, field, *values], check=True)
-            try:
-                check(blob)
-            except ValueError as exc:
-                if not str(exc).startswith(expected):
-                    raise
-            else:
-                raise AssertionError(f"Accepted {node} {field}")
+            check(blob)
+            for node, field, fmt, values, expected in changes:
+                blob.write_bytes(source)
+                subprocess.run(["fdtput", "-t", fmt, blob, node, field, *values], check=True)
+                try:
+                    check(blob)
+                except ValueError as exc:
+                    if not str(exc).startswith(expected):
+                        raise
+                else:
+                    raise AssertionError(f"Accepted {node} {field}")
     if template.read_bytes() != source:
         raise ValueError("Template changed")
     print("PASS native CPU and GPU negative controls", len(cases))
+    print("PASS native audio negative controls", len(audio_cases))
 
 
 if __name__ == "__main__":

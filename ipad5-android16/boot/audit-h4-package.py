@@ -366,6 +366,62 @@ def inspect(root, initrd, prebuilts):
     subprocess.run([*verify, "--inner", *sorted(originals.glob("*.apex"))], check=True)
 
 
+def check_audio_board(blob):
+    """Follow the native I2S endpoints. VM ALSA playback cannot test these links."""
+    def prop(node, key, fmt="s"):
+        return cmd("fdtget", "-t" + fmt, blob, node, key).strip()
+
+    card = "/sound/simple-audio-card,"
+    spi = "/soc/spi@20a084000"
+    chip = spi + "/audio-codec@0"
+    mca = "/soc/mca@20a0a0000"
+    for node in ("/sound", chip, card + "cpu", card + "codec"):
+        if "status" in cmd("fdtget", "-p", blob, node).split():
+            require(prop(node, "status") in ("ok", "okay"), "Disabled audio endpoint " + node)
+    require(prop("/", "compatible").split()[0] == "apple,j72t"
+            and prop("/sound", "compatible") == "simple-audio-card"
+            and prop("/sound", "simple-audio-card,name") == "iPad5 Speakers"
+            and prop("/sound", "simple-audio-card,format") == "i2s",
+            "Wrong J72t ALSA card or bus")
+    require(prop(spi, "status") == prop(mca, "status") == "okay"
+            and prop(chip, "compatible") == "cirrus,cs42l81"
+            and prop(mca, "compatible") == "apple,s8000-mca", "Missing J72t audio endpoints")
+    for endpoint, device in (("cpu", mca), ("codec", chip)):
+        handle = prop(device, "phandle", "u")
+        require(handle.isdecimal() and 0 < int(handle) < 0xffffffff and
+                prop(card + endpoint, "sound-dai", "u") == handle, "Wrong audio link " + endpoint)
+    for clock in ("bitclock-master", "frame-master"):
+        require(prop("/sound", "simple-audio-card," + clock, "u") ==
+                prop(card + "codec", "phandle", "u"), "Wrong I2S clock " + clock)
+    require(prop("/sound", "simple-audio-card,pin-switches") == "Speakers Headphones"
+            and prop("/sound", "simple-audio-card,routing") ==
+            "Speakers SPKOUT Headphones HPOUT DMIC1A Internal Mic DMIC1B Internal Mic",
+            "Missing physical speaker, headphone or mic routing")
+
+
+def check_packaged_audio(root, blob, aosp):
+    check_audio_board(blob)
+    vendor = root / "vendor"
+    primary = aosp / "device/apple/j72t-port/android-stage/audio-primary"
+    config = aosp / "frameworks/av/services/audiopolicy/config"
+    for source, names in ((primary, ("audio_policy_configuration.xml", "primary_audio_policy_configuration.xml",
+                                     "r_submix_audio_policy_configuration.xml", "bluetooth_audio_policy_configuration_7_0.xml",
+                                     "j72t-audio-features.xml")),
+                          (config, ("audio_policy_volumes.xml", "default_volume_tables.xml"))):
+        for name in names:
+            path = vendor / ("etc/permissions" if name == "j72t-audio-features.xml" else "etc") / name
+            require(path.read_bytes() == (source / name).read_bytes(), "Different packaged audio policy " + name)
+    # The paired ARM64 HAL compares the route IDs and card name using
+    # immediate constants. A literal string search misses these comparisons.
+    service = root / "apex/com.android.hardware.audio/bin/hw/android.hardware.audio.service-aidl.example"
+    require(d["sha"](service.read_bytes()) == "e720bb329a5aebd8230914f9b37dfe1fcb3d6298a55e10dba92bed916a16585a",
+            "Different primary audio service")
+    selectors = [line for line in (vendor / "build.prop").read_text().splitlines()
+                 if line.startswith("media.c2.hal.selection=")]
+    require(selectors == ["media.c2.hal.selection=aidl"], "Missing or conflicting Codec2 selector")
+    print("PASS packaged Codec2 selector, seven audio XML files, primary HAL and J72t MCA to CS42L81 links")
+
+
 def check_operating_points(blob):
     # Inspect the packaged template, never the host or QEMU's generated tree.
     def get(node, key):
@@ -455,6 +511,8 @@ def audit(package, prebuilts, *, tablet=False, codec=False):
             cmd("e2fsck", "-fn", image)
             extract(image, Path(work) / Path(name).stem)
         inspect(Path(work), initrd, prebuilts)
+        if codec:
+            check_packaged_audio(Path(work), trial / "s8003-j72t.dtb", prebuilts.parent)
 
 
 if __name__ == "__main__":
