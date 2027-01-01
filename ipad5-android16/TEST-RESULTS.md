@@ -9161,3 +9161,27 @@ Initrd SHA-256: `e0e202e8e3f598dc560b75275894fbedc9eba0b233a4d94c29674a837ea41cb
 System reference SHA-256: `7158b7019d01b9c8684a20b19664f1162bb77652cc158324b492270d4560a774`.
 This is a diagnostic candidate, not a validated physical boot or a fix for
 the observed PRIME failure. It has no registered iPad boot entry or installer.
+
+## Diagnostic package and adapted Android VM boot
+
+Compared the exact diagnostic vendor image with the vendor image used in a
+fresh full Android VM boot. A read-only extraction compared 522 candidate paths
+by name, type, mode and file content; only the 21 explicitly listed VM
+adaptation paths differed. The diagnostic allocator's bytes and extracted
+permissions matched. The candidate vendor was independently rebuilt on the Pi
+to the same digest, and a modified input was rejected.
+[Comparison](boot/h4-prime-vm-delta-result.txt),
+[comparison tool](boot/test-h4-prime-vm-delta.py).
+
+The subsequent VM used the exact tablet321 system image and the compared,
+adapted vendor image. Read-only checks matched both image digests, and the VM
+initramfs override pinned the same images. Android reached boot completion
+with SELinux enforcing, the real allocator/mapper probe passed, and Android
+reported Launcher3 displayed. The host observed the boot-complete action at
+about 22.6 seconds. [VM record](boot/h4-prime-vm-boot564.txt).
+
+The VM vendor has simulated display, input, audio and test-probe changes; the
+VM also uses a different kernel and adapted initramfs. This was not a boot of
+the exact physical candidate, does not verify physical PowerVR import, display,
+touch or recovery, and does not establish the iPad's startup time. The
+extracted comparison does not cover SELinux labels or all filesystem metadata.

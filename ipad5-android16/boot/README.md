@@ -324,6 +324,13 @@ The package contains a system-image reference, not system.img itself. It has
 no live installer or registered boot entry and has not been booted on the
 iPad. Keep the private package and its recovery payloads out of GitHub.
 
+The VM adaptation used for the full-boot diagnostic has its own pinned vendor
+digest. Compare it with the candidate using the tool below; the tool checks
+extracted path names, types, modes and contents against a fixed VM-delta list.
+It does not compare SELinux labels or prove physical behavior.
+
+    python3 -B test-h4-prime-vm-delta.py "$NEW_DIAGNOSTIC_PACKAGE/vendor.img" "$PREPARED_VM_VENDOR"
+
     python3 -IB h4-tablet-codec.py "$TABLET" "$CODEC"
     python3 -IB test-h4-dual.py --codec-tablet "$CODEC/trial"
 

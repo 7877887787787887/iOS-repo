@@ -1,0 +1,6 @@
+PASS exact candidate and VM vendor images verified
+PASS 522 candidate paths compared; only 21 known VM adaptation paths differ
+PASS diagnostic allocator bytes and extracted permissions match
+LIMIT: labels, filesystem metadata and physical GPU behavior not tested
+PASS candidate independently rebuilt on the Pi with the same digest
+PASS modified candidate rejected; original bytes restored

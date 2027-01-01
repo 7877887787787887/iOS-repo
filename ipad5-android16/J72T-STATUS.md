@@ -148,3 +148,6 @@ logged and returned under enforcing Android. [Results](TEST-RESULTS.md#controlle
 That allocator is now in a separate, verified host-only vendor and initrd
 candidate; the original system image is referenced unchanged. It has not been
 installed or booted. [Results](TEST-RESULTS.md#separate-tablet321-prime-diagnostic-package).
+The same allocator and system image passed another full Android VM startup
+with explicitly compared virtual-hardware adaptations. The physical candidate
+itself remains unbooted. [Results](TEST-RESULTS.md#diagnostic-package-and-adapted-android-vm-boot).

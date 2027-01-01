@@ -1,0 +1,11 @@
+PASS Android init reached boot-complete with SELinux enforcing
+PASS VM-only probe used surfaceflinger domain and declared allocator/mapper
+PASS probe pid=1520 exited 0 and emitted a matching logd record
+LOG J72Mapper BOOT PASS RGBA RGBX BGRA allocator and declared mapper
+PASS Launcher3 displayed event was recorded in the same VM boot
+LOG ActivityTaskManager Displayed com.android.launcher3/.uioverrides.QuickstepLauncher for user 0: +1s999ms
+LIMIT: virtual hardware; no physical GPU import or touch interaction tested
+PASS read-only VM disk check matched tablet321 system and adapted vendor digests
+PASS final VM initramfs manifest pins those same two images
+OBSERVED VM boot-complete action approximately 22.6 seconds after VM launch
+LIMIT VM kernel and initramfs were adapted; the physical candidate was not booted
