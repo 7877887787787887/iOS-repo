@@ -1,0 +1,66 @@
+// Appended to the ARM64 math test after the real composer implementation.
+#define H4_TEST_HOME
+#include <cmath>
+#include <limits>
+#include <chrono>
+
+static void check_home() {
+    HomePainter paint{};
+    assert(!paint.Setup(-1,0,2160,2400));
+    assert(!paint.Setup(0,0,2161,2400));
+    assert(!paint.Setup(0,0,2160,2401));
+    assert(!paint.Setup(0,0,0,2400));
+    assert(!paint.Setup(0,0,2160,std::numeric_limits<float>::quiet_NaN()));
+    std::vector<uint8_t> wall(kWallHeight*kWallStride,0xfe);
+    std::vector<uint8_t> app(kH*kStride), status(48*kStride), taskbar(268*kStride);
+    std::vector<uint8_t> out(kH*kStride+128,0xcd);
+    for(unsigned y=0;y<kWallHeight;y++) for(unsigned x=0;x<kWallWidth;x++) {
+        auto* px = wall.data()+y*kWallStride+4*x;
+        for(unsigned c=0;c<3;c++) px[c] = (x*73+y*157+c*23)%256;
+        px[3] = 255;
+    }
+    for(auto *b : {&app,&status,&taskbar}) {
+        for(unsigned i=0;i<b->size();i+=4) {
+            const unsigned a = ((i/4)*13 + (b==&app ? 0 : 81))%256;
+            (*b)[i+3] = a;
+            for(unsigned c=0;c<3;c++) (*b)[i+c] = (i*29+c*67)%(a+1);
+        }
+    }
+    const float cases[][4] = {{0,0,2160,2400}, {91.25f, 1.5f, 1932.7f, 2396.2f},
+                              {2159,2399,2160,2400}, {0,0,1,1}};
+    for(auto& s : cases) {
+        assert(paint.Setup(s[0],s[1],s[2],s[3]));
+        const auto start=std::chrono::steady_clock::now();
+        paint.Draw(out.data()+64,wall.data(),app.data(),status.data(),taskbar.data());
+        const auto elapsed=std::chrono::steady_clock::now()-start;
+        int worst=0;
+        for(unsigned y=0;y<kH;y++) {
+            const double sy=std::clamp(s[1]+(y+.5)*(s[3]-s[1])/kH-.5,0.,2399.);
+            unsigned iy=std::min(2398U,unsigned(sy));
+            const uint8_t* bar = y<48 ? status.data()+y*kStride :
+                                 y>=1780 ? taskbar.data()+(y-1780)*kStride : nullptr;
+            for(unsigned x=0;x<kW;x++) {
+                const double sx=std::clamp(s[0]+(x+.5)*(s[2]-s[0])/kW-.5,0.,2159.);
+                unsigned ix=std::min(2158U,unsigned(sx));
+                auto* p=wall.data()+kWallStride*iy+4*ix;
+                const unsigned off=y*kStride+4*x;
+                for(unsigned c=0;c<3;c++) {
+                    auto lerp = [](double u,double v,double t){return u+(v-u)*t;};
+                    auto blend = [c](const uint8_t *src,double bg){
+                        return src[c]+bg*(255-src[3])/255.;
+                    };
+                    const auto *q=p+kWallStride;
+                    double pix=lerp(lerp(p[c],p[4+c],sx-ix),lerp(q[c],q[4+c],sx-ix),sy-iy);
+                    pix=blend(app.data()+off,pix);
+                    if(bar) pix=blend(bar+4*x,pix);
+                    worst=std::max(worst,std::abs(int(std::lround(pix))-out[64+off+2-c]));
+                }
+                assert(out[64+off+3]==255);
+            }
+        }
+        assert(worst<=3);
+        for(unsigned i=0;i<64;i++) assert(out[i]==0xcd && out[out.size()-1-i]==0xcd);
+        printf("PASS full panel, maximum channel error %d, draw %.3f ms\n",worst,
+               std::chrono::duration<double,std::milli>(elapsed).count());
+    }
+}

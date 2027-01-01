@@ -168,6 +168,31 @@ class Preopt(unittest.TestCase):
         buf[49162+12] ^= 1
         self.assertIsNone(vm["art_continuation"](buf, offset, fields))
 
+    def test_result_split_between_odex_and_skip_needs_one_daemon_worker(self):
+        header = vm["ui"]["decoder"]["HEADER"]
+        first = (b"\x04artd\0GetBestInfo: odex next to the dex file (/system/priv-app/Test.odex) "
+                 b"is kOatUpToDate with filter 'verify' executable 'false'\0")
+        result = vm["RESULT_PREFIX"] + b"[packageName = com.android.networkstack.tethering] test\0"
+        last = vm["ART_SKIP"]
+        fields = (1000, 837, 957, 5047, 1798142391, 444616481, len(result))
+        prev = (1082, 959, 967, 5046, 1798142391, 444415592, len(first))
+        following = (1082, 959, 967, 5048, 1798142391, 444627647, len(last))
+        start = 16384-len(result)+14
+        before = start-2*header.size-len(first)
+        buf = bytearray(65536)
+        buf[before:16384] = header.pack(*prev) + first + header.pack(*fields) + result[:-14]
+        tail = result[-14:] + header.pack(*following) + last
+        buf[32768:32768+len(tail)] = tail
+        join = vm["art_continuation"]
+        self.assertEqual(join(buf, start, fields), result)
+        for pos in (before, before+4, before+8, before+12, before+header.size,
+                    start-header.size-3, 32768+14+8, 32768+14+header.size+7):
+            damaged = bytearray(buf)
+            damaged[pos] ^= 1
+            self.assertIsNone(join(damaged, start, fields))
+        buf[49152:49152+len(tail)] = tail
+        self.assertIsNone(join(buf, start, fields))
+
     def test_result_split_between_consecutive_system_server_workers(self):
         header = vm["ui"]["decoder"]["HEADER"]
         first = b"\x04ArtService\0Dexopt result: [packageName = com.android.photopicker] test\0"

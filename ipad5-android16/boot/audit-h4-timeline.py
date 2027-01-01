@@ -115,7 +115,9 @@ def audit(work, data, rows, history, keys, composer, map_mode=None):
         records = composer["entries"](mem)
         if map_mode:
             reader = runpy.run_path(str(HERE / "audit-h4-canvas-map.py"))
-            events = reader["entries"](mem, pid, check["decoder"]["literal_offsets"])
+            live = any("canvas" in t for t in data["timeline"])
+            events = (reader["snapshot_rows"](data["timeline"], pid) if live else
+                      reader["entries"](mem, pid, check["decoder"]["literal_offsets"]))
             pairs, partial = reader["pair"](events, pid)
             canvas = reader, pairs, map_mode
     events = [pts[0][0] for name, pts, _ in data["events"] if name.startswith("Scroll ")]
@@ -142,5 +144,6 @@ def audit(work, data, rows, history, keys, composer, map_mode=None):
         raise ValueError("Settings changed layer during the tour")
     result = dict(settings_pid=pid, swipes=results)
     if canvas:
-        result.update(map_mode=map_mode, incomplete_pairs=partial)
+        result.update(map_mode=map_mode, incomplete_pairs=partial,
+                      map_source="final_swipe" if live else "stopped")
     return result

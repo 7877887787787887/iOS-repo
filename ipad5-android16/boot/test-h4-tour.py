@@ -48,6 +48,24 @@ class CanvasMap(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     self.api["summarize"](pairs, bad, which)
 
+    def test_live_canvas_snapshot_retains_only_expected_producers(self):
+        records = self.api["EVENT"]
+        a, b = self.events()
+        raw = b"".join(records.pack(self.api["TAG"], *r)
+                       for r in (a, b, (3, 999, *a[2:])))
+        surfaces = [[101, 1000], [999, 10123]]
+        rows = self.api["capture"](raw, surfaces, lambda *_: [0, 1, 64, 128, 192])
+        self.assertEqual(rows, [list(a), list(b)])
+        sample = dict(canvas=rows, surface=surfaces, last_frame_ns=21100000)
+        get = self.api["snapshot_rows"]
+        self.assertEqual(get([{}, sample], 101), [a, b])
+        for bad in ([sample, sample], [dict(sample, surface=[])], [dict(sample, canvas=[])],
+                    [dict(sample, canvas=[list(a), [*b[:6], 300000000, *b[7:]]])]):
+            with self.assertRaises(ValueError):
+                get(bad, 101)
+        with self.assertRaises(ValueError):
+            get([sample], 999)
+
     def test_reject_conflicting_pairs_and_partial_history(self):
         a, b = self.events()
         for bad in ([a], [b], [a, (2, 101, 8, *b[3:])], [a, b, self.events(False)[0]],
@@ -393,6 +411,42 @@ class TourAudit(unittest.TestCase):
         for bad in (frames[::2], [(2, 1, 1), (4, 1, 2)], [(2, 1, 2), (4, 2, 1)]):
             with self.assertRaises(ValueError):
                 gaps(bad)
+
+    def test_direct_taskbar_and_home_routes(self):
+        api = runpy.run_path(str(Path(__file__).with_name("audit-h4-composer.py")))
+        def profile(planes):
+            return [(z, len(planes) << 16 | 2, 2160 if h == 2400 else 1536, h,
+                     int.from_bytes(fmt, "little"), 8704 if h == 2400 else 6144, blend,
+                     59 if h == 2400 else 25, 0, y, 1536, min(2048, y+h))
+                    for z, (fmt, h, y, blend) in enumerate(planes)]
+        main = (b"XB24", 2048, 0, 1)
+        status = (b"AB24", 48, 0, 2)
+        bar = (b"AB24", 268, 1780, 2)
+        layers = {1: profile([(b"AB24", 2048, 0, 1)]),
+                  2: profile([main, status, (b"AB24", 234, 1814, 2)]),
+                  3: profile([main, status, bar]),
+                  4: profile([(b"AB24", 2400, 0, 2), (b"AB24", 2048, 0, 2), status, bar])}
+        commits = [[i*2, 0x31544b56, *(i*10000000+j for j in range(5))] for i in layers]
+        records = {i: (t-4000000, t-2, 0, t-1, t+1, t+5)
+                   for i, (_, _, t, *_) in enumerate(commits, 1)}
+        check = api["routes"]
+        self.assertEqual(check(records, commits, layers, "home")["home_direct"]["frames"], 1)
+        for mode in ("bars", "cached"):
+            with self.assertRaises(ValueError):
+                check(records, commits, layers, mode)
+        with self.assertRaises(ValueError):
+            check(records, commits[::-1], layers, "home")
+        with self.assertRaises(ValueError):
+            check(records, commits[:-1], layers, "home")
+        for field in range(len(layers[4][0])):
+            bad = list(layers[4][0])
+            bad[field] += 1
+            with self.assertRaises(ValueError):
+                check(records, commits, {**layers, 4: [tuple(bad)] + layers[4][1:]}, "home")
+        records[4] = (*records[4][:2], 39999998, *records[4][3:])
+        self.assertEqual(check(records, commits, layers, "bars")["home_client"]["frames"], 1)
+        with self.assertRaises(ValueError):
+            check(records, commits, layers, "home")
 
     def test_composer_matching_requires_one_present_per_commit(self):
         api = runpy.run_path(str(Path(__file__).with_name("audit-h4-composer.py")))

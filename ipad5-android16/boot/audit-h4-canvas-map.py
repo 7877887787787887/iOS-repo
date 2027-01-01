@@ -17,6 +17,39 @@ def entries(mem, pid, offsets):
             yield tuple(row)
 
 
+def capture(mem, surfaces, offsets):
+    """Save only timing rows for UID 1000 surface producers before app freeze."""
+    candidates = {s[0] for s in surfaces if s[1] == 1000}
+    result = []
+    for pos in offsets(mem, TAG, 0):
+        if pos % EVENT.size or pos+EVENT.size > len(mem):
+            continue
+        buf = mem[pos:pos+EVENT.size]
+        tag, *row = EVENT.unpack(buf)
+        if tag != TAG or row[1] not in candidates:
+            continue
+        if buf != mem[pos:pos+EVENT.size] or len(result) >= 2048:
+            raise ValueError("Unstable or excessive Canvas timing rows")
+        result.append(row)
+    if not result:
+        raise ValueError("No live Canvas timing rows")
+    return result
+
+
+def snapshot_rows(samples, pid):
+    if (any("canvas" in s for s in samples[:-1]) or not samples
+            or pid not in {s[0] for s in samples[-1]["surface"] if s[1] == 1000}):
+        raise ValueError("Expected Settings on the final swipe")
+    rows = samples[-1]["canvas"]
+    if (not isinstance(rows, list) or not 0 < len(rows) <= 2048 or
+            any(len(r) != 9 or any(type(x) is not int for x in r) for r in rows)):
+        raise ValueError("Invalid live Canvas timing data")
+    selected = [tuple(r) for r in rows if r[1] == pid]
+    if not selected or any(r[6] > samples[-1]["last_frame_ns"]+200_000_000 for r in selected):
+        raise ValueError("Canvas timing outside the selected swipe history")
+    return selected
+
+
 def pair(records, pid):
     rows = {}
     for row in records:

@@ -1,0 +1,77 @@
+--- a/hwc2_device/HwcDisplay.cpp
++++ b/hwc2_device/HwcDisplay.cpp
+@@ -358,5 +358,5 @@
+       screen->mode.GetRawMode().hdisplay == 1536 && screen->mode.GetRawMode().vdisplay == 2048 &&
+       color_transform_hint_ == HAL_COLOR_TRANSFORM_IDENTITY &&
+-      (layers_.size() == 1 || layers_.size() == 3)) {
++      (layers_.size() == 1 || layers_.size() == 3 || layers_.size() == 4)) {
+     if (!direct_) direct_ = std::make_shared<H4Direct>();
+     prepared_ = direct_->Compose(*GetPipe().device, GetOrderLayersByZPos());
+--- a/hwc2_device/h4-direct.inc
++++ b/hwc2_device/h4-direct.inc
+@@ -130,4 +130,21 @@
+ }
+ 
++#include "h4-wallpaper.inc"
++
++inline bool Wallpaper(HwcLayer& layer, HomePainter& painter) {
++  const auto *b = layer.TraceBuffer();
++  const auto& pi = layer.GetLayerData().pi;
++  if (layer.GetSfType() != HWC2::Composition::Device || layer.GetZOrder() != 0 ||
++      !b || b->width != kWallWidth || b->height != kWallHeight || b->pitches[0] != kWallStride ||
++      b->modifiers[0] || b->offsets[0] || b->prime_fds[0] < 0 ||
++      b->format != DRM_FORMAT_ABGR8888 || layer.TraceBlend() != BufferBlendMode::kPreMult ||
++      pi.alpha != 1.f || pi.transform.hflip || pi.transform.vflip || pi.transform.rotate90 ||
++      !pi.display_frame.i_rect || !pi.source_crop.f_rect) return false;
++  const auto& d = *pi.display_frame.i_rect;
++  const auto& s = *pi.source_crop.f_rect;
++  return !d.left && !d.top && d.right == int(kW) && d.bottom == int(kH) &&
++         painter.Setup(s.left, s.top, s.right, s.bottom);
++}
++
+ inline bool Layout(HwcLayer& layer, unsigned z, unsigned y, unsigned height,
+                    bool opaque_rgba = false) {
+@@ -152,4 +169,5 @@
+ struct H4Direct {
+   std::array<h4::Target, 3> targets{};
++  h4::HomePainter painter{};
+   bool disabled = false;
+ 
+@@ -158,5 +176,11 @@
+     const bool single = layers.size() == 1;
+     unsigned bottom = 0;
+-    if (single) {
++    const bool home = layers.size() == 4;
++    if (home) {
++      if (!h4::Wallpaper(*layers[0], painter) ||
++          !h4::Layout(*layers[1], 1, 0, h4::kH) ||
++          !h4::Layout(*layers[2], 2, 0, 48) ||
++          !h4::Layout(*layers[3], 3, 1780, 268)) return {};
++    } else if (single) {
+       if (!h4::Layout(*layers[0], 0, 0, h4::kH, true)) return {};
+     } else {
+@@ -183,5 +207,5 @@
+     }
+     if (!target) return {};
+-    std::array<std::shared_ptr<h4::Mapping>, 3> input;
++    std::array<std::shared_ptr<h4::Mapping>, 4> input;
+     // Cached slots outlive a presentation. End all started CPU access
+     // sessions on errors as well as on the successful path.
+@@ -198,6 +222,6 @@
+       input[i] = cached;
+       auto& m = *input[i];
+-      if ((!m.ptr && !m.Map(b->prime_fds[0], b->height * h4::kStride, false)) ||
+-          m.fd != b->prime_fds[0] || m.bytes != b->height * h4::kStride ||
++      if ((!m.ptr && !m.Map(b->prime_fds[0], b->height * b->pitches[0], false)) ||
++          m.fd != b->prime_fds[0] || m.bytes != b->height * b->pitches[0] ||
+           !m.Begin(DMA_BUF_SYNC_READ)) {
+         ALOGW("H4 direct input unavailable");
+@@ -212,5 +236,7 @@
+     auto *out = target->output.ptr;
+     const auto *base = input[0]->ptr;
+-    if (single) {
++    if (home) {
++      painter.Draw(out, base, input[1]->ptr, input[2]->ptr, input[3]->ptr);
++    } else if (single) {
+       h4::Paint(out, base, nullptr, h4::kH);
+     } else {

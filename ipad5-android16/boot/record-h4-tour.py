@@ -162,7 +162,8 @@ def record(window, stream, dest, *, first_launch=False):
         events.append((label, points, time.monotonic() - start))
         if sample_timing and label.startswith("Scroll "):
             until(stamp + 1.4)
-            timeline.append(sample_timing(window.obj, guest_times[-1], stamp))
+            canvas = (os.getenv("J72T_VM_CANVAS_SNAPSHOT") == "1" and len(timeline)+1 == pairs*2)
+            timeline.append(sample_timing(window.obj, guest_times[-1], stamp, canvas=canvas))
             if time.monotonic() >= stamp + duration - .5:
                 raise ValueError("FrameTimeline sampling too close to next input")
         until(stamp + duration)

@@ -1,0 +1,73 @@
+--- a/hwc2_device/HwcDisplay.cpp
++++ b/hwc2_device/HwcDisplay.cpp
+@@ -357,5 +357,6 @@
+       GetPipe().device->IsAdbe() && !staged_mode_config_id_ && screen &&
+       screen->mode.GetRawMode().hdisplay == 1536 && screen->mode.GetRawMode().vdisplay == 2048 &&
+-      color_transform_hint_ == HAL_COLOR_TRANSFORM_IDENTITY && layers_.size() == 3) {
++      color_transform_hint_ == HAL_COLOR_TRANSFORM_IDENTITY &&
++      (layers_.size() == 1 || layers_.size() == 3)) {
+     if (!direct_) direct_ = std::make_shared<H4Direct>();
+     prepared_ = direct_->Compose(*GetPipe().device, GetOrderLayersByZPos());
+--- a/hwc2_device/h4-direct.inc
++++ b/hwc2_device/h4-direct.inc
+@@ -130,5 +130,6 @@
+ }
+ 
+-inline bool Layout(HwcLayer& layer, unsigned z, unsigned y, unsigned height) {
++inline bool Layout(HwcLayer& layer, unsigned z, unsigned y, unsigned height,
++                   bool opaque_rgba = false) {
+   const auto *b = layer.TraceBuffer();
+   const auto& pi = layer.GetLayerData().pi;
+@@ -136,5 +137,5 @@
+       !b || b->width != kW || b->height != height || b->pitches[0] != kStride ||
+       b->modifiers[0] || b->offsets[0] || b->prime_fds[0] < 0 ||
+-      b->format != (z ? DRM_FORMAT_ABGR8888 : DRM_FORMAT_XBGR8888) ||
++      b->format != (z || opaque_rgba ? DRM_FORMAT_ABGR8888 : DRM_FORMAT_XBGR8888) ||
+       layer.TraceBlend() != (z ? BufferBlendMode::kPreMult : BufferBlendMode::kNone) ||
+       pi.alpha != 1.f || pi.transform.hflip || pi.transform.vflip || pi.transform.rotate90 ||
+@@ -154,7 +155,16 @@
+ 
+   std::shared_ptr<LayerData> Compose(DrmDevice& drm, const std::vector<HwcLayer*>& layers) {
+-    if (disabled || layers.size() != 3 || !h4::Layout(*layers[0], 0, 0, 2048) ||
+-        !h4::Layout(*layers[1], 1, 0, 48) || !h4::Layout(*layers[2], 2, 1814, 234))
+-      return {};
++    if (disabled) return {};
++    const bool single = layers.size() == 1;
++    unsigned bottom = 0;
++    if (single) {
++      if (!h4::Layout(*layers[0], 0, 0, h4::kH, true)) return {};
++    } else {
++      if (layers.size() != 3 || !h4::Layout(*layers[0], 0, 0, h4::kH) ||
++          !h4::Layout(*layers[1], 1, 0, 48)) return {};
++      if (h4::Layout(*layers[2], 2, 1814, 234)) bottom = 234;
++      else if (h4::Layout(*layers[2], 2, 1780, 268)) bottom = 268;
++      else return {};
++    }
+     char gpu[PROP_VALUE_MAX]{};
+     __system_property_get("ro.hardware.vulkan", gpu);
+@@ -180,5 +190,5 @@
+       ~Access() { for (auto& m : mappings) if (m) m->End(); }
+     } access{input};
+-    for (unsigned i = 0; i < 3; ++i) {
++    for (size_t i = 0; i < layers.size(); ++i) {
+       const auto& fence = layers[i]->GetLayerData().acquire_fence;
+       if (fence && sync_wait(*fence, 0) != 0) return {};
+@@ -202,9 +212,14 @@
+     auto *out = target->output.ptr;
+     const auto *base = input[0]->ptr;
+-    h4::Paint(out, base, input[1]->ptr, 48);
+-    h4::Paint(out + 48*h4::kStride, base + 48*h4::kStride, nullptr, 1766);
+-    h4::Paint(out + 1814*h4::kStride, base + 1814*h4::kStride, input[2]->ptr, 234);
++    if (single) {
++      h4::Paint(out, base, nullptr, h4::kH);
++    } else {
++      const unsigned y = h4::kH - bottom;
++      h4::Paint(out, base, input[1]->ptr, 48);
++      h4::Paint(out + 48*h4::kStride, base + 48*h4::kStride, nullptr, y - 48);
++      h4::Paint(out + y*h4::kStride, base + y*h4::kStride, input[2]->ptr, bottom);
++    }
+     bool ok = target->output.End();
+-    for (auto& item : input) ok &= item->End();
++    for (auto& item : input) if (item) ok &= item->End();
+     if (!ok) {
+       disabled = true;

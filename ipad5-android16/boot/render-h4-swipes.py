@@ -129,6 +129,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folder", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--home-composer", action="store_true")
     parser.add_argument("--require-all", action="store_true",
                         help="Fail if the 60 FPS export would skip any measured panel sample")
     args = parser.parse_args()
@@ -137,4 +138,6 @@ if __name__ == "__main__":
             del os.environ[var]
     for name in ("TABLET_STYLE", "LAUNCHER_CANVAS", "APP_CANVAS", "PANEL_TIMING", "CLOCK_CANVAS"):
         os.environ["J72T_VM_"+name] = "1"
+    if args.home_composer:
+        os.environ["J72T_VM_HOME_COMPOSER"] = "1"
     encode(args.folder, args.output, args.require_all)

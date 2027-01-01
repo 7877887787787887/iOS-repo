@@ -66,6 +66,26 @@ def accepted(server, artd, results):
 RESULT_PREFIX = b"\x04ArtService\0Dexopt result: "
 DEX_TIME = b"\x04dex2oat64\0dex2oat took "
 DEX_EXIT = b"\x04artd\0dex2oat returned code 0\0"
+ART_SKIP = b"\x04artd\0Should not recompile\0"
+
+
+def adjacent_art_skip(mem, start, fields, after):
+    """Require the same artd worker to bracket this system_server result."""
+    header = ui["decoder"]["HEADER"]
+    stop = start-header.size
+    prefix = b"\x04artd\0GetBestInfo: odex next to the dex file ("
+    begin = mem.rfind(prefix, max(start//16384*16384+header.size, stop-512), stop)
+    if begin < 0 or after[0] != 1082 or after[3] != fields[3]+1:
+        return False
+    before = header.unpack_from(mem, begin-header.size)
+    delta = (after[4]-before[4])*10**9+after[5]-before[5]
+    return (before[:3] == after[:3] and before[3]+1 == fields[3]
+            and before[5] < 10**9 and 0 <= delta <= 200000000
+            and (before[4], before[5]) <= (fields[4], fields[5])
+            and before[6] == stop-begin and mem[stop-1] == 0
+            and b"\0" not in mem[begin+len(prefix):stop-1]
+            and mem[begin:stop].endswith(
+                b".odex) is kOatUpToDate with filter 'verify' executable 'false'\0"))
 
 
 def preceding_dex_time(mem, start, fields, daemon):
@@ -102,7 +122,7 @@ def art_continuation(mem, start, fields, *, split_prefix=False):
         sibling = u == 1000 and pid == fields[1]
         if ((u != 1082 and not sibling) or not 0 < pid < 4194304 or not 0 < tid < 4194304 or n != seq + 1 or
                 nanos >= 10**9 or not 0 <= (s-sec)*10**9+nanos-ns <= 200000000 or
-                not (80 < size <= 512 or size == len(DEX_EXIT))):
+                not (80 < size <= 512 or size in (len(DEX_EXIT), len(ART_SKIP)))):
             continue
         body = page + tail + header.size
         data = mem[body:body+size]
@@ -124,6 +144,8 @@ def art_continuation(mem, start, fields, *, split_prefix=False):
                         and mem[page+tail-1:page+tail] == b"\0")
         elif size == len(DEX_EXIT):
             adjacent = data == DEX_EXIT and preceding_dex_time(mem, start, fields, pid)
+        elif size == len(ART_SKIP):
+            adjacent = data == ART_SKIP and adjacent_art_skip(mem, start, fields, following)
         elif (pid == tid and data.startswith(DEX_TIME) and
                 end+header.size <= len(mem)):
             user, proc, thread, order, sec2, ns2, length2 = header.unpack_from(mem, end)

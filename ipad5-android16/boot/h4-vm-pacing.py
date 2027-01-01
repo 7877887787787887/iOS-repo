@@ -30,6 +30,14 @@ MAPS = {
              "52d6a696257d371f48ef8dd6793c0f935e325bb56a230eb650ad19b13df98c4e",
              "6a3fcc9963a71bdd8817cbb9f02e950087e2ca45a8ad820abe0cb7cc3ddb76f7"),
 }
+TASKBAR = {
+    "bars": ("4cf7f68d99bf9cc3600b915d0201512b81b510b49960c51c945fd61784a7f148",
+             "b27920667da5344965568345202d6c7c777d79f3962008da18b01ea9f41fc37e",
+             "16e9338e596e4528dcb37644045e29c05b5fb78b90198aced5c139cf8fc38789"),
+    "home": ("4f0b70a414ea68cee8721f525bc7e480998bef8d8d782f795aef799b82530157",
+             "458602ea3b45de5fb480661a75d81d39eca98e51fa76ec6010c1df63a574fecd",
+             "36d7da78b29a876bc21ef6bb940ebe4ba37bb6db4b0ab714ce551d6cc4c4ff00"),
+}
 RENDERERS = {
     "color": "c4f54e61f9872e75077c55c58b8604dff581ddf1b55aec8e2032f15888f850fe",
     "gputime": "2124f3875043654de46dbf7c9092aa4837ec724a720d510f927409346acea79d",
@@ -130,30 +138,42 @@ def rebind(blob, original, new, expected):
 
 
 def build_map(profile, vendor, guest, library, output):
+    replace_driver(vendor, guest, library, output, PINS["shift"], MAPS[profile], 104960,
+                   "/lib64/libminigbm_gralloc.so", "same_process_hal_file", "0644",
+                   "39004be8a1b4ae322118236a7a8a516f3048aea8956a9f106e7f1f807261c9a6")
+    print("PASS VM mapper", profile, "vendor", MAPS[profile][1])
+
+
+def build_taskbar(profile, vendor, guest, composer, output):
+    sizes = {"bars": 302856, "home": 319240}
+    replace_driver(vendor, guest, composer, output, MAPS["hold"][1:], TASKBAR[profile], sizes[profile],
+                   "/bin/hw/android.hardware.composer.hwc3-service.drm",
+                   "hal_graphics_composer_default_exec", "0755", COMPOSERS["cached"][1])
+    print("PASS VM taskbar", profile, "vendor", TASKBAR[profile][1])
+
+
+def replace_driver(vendor, guest, driver, output, source, pins, length, path, label, mode, prior):
     require(not os.path.lexists(output), "Use a new VM output directory")
-    lib_pin, image_pin, guest_pin = MAPS[profile]
-    original, source_pin = PINS["shift"]
+    lib_pin, image_pin, guest_pin = pins
+    original, source_pin = source
     require(guest.is_file() and not guest.is_symlink() and guest.stat().st_size <= 32 << 20,
-            "Expected a regular shift guest image")
+            "Expected a regular private VM guest image")
     blob = guest.read_bytes()
-    require(digest(blob) == source_pin, "Expected the shift profile ramdisk")
+    require(digest(blob) == source_pin, "Wrong input ramdisk for driver update")
     init = rebind(blob, original, image_pin, guest_pin)
-    gralloc = tools["verified"](library, 104960, lib_pin)
+    binary = tools["verified"](driver, length, lib_pin)
     with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
         stage = Path(tmp) / "guest"
         stage.mkdir(mode=0o700)
         image = stage / "vendor.img"
         image.write_bytes(tools["verified"](vendor, 192 << 20, original))
         edit = runpy.run_path(str(HERE / "responsive-images.py"))
-        edit["update"](image, "/lib64/libminigbm_gralloc.so", "same_process_hal_file",
-                       "39004be8a1b4ae322118236a7a8a516f3048aea8956a9f106e7f1f807261c9a6",
-                       lambda _: gralloc, mode="0644")
+        edit["update"](image, path, label, prior, lambda _: binary, mode=mode)
         subprocess.run(["e2fsck", "-fn", image], check=True, capture_output=True)
-        require(edit["digest"](image) == image_pin, "Unexpected mapper vendor readback")
+        require(edit["digest"](image) == image_pin, "Unexpected VM vendor readback")
         (stage / "images.sha256").write_bytes(manifest(image_pin))
         (stage / "guest.gz").write_bytes(init)
         stage.rename(output)
-    print("PASS VM mapper", profile, "vendor", image_pin)
 
 
 def build(vendor, guest, profile, output, composer=None, renderer=None):
@@ -234,6 +254,10 @@ if __name__ == "__main__":
     commands = parser.add_subparsers(dest="mode", required=True)
     instrument_cmd = commands.add_parser("instrument")
     mapper = commands.add_parser("map")
+    bar = commands.add_parser("taskbar")
+    bar.add_argument("profile", choices=TASKBAR)
+    for key in ("vendor", "guest", "composer", "output"):
+        bar.add_argument(key, type=Path)
     mapper.add_argument("profile", choices=MAPS)
     for key in ("vendor", "guest", "library", "output"):
         mapper.add_argument(key, type=Path)
@@ -252,6 +276,8 @@ if __name__ == "__main__":
         instrument(args.guest, args.module, args.output)
     elif args.mode == "map":
         build_map(args.profile, args.vendor, args.guest, args.library, args.output)
+    elif args.mode == "taskbar":
+        build_taskbar(args.profile, args.vendor, args.guest, args.composer, args.output)
     elif args.mode == "build":
         build(args.vendor, args.guest, args.profile, args.output, args.composer, args.renderer)
     else:

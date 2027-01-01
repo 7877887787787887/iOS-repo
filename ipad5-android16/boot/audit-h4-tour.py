@@ -229,6 +229,7 @@ if __name__ == "__main__":
     parser.add_argument("folder", type=Path)
     parser.add_argument("--require-clear", action="store_true")
     parser.add_argument("--clock-canvas", action="store_true")
+    parser.add_argument("--home-composer", action="store_true")
     args = parser.parse_args()
     require_switches = os.getenv("J72T_VM_PREFETCH") == "1"
     require_timing = os.getenv("J72T_VM_PANEL_TIMING") == "1"
@@ -236,6 +237,8 @@ if __name__ == "__main__":
         if k.startswith("J72T_VM_"):
             del os.environ[k]
     os.environ.update(J72T_VM_TABLET_STYLE="1", J72T_VM_LAUNCHER_CANVAS="1", J72T_VM_APP_CANVAS="1")
+    if args.home_composer:
+        os.environ["J72T_VM_HOME_COMPOSER"] = "1"
     if require_switches:
         os.environ["J72T_VM_PREFETCH"] = "1"
     if require_timing or require_switches:

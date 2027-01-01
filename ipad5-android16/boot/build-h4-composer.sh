@@ -3,8 +3,8 @@
 set -euo pipefail
 umask 077
 export LC_ALL=C
-[[ $# == 4 || ($# == 5 && ($5 == --frame-timing || $5 == --layer-timing || $5 == --direct || $5 == --cached)) ]] || {
-    echo "Usage: $0 AOSP FIXED_PAIR ALLOCATOR_BUILD NEW_OUTPUT [--frame-timing|--layer-timing|--direct|--cached]" >&2
+[[ $# == 4 || ($# == 5 && ($5 == --frame-timing || $5 == --layer-timing || $5 == --direct || $5 == --cached || $5 == --bars || $5 == --home)) ]] || {
+    echo "Usage: $0 AOSP FIXED_PAIR ALLOCATOR_BUILD NEW_OUTPUT [--frame-timing|--layer-timing|--direct|--cached|--bars|--home]" >&2
     exit 2
 }
 b=$(dirname "$(realpath -e "$0")")
@@ -41,11 +41,18 @@ if [[ $# == 5 ]]; then
     if [[ $5 != --frame-timing ]]; then
         (cd "$src"; git apply --no-index "$b/h4-composer-layers.patch")
     fi
-    if [[ $5 == --direct || $5 == --cached ]]; then
+    if [[ $5 == --direct || $5 == --cached || $5 == --bars || $5 == --home ]]; then
         (cd "$src"; git apply --no-index "$b/h4-composer-direct.patch")
         cp "$b/h4-direct.inc" "$src/hwc2_device/"
-        if [[ $5 == --cached ]]; then
+        if [[ $5 != --direct ]]; then
             (cd "$src"; git apply --no-index "$b/h4-composer-cache.patch")
+        fi
+        if [[ $5 == --bars || $5 == --home ]]; then
+            (cd "$src"; git apply --no-index "$b/h4-composer-bars.patch")
+        fi
+        if [[ $5 == --home ]]; then
+            cp "$b/h4-wallpaper.inc" "$src/hwc2_device/"
+            (cd "$src"; git apply --no-index "$b/h4-composer-home.patch")
         fi
     fi
 else
@@ -135,7 +142,11 @@ for f in orig composer; do
     readelf -Wl "$f" | awk '$1=="LOAD" {n++;if ($NF!="0x4000") exit 1} END{if(n<3)exit 1}'
 done
 cmp orig.needed composer.needed
-if [[ ${5-} == --cached ]]; then
+if [[ ${5-} == --home ]]; then
+    echo '4f0b70a414ea68cee8721f525bc7e480998bef8d8d782f795aef799b82530157  composer' | sha256sum -c -
+elif [[ ${5-} == --bars ]]; then
+    echo '4cf7f68d99bf9cc3600b915d0201512b81b510b49960c51c945fd61784a7f148  composer' | sha256sum -c -
+elif [[ ${5-} == --cached ]]; then
     echo '557adfb99c7cfe478db31f0b7025ed2fb233d7c34822a70194d5ade86e7788f5  composer' | sha256sum -c -
 elif [[ ${5-} == --direct ]]; then
     echo '653294b22818084e18a0913ef6bcde499e53d1c0876ec460c5ed8c16ca550f95  composer' | sha256sum -c -

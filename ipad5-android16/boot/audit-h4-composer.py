@@ -90,6 +90,58 @@ def direct_layout(rows):
                                     (2, 234, b"AB24", 2, 1814))]
 
 
+def screen_layout(rows):
+    """Name only complete layouts with the recorded format, blend and geometry."""
+    def plane(z, height, y=0, *, opaque=False, rgbx=False, wall=False):
+        return (z, len(rows) << 16 | 2, 2160 if wall else 1536, height,
+                int.from_bytes(b"XB24" if rgbx else b"AB24", "little"),
+                8704 if wall else 6144, 1 if opaque else 2, 59 if wall else 25,
+                0, y, 1536, 2048 if wall else y+height)
+
+    order = sorted(rows)
+    if direct_layout(rows):
+        return "compact"
+    if order == [plane(0, 2048, opaque=True)]:
+        return "fullscreen"
+    if order == [plane(0, 2048, opaque=True, rgbx=True), plane(1, 48), plane(2, 268, 1780)]:
+        return "expanded"
+    if order == [plane(0, 2400, wall=True), plane(1, 2048), plane(2, 48), plane(3, 268, 1780)]:
+        return "home"
+    return "other"
+
+
+def routes(records, commits, layers, profile):
+    """Join every frame of one complete timing ring to its DRM submission."""
+    known = {"cached": {"compact"}, "bars": {"compact", "expanded", "fullscreen"},
+             "home": {"compact", "expanded", "fullscreen", "home"}}
+    if (profile not in known or not commits or len(commits) > 1024 or
+            set(records) != set(range(1, len(commits)+1)) or set(records) != set(layers)):
+        raise ValueError("Incomplete composer history")
+    durations = {}
+    direct = set()
+    previous = 0
+    for i, row in enumerate(commits, 1):
+        start, end, target, present, done, _ = records[i]
+        if (len(row) != 7 or row[0] != i*2 or row[1] != 0x31544b56
+                or any(type(t) is not int or t <= 0 for t in row)
+                or list(row[2:]) != sorted(row[2:])
+                or not previous <= start <= end <= present <= row[2] <= done
+                or start <= 0 or (target and not end <= target <= present)):
+            raise ValueError(f"Invalid HWC to DRM timing at frame {i}")
+        previous = done
+        name = screen_layout(layers[i])
+        if not target:
+            if name not in known[profile]:
+                raise ValueError(f"Unexpected direct composition at frame {i}")
+            direct.add(name)
+        label = name + ("_client" if target else "_direct")
+        durations.setdefault(label, []).append(present-start)
+    if direct != known[profile]:
+        raise ValueError("One or more expected direct paths were never exercised")
+    return {key: dict(frames=len(ns), median_ms=round(statistics.median(ns)/1e6, 3))
+            for key, ns in sorted(durations.items())}
+
+
 def refresh_gaps(frames):
     """Compare requested and actual frame spacing on the fixed 60 Hz test display."""
     # An interval longer than 1.5 refresh periods is a long gap. A new
@@ -174,7 +226,7 @@ def match_swipe(records, commits, window, calls=None, layers=None):
         k: round(statistics.median(s[k] for s in samples if k in s)/1e6, 3) for k in samples[-1]})
 
 
-def audit(path, folder, driver=False, direct=False, *, include_tour=False):
+def audit(path, folder, driver=False, direct=False, *, include_tour=False, profile=None):
     if (path.name != "ram" or path.resolve(strict=True) != path or path.parent.parent != Path("/dev/shm")
             or not re.fullmatch(r"j72t-staged-[a-zA-Z0-9]{8}", path.parent.name)
             or (path.parent / "state.sock").exists()):
@@ -194,6 +246,10 @@ def audit(path, folder, driver=False, direct=False, *, include_tour=False):
               for key, row in result.items() if key.startswith(("down", "up"))}
     if direct:
         report["direct"] = True
+        if profile:
+            report["routes"] = routes(data, commits, layers, profile)
+    elif profile:
+        raise ValueError("Route checks require direct composition")
     if driver:
         report.update(retained_slow_calls=len(calls), incomplete_records=incomplete)
     return (result, report) if include_tour else report
@@ -204,6 +260,7 @@ if __name__ == "__main__":
     args = argparse.ArgumentParser(description=__doc__)
     args.add_argument("ram", type=Path)
     args.add_argument("tour", type=Path)
+    args.add_argument("--routes", choices=("cached", "bars", "home"))
     mode = args.add_mutually_exclusive_group()
     mode.add_argument("--driver", action="store_true", help="Require SwiftShader timings on an unsuspended guest")
     mode.add_argument("--direct", action="store_true", help="Require direct composition of every swipe frame")
@@ -213,4 +270,7 @@ if __name__ == "__main__":
             del os.environ[var]
     for name in ("TABLET_STYLE", "LAUNCHER_CANVAS", "APP_CANVAS", "PANEL_TIMING", "CLOCK_CANVAS"):
         os.environ["J72T_VM_"+name] = "1"
-    print(json.dumps(audit(parsed.ram.absolute(), parsed.tour, parsed.driver, parsed.direct), indent=2))
+    if parsed.routes == "home":
+        os.environ["J72T_VM_HOME_COMPOSER"] = "1"
+    print(json.dumps(audit(parsed.ram.absolute(), parsed.tour, parsed.driver, parsed.direct,
+                           profile=parsed.routes), indent=2))

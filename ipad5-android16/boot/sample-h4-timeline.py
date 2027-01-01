@@ -65,9 +65,12 @@ def sampler():
     if reader["native_find"] is None:
         raise ValueError("Use the native scan helper for timed FrameTimeline sampling")
 
-    def collect(mem, latest, gesture):
+    def collect(mem, latest, gesture, *, canvas=False):
         start = time.monotonic()
         rows = snapshot(mem, latest, reader["literal_offsets"])
+        if canvas:
+            measure = runpy.run_path(str(Path(__file__).with_name("audit-h4-canvas-map.py")))
+            rows["canvas"] = measure["capture"](mem, rows["surface"], reader["literal_offsets"])
         rows.update(last_frame_ns=latest, scan_s=time.monotonic()-start,
                     after_contact_s=start-gesture)
         return rows

@@ -15,12 +15,20 @@ cat > "$tmp/check.cpp" <<'CPP'
 #include <algorithm>
 #include <cstdio>
 #include <vector>
-constexpr unsigned kStride = 6144;
+constexpr unsigned kW = 1536, kH = 2048, kStride = 6144;
 CPP
-sed -n '/^inline uint8x16_t Over(/,/^inline bool Layout(/{ /^inline bool Layout(/!p; }' "$inc" >> "$tmp/check.cpp"
+sed -n '/^inline uint8x16_t Over(/,/^inline bool Layout(/{ /^inline bool Layout(/!p; }' "$inc" |
+    sed '/^inline bool Wallpaper(/,$d' >> "$tmp/check.cpp"
+if grep -q '^#include "h4-wallpaper.inc"' "$inc"; then
+    cat "$src/test-h4-home.cpp" >>"$tmp/check.cpp"
+    echo >>"$tmp/check.cpp"
+fi
 cat >> "$tmp/check.cpp" <<'CPP'
 int main() {
-    constexpr unsigned n = 234*kStride;
+#ifdef H4_TEST_HOME
+    check_home();
+#endif
+    constexpr unsigned n = 268*kStride;
     std::vector<unsigned char> app(n+128), bar(n+128), out(n+128, 0xaa);
     for (unsigned i=0; i<n; i+=4) {
         unsigned a=(i/4)%256;
@@ -31,7 +39,7 @@ int main() {
         }
     }
     for (bool overlay : {false,true}) {
-        Paint(out.data()+64,app.data(),overlay?bar.data():nullptr,234);
+        Paint(out.data()+64,app.data(),overlay?bar.data():nullptr,268);
         for (unsigned i=0;i<n;i+=4) {
             for (int c=0;c<3;++c) {
                 int expected=app[i+c];
@@ -45,5 +53,5 @@ int main() {
     puts("PASS ARM64 premultiplied blend, channel order, opacity and guard bytes");
 }
 CPP
-g++ -Wall -Wextra -Werror -O2 -std=c++17 "$tmp/check.cpp" -o "$tmp/check"
+g++ -Wall -Wextra -Werror -O2 -I"$(dirname "$inc")" -std=c++17 "$tmp/check.cpp" -o "$tmp/check"
 "$tmp/check"

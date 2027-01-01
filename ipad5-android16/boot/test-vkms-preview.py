@@ -309,6 +309,10 @@ class TestFrame(unittest.TestCase):
                 self.assertFalse(h4["dock_sample"](bytes(428 * 96)))
                 self.assertFalse(h4["drawer"]("AR24", bytes(384 * 512 * 3)))
                 self.assertFalse(code["launcher_sample"]("AR24", bytes(384 * 512 * 3)))
+        self.assertNotEqual(code["HOME_COMPOSER_ROW"], code["CANVAS_APP_ROW"])
+        for mode, pin in (("1", "HOME_COMPOSER_ROW"), ("0", "CANVAS_APP_ROW")):
+            with patch.dict("os.environ", J72T_VM_HOME_COMPOSER=mode):
+                self.assertEqual(code["canvas_app_row"](), code[pin])
 
     def test_app_renderer_selection(self):
         from unittest.mock import patch
