@@ -10087,3 +10087,22 @@ selector and seven packaged audio XML files matched.
 This is offline evidence about packaged files and declared dependencies.
 It does not establish runtime namespace resolution, hardware-driver behavior,
 physical charging, display presentation or successful recovery.
+
+## Allocator and mapper symbol audit
+
+The direct graphics import audit now also checks `mapper.minigbm.so`,
+`gralloc.default.so`, `libminigbm_gralloc.so`,
+`libminigbm_gralloc4_utils.so` and `libdrm.so`. The preceding audit checked
+their dependency filenames as part of the full ELF scan but did not
+explicitly resolve their imported symbols.
+
+The actual candidate passed all five added checks, covering respectively
+149, 24, 69, 34 and 67 imported symbols. The full image audit passed again.
+A focused test confirms that all five libraries are visited and that an
+unresolved mapper symbol fails the audit. All 21 auditor tests passed.
+[Recorded result](boot/h4-yuv-symbol-audit611.txt).
+
+The resolver checks the selected files against their direct provider
+libraries. Runtime Android linker namespace visibility remains unverified
+on the physical iPad. This change expands validation and does not alter
+the packaged allocator or fix a demonstrated runtime rendering fault.

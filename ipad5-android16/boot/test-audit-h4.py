@@ -21,6 +21,39 @@ def header(machine=183):
 
 
 class Package(unittest.TestCase):
+    def test_allocator_and_mapper_graphics_imports_are_checked(self):
+        function = audit["graphics_imports"]
+        required = ("mapper.minigbm.so", "gralloc.default.so", "libminigbm_gralloc.so",
+                    "libminigbm_gralloc4_utils.so", "libdrm.so")
+        for directory in ("vendor/lib64", "system/system/lib64"):
+            folder = self.root / directory
+            folder.mkdir(parents=True)
+            (folder / "stub.so").touch()
+        seen = set()
+
+        def report(*args):
+            name = Path(args[-1]).name
+            if name == "stub.so":
+                return "1: 1000 8 FUNC GLOBAL DEFAULT 1 required_symbol\n"
+            seen.add(name)
+            return ("(NEEDED) [stub.so]\n"
+                    "1: 0000 0 FUNC GLOBAL DEFAULT UND required_symbol\n"
+                    "2: 1000 248 OBJECT GLOBAL DEFAULT 1 HMI\n")
+
+        with patch.dict(function.__globals__, cmd=report), redirect_stdout(io.StringIO()):
+            function(self.root)
+        self.assertTrue(set(required) <= seen)
+
+        def broken(*args):
+            text = report(*args)
+            if Path(args[-1]).name == "mapper.minigbm.so":
+                text = text.replace("UND required_symbol", "UND missing_mapper_symbol")
+            return text
+
+        with patch.dict(function.__globals__, cmd=broken), redirect_stdout(io.StringIO()):
+            with self.assertRaisesRegex(ValueError, "mapper.minigbm.so unresolved"):
+                function(self.root)
+
     def test_yuv_requires_source_and_allocator(self):
         for source, allocator in ((Path("source"), None), (None, Path("allocator"))):
             with self.assertRaisesRegex(ValueError, "requires both"):

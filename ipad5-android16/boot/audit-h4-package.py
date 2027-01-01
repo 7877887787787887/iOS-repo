@@ -265,12 +265,15 @@ def graphics_imports(root):
     runtime = root / "apex/com.android.runtime/lib64/bionic"
     cache = {}
     for path in (vendor / "hw/vulkan.j72s.so", vendor / "hw/vulkan.pastel.so",
+                 vendor / "hw/mapper.minigbm.so", vendor / "hw/gralloc.default.so",
+                 vendor / "libminigbm_gralloc.so", vendor / "libminigbm_gralloc4_utils.so",
+                 vendor / "libdrm.so",
                  system / "libvulkan.so", system / "libEGL_angle.so",
                  system / "libGLESv2_angle.so", system / "libGLESv1_CM_angle.so"):
         report = cmd("readelf", "-WdV", "--dyn-syms", path)
         imports, exports = graphics_symbols(report)
         require(imports and exports, "Missing graphics symbols " + path.name)
-        if path.parent == vendor / "hw":
+        if path.name in ("vulkan.j72s.so", "vulkan.pastel.so"):
             require("HMI" in exports and re.search(r"\b248\s+OBJECT\s+GLOBAL\s+DEFAULT\s+\d+\s+HMI$", report, re.M),
                     "Missing Vulkan HAL module " + path.name)
         libraries = {}
