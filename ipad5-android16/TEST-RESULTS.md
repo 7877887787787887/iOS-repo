@@ -9760,3 +9760,36 @@ default. [FAT result](boot/h4-display-diagnostic-fat592.txt).
 These checks did not connect to the iPad, inspect its boot volume, install an
 entry or demonstrate recovery or Android graphics. The candidate remains
 host-only until the device is available and live checks have passed.
+
+## Combined display diagnostic and client-format candidate
+
+Review found that the mode-3 display diagnostic uses the `--adbe-local`
+allocator, which does not include the YV12, FP16 and RGB10 client-format
+patches tested in earlier VM trials. This can limit app and media compatibility
+during a future diagnostic boot; it is not established as the cause of the
+physical display failure.
+
+Built a separate `J72T_PRIME_DIAGNOSTIC=3 --adbe-layers` allocator twice.
+Both ARM64 libraries matched SHA-256
+`486ab6b5c35fb1891bfb5f1c95d96a71e2f062fa832781da25d390fdb6ae8db0`.
+The build checked exports, dependencies, 16 KiB alignment and the existing
+format, plane, stride and scanout-restriction fixture.
+[Build result](boot/h4-layers-build594.txt). A source comparison confirmed that
+the combined build is exactly the mode-3 diagnostic source plus the three
+pinned format patches; all other source files matched. The local display
+ioctl errno fixture also passed.
+
+A separate host-only package was built and independently verified against
+the original tablet321 system reference. Its vendor SHA-256 is
+`463f4524a1a8f5dbaa959a536b61aaa6644442e09cbb467675aee879f1ba3358`;
+its bound initrd SHA-256 is
+`45d20036ace89d6c74ae1d4bf9ca1611fabfdfb0a5afcfe4c4cc7f6fbf73e6b0`.
+The delta check covered 522 extracted vendor paths and found only the
+allocator content changed. A modified allocator was rejected.
+[Package test](boot/h4-layers-diagnostic594.txt). The private candidate is
+`/home/j72build/android16/private-0e82d1c5/layers-diagnostic-package594`.
+
+The candidate has no prepared boot entry and was not installed or run in
+Android or on the iPad. The formats' previous VM tests used earlier
+allocators, not this combined binary. No physical display, decoding,
+GPU acceleration or recovery claim follows from these host tests.

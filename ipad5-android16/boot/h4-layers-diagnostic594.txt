@@ -1,0 +1,9 @@
+PASS kernel, bound initrd, loop mount policy and volatile data/metadata templates
+PASS kernel, bound initrd, loop mount policy and volatile data/metadata templates
+PASS candidate vendor, initrd binding, recovery contents and external system reference
+PASS kernel, bound initrd, loop mount policy and volatile data/metadata templates
+PASS kernel, bound initrd, loop mount policy and volatile data/metadata templates
+PASS 522 vendor paths checked; only the allocator content changed
+PASS combined source equals the mode-3 diagnostic plus the three pinned format patches
+PASS bound host-only candidate verified and changed allocator rejected
+LIMIT host tests only; no Android ADBE device, physical display or boot tested

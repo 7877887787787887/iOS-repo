@@ -1,0 +1,4 @@
+486ab6b5c35fb1891bfb5f1c95d96a71e2f062fa832781da25d390fdb6ae8db0  libminigbm_gralloc.so
+3bc6b57954f5134f436d0ab3cb4f08bada94d388818b80fc344bf4ded18b890d  adbe-buffers
+PASS RGB10_A2 and FP16 client usage, scanout restrictions, YV12, plane count and stride
+PASS J72t direct ADBE allocator, matching dependencies and exported ABI

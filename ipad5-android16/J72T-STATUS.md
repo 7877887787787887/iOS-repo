@@ -218,3 +218,10 @@ The more complete host-only local-display diagnostic now has its own pinned
 entry and read-only preflight. Simulated preflight, profile-isolation and
 disposable boot-volume tests passed; it is not installed or tested on the
 iPad. [Results](TEST-RESULTS.md#local-display-diagnostic-entry-and-preflight-preparation).
+
+A separate host-only display diagnostic now combines the mode-3 error
+logging with YV12, FP16 and RGB10 client-format support. Reproducible builds,
+host format checks, package binding and a 522-path vendor comparison passed.
+This combined candidate has not been run in Android or on the iPad, and no
+entry has been prepared for it.
+[Results](TEST-RESULTS.md#combined-display-diagnostic-and-client-format-candidate).
