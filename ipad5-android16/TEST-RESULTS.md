@@ -1,5 +1,37 @@
 # J72t iPad Android 16 build and runtime audit
 
+## Local display allocation diagnostic and physical log clarification
+
+In the older 82a606a8 physical run, a 1536×2048 framebuffer allocation
+failed in PRIME import; Android reported `-12`. The pinned AIDL allocator maps
+any nonzero driver allocation result to `NO_RESOURCES`, and the Android
+Gralloc5 client maps that status to `NO_MEMORY`. Therefore `-12` does not
+identify the kernel ioctl errno or prove RAM exhaustion. The old ioctl log
+does not contain the kernel errno.
+
+That same physical run later temporarily switched to a local ADBE allocator.
+The subsequent SurfaceFlinger failure was a Skia backend texture/color-type
+mismatch. The current tablet321 candidate already includes the later local
+ADBE allocator and BGRA Skia mapping, but that pair has not undergone the
+equivalent physical Android display test. The previous PRIME diagnostic only
+logs import failures; absence of its message would not prove allocation or
+display succeeded with the local allocator.
+
+Opt-in build mode `J72T_PRIME_DIAGNOSTIC=3` now additionally logs the saved
+errno, DRM device and requested/aligned dimensions when ADBE's dumb-buffer
+creation fails. It preserves the errno despite stat or logging side effects.
+Host tests covered successful creation, failed stat, changed errno and missing
+errno. A full Android KVM guest intentionally issued the ioctl to `/dev/null`;
+the captured log and a matching successful probe confirmed the expected
+ENOTTY, device 1:3 and 1536×48 (aligned 1536×64) request. PRIME diagnostics,
+SELinux enforcing and Launcher3 display were also verified in that VM boot.
+[VM record](boot/dumb-device-android-vm571.txt).
+
+The new mode-3 ARM64 allocator SHA-256 is
+`7ae35a3b66fbc64ede09610461d2b91dededc348021b9e68b6f42dd3abdd5308`.
+It has not been packaged for the iPad. The VM used simulated graphics and a
+deliberate test error; it does not show whether the physical Skia fix works.
+
 ## Host-only PRIME device-info package
 
 The enhanced PRIME diagnostic is now packaged separately against the pinned

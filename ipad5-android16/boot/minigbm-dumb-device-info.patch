@@ -1,0 +1,20 @@
+--- a/drv_helpers.c
++++ b/drv_helpers.c
+@@ -391,8 +391,15 @@
+ 
+ 	ret = drmIoctl(bo->drv->fd, DRM_IOCTL_MODE_CREATE_DUMB, &create_dumb);
+ 	if (ret) {
+-		drv_loge("DRM_IOCTL_MODE_CREATE_DUMB failed (%d, %d)\n", bo->drv->fd, errno);
+-		return -errno;
++		int saved_errno = errno ? errno : EIO;
++		struct stat drm_stat = {0};
++		int drm_ok = fstat(bo->drv->fd, &drm_stat) == 0;
++		drv_loge("DRM_IOCTL_MODE_CREATE_DUMB failed (fd=%d errno=%d format=%08x width=%u height=%u aligned=%ux%u bpp=%u drm_stat=%d drm_dev=%u:%u)\n",
++			 bo->drv->fd, saved_errno, format, width, height,
++			 aligned_width, aligned_height, create_dumb.bpp, drm_ok,
++			 drm_ok ? major(drm_stat.st_rdev) : 0,
++			 drm_ok ? minor(drm_stat.st_rdev) : 0);
++		return -saved_errno;
+ 	}
+ 
+ 	drv_bo_from_format(bo, create_dumb.pitch, 1, height, format);

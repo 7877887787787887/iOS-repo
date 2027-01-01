@@ -31,6 +31,11 @@ int main() {
     input.fds[0] = null_fd;
     input.width = 128; input.height = 128; input.format = DRM_FORMAT_ABGR8888;
     int status = drv_prime_bo_import(&test_bo, &input);
+#ifdef J72T_DUMB_PROBE
+    int dumb_status = drv_dumb_bo_create_ex(&test_bo, 1536, 48, DRM_FORMAT_ABGR8888, 0, 0);
+    if (dumb_status != -ENOTTY) { close(null_fd); __android_log_write(ANDROID_LOG_ERROR, "J72Dumb", "FAIL errno"); return 4; }
+    __android_log_write(ANDROID_LOG_INFO, "J72Dumb", "PASS controlled ioctl returned ENOTTY");
+#endif
     close(null_fd);
     if (status != -ENOTTY) { __android_log_write(ANDROID_LOG_ERROR, "J72Prime", "FAIL errno"); return 4; }
     __android_log_write(ANDROID_LOG_INFO, "J72Prime", "PASS controlled ioctl returned ENOTTY");

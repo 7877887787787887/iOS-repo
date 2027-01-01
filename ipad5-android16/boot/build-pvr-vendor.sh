@@ -10,7 +10,7 @@ case "$opaque" in
     *) [[ $# == 3 ]] || exit 2 ;;
 esac
 prime_diagnostic=${J72T_PRIME_DIAGNOSTIC:-0}
-[[ $prime_diagnostic == 0 || $prime_diagnostic == 1 || $prime_diagnostic == 2 ]] || exit 2
+[[ $prime_diagnostic == 0 || $prime_diagnostic == 1 || $prime_diagnostic == 2 || $prime_diagnostic == 3 ]] || exit 2
 [[ $prime_diagnostic == 0 || $opaque == --adbe-local ]] || {
     echo 'PRIME diagnostic requires a separate --adbe-local build' >&2; exit 2;
 }
@@ -55,8 +55,11 @@ git -C external/minigbm archive 10d2dbeec1d248e7a040ecab225a075caa34b2bf |tar -x
     if [[ $prime_diagnostic != 0 ]]; then
         git apply --no-index "$b/minigbm-prime-errno.patch"
     fi
-    if [[ $prime_diagnostic == 2 ]]; then
+    if [[ $prime_diagnostic == 2 || $prime_diagnostic == 3 ]]; then
         git apply --no-index "$b/minigbm-prime-device-info.patch"
+    fi
+    if [[ $prime_diagnostic == 3 ]]; then
+        git apply --no-index "$b/minigbm-dumb-device-info.patch"
     fi
     # Some cold boots leave the ADBE display DART in direct scanout mode.
     # Such sessions cannot import scattered PowerVR objects as framebuffers.

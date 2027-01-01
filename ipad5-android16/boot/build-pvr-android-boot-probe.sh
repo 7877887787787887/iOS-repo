@@ -37,6 +37,10 @@ prime_probe=${J72T_PRIME_PROBE:-0}
 [[ $prime_probe == 0 || $prime_probe == 1 ]] || { echo 'Invalid PRIME probe setting' >&2; exit 2; }
 [[ ${4:-} != --sphal || $prime_probe == 0 ]] || { echo 'Separate PRIME and SPHAL probes' >&2; exit 2; }
 if [[ $prime_probe == 1 ]]; then flags+=(-DJ72T_PRIME_PROBE); fi
+dumb_probe=${J72T_DUMB_PROBE:-0}
+[[ $dumb_probe == 0 || $dumb_probe == 1 ]] || { echo 'Invalid dumb probe setting' >&2; exit 2; }
+[[ $dumb_probe == 0 || $prime_probe == 1 ]] || { echo 'Dumb probe requires PRIME probe' >&2; exit 2; }
+if [[ $dumb_probe == 1 ]]; then flags+=(-DJ72T_DUMB_PROBE); fi
 if [[ ${4:-} != --sphal ]]; then flags+=(-D__ANDROID_VENDOR__ -D__ANDROID_VNDK__ -D__ANDROID_VENDOR_API__=202504); fi
 if [[ $opaque == --opaque-scanout ]]; then flags+=(-DJ72_PVR_OPAQUE_SCANOUT); fi
 cxx=(-std=gnu++20 -fvisibility-inlines-hidden

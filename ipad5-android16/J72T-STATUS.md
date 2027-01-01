@@ -14,6 +14,12 @@ An opt-in allocator diagnostic now records the failing device and buffer
 details in addition to errno; it passed an injected-error VM test. Its
 separate host-only package and image binding have been verified; physical
 staging and testing remain outstanding.
+The earlier physical `-12` allocation result is a generic Android
+`NO_RESOURCES` mapping, not proof of the underlying ioctl errno. The same
+trial subsequently hit a separate Skia texture-format crash after a temporary
+local-allocator switch. A new opt-in diagnostic also covers local display
+buffer creation; it has passed a simulated-error VM test but is not yet
+packaged or physically tested.
 
 ## Build and startup
 

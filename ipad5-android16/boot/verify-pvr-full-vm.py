@@ -31,6 +31,12 @@ PRIME_DEVICE_DIAGNOSTIC = re.compile(
     rb"format=34324241 width=128 height=128 drm_stat=1 drm_dev=1:3 "
     rb"buffer_stat=1 buffer_mode=20666 buffer_size=0\)\n\x00"
 )
+DUMB_MARKER = b"\x04J72Dumb\0PASS controlled ioctl returned ENOTTY\0"
+DUMB_DIAGNOSTIC = re.compile(
+    rb"\x06\[minigbm:drv_dumb_bo_create_ex\([0-9]+\)\]\x00"
+    rb"DRM_IOCTL_MODE_CREATE_DUMB failed \(fd=[0-9]+ errno=25 format=34324241 "
+    rb"width=1536 height=48 aligned=1536x64 bpp=32 drm_stat=1 drm_dev=1:3\)\n\x00"
+)
 
 
 def log_record(ram, offset, size):
@@ -44,9 +50,9 @@ def log_record(ram, offset, size):
 
 def main():
     option = sys.argv[1] if len(sys.argv) == 3 else ''
-    if len(sys.argv) != 2 and option not in ('--prime', '--prime-device', '--sphal'):
-        raise SystemExit("Usage: verify-pvr-full-vm.py [--prime|--prime-device|--sphal] RAM")
-    prime, sphal = option in ('--prime', '--prime-device'), option == '--sphal'
+    if len(sys.argv) != 2 and option not in ('--prime', '--prime-device', '--dumb-device', '--sphal'):
+        raise SystemExit("Usage: verify-pvr-full-vm.py [--prime|--prime-device|--dumb-device|--sphal] RAM")
+    prime, sphal = option in ('--prime', '--prime-device', '--dumb-device'), option == '--sphal'
     path = Path(sys.argv[-1]).resolve(strict=True)
     if not path.is_relative_to(Path("/dev/shm")) or path.name != "ram" or not path.is_file():
         raise SystemExit("Expected a VM RAM file under /dev/shm")
@@ -101,7 +107,7 @@ def main():
                     controlled.append(record)
                 offset += len(PRIME_MARKER)
             errors = []
-            diagnostic = PRIME_DEVICE_DIAGNOSTIC if option == '--prime-device' else PRIME_DIAGNOSTIC
+            diagnostic = PRIME_DEVICE_DIAGNOSTIC if option in ('--prime-device', '--dumb-device') else PRIME_DIAGNOSTIC
             for match in diagnostic.finditer(ram):
                 record = log_record(ram, match.start(), len(match.group()))
                 if record and record[0] == int(pid):
@@ -112,6 +118,20 @@ def main():
                 for error in errors for marker in controlled
             ):
                 raise SystemExit("Missing ordered PRIME diagnostic and controlled failure records")
+        if option == '--dumb-device':
+            dumb_errors = [record for match in DUMB_DIAGNOSTIC.finditer(ram)
+                           if (record := log_record(ram, match.start(), len(match.group()))) and record[0] == int(pid)]
+            dumb_markers = []
+            offset = 0
+            while (offset := ram.find(DUMB_MARKER, offset)) >= 0:
+                record = log_record(ram, offset, len(DUMB_MARKER))
+                if record and record[0] == int(pid):
+                    dumb_markers.append(record)
+                offset += len(DUMB_MARKER)
+            if not any(error[1] < marker[1] < probe_records[0][0][1] and
+                       abs(error[2] - marker[2]) < 5
+                       for error in dumb_errors for marker in dumb_markers):
+                raise SystemExit("Missing ordered dumb-buffer diagnostic and controlled failure records")
         homes = []
         for match in LAUNCHER.finditer(ram):
             record = log_record(ram, match.start(), len(match.group()))
@@ -128,8 +148,10 @@ def main():
             print("PASS system-path probe opened declared provider through exported SPHAL namespace")
         if prime:
             print("PASS same process logged expected ENOTTY and numeric PRIME failure details")
-        if option == '--prime-device':
+        if option in ('--prime-device', '--dumb-device'):
             print("PASS diagnostic recorded /dev/null device and buffer stat details")
+        if option == '--dumb-device':
+            print("PASS same process recorded expected dumb-buffer error, device and geometry")
         print("PASS Launcher3 displayed event was recorded in the same VM boot")
         print("LOG " + homes[0][1])
         print("LIMIT: virtual hardware; no physical GPU import or touch interaction tested")
