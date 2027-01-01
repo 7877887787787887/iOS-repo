@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""Offline isolation test for the four pinned Orchard trial profiles."""
+"""Offline isolation test for the five pinned Orchard trial profiles."""
 import io
 from pathlib import Path
 import runpy
 import sys
 import uuid
 
-if len(sys.argv) != 5:
-    raise SystemExit('Expected LAUNCH104 TABLET321 PRIME DISPLAY package directories')
-profiles = ('launch104', 'tablet321', 'prime-diagnostic', 'display-diagnostic')
+if len(sys.argv) != 6:
+    raise SystemExit('Expected LAUNCH104 TABLET321 PRIME DISPLAY LAYERS package directories')
+profiles = ('launch104', 'tablet321', 'prime-diagnostic', 'display-diagnostic', 'layers-diagnostic')
 app = runpy.run_path(str(Path(__file__).resolve().parent / 'orchard-panel-entry.py'))
 names = app['LAUNCH_NAMES']
 root = str(uuid.UUID(int=1))
@@ -29,6 +29,6 @@ for profile, name in zip(profiles, sys.argv[1:]):
         except (RuntimeError, ValueError):
             continue
         raise SystemExit(f'{profile} was accepted as {other}')
-print('PASS all four pinned trial streams and unique synthetic entries')
-print('PASS all 12 cross-profile substitutions rejected')
+print('PASS all five pinned trial streams and unique synthetic entries')
+print('PASS all 20 cross-profile substitutions rejected')
 print('LIMIT offline payloads only; no physical boot volume or iPad checked')

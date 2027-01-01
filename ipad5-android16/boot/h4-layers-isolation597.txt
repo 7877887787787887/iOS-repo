@@ -1,0 +1,3 @@
+PASS all five pinned trial streams and unique synthetic entries
+PASS all 20 cross-profile substitutions rejected
+LIMIT offline payloads only; no physical boot volume or iPad checked

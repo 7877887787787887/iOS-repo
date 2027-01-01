@@ -222,8 +222,8 @@ iPad. [Results](TEST-RESULTS.md#local-display-diagnostic-entry-and-preflight-pre
 A separate host-only display diagnostic now combines the mode-3 error
 logging with YV12, FP16 and RGB10 client-format support. Reproducible builds,
 host format checks, package binding and a 522-path vendor comparison passed.
-This combined candidate has not been run in Android or on the iPad, and no
-entry has been prepared for it.
+The combined candidate has passed an adapted Android VM test but has not run
+on the iPad. Its entry and preflight are prepared offline.
 [Results](TEST-RESULTS.md#combined-display-diagnostic-and-client-format-candidate).
 
 The combined diagnostic allocator has now run in an adapted full Android VM
@@ -231,3 +231,8 @@ using virtual ADBE. An ordinary app allocated FP16 and RGB10 buffers and
 passed the existing RGBA/BGRA software-rendering checks. Physical ADBE,
 PowerVR, pixel correctness for the two new formats and iPad startup remain
 unverified. [Results](TEST-RESULTS.md#combined-allocator-under-a-full-android-vm).
+
+The combined diagnostic now has a distinct pinned entry and read-only
+preflight. Mocked preflight, five-profile isolation and disposable FAT
+rollback tests passed. It remains unstaged and untested on the iPad.
+[Results](TEST-RESULTS.md#combined-diagnostic-entry-and-preflight).

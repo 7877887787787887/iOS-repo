@@ -9830,3 +9830,24 @@ These are virtual display and software-rendering results. They do not
 establish physical ADBE ioctl behavior, PowerVR GPU rendering, iPad touch,
 or the physical boot time. The combined physical diagnostic remains
 unstaged and has no prepared boot entry.
+
+## Combined diagnostic entry and preflight
+
+The combined client-format and mode-3 diagnostic candidate now has an
+independent `layers-diagnostic` entry and read-only preflight profile. Its
+trial manifest, initrd, image binding and private stage path are pinned
+separately from the older candidates. The preflight verifies the candidate
+and exact allocator before any SSH attempt.
+
+A simulated preflight passed and rejected a wrong allocator, mixed profile,
+entry collision and other unsafe conditions. The previous display-diagnostic
+preflight still passed. [Result](boot/h4-layers-preflight597.txt). A five-way
+trial inventory check rejected all 20 cross-profile substitutions.
+[Isolation result](boot/h4-layers-isolation597.txt). On a disposable FAT
+volume, the new entry passed payload readback, collision handling, changed
+initrd rejection, rollback and preservation of the synthetic Omarchy default.
+[FAT result](boot/h4-layers-entry-fat597.txt).
+
+No device was contacted and no real boot entry, image or default was changed.
+A live preflight, recovery readiness, actual iPad boot and display still
+require physical testing.

@@ -46,7 +46,7 @@ def main(tablet, launch, prime_package=None, allocator=None, diagnostic_profile=
     mode = {'pattern': 'omarchy-a-*', 'free': usage, 'main_fail': False}
     old_lexists = os.path.lexists
     stage_names = {'/j72t-android-stage-7158b701-2e13bba1', '/j72t-android-stage-65f9956e',
-                   '/j72t-android-stage-7158b701-10f33e86', '/j72t-android-stage-7158b701-f11dd516'}
+                   '/j72t-android-stage-7158b701-10f33e86', '/j72t-android-stage-7158b701-f11dd516', '/j72t-android-stage-7158b701-463f4524'}
 
     def checked_main(*args):
         marker.append(args)
@@ -175,8 +175,9 @@ def main(tablet, launch, prime_package=None, allocator=None, diagnostic_profile=
 
 if __name__ == '__main__':
     args = sys.argv[1:]
-    diagnostic_profile = 'display-diagnostic' if args[:1] == ['--display-diagnostic'] else 'prime-diagnostic'
-    if diagnostic_profile == 'display-diagnostic':
+    diagnostic_profile = ('layers-diagnostic' if args[:1] == ['--layers-diagnostic'] else
+                          'display-diagnostic' if args[:1] == ['--display-diagnostic'] else 'prime-diagnostic')
+    if diagnostic_profile != 'prime-diagnostic':
         args = args[1:]
     if len(args) not in (2, 4):
         raise SystemExit('Expected TABLET321 LAUNCH104 [PRIME_PACKAGE PRIME_ALLOCATOR]')

@@ -19,13 +19,15 @@ def remote(command, payload=b""):
 
 
 def probe(package, current, profile="launch104", *, source=None, allocator=None):
-    require(profile in ("launch104", "tablet321", "prime-diagnostic", "display-diagnostic"), "Unknown preflight profile")
+    require(profile in ("launch104", "tablet321", "prime-diagnostic", "display-diagnostic", "layers-diagnostic"), "Unknown preflight profile")
     variant = runpy.run_path(str(here / "h4-tablet-codec.py")) if profile == "tablet321" else None
     prime = None
-    if profile in ("prime-diagnostic", "display-diagnostic"):
-        package_script = "h4-prime-diagnostic-package.py" if profile == "prime-diagnostic" else "h4-dumb-device-package.py"
+    if profile in ("prime-diagnostic", "display-diagnostic", "layers-diagnostic"):
+        package_script = {"prime-diagnostic": "h4-prime-diagnostic-package.py",
+                          "display-diagnostic": "h4-dumb-device-package.py",
+                          "layers-diagnostic": "h4-layers-diagnostic-package.py"}[profile]
         prime = runpy.run_path(str(here / package_script))
-        if profile == "display-diagnostic":
+        if profile in ("display-diagnostic", "layers-diagnostic"):
             # The wrapper modifies the original functions' globals, not runpy's returned copy.
             prime = prime["module"]["verify"].__globals__
     require(re.fullmatch(r"/run/j72t-display-[a-zA-Z0-9]+/panel7/trial", current),
@@ -88,7 +90,8 @@ print('PASS live 2-CPU layout and root filesystem identity.')
 """
     print(remote("sudo -n python3 -I -B -", code.encode()).decode(), end="")
     runner = (here / "orchard-panel-entry.py").read_bytes()
-    mode = ("--simulate-display-diagnostic" if profile == "display-diagnostic" else
+    mode = ("--simulate-layers-diagnostic" if profile == "layers-diagnostic" else
+            "--simulate-display-diagnostic" if profile == "display-diagnostic" else
             "--simulate-prime-diagnostic" if prime else "--simulate-tablet321" if variant else "--simulate-launch")
     command = (f"sudo -n sh -c 'cd {current} && exec python3 -I -B -c "
                f"\"import sys;exec(sys.stdin.buffer.read({len(runner)}))\" {mode}'")
@@ -103,13 +106,14 @@ if __name__ == "__main__":
     args = sys.argv[1:]
     profile = ("tablet321" if args[:1] == ["--codec-tablet"] else
                "prime-diagnostic" if args[:1] == ["--prime-diagnostic"] else
-               "display-diagnostic" if args[:1] == ["--display-diagnostic"] else "launch104")
+               "display-diagnostic" if args[:1] == ["--display-diagnostic"] else
+               "layers-diagnostic" if args[:1] == ["--layers-diagnostic"] else "launch104")
     if profile != "launch104":
         args = args[1:]
-    if len(args) != (4 if profile in ("prime-diagnostic", "display-diagnostic") else 2):
-        raise SystemExit("Expected [--codec-tablet] PACKAGE LIVE_DIR or --prime-diagnostic|--display-diagnostic CANDIDATE TABLET321 ALLOCATOR LIVE_DIR")
+    if len(args) != (4 if profile in ("prime-diagnostic", "display-diagnostic", "layers-diagnostic") else 2):
+        raise SystemExit("Expected [--codec-tablet] PACKAGE LIVE_DIR or --prime-diagnostic|--display-diagnostic|--layers-diagnostic CANDIDATE TABLET321 ALLOCATOR LIVE_DIR")
     try:
-        if profile in ("prime-diagnostic", "display-diagnostic"):
+        if profile in ("prime-diagnostic", "display-diagnostic", "layers-diagnostic"):
             probe(Path(args[0]), args[3], profile, source=Path(args[1]), allocator=Path(args[2]))
         else:
             probe(Path(args[0]), args[1], profile)
