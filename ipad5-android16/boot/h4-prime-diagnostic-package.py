@@ -26,6 +26,7 @@ SYSTEM = TABLET['PAIR']['system.img']
 BASE_VENDOR = TABLET['PAIR']['vendor.img']
 BASE_ALLOCATOR = '56d08ffbb9427607b9da0586e6e608f5cda6abe6ea918780d2f1fd54d9e555cd'
 ALLOCATOR = '5ceea17f41015df616f62710046476d4402aa5af35383e3f3d12c4188cc6cff9'
+ALLOCATOR_SIZE = 104920
 VENDOR = '10f33e860c8816bd68f13cce5e290b1c48d04b546fab98f1b7bb4583bed762e6'
 INITRD = 'e0e202e8e3f598dc560b75275894fbedc9eba0b233a4d94c29674a837ea41cb2'
 PREINIT = '1cd24f1ecc2a7f412b6fd01dfbe2b760c60c8c857020601e3b64d181d08aa384'
@@ -75,7 +76,7 @@ def source_files(source):
 
 def verify(source, allocator, output):
     expected = source_files(source)
-    check_file(allocator, 104920, ALLOCATOR)
+    check_file(allocator, ALLOCATOR_SIZE, ALLOCATOR)
     require(output.is_dir() and not output.is_symlink(), 'Expected candidate directory')
     require({p.name for p in output.iterdir()} == {'trial', 'vendor.img', 'SYSTEM-REFERENCE.txt'},
             'Unexpected candidate contents')
@@ -100,7 +101,7 @@ def verify(source, allocator, output):
 def build(source, allocator, output):
     require(not os.path.lexists(output), 'Use an unused private output path')
     data = source_files(source)
-    check_file(allocator, 104920, ALLOCATOR)
+    check_file(allocator, ALLOCATOR_SIZE, ALLOCATOR)
     with tempfile.TemporaryDirectory(dir=output.parent, prefix='.j72t-prime-') as temporary:
         work = Path(temporary) / 'candidate'
         work.mkdir(mode=0o700)

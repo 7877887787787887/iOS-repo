@@ -1,0 +1,9 @@
+PASS kernel, bound initrd, loop mount policy and volatile data/metadata templates
+PASS kernel, bound initrd, loop mount policy and volatile data/metadata templates
+PASS candidate vendor, initrd binding, recovery contents and external system reference
+PASS 522 vendor paths checked; only the allocator content changed
+PASS kernel, bound initrd, loop mount policy and volatile data/metadata templates
+PASS kernel, bound initrd, loop mount policy and volatile data/metadata templates
+PASS candidate vendor, initrd binding, recovery contents and external system reference
+PASS modified allocator, reference and initrd rejected; existing candidate not overwritten
+LIMIT host-only candidate; no physical iPad trial performed

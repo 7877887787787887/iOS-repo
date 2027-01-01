@@ -1,5 +1,29 @@
 # J72t iPad Android 16 build and runtime audit
 
+## Host-only PRIME device-info package
+
+The enhanced PRIME diagnostic is now packaged separately against the pinned
+tablet321 system image. The new vendor image and initrd are bound to each
+other and a separate stage path. The unchanged system image is an external
+reference. The private candidate is in WSL at
+`/home/j72build/android16/private-0e82d1c5/prime-device-package570`.
+
+Vendor SHA-256:
+`1693c8fd6e15f3eb2749c5d9347068e628dee8b34ca31b36ac808a22b76e179d`.
+Initrd SHA-256:
+`701649de7cca3b06922294d7336aa366143b6a01fc5a5e34234d2a54a31aafe2`.
+Verification checked the image binding, kernel, recovery contents, allocator
+and filesystem. Comparison of 522 extracted vendor paths found only the
+allocator content changed. Modified allocator and system-reference inputs
+were rejected, and building over an existing candidate was rejected. The
+prior diagnostic package still verifies with its original pins.
+[Test record](boot/h4-prime-device-package-test.txt).
+
+This remains a host-only diagnostic. No boot entry was created and no iPad
+image or storage was changed. The comparison covers extracted paths and file
+content; the builder separately verifies the allocator mode and SELinux label.
+The actual PowerVR error and successful Android display remain unverified.
+
 ## PRIME device-info diagnostic, December 31
 
 Added an additional opt-in allocator build (`J72T_PRIME_DIAGNOSTIC=2`) that
