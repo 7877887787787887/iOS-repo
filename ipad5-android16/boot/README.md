@@ -365,6 +365,19 @@ adaptations; this observer does not do so. Never point it at a physical device.
 
 ### YUV diagnostic for J72t
 
+A complete private archive can include the verified tablet321 system image,
+YUV vendor image and seven trial files. Use a new output path. This command
+checks the source package and reads back every archive member before
+publishing the archive.
+
+    python3 -B "$BOOT/export-h4-yuv.py" build "$CODEC" "$YUV" "$YUV_ALLOCATOR" "$NEW_PRIVATE_ZIP"
+    python3 -B "$BOOT/export-h4-yuv.py" verify "$NEW_PRIVATE_ZIP"
+
+The archive uses the prefix `j72t-yuv-diagnostic/` and includes the two images
+under `pair/` and the boot files under `trial/`. It is a diagnostic candidate
+for a later physical trial. It does not install files or boot the device.
+Keep it private because its kernel and vendor contain device firmware.
+
 The `yuv-diagnostic` profile uses the unchanged tablet321 system image and
 the host candidate from `h4-yuv-diagnostic-package.py`. Its trial entry is
 `dev-j72t-android-642b5692`. The bound image directory ends in

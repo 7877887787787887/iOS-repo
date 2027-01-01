@@ -10039,3 +10039,24 @@ VM. This single run cannot establish sustained responsiveness, iPad boot
 time, hardware acceleration, physical display or recovery. A different
 [instrumented guest](boot/h4-full605-navigation.md) previously logged an
 unidentified fatal signal. Its cause remains unresolved.
+
+## Complete physical-candidate archive
+
+The J72t YUV diagnostic now has a complete private archive containing the
+unchanged tablet321 system image, candidate vendor image and seven bound
+trial files. Package validation checked the kernel, device tree, initramfs
+and image bindings. Reading every ZIP member back verified all nine pinned
+lengths and SHA-256 values. The archive verifier separately rejected missing,
+duplicate, symlink, wrong-sized and modified members.
+
+The archive is located at
+`/home/j72build/android16/private-0e82d1c5/j72t-yuv-complete609.zip`.
+It is 724,206,904 bytes with SHA-256
+`60262c9c8bdb76f1223ba2cb5de4e08755e875fe7ff6ed91afeb2aa3855b5af1`.
+It has mode 0600 and remains private. The source and tests are in
+[export-h4-yuv.py](boot/export-h4-yuv.py) and
+[test-export-h4-yuv.py](boot/test-export-h4-yuv.py).
+
+This archive contains the physical candidate. VM adaptations and extra test
+apps are absent. The candidate still requires a physical display, touch and
+recovery trial. No physical device was accessed while preparing the archive.
