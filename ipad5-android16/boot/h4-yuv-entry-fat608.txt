@@ -1,0 +1,25 @@
+yuv-diagnostic
+PASS rollback across four writes and post-publication validation
+PASS bound yuv-diagnostic reader and writer; mixed profile and changed initrd rejected
+PASS yuv-diagnostic payload bytes, entry, collision rejection and synthetic Omarchy default
+LIMIT: disposable FAT only; live iPad storage and recovery remain untested
+tablet321
+PASS rollback across four writes and post-publication validation
+PASS bound tablet321 reader and writer; mixed profile and changed initrd rejected
+PASS tablet321 payload bytes, entry, collision rejection and synthetic Omarchy default
+LIMIT: disposable FAT only; live iPad storage and recovery remain untested
+prime-diagnostic
+PASS rollback across four writes and post-publication validation
+PASS bound prime-diagnostic reader and writer; mixed profile and changed initrd rejected
+PASS prime-diagnostic payload bytes, entry, collision rejection and synthetic Omarchy default
+LIMIT: disposable FAT only; live iPad storage and recovery remain untested
+display-diagnostic
+PASS rollback across four writes and post-publication validation
+PASS bound display-diagnostic reader and writer; mixed profile and changed initrd rejected
+PASS display-diagnostic payload bytes, entry, collision rejection and synthetic Omarchy default
+LIMIT: disposable FAT only; live iPad storage and recovery remain untested
+layers-diagnostic
+PASS rollback across four writes and post-publication validation
+PASS bound layers-diagnostic reader and writer; mixed profile and changed initrd rejected
+PASS layers-diagnostic payload bytes, entry, collision rejection and synthetic Omarchy default
+LIMIT: disposable FAT only; live iPad storage and recovery remain untested

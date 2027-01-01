@@ -1,0 +1,4 @@
+PASS reproduced VM vendor 2eb5e5e44f4093b1c46255102a80394e9a63fad043ca5f59791354760f07eb93
+LIMIT adapted VM image only. Never install this file on the iPad.
+PASS existing VM output rejected
+PASS incorrect allocator rejected

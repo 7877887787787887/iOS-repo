@@ -1,15 +1,19 @@
 #!/usr/bin/env python3
-"""Offline isolation test for the five pinned Orchard trial profiles."""
+"""Offline isolation test for the pinned Orchard trial profiles."""
 import io
 from pathlib import Path
 import runpy
 import sys
 import uuid
 
-if len(sys.argv) != 6:
-    raise SystemExit('Expected LAUNCH104 TABLET321 PRIME DISPLAY LAYERS package directories')
-profiles = ('launch104', 'tablet321', 'prime-diagnostic', 'display-diagnostic', 'layers-diagnostic')
+if len(sys.argv) not in (6, 7):
+    raise SystemExit('Expected LAUNCH104 TABLET321 PRIME DISPLAY LAYERS [YUV] package directories')
+expected = {'launch104': '65acc02e', 'tablet321': 'db861783', 'prime-diagnostic': 'e0e202e8',
+            'display-diagnostic': 'f11dd516', 'layers-diagnostic': '45d20036', 'yuv-diagnostic': '642b5692'}
+profiles = tuple(expected)[:len(sys.argv)-1]
 app = runpy.run_path(str(Path(__file__).resolve().parent / 'orchard-panel-entry.py'))
+if set(app['LAUNCH_PROFILES']) != set(expected):
+    raise SystemExit('Unrecognized launch profile or missing entry')
 names = app['LAUNCH_NAMES']
 root = str(uuid.UUID(int=1))
 tags = set()
@@ -18,7 +22,7 @@ for profile, name in zip(profiles, sys.argv[1:]):
     data = (trial / 'SHA256SUMS').read_bytes() + b''.join((trial / f).read_bytes() for f in names)
     files = app['read_launch'](io.BytesIO(data), profile)
     tag, blobs, entry = app['launch_files'](files, root, profile)
-    if tag in tags or not blobs or root not in entry:
+    if tag != 'dev-j72t-android-' + expected[profile] or tag in tags or not blobs or root not in entry:
         raise SystemExit('Profile entry is not unique or correctly bound')
     tags.add(tag)
     for other in profiles:
@@ -29,6 +33,6 @@ for profile, name in zip(profiles, sys.argv[1:]):
         except (RuntimeError, ValueError):
             continue
         raise SystemExit(f'{profile} was accepted as {other}')
-print('PASS all five pinned trial streams and unique synthetic entries')
-print('PASS all 20 cross-profile substitutions rejected')
+print(f'PASS all {len(profiles)} pinned trial streams and expected unique synthetic entries')
+print(f'PASS all {len(profiles) * (len(profiles)-1)} cross-profile substitutions rejected')
 print('LIMIT offline payloads only; no physical boot volume or iPad checked')

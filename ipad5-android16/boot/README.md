@@ -363,6 +363,39 @@ that VM when finished and writes screenshots and detailed timing into its
 private workspace. The launcher must independently verify image hashes and VM
 adaptations; this observer does not do so. Never point it at a physical device.
 
+### YUV diagnostic for J72t
+
+The `yuv-diagnostic` profile uses the unchanged tablet321 system image and
+the host candidate from `h4-yuv-diagnostic-package.py`. Its trial entry is
+`dev-j72t-android-642b5692`. The bound image directory ends in
+`7158b701-6164a6b7`. The existing Omarchy entry remains the default in
+the disposable boot-volume test.
+
+Run the offline preflight and profile isolation checks from a private
+directory containing the pinned Orchard `boot_reader.py`. Use the allocator
+file for `YUV_ALLOCATOR` and package directories for the other inputs.
+
+    python3 -B "$BOOT/test-tablet321-preflight.py" --yuv-diagnostic "$CODEC" "$LAUNCH" "$YUV" "$YUV_ALLOCATOR"
+    python3 -B "$BOOT/test-h4-profile-isolation.py" "$LAUNCH" "$CODEC" "$PRIME" "$DISPLAY_PACKAGE" "$LAYERS" "$YUV"
+
+For the disposable FAT procedure above, run the following inside the
+new workspace after mounting its blank image.
+
+    python3 -B "$BOOT/test-tablet321-fat.py" --yuv-diagnostic "$YUV/trial"
+
+To reproduce the VM adaptation, start with the verified PRIME VM vendor
+image from trial 564. Use an unused output path on a filesystem that
+supports hard links. Keep all images and board data private.
+
+    python3 -B "$BOOT/build-h4-yuv-vm.py" "$PRIME_VM_VENDOR" "$YUV_ALLOCATOR" "$NEW_VM_VENDOR"
+    python3 -B "$BOOT/test-h4-prime-vm-delta.py" --yuv-diagnostic "$YUV/vendor.img" "$NEW_VM_VENDOR"
+
+Only the disposable guest uses `NEW_VM_VENDOR`. The VM uses the exact
+tablet321 system image, the adapted vendor, a VM kernel and a VM initramfs
+that verifies the adapted image pair. Run the timed observer below, then
+`verify-pvr-full-vm.py "$work/ram"` without the PowerVR hook option.
+The VM has no extra app probe. Never stage these VM files on the tablet.
+
 ### Timed navigation with the full Android graphics probes
 
 For the tablet Canvas VM, take a host monotonic timestamp immediately before

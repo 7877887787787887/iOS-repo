@@ -1,0 +1,19 @@
+PASS all 6 pinned trial streams and expected unique synthetic entries
+PASS all 30 cross-profile substitutions rejected
+LIMIT offline payloads only; no physical boot volume or iPad checked
+PASS simulated tablet321 and legacy preflight, seven rejection controls and no writes
+PASS local tablet321 package verification and mocked remote dispatch; wrong package rejected before SSH
+PASS yuv-diagnostic stage lookup, pending collision and profile isolation; wrong allocator rejected before SSH
+LIMIT: simulated device state and mocked SSH; no physical iPad was checked
+PASS simulated tablet321 and legacy preflight, seven rejection controls and no writes
+PASS local tablet321 package verification and mocked remote dispatch; wrong package rejected before SSH
+PASS layers-diagnostic stage lookup, pending collision and profile isolation; wrong allocator rejected before SSH
+LIMIT: simulated device state and mocked SSH; no physical iPad was checked
+PASS simulated tablet321 and legacy preflight, seven rejection controls and no writes
+PASS local tablet321 package verification and mocked remote dispatch; wrong package rejected before SSH
+PASS display-diagnostic stage lookup, pending collision and profile isolation; wrong allocator rejected before SSH
+LIMIT: simulated device state and mocked SSH; no physical iPad was checked
+PASS simulated tablet321 and legacy preflight, seven rejection controls and no writes
+PASS local tablet321 package verification and mocked remote dispatch; wrong package rejected before SSH
+PASS prime-diagnostic stage lookup, pending collision and profile isolation; wrong allocator rejected before SSH
+LIMIT: simulated device state and mocked SSH; no physical iPad was checked

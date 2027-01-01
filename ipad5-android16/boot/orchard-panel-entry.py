@@ -215,21 +215,31 @@ LAUNCH_PROFILES = {
     'prime-diagnostic': ('6af9c6a1003631d35ccb3e4e9ccf6dc564e20d3dc4b57c4125b349c58e3ea8ed', 14934831),
     'display-diagnostic': ('4c10ce1e97143931bb1de869e11ff8f0bd803155a86bf51fdb19995c2aa2efaa', 14934828),
     'layers-diagnostic': ('03f0fc6c8010538d4efcaa671b590f3df8109aef7d74ea53ea98123d5460223a', 14934847),
+    'yuv-diagnostic': ('ace95cc644b2bfe8d3372366b9488ae6172eab3fdc575b6f38f0c33b274c2bcb', 14934848),
 }
 LAUNCH_NAMES = ('linux', 'initrd', 's8003-j72t.dtb', 'images.sha256', 'required-args.txt', 'HOST-ONLY.txt')
+TRIAL_TITLES = {
+    'tablet321': 'tablet321',
+    'prime-diagnostic': 'PRIME diagnostic',
+    'display-diagnostic': 'display diagnostic',
+    'layers-diagnostic': 'layers diagnostic',
+    'yuv-diagnostic': 'YUV diagnostic',
+}
 
 
 def launch_files(files, root, profile='launch104'):
     require(profile in LAUNCH_PROFILES, 'Unknown launch profile')
-    if profile in ('tablet321', 'prime-diagnostic', 'display-diagnostic', 'layers-diagnostic'):
+    if profile != 'launch104':
         require(set(files) == set(LAUNCH_NAMES), 'Unexpected trial files')
         listing = ''.join(f"{hashlib.sha256(files[name]).hexdigest()}  {name}\n" for name in LAUNCH_NAMES).encode('ascii')
         require(hashlib.sha256(listing).hexdigest() == LAUNCH_PROFILES[profile][0], 'Wrong trial payloads')
         root = str(uuid.UUID(root))
         require(root != str(uuid.UUID(int=0)), 'Root PARTUUID must not be nil')
-        tag = 'dev-j72t-android-' + {'tablet321': 'db861783', 'prime-diagnostic': 'e0e202e8', 'display-diagnostic': 'f11dd516', 'layers-diagnostic': '45d20036'}[profile]
+        # The display diagnostic historically uses the vendor digest prefix.
+        suffix = 'f11dd516' if profile == 'display-diagnostic' else hashlib.sha256(files['initrd']).hexdigest()[:8]
+        tag = 'dev-j72t-android-' + suffix
         board = 's8003-j72t.dtb'
-        title = {'tablet321': 'Android 16 J72t tablet321 trial', 'prime-diagnostic': 'Android 16 J72t PRIME diagnostic trial', 'display-diagnostic': 'Android 16 J72t display diagnostic trial', 'layers-diagnostic': 'Android 16 J72t layers diagnostic trial'}[profile]
+        title = f'Android 16 J72t {TRIAL_TITLES[profile]} trial'
         text = (f'title {title}\n'
                 f'version 7.3.0-rc1-j72t-android-dev16k\n'
                 f'sort-key zz-j72t-trial\narchitecture aa64\n'
@@ -320,11 +330,12 @@ def simulate_launch(stream, profile='launch104'):
             and not os.path.lexists(boot / tag) and not os.path.lexists(entry)
             and not os.path.lexists(entry.with_suffix('.pending')),
             "Launch entry collision")
-    stage = Path({'launch104': '/j72t-android-stage-65f9956e',
-                  'tablet321': '/j72t-android-stage-7158b701-2e13bba1',
-                  'prime-diagnostic': '/j72t-android-stage-7158b701-10f33e86',
-                  'display-diagnostic': '/j72t-android-stage-7158b701-f11dd516',
-                  'layers-diagnostic': '/j72t-android-stage-7158b701-463f4524'}[profile])
+    if profile == 'launch104':
+        stage = Path('/j72t-android-stage-65f9956e')
+    else:
+        # read_launch verified images.sha256 against the pinned trial listing.
+        pins = {name: pin for pin, name in (line.split() for line in files['images.sha256'].decode('ascii').splitlines())}
+        stage = Path('/j72t-android-stage-' + pins['system.img'][:8] + '-' + pins['vendor.img'][:8])
     needed = 1409286144 + 134217728
     if os.path.lexists(stage):
         require(stage.is_dir() and stage.resolve() == stage and stage.stat().st_uid == 0
@@ -367,10 +378,8 @@ def simulate_launch(stream, profile='launch104'):
     print("PASS board, root, missing payload controls and storage space. No install or boot.")
 
 if __name__=='__main__':
-    profiles_for_simulation = {'--simulate-launch': 'launch104', '--simulate-tablet321': 'tablet321',
-                               '--simulate-prime-diagnostic': 'prime-diagnostic',
-                               '--simulate-display-diagnostic': 'display-diagnostic',
-                               '--simulate-layers-diagnostic': 'layers-diagnostic'}
+    profiles_for_simulation = {'--simulate-launch': 'launch104',
+                               **{'--simulate-' + profile: profile for profile in TRIAL_TITLES}}
     if len(sys.argv) == 2 and sys.argv[1] in profiles_for_simulation:
         simulate_launch(sys.stdin.buffer, profiles_for_simulation[sys.argv[1]])
         sys.exit(0)

@@ -1,13 +1,20 @@
 # Android 16 on iPad 5 cellular · J72t
 
-**December 31, 2026 · iPad6,12 · Apple A9 S8003 · API 36**
+**January 1, 2027 · iPad6,12 · Apple A9 S8003 · API 36**
 
 An earlier iPad trial reached Android framework completion at about 53 seconds.
 Launcher3 had no input focus and SystemUI crashed. The current tablet321 pair
 has passed offline checks and a VM test. A working Android Home screen on
 this iPad remains unconfirmed.
 
-The latest isolated VM test also verified that a normal `untrusted_app`
+A new trial with the unchanged tablet321 system image, CPU flexible-YUV
+allocator and VM-specific vendor changes reached Home at 23.850 seconds,
+confirmed focus at 24.899 seconds and matched the drawer at 25.676 seconds.
+All 22 actions passed. The median first sampled change took 591.6 ms.
+The separate iPad candidate passed offline entry and rollback tests.
+[VM and entry checks](TEST-RESULTS.md#yuv-diagnostic-entry-and-tablet321-vm).
+
+An isolated VM test also verified that a normal `untrusted_app`
 process could allocate RGBA and RGBX hardware buffers with SELinux enforcing.
 The physical PowerVR buffer-import and display path remains the key blocker.
 An opt-in allocator diagnostic now records the failing device and buffer
@@ -42,7 +49,7 @@ only. Native iPad GPU rendering remains unverified.
 | Zygote, System Server, Package Manager, Activity Manager | Physical trial 82a606a8 reached these at 20.032, 23.671, 27.419 and 44.162 seconds. | Repeat on the current pair. |
 | SystemUI and Launcher3 | Both started on physical hardware. The launcher lacked focus and SystemUI crashed during graphics buffer import. | Present and interact with Home reliably. |
 | Boot animation | Start and exit observed in guest logs. | Confirm visible animation on the iPad panel. |
-| Home and navigation | VM trial 491 passed 22 actions. Home appeared at 23.908 seconds and input focus at 24.133 seconds after launch. | Verify the physical panel and touchscreen together. |
+| Home and navigation | VM trial 608 passed 22 actions. Home appeared at 23.850 seconds and input focus at 24.899 seconds after launch. | Verify the physical panel and touchscreen together. |
 
 ## Boot and recovery
 

@@ -45,8 +45,16 @@ def main(tablet, launch, prime_package=None, allocator=None, diagnostic_profile=
     marker = []
     mode = {'pattern': 'omarchy-a-*', 'free': usage, 'main_fail': False}
     old_lexists = os.path.lexists
-    stage_names = {'/j72t-android-stage-7158b701-2e13bba1', '/j72t-android-stage-65f9956e',
-                   '/j72t-android-stage-7158b701-10f33e86', '/j72t-android-stage-7158b701-f11dd516', '/j72t-android-stage-7158b701-463f4524'}
+    stage_names = {'launch104': '65f9956e', 'tablet321': '7158b701-2e13bba1',
+                   'prime-diagnostic': '7158b701-10f33e86', 'display-diagnostic': '7158b701-f11dd516',
+                   'layers-diagnostic': '7158b701-463f4524', 'yuv-diagnostic': '7158b701-6164a6b7'}
+    stages = []
+
+    def exists(path):
+        if str(path).startswith('/j72t-android-stage-'):
+            stages.append(str(path))
+            return False
+        return old_lexists(path)
 
     def checked_main(*args):
         marker.append(args)
@@ -64,11 +72,14 @@ def main(tablet, launch, prime_package=None, allocator=None, diagnostic_profile=
         with patch.dict(namespace, overrides), \
              patch.object(namespace['subprocess'], 'check_output', return_value='/dev/nvme0n1p3\n'), \
              patch.object(namespace['shutil'], 'disk_usage', side_effect=lambda _: mode['free']), \
-             patch.object(os.path, 'lexists', side_effect=lambda p: False if str(p) in stage_names else old_lexists(p)):
+             patch.object(os.path, 'lexists', side_effect=exists):
             def run(payload=data, profile='tablet321'):
+                stages.clear()
                 output = io.StringIO()
                 with contextlib.redirect_stdout(output):
                     preflight(io.BytesIO(payload), profile)
+                require(stages == ['/j72t-android-stage-' + stage_names[profile]],
+                        'Unexpected stage lookup for ' + profile)
                 return output.getvalue()
 
             output = run()
@@ -169,16 +180,17 @@ def main(tablet, launch, prime_package=None, allocator=None, diagnostic_profile=
             require(not calls, 'SSH occurred before rejecting wrong diagnostic allocator')
     print('PASS local tablet321 package verification and mocked remote dispatch; wrong package rejected before SSH')
     if prime_package:
-        print('PASS diagnostic package simulation, pending collision and profile isolation; wrong allocator rejected before SSH')
+        print(f'PASS {diagnostic_profile} stage lookup, pending collision and profile isolation; wrong allocator rejected before SSH')
     print('LIMIT: simulated device state and mocked SSH; no physical iPad was checked')
 
 
 if __name__ == '__main__':
     args = sys.argv[1:]
-    diagnostic_profile = ('layers-diagnostic' if args[:1] == ['--layers-diagnostic'] else
+    diagnostic_profile = ('yuv-diagnostic' if args[:1] == ['--yuv-diagnostic'] else
+                          'layers-diagnostic' if args[:1] == ['--layers-diagnostic'] else
                           'display-diagnostic' if args[:1] == ['--display-diagnostic'] else 'prime-diagnostic')
     if diagnostic_profile != 'prime-diagnostic':
         args = args[1:]
-    if len(args) not in (2, 4):
-        raise SystemExit('Expected TABLET321 LAUNCH104 [PRIME_PACKAGE PRIME_ALLOCATOR]')
+    if len(args) != 4 and (diagnostic_profile != 'prime-diagnostic' or len(args) != 2):
+        raise SystemExit('Expected [--yuv-diagnostic|--layers-diagnostic|--display-diagnostic] TABLET321 LAUNCH104 [PACKAGE ALLOCATOR]')
     main(*(Path(arg).resolve(strict=True) for arg in args), diagnostic_profile=diagnostic_profile)

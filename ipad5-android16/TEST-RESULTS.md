@@ -9959,8 +9959,8 @@ paths, finding only the allocator content changed.
 allocator rebuilt byte-for-byte unchanged.
 
 These are CPU plane tests using a virtual ADBE device, not GPU YUV import,
-camera, video playback or a physical iPad result. The host-only candidate
-has no prepared entry and is not installed.
+camera, video playback or a physical iPad result. The entry was subsequently
+prepared offline. The candidate is not installed.
 
 ## Mesa legacy buffer descriptor bounds
 
@@ -9997,3 +9997,45 @@ The VM used ANGLE/SwiftShader and a simulated PowerVR winsys for the import
 probe. The descriptor edge cases were exercised only in the host test.
 Physical reachability, native display, GPU YUV import and the iPad boot
 time remain unverified. The non-hook build has not run on the iPad.
+
+## YUV diagnostic entry and tablet321 VM
+
+The new `yuv-diagnostic` entry uses the pinned J72t kernel, device tree,
+initrd and tablet321 system image. The trial specifies two cores, USB trace
+and the existing 420-second return setting. All six profile streams were
+accepted under their intended names. All 30 substitutions were rejected.
+The mock preflight checked the exact staging path and rejected a mismatched
+allocator before any remote call. The disposable FAT test preserved a
+synthetic Omarchy default, rejected collisions and restored the original
+volume contents after each of five injected failures.
+[Profile and preflight checks](boot/h4-yuv-preflight608.txt),
+[disposable volume tests](boot/h4-yuv-entry-fat608.txt).
+
+VM trial 608 ran the original tablet321 system image with SHA-256
+`7158b7019d01b9c8684a20b19664f1162bb77652cc158324b492270d4560a774`.
+The Pi and the Windows PC under WSL both reproduced the disposable VM
+vendor from the earlier PRIME VM vendor with the candidate's exact
+allocator. Both builds produced SHA-256
+`2eb5e5e44f4093b1c46255102a80394e9a63fad043ca5f59791354760f07eb93`.
+Comparing 522 candidate paths against 534 VM paths yielded only the 21
+expected adaptations. The allocator contents and mode matched. The build
+also checked the allocator's SELinux label and owner in the VM image.
+[Build and rejection checks](boot/h4-yuv-vm-build608.txt),
+[comparison](boot/h4-yuv-vm-delta608.txt).
+
+This two-vCPU, 2 GiB KVM guest omitted the additional graphics app and
+PowerVR test hook. Android boot completion and enforcing SELinux were
+observed before input. The first sampled Home frame arrived at 23.8497 s,
+Launcher3 focus at 24.8985 s, the drawer at 25.6764 s and Home again at
+29.6432 s. SystemUI kept the same process and Launcher3 regained focus.
+All 22 targets matched. Median first change was 591.6 ms and median
+target match was 1608.9 ms. The retained scan found no native fatal signal
+or errors in the six monitored DRM categories.
+[Timings and checks](boot/h4-yuv-navigation608.txt).
+
+These times start immediately before QEMU launch and exclude host image
+preparation. The kernel, initramfs, display and input are adapted for the
+VM. This single run cannot establish sustained responsiveness, iPad boot
+time, hardware acceleration, physical display or recovery. A different
+[instrumented guest](boot/h4-full605-navigation.md) previously logged an
+unidentified fatal signal. Its cause remains unresolved.

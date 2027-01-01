@@ -31,7 +31,7 @@ def mount_field(field):
 
 
 def main(trial, profile="tablet321"):
-    check(profile in ("tablet321", "prime-diagnostic", "display-diagnostic", "layers-diagnostic"), "Unknown test profile")
+    check(profile in ("tablet321", "prime-diagnostic", "display-diagnostic", "layers-diagnostic", "yuv-diagnostic"), "Unknown test profile")
     check(os.geteuid() != 0 and WORK.parent == Path("/dev/shm")
           and WORK.name.startswith("j72t-bootcopy-") and WORK.resolve() == WORK,
           "Expected an unprivileged disposable workspace")
@@ -75,7 +75,8 @@ def main(trial, profile="tablet321"):
     else:
         expected = {"prime-diagnostic": ("dev-j72t-android-e0e202e8", "PRIME diagnostic trial"),
                     "display-diagnostic": ("dev-j72t-android-f11dd516", "display diagnostic trial"),
-                    "layers-diagnostic": ("dev-j72t-android-45d20036", "layers diagnostic trial")}[profile]
+                    "layers-diagnostic": ("dev-j72t-android-45d20036", "layers diagnostic trial"),
+                    "yuv-diagnostic": ("dev-j72t-android-642b5692", "YUV diagnostic trial")}[profile]
         check(tag == expected[0] and expected[1] in entry_text, "Wrong diagnostic entry")
     changed = dict(files)
     changed["initrd"] = changed["initrd"][:-1] + bytes([changed["initrd"][-1] ^ 1])
@@ -93,8 +94,9 @@ def main(trial, profile="tablet321"):
     for name in ("linux", "initrd", plan["BOARD"]):
         (VOLUME / old / name).write_bytes(b"synthetic payload\n")
     (VOLUME / "loader" / "loader.conf").write_text("default omarchy-a-*\n")
-    title = "Android 16 J72t tablet321 trial" if profile == "tablet321" else "Android 16 J72t PRIME diagnostic trial"
-    original_entry = entry_text.replace(tag, old).replace(title, "Synthetic Omarchy")
+    title = entry_text.splitlines()[0]
+    check(title.startswith("title Android 16 J72t "), "Unexpected Android title")
+    original_entry = entry_text.replace(tag, old).replace(title, "title Synthetic Omarchy", 1)
     (VOLUME / "loader" / "entries" / (old + ".conf")).write_text(original_entry)
 
     def inspect(expect_new):
@@ -162,9 +164,10 @@ if __name__ == "__main__":
     args = sys.argv[1:]
     profile = ("prime-diagnostic" if args[:1] == ["--prime-diagnostic"] else
                "display-diagnostic" if args[:1] == ["--display-diagnostic"] else
-               "layers-diagnostic" if args[:1] == ["--layers-diagnostic"] else "tablet321")
+               "layers-diagnostic" if args[:1] == ["--layers-diagnostic"] else
+               "yuv-diagnostic" if args[:1] == ["--yuv-diagnostic"] else "tablet321")
     if profile != "tablet321":
         args = args[1:]
     if len(args) != 1:
-        raise SystemExit("Expected [--prime-diagnostic|--display-diagnostic|--layers-diagnostic] TRIAL")
+        raise SystemExit("Expected [--prime-diagnostic|--display-diagnostic|--layers-diagnostic|--yuv-diagnostic] TRIAL")
     main(Path(args[0]).resolve(strict=True), profile)

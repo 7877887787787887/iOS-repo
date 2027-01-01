@@ -17,6 +17,9 @@ import tempfile
 
 CANDIDATE = '10f33e860c8816bd68f13cce5e290b1c48d04b546fab98f1b7bb4583bed762e6'
 VM_IMAGE = '1d07bc4416da990768e8f6129a1c0e42705a690f6296c6de18dbda936f8811cc'
+YUV_CANDIDATE = '6164a6b784a962853c785dbb2a1c26cfbd244173b3bfb066d9bd0490c76802ef'
+YUV_VM_IMAGE = '2eb5e5e44f4093b1c46255102a80394e9a63fad043ca5f59791354760f07eb93'
+YUV_ALLOCATOR = '39004be8a1b4ae322118236a7a8a516f3048aea8956a9f106e7f1f807261c9a6'
 EXPECTED = {
     'apex/com.android.hardware.audio.apex': 'changed',
     'bin/j72t-mapper-probe': 'added',
@@ -57,8 +60,9 @@ def snapshot(root):
     return result
 
 
-def main(candidate, vm_image):
-    for path, expected in ((candidate, CANDIDATE), (vm_image, VM_IMAGE)):
+def main(candidate, vm_image, *, yuv=False):
+    pins = (YUV_CANDIDATE, YUV_VM_IMAGE) if yuv else (CANDIDATE, VM_IMAGE)
+    for path, expected in zip((candidate, vm_image), pins):
         if path.is_symlink() or not path.is_file() or path.stat().st_size != 128 << 20 or digest(path) != expected:
             raise ValueError('Unexpected input image')
     if shutil.disk_usage('/dev/shm').free < 512 << 20:
@@ -89,6 +93,10 @@ def main(candidate, vm_image):
             raise ValueError('Unexpected VM adaptation')
         if before['lib64/libminigbm_gralloc.so'] != after['lib64/libminigbm_gralloc.so']:
             raise ValueError('Diagnostic allocator differs')
+        if yuv and before['lib64/libminigbm_gralloc.so'][2] != YUV_ALLOCATOR:
+            raise ValueError('Unexpected YUV allocator')
+    if yuv:
+        print('PASS both images contain the pinned CPU flexible-YUV allocator')
     print('PASS exact candidate and VM vendor images verified')
     print('PASS 522 candidate paths compared; only 21 known VM adaptation paths differ')
     print('PASS diagnostic allocator bytes and extracted permissions match')
@@ -97,6 +105,8 @@ def main(candidate, vm_image):
 
 if __name__ == '__main__':
     os.umask(0o077)
-    if len(sys.argv) != 3:
-        raise SystemExit('Expected DIAGNOSTIC_VENDOR VM_VENDOR')
-    main(*(Path(arg).absolute() for arg in sys.argv[1:]))
+    yuv = sys.argv[1:2] == ['--yuv-diagnostic']
+    args = sys.argv[2:] if yuv else sys.argv[1:]
+    if len(args) != 2:
+        raise SystemExit('Expected [--yuv-diagnostic] DIAGNOSTIC_VENDOR VM_VENDOR')
+    main(*(Path(arg).absolute() for arg in args), yuv=yuv)
