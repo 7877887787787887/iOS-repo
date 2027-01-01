@@ -163,6 +163,78 @@ done:
     return result;
 }
 
+/* CPU-only flexible YUV: validate all three plane addresses and strides.
+ * The VM supplies the mapper; this does not exercise physical video or EGL. */
+JNIEXPORT jint JNICALL
+Java_org_j72t_vmhardwareprobe_J72AppHardwareBufferProbe_testYuvPlanes(JNIEnv *env, jclass type)
+{
+    (void)env; (void)type;
+    int result = 1, locked = 0, fence = -1;
+    AHardwareBuffer *buffer = NULL;
+    AHardwareBuffer_Planes planes = {0};
+    const AHardwareBuffer_Desc requested = {
+        .width = 128, .height = 128, .layers = 1,
+        .format = AHARDWAREBUFFER_FORMAT_Y8Cb8Cr8_420,
+        .usage = AHARDWAREBUFFER_USAGE_CPU_READ_OFTEN | AHARDWAREBUFFER_USAGE_CPU_WRITE_OFTEN,
+    };
+    if (AHardwareBuffer_allocate(&requested, &buffer) || !buffer) goto done;
+    AHardwareBuffer_Desc actual = {0};
+    AHardwareBuffer_describe(buffer, &actual);
+    result = 2;
+    if (actual.width != requested.width || actual.height != requested.height ||
+        actual.layers != 1 || actual.format != requested.format ||
+        (actual.usage & requested.usage) != requested.usage) goto done;
+    result = 3;
+    if (AHardwareBuffer_lockPlanes(buffer, AHARDWAREBUFFER_USAGE_CPU_WRITE_OFTEN, -1, NULL, &planes)) goto done;
+    locked = 1;
+    result = 4;
+    if (planes.planeCount != 3) goto done;
+    for (uint32_t p = 0; p < 3; p++) {
+        uint32_t dim = p ? 64 : 128;
+        AHardwareBuffer_Plane *plane = &planes.planes[p];
+        if (!plane->data || !plane->pixelStride || plane->rowStride < (dim - 1) * plane->pixelStride + 1) goto done;
+        uint32_t xs[] = {0, dim - 1, 0, dim - 1, dim / 2};
+        uint32_t ys[] = {0, 0, dim - 1, dim - 1, dim / 2};
+        for (uint32_t i = 0; i < 5; i++)
+            ((uint8_t *)plane->data)[(size_t)ys[i] * plane->rowStride + (size_t)xs[i] * plane->pixelStride] =
+                (uint8_t)(23 + 61 * p + 7 * i);
+    }
+    result = 5;
+    if (AHardwareBuffer_unlock(buffer, &fence)) goto done;
+    locked = 0;
+    if (fence >= 0) {
+        struct pollfd wait = { .fd = fence, .events = POLLIN };
+        result = 9;
+        if (poll(&wait, 1, 5000) != 1 || !(wait.revents & POLLIN) || (wait.revents & (POLLERR | POLLNVAL))) goto done;
+        close(fence); fence = -1;
+    }
+    memset(&planes, 0, sizeof(planes));
+    result = 6;
+    if (AHardwareBuffer_lockPlanes(buffer, AHARDWAREBUFFER_USAGE_CPU_READ_OFTEN, -1, NULL, &planes)) goto done;
+    locked = 1;
+    result = 7;
+    if (planes.planeCount != 3) goto done;
+    for (uint32_t p = 0; p < 3; p++) {
+        uint32_t dim = p ? 64 : 128;
+        AHardwareBuffer_Plane *plane = &planes.planes[p];
+        if (!plane->data || !plane->pixelStride || plane->rowStride < (dim - 1) * plane->pixelStride + 1) goto done;
+        uint32_t xs[] = {0, dim - 1, 0, dim - 1, dim / 2};
+        uint32_t ys[] = {0, 0, dim - 1, dim - 1, dim / 2};
+        for (uint32_t i = 0; i < 5; i++)
+            if (((const uint8_t *)plane->data)[(size_t)ys[i] * plane->rowStride + (size_t)xs[i] * plane->pixelStride] !=
+                (uint8_t)(23 + 61 * p + 7 * i)) goto done;
+    }
+    result = 8;
+    if (AHardwareBuffer_unlock(buffer, NULL)) goto done;
+    locked = 0;
+    result = 0;
+done:
+    if (fence >= 0) close(fence);
+    if (locked) AHardwareBuffer_unlock(buffer, NULL);
+    if (buffer) AHardwareBuffer_release(buffer);
+    return result;
+}
+
 /* VM-only test of the loader's SP-HAL transition from an ordinary app. The
  * hook exists only in the specially instrumented ICD, never in a release. */
 JNIEXPORT jint JNICALL

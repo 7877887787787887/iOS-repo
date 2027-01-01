@@ -1,0 +1,16 @@
+--- a/dumb_driver.c
++++ b/dumb_driver.c
+@@ -89,6 +89,13 @@
+ 				uint32_t *out_format, uint64_t *out_use_flags)
+ {
+ 	drv_resolve_format_and_use_flags_helper(drv, format, use_flags, out_format, out_use_flags);
++	/* The local backend supports planar YV12 for CPU-only video buffers.
++	 * Do not reinterpret camera, protected, GPU or hardware codec requests. */
++	const uint64_t cpu_yuv = BO_USE_LINEAR | BO_USE_SW_READ_RARELY |
++		BO_USE_SW_READ_OFTEN | BO_USE_SW_WRITE_RARELY | BO_USE_SW_WRITE_OFTEN;
++	if (format == DRM_FORMAT_FLEX_YCbCr_420_888 &&
++	    (use_flags & (cpu_yuv & ~BO_USE_LINEAR)) && !(use_flags & ~cpu_yuv))
++		*out_format = DRM_FORMAT_YVU420_ANDROID;
+ 	if (format == DRM_FORMAT_FLEX_IMPLEMENTATION_DEFINED &&
+ 	    !(use_flags & (BO_USE_CAMERA_READ | BO_USE_CAMERA_WRITE)) && (use_flags & BO_USE_SCANOUT))
+ 		*out_format = DRM_FORMAT_XRGB8888;

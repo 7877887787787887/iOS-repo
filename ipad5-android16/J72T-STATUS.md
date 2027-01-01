@@ -248,3 +248,11 @@ reproduced it. A non-hook guarded ICD was built but has not run on the iPad.
 Its UID-based behavior and possible effect on authorized app settings need
 review before integration.
 [Results](TEST-RESULTS.md#experimental-mesa-app-property-guard).
+
+A separate diagnostic allocator now supports CPU-only flexible YUV by
+selecting its existing YV12 layout. An ordinary Android VM app passed
+three-plane CPU readback after the original allocator failed allocation;
+GPU, camera and protected requests were not broadened. The new host-only
+candidate is not staged or tested on the iPad, and GPU YUV import remains
+unimplemented.
+[Results](TEST-RESULTS.md#cpu-only-flexible-yuv-allocator-candidate).

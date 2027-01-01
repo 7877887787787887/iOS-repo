@@ -1,0 +1,2 @@
+PASS matching ordinary-app YUV three-plane CPU readback
+LIMIT virtual hardware; no iPad, GPU YUV import or physical video tested

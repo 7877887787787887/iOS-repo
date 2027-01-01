@@ -5,7 +5,7 @@ umask 077
 [[ $# == 3 || $# == 4 ]] || exit 2
 opaque=${4:-}
 case "$opaque" in
-    --adbe-yv12|--adbe-formats|--adbe-fp16|--adbe-layers) opaque=--adbe-local ;;
+    --adbe-yv12|--adbe-formats|--adbe-fp16|--adbe-layers|--adbe-yuv-cpu) opaque=--adbe-local ;;
     --opaque-scanout|--adbe-local) ;;
     *) [[ $# == 3 ]] || exit 2 ;;
 esac
@@ -69,11 +69,14 @@ git -C external/minigbm archive 10d2dbeec1d248e7a040ecab225a075caa34b2bf |tar -x
         if [[ $4 != --adbe-local ]]; then
             git apply --no-index "$b/h4-adbe-yv12.patch"
         fi
-        if [[ $4 == --adbe-fp16 || $4 == --adbe-layers ]]; then
+        if [[ $4 == --adbe-fp16 || $4 == --adbe-layers || $4 == --adbe-yuv-cpu ]]; then
             git apply --no-index "$b/h4-adbe-fp16.patch"
         fi
-        if [[ $4 == --adbe-layers ]]; then
+        if [[ $4 == --adbe-layers || $4 == --adbe-yuv-cpu ]]; then
             git apply --no-index "$b/h4-adbe-rgb10.patch"
+        fi
+        if [[ $4 == --adbe-yuv-cpu ]]; then
+            git apply --no-index "$b/h4-adbe-flex-yuv.patch"
         fi
         # Keep the default allocator behavior, including compression. Do not
         # read a vendor debug property from every app that maps a buffer.
@@ -182,7 +185,7 @@ if [[ $opaque == --adbe-local ]]; then
     fi
     if [[ $4 == --adbe-formats ]]; then
         source "$b/build-h4-allocator.sh"
-    elif [[ $4 == --adbe-fp16 || $4 == --adbe-layers ]]; then
+    elif [[ $4 == --adbe-fp16 || $4 == --adbe-layers || $4 == --adbe-yuv-cpu ]]; then
         # Exercise the same patched combinations and layouts on the build host.
         drm="$a/external/libdrm"
         cc -std=gnu11 -O2 -ffunction-sections -fdata-sections -Wl,--gc-sections \

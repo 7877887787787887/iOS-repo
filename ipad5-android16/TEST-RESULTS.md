@@ -9916,3 +9916,48 @@ The VM has no physical PowerVR GPU and uses an explicit test-only hook.
 The guarded app run also logged a Mesa warning that gralloc does not support
 `lock_ycbcr`. This run did not validate YUV pixel access; that warning and
 the device's YUV behavior remain separate open items.
+
+## CPU-only flexible YUV allocator candidate
+
+Mesa's `lock_ycbcr` warning came from its legacy gralloc fallback. It is
+not evidence that the Android Mapper 5 CPU plane API is unavailable, and
+the experimental PowerVR ICD still does not support YUV image import.
+
+A direct ordinary-app VM test nevertheless found a separate issue: a
+CPU-read/write `Y8Cb8Cr8_420` allocation failed under the combined allocator.
+The ADBE backend resolved flexible YUV to NV12, which it did not advertise.
+The allocator's new opt-in `--adbe-yuv-cpu` variant resolves only
+CPU-only flexible YUV requests to the existing linear Android YV12 layout.
+GPU, camera, protected, hardware-codec and empty requests retain their
+previous resolution; no new GPU scanout format is advertised.
+[Build checks](boot/h4-yuv-build604.txt) and [expanded usage checks](boot/h4-yuv-host-usage604.txt).
+
+With otherwise matching adapted VM system and test-app images, the original
+allocator produced the expected allocation-failure control and the patched
+allocator let the same app write and read five sample positions in each of
+the three Y, Cb and Cr planes.
+[Control](boot/h4-yuv-control-vm603.txt),
+[patched VM result](boot/h4-yuv-cpu-vm604.txt).
+The app's existing RGBA/BGRA and FP16/RGB10 software-rendered checks, plus
+the VM-only experimental ICD bridge, also passed.
+[Graphics regression](boot/h4-yuv-graphics-vm604.txt). The result checker
+rejected the opposite outcome and has synthetic wrong-PID and ordering
+controls. Read-only extraction confirmed the two VM allocator digests and
+matching system image.
+
+Two builds produced the same ARM64 allocator SHA-256
+`39004be8a1b4ae322118236a7a8a516f3048aea8956a9f106e7f1f807261c9a6`.
+A separate host-only candidate at
+`/home/j72build/android16/private-0e82d1c5/yuv-diagnostic-package604`
+has vendor SHA-256
+`6164a6b784a962853c785dbb2a1c26cfbd244173b3bfb066d9bd0490c76802ef`
+and bound initrd SHA-256
+`642b569251f6162553c7cc409533637c3cd53645201872c28b18dc0017d4aa89`.
+The package verifier rejected a modified allocator and compared 522 vendor
+paths, finding only the allocator content changed.
+[Package test](boot/h4-yuv-package-test604.txt). The prior layers diagnostic
+allocator rebuilt byte-for-byte unchanged.
+
+These are CPU plane tests using a virtual ADBE device, not GPU YUV import,
+camera, video playback or a physical iPad result. The host-only candidate
+has no prepared entry and is not installed.

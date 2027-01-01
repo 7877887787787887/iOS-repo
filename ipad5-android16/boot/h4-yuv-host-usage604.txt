@@ -1,0 +1,2 @@
+PASS flexible YUV remaps only CPU requests; GPU, camera, protected, hardware-codec and empty requests preserved
+PASS RGB10_A2 and FP16 client usage, scanout restrictions, YV12, plane count and stride

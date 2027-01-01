@@ -1,0 +1,6 @@
+vendor.img: OK
+39004be8a1b4ae322118236a7a8a516f3048aea8956a9f106e7f1f807261c9a6  libminigbm_gralloc.so
+3bc6b57954f5134f436d0ab3cb4f08bada94d388818b80fc344bf4ded18b890d  adbe-buffers
+PASS flexible YUV remaps only CPU requests; GPU, camera, protected and empty requests preserved
+PASS RGB10_A2 and FP16 client usage, scanout restrictions, YV12, plane count and stride
+PASS J72t direct ADBE allocator, matching dependencies and exported ABI

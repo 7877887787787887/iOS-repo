@@ -19,6 +19,7 @@ public final class J72AppHardwareBufferProbe extends BroadcastReceiver {
     private static final String TAG = "J72AppBuffer";
     private static native int testHardwareBufferEgl(int format, int width, int height, boolean gpuOnly);
     private static native int testPvrMapperBridge();
+    private static native int testYuvPlanes();
 
     @Override public void onReceive(Context context, Intent intent) {
         if (intent == null || !Intent.ACTION_BOOT_COMPLETED.equals(intent.getAction())) return;
@@ -95,6 +96,11 @@ public final class J72AppHardwareBufferProbe extends BroadcastReceiver {
             else Log.w("J72AppGles", "SKIP BGRA texture: EXT_texture_format_BGRA8888 unavailable");
             try {
                 System.loadLibrary("j72tahb");
+                int yuvStatus = testYuvPlanes();
+                if (yuvStatus == 0)
+                    Log.i("J72AppYuv", "PASS flexible YUV three-plane CPU readback uid=" + Process.myUid());
+                else
+                    Log.w("J72AppYuv", "FAIL flexible YUV stage=" + yuvStatus + " uid=" + Process.myUid());
                 int status = testHardwareBufferEgl(HardwareBuffer.RGBA_8888, 1, 1, false);
                 if (status != 0) throw new IllegalStateException("HardwareBuffer EGL stage " + status);
                 Log.i("J72AppGles", "PASS HardwareBuffer EGL RGBA readback uid=" + Process.myUid());
