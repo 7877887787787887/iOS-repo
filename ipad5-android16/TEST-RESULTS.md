@@ -9140,3 +9140,24 @@ The modified VM vendor image SHA-256 is
 The normal probe build still matched its previous digest. The ENOTTY message is
 an intentional test failure, not the error observed on the physical iPad.
 Neither physical PRIME import nor PowerVR rendering was tested.
+
+## Separate tablet321 PRIME diagnostic package
+
+Built a private host-only candidate containing the diagnostic vendor image and
+a matching initrd, with a reference to the unchanged tablet321 system image.
+The image builder checks all nine original tablet321 inputs and the allocator
+digest, preserves the allocator's mode and SELinux label, verifies the new
+vendor filesystem, and binds its digest and a distinct stage path into the
+initrd. Every other initrd member matched the original. The output is flushed
+and published into a new directory without replacing an existing candidate.
+
+An independent extracted-content comparison checked 522 vendor paths and
+found only the allocator content changed. The verifier rejected a changed
+system reference, changed initrd and wrong allocator; an existing output was
+not overwritten. [Test record](boot/h4-prime-package-test.txt).
+
+Vendor SHA-256: `10f33e860c8816bd68f13cce5e290b1c48d04b546fab98f1b7bb4583bed762e6`.
+Initrd SHA-256: `e0e202e8e3f598dc560b75275894fbedc9eba0b233a4d94c29674a837ea41cb2`.
+System reference SHA-256: `7158b7019d01b9c8684a20b19664f1162bb77652cc158324b492270d4560a774`.
+This is a diagnostic candidate, not a validated physical boot or a fix for
+the observed PRIME failure. It has no registered iPad boot entry or installer.

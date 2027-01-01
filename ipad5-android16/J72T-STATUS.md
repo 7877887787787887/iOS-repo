@@ -145,3 +145,6 @@ Android VM boot; the physical failure still needs diagnosis on the iPad.
 [Results](TEST-RESULTS.md#diagnostic-allocator-prime-error-preservation).
 A VM-only controlled ioctl failure also confirmed the diagnostic error was
 logged and returned under enforcing Android. [Results](TEST-RESULTS.md#controlled-prime-failure-inside-android-vm).
+That allocator is now in a separate, verified host-only vendor and initrd
+candidate; the original system image is referenced unchanged. It has not been
+installed or booted. [Results](TEST-RESULTS.md#separate-tablet321-prime-diagnostic-package).

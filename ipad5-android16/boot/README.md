@@ -311,6 +311,19 @@ the mapper checks. It must only be staged in a disposable VM image.
 The verifier requires both ordered logd records from the probe PID and a
 Launcher3 displayed event. This does not exercise a physical GPU failure.
 
+The diagnostic allocator can also be bound into a separate host-only tablet321
+candidate. This writes a new vendor image and matching trial initrd; it checks
+but does not copy or modify the original tablet321 system image. Use a new
+private destination with space for the vendor image and trial files:
+
+    python3 -B h4-prime-diagnostic-package.py build "$CODEC" "$DIAGNOSTIC_OUTPUT/libminigbm_gralloc.so" "$NEW_DIAGNOSTIC_PACKAGE"
+    python3 -B h4-prime-diagnostic-package.py verify "$CODEC" "$DIAGNOSTIC_OUTPUT/libminigbm_gralloc.so" "$NEW_DIAGNOSTIC_PACKAGE"
+    python3 -B test-h4-prime-delta.py "$CODEC" "$NEW_DIAGNOSTIC_PACKAGE"
+
+The package contains a system-image reference, not system.img itself. It has
+no live installer or registered boot entry and has not been booted on the
+iPad. Keep the private package and its recovery payloads out of GitHub.
+
     python3 -IB h4-tablet-codec.py "$TABLET" "$CODEC"
     python3 -IB test-h4-dual.py --codec-tablet "$CODEC/trial"
 
