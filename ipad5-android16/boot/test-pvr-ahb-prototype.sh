@@ -39,3 +39,4 @@ cc -std=gnu11 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-frame
 "$tmp/properties"
 echo 'PASS AHB ownership, properties and failure paths with a simulated winsys'
 echo 'PASS image backing bounds, row pitch and provider fallback reject undersized buffers'
+echo 'PASS mismatched plane fd rejected on direct and fallback metadata paths'

@@ -71,6 +71,12 @@ with tempfile.TemporaryDirectory(prefix='.j72t-pvr-icd-', dir=output.parent) as 
             start = actual.index('      /* A matching reported allocationSize')
             end = actual.index('      ahb_fd.sType = ', start)
             actual = actual[:start] + actual[end:]
+            actual = actual.replace(
+                '         bool plane_fd_matches = !layout_result && layout.num_planes == 1 &&\n'
+                '                                 layout.fds[0] == handle->data[0];\n'
+                '         bool layout_ok = !unknown && plane_fd_matches &&\n',
+                '         bool layout_ok = !unknown && layout.num_planes == 1 &&\n')
+            actual = actual.replace('         if (unknown && plane_fd_matches)\n', '         if (unknown)\n')
         if actual != (prepared / name).read_text():
             raise SystemExit('Prepared source differs from expected prior source: ' + name)
     old_object = root / 'previous.o'

@@ -1,5 +1,36 @@
 # J72t iPad Android 16 build and runtime audit
 
+## Experimental PowerVR plane-fd validation
+
+The experimental AHB importer previously validated plane format, modifier,
+offset and pitch but imported `handle->data[0]` without checking that the
+gralloc plane metadata referred to that fd. A simulated direct-layout test
+with mismatched plane and imported fds reproduced acceptance before the fix.
+
+The importer now requires the one reported plane fd to equal the fd it will
+import, on both the direct-linear and unknown-modifier provider paths. If
+gralloc cannot report a plane fd, the provider fallback now fails closed.
+This is conservative: a different fd that refers to the same underlying
+buffer is also rejected until its identity can be established safely. The
+earlier real Android VM fallback diagnostic reported `fd_match=1` for its
+seven observed buffers; physical behavior remains unverified.
+
+Simulated tests reject mismatched fds, unavailable gralloc metadata, undersized
+backing and provider override of a mismatch while retaining valid imports.
+The actual patched source cross-compiled for Android ARM64; a private ICD was
+linked with prior build objects, matched prior exports and dependencies, and
+two links from the same inputs matched byte-for-byte.
+[Host test](boot/pvr-ahb-plane-fd-host584.txt),
+[build record](boot/pvr-ahb-plane-fd-build584.txt).
+
+The experimental ICD SHA-256 is
+`8b663ea818a5d9fb392ceb9616f6d20e8d0413c9c11ca69ee4e88ee7bc04df03`.
+It loaded through the experimental HAL and created a Vulkan instance in an
+isolated guest without a physical GPU. The guest used a test linker path and
+warned that generated Android linker configuration was absent.
+[Guest record](boot/pvr-ahb-plane-fd-vm584.txt). No GPU-backed import, physical
+iPad test, extension advertisement or production image installation occurred.
+
 ## Linked experimental PowerVR bounds-fix ICD
 
 The backing-bounds fix below was linked into a separate Android ARM64

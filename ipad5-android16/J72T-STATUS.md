@@ -97,6 +97,9 @@ that exceed the actual backing. This fixes a gap found in its old simulated
 fixture; the changed source passed host regressions and an Android ARM64
 object compile. A separate experimental ICD was subsequently linked and
 loaded in a no-GPU Android guest. Physical PowerVR testing remains outstanding.
+The importer also now rejects plane metadata referring to a different fd;
+simulated direct and provider-fallback cases passed, and the revised ICD
+loaded in a no-GPU guest. Its conservative check needs physical validation.
 [Diagnostic and evidence](TEST-RESULTS.md#bounded-binder-resolver-and-real-hung-allocator-vm-diagnostic-552).
 
 ## Performance and next acceptance test

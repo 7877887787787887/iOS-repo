@@ -1,0 +1,4 @@
+PASS previous object reproduced; patched ARM64 ICD linked with matching dependencies and exports
+PASS 16 KiB ELF alignment; host build RUNPATH and private source paths removed
+ICD SHA256 8b663ea818a5d9fb392ceb9616f6d20e8d0413c9c11ca69ee4e88ee7bc04df03
+LIMIT experimental linked ICD; reused existing build objects; no physical GPU test

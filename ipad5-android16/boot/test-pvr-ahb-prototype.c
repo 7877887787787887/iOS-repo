@@ -108,11 +108,12 @@ static int u_gralloc_get_buffer_basic_info(struct u_gralloc *g, struct u_gralloc
     assert(g==&fake_gralloc && h->handle);
     if (layout_case==2) return -1;
     out->num_planes=layout_case==3 ? 2 : 1;
-    out->modifier=layout_case==4 ? 7 : layout_case==8 ? DRM_FORMAT_MOD_INVALID : DRM_FORMAT_MOD_LINEAR;
+    out->modifier=layout_case==4 ? 7 : (layout_case==8 || layout_case==10) ? DRM_FORMAT_MOD_INVALID : DRM_FORMAT_MOD_LINEAR;
     out->drm_fourcc=layout_case==5 ? 99 : h->hal_format==1 ? DRM_FORMAT_ABGR8888 :
                     h->hal_format==2 ? DRM_FORMAT_XBGR8888 : DRM_FORMAT_ARGB8888;
     out->offsets[0]=layout_case==6 ? 4 : 0;
     out->strides[0]=h->pixel_stride*4 + (layout_case==7 ? 4 : 0);
+    out->fds[0]=h->handle->data[0] + ((layout_case==9 || layout_case==10) ? 1 : 0);
     return 0;
 }
 static void u_gralloc_destroy(struct u_gralloc **g) {
@@ -305,7 +306,17 @@ int main(void) {
         assert(pvr_AllocateMemory(&d,&info,NULL,&out)==VK_ERROR_INVALID_EXTERNAL_HANDLE);
         assert(import_count==before_layout && ahb.refs==0);
     }
-    provider_available=1; provider_accept=1; layout_case=8; out=NULL;
+    provider_available=1; provider_accept=1; layout_case=9; out=NULL;
+    assert(pvr_AllocateMemory(&d,&info,NULL,&out)==VK_ERROR_INVALID_EXTERNAL_HANDLE);
+    assert(import_count==before_layout && provider_calls==0 && ahb.refs==0);
+    layout_case=10;
+    assert(pvr_AllocateMemory(&d,&info,NULL,&out)==VK_ERROR_INVALID_EXTERNAL_HANDLE);
+    assert(import_count==before_layout && provider_calls==0 && ahb.refs==0);
+    for (layout_case=1; layout_case<=2; ++layout_case) {
+        assert(pvr_AllocateMemory(&d,&info,NULL,&out)==VK_ERROR_INVALID_EXTERNAL_HANDLE);
+        assert(import_count==before_layout && provider_calls==0 && ahb.refs==0);
+    }
+    layout_case=8;
     assert(pvr_AllocateMemory(&d,&info,NULL,&out)==VK_SUCCESS && out && ahb.refs==1);
     assert(provider_calls==1 && provider_closes==1);
     free_memory(&d,out,NULL); out=NULL;

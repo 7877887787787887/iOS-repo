@@ -1,0 +1,3 @@
+PASS AHB ownership, properties and failure paths with a simulated winsys
+PASS image backing bounds, row pitch and provider fallback reject undersized buffers
+PASS mismatched plane fd rejected on direct and fallback metadata paths

@@ -32,6 +32,12 @@ with tempfile.TemporaryDirectory(prefix='j72t-pvr-compile-') as tmp:
             start = current.index('      /* A matching reported allocationSize')
             end = current.index('      ahb_fd.sType = ', start)
             current = current[:start] + current[end:]
+            current = current.replace(
+                '         bool plane_fd_matches = !layout_result && layout.num_planes == 1 &&\n'
+                '                                 layout.fds[0] == handle->data[0];\n'
+                '         bool layout_ok = !unknown && plane_fd_matches &&\n',
+                '         bool layout_ok = !unknown && layout.num_planes == 1 &&\n')
+            current = current.replace('         if (unknown && plane_fd_matches)\n', '         if (unknown)\n')
         if current != (prepared / name).read_text():
             raise SystemExit('Prepared Mesa source differs from the expected prior build: ' + name)
     commands = subprocess.check_output([str(ninja), '-C', str(build), '-t', 'commands', target], text=True)

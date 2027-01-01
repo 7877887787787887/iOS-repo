@@ -29,7 +29,12 @@ check 05e48d2ac9eae2ccb0179a3f616e10633f8ff02c0861dbc3ce12440415f1aec7 "$fixture
 check ca2bddf528e77f6c47d43089b3a4cb115d5eaa7256d2e457b8edec5e5069c057 "$probe"
 check 7158b7019d01b9c8684a20b19664f1162bb77652cc158324b492270d4560a774 "$pair/system.img"
 check 2e13bba179650c3f809623f92626dacf99a08cb11f9061a05b541cde79e2d1ae "$pair/vendor.img"
-check cce4bbad606aa29056796526274a24b2cc7b708776420e93fc81053c49af65ae "$here/libvulkan_powervr_mesa.so"
+case "${J72T_ICD_PROFILE:-bounds}" in
+    bounds) icd_hash=cce4bbad606aa29056796526274a24b2cc7b708776420e93fc81053c49af65ae ;;
+    plane) icd_hash=8b663ea818a5d9fb392ceb9616f6d20e8d0413c9c11ca69ee4e88ee7bc04df03 ;;
+    *) echo 'Unexpected experimental ICD profile' >&2; exit 1 ;;
+esac
+check "$icd_hash" "$here/libvulkan_powervr_mesa.so"
 check 363230325bdc9c183430d5293ba447ba4088d016cc63b528a5e49d0828814e70 "$here/vulkan.j72s.so"
 check 174f452faae9f630a98bfcc472f73c03d0adb465ee3a1ddd083c16377d3692c7 "$here/libpowervr_rogue.so"
 check 1bdaf53b1721dfc219714e825f6c749b49b0ceedf5e14b916092f180eb011337 "$here/pvr-hal-smoke"
