@@ -1,6 +1,7 @@
 """Rebuild a private ARM64 SurfaceFlinger for the BGRA VirtIO VM."""
 import os
 from pathlib import Path
+import runpy
 import shlex
 import shutil
 import subprocess
@@ -29,14 +30,9 @@ def command(old, new):
 
 # Match the frame's kBGRA_8888_SkColorType from AHardwareBufferUtils.cpp.
 code = source.read_text()
-anchor = "case AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM:"
-if code.count(anchor) != 1 or "case AHARDWAREBUFFER_FORMAT_B8G8R8A8_UNORM:" in code:
-    raise RuntimeError("Unexpected Skia hardware buffer format table")
+apply_bgra = runpy.run_path(str(Path(__file__).with_name('skia-bgra-patch.py')))['apply']
 src = stage / source.name
-src.write_text("#include <vndk/hardware_buffer.h>\n" + code.replace(anchor, """
-        case AHARDWAREBUFFER_FORMAT_B8G8R8A8_UNORM:
-            return GrBackendFormats::MakeGL(GR_GL_BGRA8, GR_GL_TEXTURE_EXTERNAL);
-        """ + anchor))
+src.write_text(apply_bgra(code))
 args = command(obj, stage / obj.name)
 index = args.index(str(source))
 args[index:index + 1] = ["-I" + str(source.parent), str(src)]

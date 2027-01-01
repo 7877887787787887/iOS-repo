@@ -1,5 +1,26 @@
 # J72t iPad Android 16 build and runtime audit
 
+## Skia BGRA format mapping check
+
+The 82a606a8 physical trial's temporary local-allocator switch reached a
+SurfaceFlinger abort in Skia's backend texture/color-type validation. The
+current tablet321 system image contains the intended modified SurfaceFlinger:
+its extracted SHA-256 is
+`9d703d3846e8ec4f541b119265ae4f1c42fa6c814ddea78bb2381e0286079765`.
+This matches the binary pinned by `adbe-images.py`.
+
+The source transformation was factored into a small helper; an exact text
+comparison confirmed it emits the same source as the previous builder. A
+host-side C++ test exercised the actual Skia format-selection function before
+and after the change. BGRA selects the BGRA external texture format, the
+seven existing formats and unknown fallback remain unchanged, non-OpenGL
+contexts remain rejected, and source drift is rejected. The Android header's
+BGRA value and Skia's BGRA color-type mapping were checked as well.
+[Test record](boot/skia-bgra-host-test573.txt).
+
+This supports the format-selection change but does not test EGL image import,
+the physical GPU, panel output or whether the observed iPad crash is fixed.
+
 ## Host-only local display diagnostic package
 
 Built and verified the mode-3 local-display and PRIME diagnostic in a separate

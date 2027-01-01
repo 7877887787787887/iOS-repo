@@ -20,6 +20,9 @@ trial subsequently hit a separate Skia texture-format crash after a temporary
 local-allocator switch. A new opt-in diagnostic also covers local display
 buffer creation; it has passed a simulated-error VM test and its host-only
 package has been verified. It has not been physically staged or tested.
+The current image's intended BGRA compositor binary is present and its source
+format-selection change passes host regression checks. Its physical EGL
+import and panel behavior remain unverified.
 
 ## Build and startup
 

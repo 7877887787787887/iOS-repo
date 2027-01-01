@@ -1,0 +1,2 @@
+PASS BGRA mapping, unchanged known formats, unknown fallback, non-GL and rejected source drift
+LIMIT host-side selection test; no EGL import or physical display
