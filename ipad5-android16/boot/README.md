@@ -365,6 +365,18 @@ adaptations; this observer does not do so. Never point it at a physical device.
 
 ### YUV diagnostic for J72t
 
+The full image audit accepts the YUV candidate directly alongside its
+original tablet321 system image. It verifies the candidate before extraction
+and extracts into temporary RAM. It checks firmware, modules, executable
+dependencies, graphics symbols, package signatures, hardware services and
+the packaged audio and Wi-Fi configuration.
+
+    python3 -B "$BOOT/audit-h4-package.py" --yuv-diagnostic "$YUV" "$CODEC" "$YUV_ALLOCATOR" "$AOSP/prebuilts"
+
+Allow more than 2 GiB of free temporary RAM. The audit reads the source
+images and does not connect to the iPad. Passing it does not verify native
+Android graphics presentation or the runtime linker namespaces.
+
 A complete private archive can include the verified tablet321 system image,
 YUV vendor image and seven trial files. Use a new output path. This command
 checks the source package and reads back every archive member before

@@ -1,0 +1,33 @@
+PASS kernel, bound initrd, loop mount policy and volatile data/metadata templates
+PASS kernel, bound initrd, loop mount policy and volatile data/metadata templates
+PASS candidate vendor, initrd binding, recovery contents and external system reference
+PASS native J72t template, two Twister cores, seven CPU and four GPU operating points
+PASS two-core boot arguments and timed recovery selection
+PASS kernel, bound initrd, loop mount policy and volatile data/metadata templates
+PASS embedded J72t kernel configuration for storage, USB, display, input, sensors, audio, Wi-Fi and power
+PASS system.img 1409286144 bytes, clean header and matching bound digest
+PASS vendor.img 134217728 bytes, clean header and matching bound digest
+PASS vendor files match embedded H4 firmware 21
+PASS J72t BCM4355 PCI path, primary HAL, supplicant, hostapd and Wi-Fi framework
+PASS board, first-stage mounts, framework, firmware paths and vendor service targets 13
+PASS modules indexed 41 load targets 15 reachable 41
+PASS APEX payload signatures, keys and hash trees 38
+PASS direct graphics imports vulkan.j72s.so 233
+PASS direct graphics imports vulkan.pastel.so 331
+PASS direct graphics imports libvulkan.so 96
+PASS direct graphics imports libEGL_angle.so 117
+PASS direct graphics imports libGLESv2_angle.so 206
+PASS direct graphics imports libGLESv1_CM_angle.so 159
+PASS vendor VINTF fragments 19 interfaces 24 vendor APEX service paths 5
+Guest links 501 resolved 485 runtime or optional targets absent 16
+Additional ARM32 ABI with matching ARM64 entry CtsShimPriv.apk libshim_jni.so
+Additional ARM32 ABI with matching ARM64 entry webview.apk libcrashpad_handler_trampoline.so
+Additional ARM32 ABI with matching ARM64 entry webview.apk libwebviewchromium.so
+PASS archive CRC and ELF headers {'files': 3884, 'ARM64': 1622, '.apk': 118, '.jar': 101, 'eBPF': 17, '.capex': 23, '.apex': 15, '.zip': 2}
+Embedded ARM64 libraries 15
+PASS ELF dependency names 11854 references across 1637 ARM64 files
+PASS 16 KiB segment alignment 5848
+PASS Android API 36 package signatures {apex=15, apk=118, capex=23}, warnings 0
+PASS Android API 36 package signatures {apex=23}, warnings 0
+PASS packaged Codec2 selector, seven audio XML files, primary HAL and J72t MCA to CS42L81 links
+LIMIT offline image audit. Physical hardware, linker namespaces and Android display operation require runtime verification.

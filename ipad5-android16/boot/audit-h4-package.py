@@ -637,13 +637,23 @@ def check_operating_points(blob):
     print("PASS native J72t template, two Twister cores, seven CPU and four GPU operating points")
 
 
-def audit(package, prebuilts, *, tablet=False, codec=False):
+def audit(package, prebuilts, *, tablet=False, codec=False, yuv_source=None, yuv_allocator=None):
+    require((yuv_source is None) == (yuv_allocator is None),
+            "YUV audit requires both tablet321 source and allocator")
+    diagnostic = None
+    if yuv_source is not None:
+        diagnostic = runpy.run_path(str(HERE / "h4-yuv-diagnostic-package.py"))["config"]
+        diagnostic["verify"](yuv_source, yuv_allocator, package)
+        codec = True
     tablet = tablet or codec
     module = "h4-tablet-codec.py" if codec else "h4-tablet-package.py"
     variant = runpy.run_path(str(HERE / module)) if tablet else None
     expected = variant["PAIR"] if tablet else d["LAUNCH"]
     listing_pin = variant["LIST"] if tablet else d["LAUNCH_LIST"]
     initrd_pin = variant["INITRD"] if tablet else d["LAUNCH_INITRD"]
+    if diagnostic:
+        expected = {"system.img": diagnostic["SYSTEM"], "vendor.img": diagnostic["VENDOR"]}
+        listing_pin, initrd_pin = diagnostic["LIST"], diagnostic["INITRD"]
     trial = package / "trial"
     listing = (trial / "SHA256SUMS").read_bytes()
     require(d["sha"](listing) == listing_pin, "Wrong launch manifest")
@@ -658,13 +668,19 @@ def audit(package, prebuilts, *, tablet=False, codec=False):
                                           d["KERNEL"], initrd_pin)
     require(hashes == expected and initrd["images.sha256"] == (trial / "images.sha256").read_bytes(),
             "Wrong image binding")
-    if tablet:
+    if diagnostic:
+        require(d["sha"](initrd["j72t-preinit"]) == diagnostic["PREINIT"]
+                and initrd["j72t-preinit"].count(diagnostic["STAGE"].encode()) == 4,
+                "Wrong YUV preinit staging paths")
+    elif tablet:
         variant["image_root"](initrd["j72t-preinit"], hashes)
     runpy.run_path(str(HERE / "test-orchard-android.py"))["check_kernel_config"](kernel, require)
     require(shutil.disk_usage("/dev/shm").free > 2 << 30, "Not enough temporary memory")
     with tempfile.TemporaryDirectory(dir="/dev/shm", prefix="j72t-audit-") as work:
         for name, pin in hashes.items():
             image = package / "pair" / name
+            if diagnostic:
+                image = yuv_source / "pair/system.img" if name == "system.img" else package / "vendor.img"
             require(image.is_file() and not image.is_symlink(), "Invalid image")
             with image.open("rb") as f:
                 c["verify_image"](f, pin, name)
@@ -679,6 +695,12 @@ def audit(package, prebuilts, *, tablet=False, codec=False):
 
 if __name__ == "__main__":
     os.umask(0o077)
+    if sys.argv[1:2] == ["--yuv-diagnostic"]:
+        if len(sys.argv) != 6:
+            raise SystemExit("Expected --yuv-diagnostic CANDIDATE TABLET321 ALLOCATOR AOSP_PREBUILTS")
+        audit(Path(sys.argv[2]), Path(sys.argv[5]),
+              yuv_source=Path(sys.argv[3]), yuv_allocator=Path(sys.argv[4]))
+        sys.exit(0)
     tablet = sys.argv[1:2] in (["--tablet"], ["--codec-tablet"])
     args = sys.argv[1 + int(tablet):]
     if len(args) != 2:

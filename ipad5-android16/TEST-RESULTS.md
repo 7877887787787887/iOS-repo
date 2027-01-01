@@ -10060,3 +10060,30 @@ It has mode 0600 and remains private. The source and tests are in
 This archive contains the physical candidate. VM adaptations and extra test
 apps are absent. The candidate still requires a physical display, touch and
 recovery trial. No physical device was accessed while preparing the archive.
+
+## Full YUV candidate image audit
+
+The package auditor now accepts the pinned YUV diagnostic directly, with
+the original tablet321 system image and exact allocator. The existing
+tablet and launch profiles keep their previous inputs. The new path
+verifies the candidate first and checks the altered preinit stage binding.
+Twenty focused auditor tests passed, including rejection before extraction
+when the candidate verifier fails.
+
+The full audit passed on the actual candidate files. It verified both image
+digests and filesystem checks, the embedded kernel configuration, two CPU
+cores, seven CPU and four GPU operating points, 21 firmware files and all
+41 indexed modules reachable from 15 load targets. It found the expected
+Wi-Fi configuration, 13 service targets and 24 interfaces across 19 vendor
+VINTF fragments.
+
+The executable scan checked 11,854 dependency references across 1,637 ARM64
+files and 5,848 ELF load segments for 16 KiB compatibility. Direct symbol
+checks passed for the six selected Vulkan and ANGLE libraries. All checked
+APK, APEX and CAPEX signatures passed without warnings. The Codec2
+selector and seven packaged audio XML files matched.
+[Recorded audit](boot/h4-yuv-audit610.txt).
+
+This is offline evidence about packaged files and declared dependencies.
+It does not establish runtime namespace resolution, hardware-driver behavior,
+physical charging, display presentation or successful recovery.

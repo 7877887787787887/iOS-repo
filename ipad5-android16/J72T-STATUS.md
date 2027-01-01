@@ -14,6 +14,11 @@ All 22 actions passed. The median first sampled change took 591.6 ms.
 The separate iPad candidate passed offline entry and rollback tests.
 [VM and entry checks](TEST-RESULTS.md#yuv-diagnostic-entry-and-tablet321-vm).
 
+The exact YUV candidate also passed the full offline image audit, including
+firmware, module reachability, library dependencies, 16 KiB alignment,
+package signatures and the selected graphics imports.
+[Audit evidence](TEST-RESULTS.md#full-yuv-candidate-image-audit).
+
 An isolated VM test also verified that a normal `untrusted_app`
 process could allocate RGBA and RGBX hardware buffers with SELinux enforcing.
 The physical PowerVR buffer-import and display path remains the key blocker.

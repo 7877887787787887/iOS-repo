@@ -21,6 +21,22 @@ def header(machine=183):
 
 
 class Package(unittest.TestCase):
+    def test_yuv_requires_source_and_allocator(self):
+        for source, allocator in ((Path("source"), None), (None, Path("allocator"))):
+            with self.assertRaisesRegex(ValueError, "requires both"):
+                audit["audit"](Path("candidate"), Path("prebuilts"),
+                               yuv_source=source, yuv_allocator=allocator)
+
+    def test_yuv_rejects_package_before_image_extraction(self):
+        verify = unittest.mock.Mock(side_effect=ValueError("rejected YUV package"))
+        function = audit["audit"]
+        with patch.object(function.__globals__["runpy"], "run_path",
+                          return_value={"config": {"verify": verify}}):
+            with self.assertRaisesRegex(ValueError, "rejected YUV package"):
+                function(Path("candidate"), Path("prebuilts"),
+                         yuv_source=Path("source"), yuv_allocator=Path("allocator"))
+        verify.assert_called_once_with(Path("source"), Path("allocator"), Path("candidate"))
+
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
