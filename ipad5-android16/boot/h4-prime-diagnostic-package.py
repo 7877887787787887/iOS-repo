@@ -29,6 +29,7 @@ ALLOCATOR = '5ceea17f41015df616f62710046476d4402aa5af35383e3f3d12c4188cc6cff9'
 VENDOR = '10f33e860c8816bd68f13cce5e290b1c48d04b546fab98f1b7bb4583bed762e6'
 INITRD = 'e0e202e8e3f598dc560b75275894fbedc9eba0b233a4d94c29674a837ea41cb2'
 PREINIT = '1cd24f1ecc2a7f412b6fd01dfbe2b760c60c8c857020601e3b64d181d08aa384'
+LIST = '6af9c6a1003631d35ccb3e4e9ccf6dc564e20d3dc4b57c4125b349c58e3ea8ed'
 STAGE = 'j72t-android-stage-' + SYSTEM[:8] + '-' + VENDOR[:8]
 TRIAL_NAMES = ('linux', 'initrd', 's8003-j72t.dtb', 'images.sha256', 'required-args.txt', 'HOST-ONLY.txt')
 REFERENCE = ('Host-only diagnostic; no installer or boot entry.\n'
@@ -68,6 +69,7 @@ def source_files(source):
             and actual == {**members, **edits}, 'Diagnostic recovery contents differ')
     require(actual['j72t-preinit'].count(STAGE.encode()) == 4, 'Wrong diagnostic stage path')
     listing = ''.join(f'{sha(data[name])}  {name}\n' for name in TRIAL_NAMES).encode()
+    require(sha(listing) == LIST, 'Unexpected diagnostic trial inventory')
     return {**data, 'SHA256SUMS': listing}
 
 

@@ -9208,3 +9208,26 @@ initramfs, display, input and audio were adapted; the physical candidate and
 PowerVR display path remain untested. The retained-log scan cannot rule out
 events discarded before collection. Detailed synthetic frames and timings
 remain private on the build machine.
+
+## PRIME diagnostic entry and read-only preflight
+
+The diagnostic candidate now has a separate pinned entry-writer profile and a
+Pi-side read-only preflight mode. The preflight verifies the diagnostic bundle,
+the separately referenced original system image and the allocator before SSH.
+It is designed to check the same live Orchard, storage, memory, CPU, space and
+default-entry conditions as the tablet321 preflight and reports unstaged
+images. No live installation or boot command was added.
+
+With simulated device state and mocked SSH, the diagnostic preflight accepted
+the verified package, rejected a pending-entry collision and a mixed profile,
+and rejected a wrong allocator before SSH. The earlier launch104 and
+tablet321 preflights also passed. [Results](boot/h4-prime-preflight-test.txt).
+On a separate disposable FAT filesystem, the diagnostic entry and exact trial
+payloads passed readback, duplicate and mixed-profile rejection, and five
+rollback positions. The synthetic Omarchy default remained unchanged. The
+existing tablet321 FAT test was repeated successfully.
+[FAT results](boot/h4-prime-entry-fat-test.txt).
+
+These checks did not inspect the real iPad or its current boot volume. The
+diagnostic images and entry are not installed; physical recovery and Android
+display remain unverified.

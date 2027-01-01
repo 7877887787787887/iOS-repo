@@ -24,7 +24,7 @@ def stream(trial):
     return (trial / 'SHA256SUMS').read_bytes() + b''.join((trial / name).read_bytes() for name in NAMES)
 
 
-def main(tablet, launch):
+def main(tablet, launch, prime_package=None, allocator=None):
     app = runpy.run_path(str(HERE / 'orchard-panel-entry.py'))
     preflight = app['simulate_launch']
     namespace = preflight.__globals__
@@ -45,7 +45,8 @@ def main(tablet, launch):
     marker = []
     mode = {'pattern': 'omarchy-a-*', 'free': usage, 'main_fail': False}
     old_lexists = os.path.lexists
-    stage_names = {'/j72t-android-stage-7158b701-2e13bba1', '/j72t-android-stage-65f9956e'}
+    stage_names = {'/j72t-android-stage-7158b701-2e13bba1', '/j72t-android-stage-65f9956e',
+                   '/j72t-android-stage-7158b701-10f33e86'}
 
     def checked_main(*args):
         marker.append(args)
@@ -98,6 +99,28 @@ def main(tablet, launch):
                     created.rmdir() if created.is_dir() else created.unlink()
             mode.update(pattern='omarchy-a-*', free=usage, main_fail=False)
             require('No install or boot' in run(old_data, 'launch104'), 'Legacy preflight failed')
+            if prime_package:
+                prime_data = stream(prime_package / 'trial')
+                require('not staged' in run(prime_data, 'prime-diagnostic'), 'Missing diagnostic stage warning')
+                prime_files = injected['read_launch'](io.BytesIO(prime_data), 'prime-diagnostic')
+                prime_tag, _, prime_text = injected['launch_files'](prime_files, root, 'prime-diagnostic')
+                require(prime_tag != tag and prime_text == app['launch_files'](prime_files, root, 'prime-diagnostic')[2],
+                        'Diagnostic stdin-loaded entry differs')
+                pending = boot / 'loader/entries' / (prime_tag + '.pending')
+                pending.touch()
+                try:
+                    run(prime_data, 'prime-diagnostic')
+                except RuntimeError:
+                    pass
+                else:
+                    raise AssertionError('Diagnostic pending entry accepted')
+                pending.unlink()
+                try:
+                    run(prime_data, 'tablet321')
+                except RuntimeError:
+                    pass
+                else:
+                    raise AssertionError('Diagnostic stream accepted as tablet321')
             require(not list((boot / 'loader/entries').iterdir()), 'Preflight wrote boot entries')
     print('PASS simulated tablet321 and legacy preflight, seven rejection controls and no writes')
 
@@ -129,11 +152,28 @@ def main(tablet, launch):
         else:
             raise AssertionError('Wrong package accepted')
         require(not calls, 'Remote access occurred before rejecting wrong package')
+        if prime_package:
+            with contextlib.redirect_stdout(io.StringIO()):
+                probe(prime_package, '/run/j72t-display-test/panel7/trial', 'prime-diagnostic',
+                      source=tablet, allocator=allocator)
+            require(any('--simulate-prime-diagnostic' in command for command, _ in calls), 'Wrong diagnostic dispatch')
+            calls.clear()
+            try:
+                with contextlib.redirect_stdout(io.StringIO()):
+                    probe(prime_package, '/run/j72t-display-test/panel7/trial', 'prime-diagnostic',
+                          source=tablet, allocator=tablet / 'pair/vendor.img')
+            except ValueError:
+                pass
+            else:
+                raise AssertionError('Wrong diagnostic allocator accepted')
+            require(not calls, 'SSH occurred before rejecting wrong diagnostic allocator')
     print('PASS local tablet321 package verification and mocked remote dispatch; wrong package rejected before SSH')
+    if prime_package:
+        print('PASS diagnostic package simulation, pending collision and profile isolation; wrong allocator rejected before SSH')
     print('LIMIT: simulated device state and mocked SSH; no physical iPad was checked')
 
 
 if __name__ == '__main__':
-    if len(sys.argv) != 3:
-        raise SystemExit('Expected TABLET321_PACKAGE LAUNCH104_PACKAGE')
+    if len(sys.argv) not in (3, 5):
+        raise SystemExit('Expected TABLET321 LAUNCH104 [PRIME_PACKAGE PRIME_ALLOCATOR]')
     main(*(Path(arg).resolve(strict=True) for arg in sys.argv[1:]))

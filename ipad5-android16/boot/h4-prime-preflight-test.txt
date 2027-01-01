@@ -1,0 +1,4 @@
+PASS simulated tablet321 and legacy preflight, seven rejection controls and no writes
+PASS local tablet321 package verification and mocked remote dispatch; wrong package rejected before SSH
+PASS diagnostic package simulation, pending collision and profile isolation; wrong allocator rejected before SSH
+LIMIT: simulated device state and mocked SSH; no physical iPad was checked

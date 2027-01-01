@@ -154,3 +154,5 @@ itself remains unbooted. [Results](TEST-RESULTS.md#diagnostic-package-and-adapte
 The adapted VM also passed 22 sampled navigation actions with the diagnostic
 allocator. The physical display, touch response and boot time remain untested.
 [Results](TEST-RESULTS.md#diagnostic-allocator-vm-navigation-and-sampled-timing).
+The diagnostic package now has a separately tested entry profile and read-only
+preflight; neither has been run on the iPad. [Results](TEST-RESULTS.md#prime-diagnostic-entry-and-read-only-preflight).

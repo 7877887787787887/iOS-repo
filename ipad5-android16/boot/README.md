@@ -324,6 +324,18 @@ The package contains a system-image reference, not system.img itself. It has
 no live installer or registered boot entry and has not been booted on the
 iPad. Keep the private package and its recovery payloads out of GitHub.
 
+The read-only Pi preflight can validate this separate candidate when the iPad
+and the existing H4 validation workspace are available:
+
+    python3 -B test-h4-live.py --prime-diagnostic "$NEW_DIAGNOSTIC_PACKAGE" "$CODEC" "$DIAGNOSTIC_OUTPUT/libminigbm_gralloc.so" "$LIVE_H4_TRIAL"
+
+It verifies the external system and diagnostic vendor before attempting SSH,
+then checks the board and existing boot state without installing or rebooting.
+This diagnostic mode has only been tested with simulated device state and
+mocked SSH; it has not been run on the physical iPad. On a disposable FAT test
+volume, pass `--prime-diagnostic` before the candidate's `trial` directory to
+`test-tablet321-fat.py` to test the separately pinned entry writer.
+
 The VM adaptation used for the full-boot diagnostic has its own pinned vendor
 digest. Compare it with the candidate using the tool below; the tool checks
 extracted path names, types, modes and contents against a fixed VM-delta list.

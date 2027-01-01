@@ -18,7 +18,6 @@ HERE = Path(__file__).resolve().parent
 WORK = Path.cwd()
 VOLUME = WORK / "volume"
 IMAGE = WORK / "copy.fat"
-TRIAL_LIST = "652778c45a525a538e5aa4a753ebeb4bf8ddf57e5189fc59daf82732c59b1ac7"
 NAMES = ("linux", "initrd", "s8003-j72t.dtb", "images.sha256", "required-args.txt", "HOST-ONLY.txt")
 
 
@@ -31,7 +30,8 @@ def mount_field(field):
     return subprocess.check_output(["findmnt", "-nro", field, VOLUME], text=True).strip()
 
 
-def main(trial):
+def main(trial, profile="tablet321"):
+    check(profile in ("tablet321", "prime-diagnostic"), "Unknown test profile")
     check(os.geteuid() != 0 and WORK.parent == Path("/dev/shm")
           and WORK.name.startswith("j72t-bootcopy-") and WORK.resolve() == WORK,
           "Expected an unprivileged disposable workspace")
@@ -48,7 +48,7 @@ def main(trial):
     app = runpy.run_path(str(HERE / "orchard-panel-entry.py"))
     reader = app["r"]
     listing = (trial / "SHA256SUMS").read_bytes()
-    check(hashlib.sha256(listing).hexdigest() == TRIAL_LIST, "Unexpected tablet321 trial")
+    check(hashlib.sha256(listing).hexdigest() == app["LAUNCH_PROFILES"][profile][0], "Unexpected trial")
     rows = [line.split("  ") for line in listing.decode("ascii").splitlines()]
     check(tuple(name for _, name in rows) == NAMES, "Unexpected trial inventory")
     chunks = []
@@ -59,26 +59,30 @@ def main(trial):
         check(hashlib.sha256(data).hexdigest() == pin, "Changed trial payload")
         chunks.append(data)
     stream = listing + b"".join(chunks)
-    files = app["read_launch"](io.BytesIO(stream), "tablet321")
+    files = app["read_launch"](io.BytesIO(stream), profile)
     try:
         app["read_launch"](io.BytesIO(stream), "launch104")
     except RuntimeError:
         pass
     else:
-        raise RuntimeError("Tablet321 trial accepted as launch104")
+        raise RuntimeError("Trial accepted as launch104")
     root = str(uuid.UUID(int=1))  # synthetic, never the iPad's root
-    tag, blobs, entry_text = app["launch_files"](files, root, "tablet321")
-    check(tag == plan["TAG"] and entry_text == plan["make_entry"](root, files["required-args.txt"].decode("ascii")),
-          "Writer does not match independently checked tablet321 entry")
+    tag, blobs, entry_text = app["launch_files"](files, root, profile)
+    if profile == "tablet321":
+        check(tag == plan["TAG"] and entry_text == plan["make_entry"](root, files["required-args.txt"].decode("ascii")),
+              "Writer does not match independently checked tablet321 entry")
+        plan["validate_entry"](reader, root, entry_text, {Path(k).name: len(v) for k, v in blobs.items()})
+    else:
+        check(tag == "dev-j72t-android-e0e202e8" and "PRIME diagnostic trial" in entry_text,
+              "Wrong diagnostic entry")
     changed = dict(files)
     changed["initrd"] = changed["initrd"][:-1] + bytes([changed["initrd"][-1] ^ 1])
     try:
-        app["launch_files"](changed, root, "tablet321")
+        app["launch_files"](changed, root, profile)
     except RuntimeError:
         pass
     else:
-        raise RuntimeError("Changed tablet321 payload accepted")
-    plan["validate_entry"](reader, root, entry_text, {Path(k).name: len(v) for k, v in blobs.items()})
+        raise RuntimeError("Changed trial payload accepted")
 
     # These tiny placeholder files are only a synthetic pre-existing entry.
     old = "omarchy-a-offline"
@@ -87,7 +91,8 @@ def main(trial):
     for name in ("linux", "initrd", plan["BOARD"]):
         (VOLUME / old / name).write_bytes(b"synthetic payload\n")
     (VOLUME / "loader" / "loader.conf").write_text("default omarchy-a-*\n")
-    original_entry = entry_text.replace(tag, old).replace("Android 16 J72t tablet321 trial", "Synthetic Omarchy")
+    title = "Android 16 J72t tablet321 trial" if profile == "tablet321" else "Android 16 J72t PRIME diagnostic trial"
+    original_entry = entry_text.replace(tag, old).replace(title, "Synthetic Omarchy")
     (VOLUME / "loader" / "entries" / (old + ".conf")).write_text(original_entry)
 
     def inspect(expect_new):
@@ -127,7 +132,7 @@ def main(trial):
             raise OSError("injected")
         try:
             with patch.object(os, "fsync", side_effect=[None] * failure + [OSError("injected")]):
-                publish(VOLUME, files, root, fail, "tablet321")
+                publish(VOLUME, files, root, fail, profile)
         except OSError as exc:
             check(str(exc) == "injected", "Unexpected failure")
         else:
@@ -135,23 +140,27 @@ def main(trial):
         check(inventory() == before, "Rollback changed synthetic files")
         inspect(False)
     print("PASS rollback across four writes and post-publication validation")
-    publish(VOLUME, files, root, lambda: inspect(True), "tablet321")
+    publish(VOLUME, files, root, lambda: inspect(True), profile)
     after = inventory()
     check(all(after.get(name) == value for name, value in before.items()), "Existing synthetic files changed")
     try:
-        publish(VOLUME, files, root, lambda: None, "tablet321")
+        publish(VOLUME, files, root, lambda: None, profile)
     except RuntimeError as exc:
         check(str(exc) == "Launch path occupied", "Unexpected collision result")
     else:
         raise RuntimeError("Collision accepted")
     check(inventory() == after, "Collision changed synthetic files")
     inspect(True)
-    print("PASS bound tablet321 reader and writer; mixed profile and changed initrd rejected")
-    print("PASS tablet321 payload bytes, entry, collision rejection and synthetic Omarchy default")
+    print(f"PASS bound {profile} reader and writer; mixed profile and changed initrd rejected")
+    print(f"PASS {profile} payload bytes, entry, collision rejection and synthetic Omarchy default")
     print("LIMIT: disposable FAT only; live iPad storage and recovery remain untested")
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
-        raise SystemExit("Expected TABLET321_TRIAL")
-    main(Path(sys.argv[1]).resolve(strict=True))
+    args = sys.argv[1:]
+    profile = "prime-diagnostic" if args[:1] == ["--prime-diagnostic"] else "tablet321"
+    if profile == "prime-diagnostic":
+        args = args[1:]
+    if len(args) != 1:
+        raise SystemExit("Expected [--prime-diagnostic] TRIAL")
+    main(Path(args[0]).resolve(strict=True), profile)
