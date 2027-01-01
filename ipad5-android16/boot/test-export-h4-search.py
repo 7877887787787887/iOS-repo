@@ -9,9 +9,34 @@ import zipfile
 
 
 export = runpy.run_path(str(Path(__file__).with_name("export-h4-search.py")))
+startup = runpy.run_path(str(Path(__file__).with_name("export-h4-startup.py")))
 
 
 class SearchPackage(unittest.TestCase):
+    def test_startup_preserves_device_files(self):
+        old, new = export["inventory"](), startup["inventory"]()
+        self.assertEqual(list(old), list(new))
+        self.assertEqual({k for k in old if old[k] != new[k]},
+                         {"trial/SHA256SUMS", "trial/images.sha256", "trial/initrd", "pair/system.img"})
+        self.assertEqual(new["pair/system.img"][0], old["pair/system.img"][0])
+        self.assertEqual(startup["STAGE"], "j72t-android-stage-e37230ab-6164a6b7")
+        self.assertEqual(set(startup["FILES"]), {"/system/apex/com.android.extservices.capex",
+                         "/system/apex/com.android.healthfitness.apex",
+                         "/system/product/app/DeskClock/oat/arm64/DeskClock.odex"})
+
+    def test_startup_rejects_substitutions_and_prior_profile(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            file = Path(tmp) / "mixed.zip"
+            with zipfile.ZipFile(file, "x") as archive:
+                for name in export["inventory"]():
+                    archive.writestr(export["PREFIX"] + name, b"")
+            with self.assertRaisesRegex(ValueError, "archive inventory"):
+                startup["verify"](file)
+            with self.assertRaisesRegex(ValueError, "Wrong startup artifact"):
+                startup["changes"](file, file, file)
+            with self.assertRaisesRegex(ValueError, "unused output"):
+                startup["build"](file, file, file, file, file)
+
     def test_only_system_and_its_bindings_change(self):
         prior = export["yuv"]["inventory"]()
         new = export["inventory"]()

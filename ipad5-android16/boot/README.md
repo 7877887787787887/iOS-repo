@@ -5033,8 +5033,9 @@ ramdisk still needs separate validation and binding to the new hashes.
 The builder matches the retained input by SHA-256, compares the DEX files in each
 installed APK with the compiler inputs and checks that the VDEX is unchanged.
 It rebuilds just SystemUI, Launcher3QuickStep, TeleService and Settings with
-the ART speed filter. Fresh product builds select the same four apps through
-PRODUCT_DEXPREOPT_SPEED_APPS. The device-profile image must be paired with
+the ART speed filter. Fresh product builds also select LatinIME and DeskClock
+through PRODUCT_DEXPREOPT_SPEED_APPS. See the [startup trial](h4-startup619.md)
+for the tested ARM64 files and separate module changes. The device-profile image must be paired with
 a J72t vendor image that declares android.software.app_widgets. Android
 skips AppWidgetService without this feature and Launcher3 crashes while
 creating the search widget. Recheck the pair with `check-j72t-ui.py --images`.

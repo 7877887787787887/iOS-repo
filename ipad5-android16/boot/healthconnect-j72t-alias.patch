@@ -1,0 +1,13 @@
+--- a/apk/src/com/android/healthconnect/controller/safetycenter/SafetySourceBroadcastReceiver.kt
++++ b/apk/src/com/android/healthconnect/controller/safetycenter/SafetySourceBroadcastReceiver.kt
+@@ -85,7 +85,9 @@
+             }
+ 
++        // This changes a Settings alias only. Let the current broadcast
++        // finish updating Safety Center before Android reclaims the process.
+         context.packageManager.setComponentEnabledSetting(
+-            legacySettingsEntryPointComponent, componentState, 0)
++            legacySettingsEntryPointComponent, componentState, PackageManager.DONT_KILL_APP)
+     }
+ 
+     private fun shouldEnableLegacySettingsEntryPoint(context: Context): Boolean {

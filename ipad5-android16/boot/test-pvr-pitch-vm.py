@@ -78,6 +78,38 @@ class PitchVerifier(unittest.TestCase):
         with self.assertRaises(ValueError):
             check(rows, bind=True)
 
+    def torn_header(self, cut, *, prev_tid=2028, seq=15045, ns=17100000, length=None, frees=2):
+        page = 16384
+        buf = bytearray(4*page)
+        # Move the same serialized middle record across the boundary,
+        # preserving the next full Pitch header on the second page.
+        source = self.torn_record(split=7, frees=frees)
+        body = source[page-7-header.size:page] + source[2*page:2*page+256]
+        msg = b"\x04MESA\0Using fallback gralloc implementation\0"
+        previous = header.pack(10041, 2028, prev_tid, seq, 1798142410, ns,
+                               len(msg) if length is None else length) + msg
+        buf[page-cut-len(previous):page] = previous + body[:cut]
+        buf[2*page:2*page+len(body)-cut] = body[cut:]
+        return buf
+
+    def test_header_split_requires_both_neighbours(self):
+        split = probe["split_bind_records"]
+        expected = list(split(self.torn_record(), header))
+        for cut in range(1, header.size):
+            self.assertEqual(list(split(self.torn_header(cut), header)), expected)
+        for kw in (dict(prev_tid=39), dict(seq=15046), dict(ns=19000000), dict(length=43)):
+            self.assertFalse(list(split(self.torn_header(11, **kw), header)))
+        for offset in (16384-12, 16384-5, 2*16384+1, 2*16384+18):
+            damaged = self.torn_header(11)
+            damaged[offset] ^= 1
+            self.assertFalse(list(split(damaged, header)))
+        wrong = list(split(self.torn_header(11, frees=3), header))
+        self.assertIn("frees=3", wrong[0][-1])
+        duplicate = self.torn_header(11)
+        duplicate[3*16384:] = duplicate[:16384]
+        with self.assertRaises(ValueError):
+            list(split(duplicate, header))
+
     def test_modes_require_their_own_evidence(self):
         modes = ("", "control", "bind", "bind_control")
         for mode in modes:

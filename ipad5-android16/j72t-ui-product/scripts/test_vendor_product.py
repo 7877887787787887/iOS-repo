@@ -181,7 +181,8 @@ class VendorProductTest(unittest.TestCase):
             xml = "android.software.app_widgets.xml"
             self.assertEqual(files.split().count(
                 f"frameworks/native/data/etc/{xml}:vendor/etc/permissions/{xml}"), 1)
-            self.assertCountEqual(speed.split(), ["SystemUI", "Launcher3QuickStep", "Settings", "TeleService"])
+            self.assertCountEqual(speed.split(), ["SystemUI", "Launcher3QuickStep", "Settings",
+                                                  "TeleService", "LatinIME", "DeskClock"])
 
     def test_ui_can_find_vendor_firmware_with_or_without_boot_argument(self):
         result = self.read_target("firmware", "j72t_ui")

@@ -55,8 +55,9 @@ PRODUCT_MINIMIZE_JAVA_DEBUG_INFO := true
 PRODUCT_COPY_FILES += \
     frameworks/native/data/etc/android.software.app_widgets.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.software.app_widgets.xml
 
-# Keep full AOT compilation limited to the startup apps.
-PRODUCT_DEXPREOPT_SPEED_APPS += SystemUI Launcher3QuickStep Settings TeleService
+# Include the keyboard and Clock used by the J72t cold-start input tests.
+# Keep the system server on its existing startup profile.
+PRODUCT_DEXPREOPT_SPEED_APPS += SystemUI Launcher3QuickStep Settings TeleService LatinIME DeskClock
 
 # Keep product and system_ext content inside system.img for the existing
 # first-stage layout, which mounts system and vendor.

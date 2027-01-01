@@ -18,8 +18,12 @@ def split_bind_records(ram, header):
     """
     page = 16384
     bind, pitch = b"\x04J72PvrBind\0", b"\x04J72PvrPitch\0"
+    # Mesa may log this immediately before the rollback result. When
+    # the header itself straddles two pages, require both neighbours.
+    mesa = b"\x04MESA\0Using fallback gralloc implementation\0"
     heads, tails = {}, {}
-    for edge in range(0, len(ram), page):
+    # The last physical page can contain the first part of a virtual record.
+    for edge in range(0, len(ram) + 1, page):
         # The boundary can fall inside the tag or its payload.
         if edge:
             pos = ram.rfind(bind[:5], edge - 159, edge)
@@ -31,6 +35,15 @@ def split_bind_records(ram, header):
                         and 0 < seq < 1 << 48 and ns < 10**9
                         and max(len(bind), edge - pos) < length <= 160):
                     key = uid, pid, tid, seq
+                    heads.setdefault(key, []).append((start, ram[start:edge], fields))
+            pos = ram.rfind(mesa, edge - len(mesa) - header.size + 1, edge)
+            if pos >= 0 and pos + len(mesa) < edge:
+                start = pos + len(mesa)
+                fields = header.unpack_from(ram, pos - header.size)
+                uid, pid, tid, seq, sec, ns, length = fields
+                if (10000 <= uid < 100000 and 0 < pid < 4194304 and 0 < tid < 4194304
+                        and 0 < seq < (1 << 48) - 1 and ns < 10**9 and length == len(mesa)):
+                    key = uid, pid, tid, seq + 1
                     heads.setdefault(key, []).append((start, ram[start:edge], fields))
         # The next complete log entry must start exactly after the remaining
         # bytes. Index it independently by writer and consecutive sequence.
@@ -50,11 +63,26 @@ def split_bind_records(ram, header):
             raise ValueError("Ambiguous split PowerVR evidence")
         start, first, prior = heads[key][0]
         edge, second, following = tails[key][0]
+        tail_size = len(second) - header.size - following[6]
+        body = first + second[:tail_size]
+        if len(body) <= header.size:
+            continue
+        if len(first) < header.size:
+            # This is the preceding log's header. Validate the exact
+            # middle header bytes without inferring any fields.
+            prev = start - header.size - len(mesa)
+            middle = header.unpack_from(body)
+            delta = (middle[4] - prior[4]) * 10**9 + middle[5] - prior[5]
+            if (middle[:4] != key or not 0 <= delta <= 250_000_000
+                    or middle[5] >= 10**9 or not len(bind) < middle[6] <= 160
+                    or header.unpack_from(ram, prev) != prior
+                    or ram[prev+header.size:start] != mesa):
+                continue
+            prior = middle
         elapsed = (following[4] - prior[4]) * 10**9 + following[5] - prior[5]
         if not 0 <= elapsed <= 250_000_000 or start // page == edge // page:
             continue
-        tail_size = len(second) - header.size - following[6]
-        payload = first[header.size:] + second[:tail_size]
+        payload = body[header.size:]
         if (len(payload) != prior[6] or not payload.startswith(bind)
                 or not payload.endswith(b"\0") or b"\0" in payload[len(bind):-1]
                 or ram[start:start+len(first)] != first or ram[edge:edge+len(second)] != second):

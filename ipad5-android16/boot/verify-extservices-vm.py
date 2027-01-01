@@ -4,9 +4,12 @@ import mmap
 from pathlib import Path
 import re
 import runpy
+import struct
 
 ui = runpy.run_path(str(Path(__file__).with_name("check-h4-systemui.py")))
 NAME = b"android.ext.services"
+CONTROLLER = b"com.android.healthconnect.controller"
+RECEIVER = b"{" + CONTROLLER + b"/" + CONTROLLER + b".safetycenter.SafetySourceBroadcastReceiver}"
 STEPS = (
     (4, b"AdServices files cleanup receiver received BOOT_COMPLETED broadcast for user 0"),
     (3, b"AdServices files cleanup receiver data deletion success: true"),
@@ -59,10 +62,76 @@ def verify(mem):
                  decoder["text_entries"](mem, b"extservices"))
 
 
+def cached_events(mem, server):
+    """Decode complete user-space am_freeze events from the system server."""
+    decoder = ui["decoder"]
+    header = decoder["HEADER"]
+    for pos in decoder["literal_offsets"](mem, CONTROLLER, header.size + 16):
+        start = pos - 16
+        fields = header.unpack_from(mem, start - header.size)
+        uid, writer, tid, seq, _, ns, size = fields
+        if ((uid, writer) != (1000, server) or not 0 < tid < 4194304 or ns >= 10**9
+                or not 0 < seq < 1 << 48 or size != 16 + len(CONTROLLER)):
+            continue
+        body = mem[start:start + size]
+        pid = struct.unpack_from("<i", body, 7)[0]
+        if (0 < pid < 4194304 and body == struct.pack(
+                "<IBBBiBI", 30068, 3, 2, 0, pid, 2, len(CONTROLLER)) + CONTROLLER
+                and header.unpack_from(mem, start - header.size) == fields):
+            yield seq, pid
+
+
+def check_controller(server, events, manager, cached):
+    """Require a later freeze of the very same process that started the receiver."""
+    history = sorted(set(events))
+    if len(history) != 2:
+        raise ValueError("Expected a single controller start and bind")
+    start, pid, uid, reason, component = history[0]
+    bound = history[1][0]
+    if ((reason, component) != (b"broadcast", RECEIVER) or start >= bound
+            or history[1][1:] != (pid, None, None, None) or not 10000 <= uid < 100000):
+        raise ValueError("Incorrect controller receiver or process")
+    token = str(pid).encode()
+    expected = (b"Start proc " + token + b":" + CONTROLLER + b"/u0a" + str(uid-10000).encode()
+                + b" for broadcast " + RECEIVER)
+    starts, attempts = set(), set()
+    for user, writer, seq, _, msg in manager:
+        if (user, writer) != (1000, server):
+            continue
+        if msg.startswith(b"Start proc ") and b":" + CONTROLLER + b"/" in msg:
+            starts.add((seq, msg))
+        if msg == b"freezing " + token + b" " + CONTROLLER:
+            attempts.add(seq)
+        if (msg.startswith(b"Unable to freeze binder for " + token + b":")
+                or (CONTROLLER in msg and any(x in msg for x in (
+                    b"Killing ", b"has died", b"Got obituary", b"ANR in", b"Force stopping")))):
+            raise ValueError(f"Controller freeze failure or termination at sequence {seq}")
+    if len(starts) != 1 or not any(start < seq < bound and msg == expected for seq, msg in starts):
+        raise ValueError("Controller launch not corroborated by ActivityManager")
+    freezes = sorted({seq for seq, target in cached if target == pid and seq > bound
+                      and any(bound < attempt < seq for attempt in attempts)})
+    if not freezes:
+        raise ValueError("Missing successful controller freeze after bind")
+    return pid, start, bound, freezes[0]
+
+
+def verify_controller(mem):
+    server = ui["service_record"](mem)[0]
+    decoder = ui["decoder"]
+    return check_controller(server, decoder["process_events"](mem, server, CONTROLLER),
+                            decoder["text_entries"](mem, b"ActivityManager"), cached_events(mem, server))
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--health-connect", action="store_true",
+                        help="Also require the Health Connect receiver's successful cached freeze")
     parser.add_argument("ram", type=Path)
-    with parser.parse_args().ram.open("rb") as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as m:
+    args = parser.parse_args()
+    with args.ram.open("rb") as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as m:
         pid, start, bound, disabled = verify(m)
+        if args.health_connect:
+            controller, launch, bind, freeze = verify_controller(m)
+            print(f"PASS Health Connect pid={controller} start={launch} bound={bind} cached freeze={freeze}")
     print(f"PASS ExtServices pid={pid} start={start} bound={bound} cleanup and disable={disabled}")
     print("No restart found in retained events. Later liveness and notification delivery untested.")

@@ -217,6 +217,7 @@ LAUNCH_PROFILES = {
     'layers-diagnostic': ('03f0fc6c8010538d4efcaa671b590f3df8109aef7d74ea53ea98123d5460223a', 14934847),
     'yuv-diagnostic': ('ace95cc644b2bfe8d3372366b9488ae6172eab3fdc575b6f38f0c33b274c2bcb', 14934848),
     'search-diagnostic': ('0eca65f4d6223be0ab2bf1be0678bd1279384d556275f71f881c69fa500d3bd4', 14934883),
+    'startup-diagnostic': ('f31b584057482c7884b764172ca71ee9ef1be3020869242526af34171b2084f2', 14934891),
 }
 LAUNCH_NAMES = ('linux', 'initrd', 's8003-j72t.dtb', 'images.sha256', 'required-args.txt', 'HOST-ONLY.txt')
 TRIAL_TITLES = {
@@ -226,6 +227,7 @@ TRIAL_TITLES = {
     'layers-diagnostic': 'layers diagnostic',
     'yuv-diagnostic': 'YUV diagnostic',
     'search-diagnostic': 'search diagnostic',
+    'startup-diagnostic': 'startup diagnostic',
 }
 
 

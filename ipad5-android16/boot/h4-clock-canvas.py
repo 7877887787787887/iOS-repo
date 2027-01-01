@@ -1,11 +1,11 @@
-"""Use software Canvas for the main DeskClock activity on the H4 software renderer."""
+"""Build the H4 Canvas DeskClock APK, optionally with matching ARM64 ART files."""
+import argparse
 import hashlib
 import os
 from pathlib import Path
 import runpy
 import struct
 import subprocess
-import sys
 import tempfile
 import zipfile
 
@@ -18,6 +18,9 @@ OLD = "18d671b48097e1d3a68a1bce22aa38c0e8c0deb67155332affbfff2798266141"
 NEW = "5c3d4de07ef79dc45d0a7c8b01d815a253b73b746a8271e63799e172586f5831"
 SYSTEM = "39db8fd28269704fe61275dd0d818245d065053519a929da6cd83879c9003db7"
 COMBINED = "d65083ca07c7640a64a2ac7a2251898056381ded329c610909feacf9508bb0af"
+SPEED = {"DeskClock.apk": NEW,
+         "DeskClock.odex": "925c6bb05f1360519fa1b8d0a451c24e9b4000f53df66a7d45a7f0246c12e34b",
+         "DeskClock.vdex": "6b73c635c56793a824490168885a104ca1115668af8686cd9c74327c713aa40e"}
 
 
 def stage(image, apk, combined):
@@ -84,8 +87,33 @@ def build(image, aosp, output):
         dest.rename(output)
 
 
+def verify_speed(folder):
+    check(folder.is_dir() and not folder.is_symlink() and
+          {f.name for f in folder.iterdir()} == set(SPEED), "Incomplete DeskClock ART bundle")
+    for name, expected in SPEED.items():
+        path = folder / name
+        check(path.is_file() and not path.is_symlink() and digest(path) == expected,
+              "Unexpected DeskClock output " + name)
+        print(name, path.stat().st_size, expected)
+
+
+def speed(image, aosp, output):
+    def prepare(original, tmp, dest):
+        check(digest(original) == OLD, "Wrong original DeskClock")
+        reference = original.parent / "oat/arm64/DeskClock.odex"
+        check(digest(reference) == "977cf67423737c263439a13bde1b75d5a5a39753f17fb0d074d17c2994d6420a"
+              and digest(reference.with_suffix(".vdex")) == SPEED["DeskClock.vdex"],
+              "Unexpected DeskClock ART reference")
+        build(image, aosp, dest)
+
+    base["build_app"](image, aosp, output, "product/app/DeskClock", prepare, verify_speed)
+
+
 if __name__ == "__main__":
     os.umask(0o077)
-    if len(sys.argv) != 4:
-        sys.exit("Usage: h4-clock-canvas.py H4_SYSTEM_IMG AOSP NEW_APK")
-    build(*(Path(p).absolute() for p in sys.argv[1:]))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--speed", action="store_true", help="Write the APK and ARM64 files to a new folder")
+    for name in ("system", "aosp", "output"):
+        parser.add_argument(name, type=Path)
+    args = parser.parse_args()
+    (speed if args.speed else build)(args.system.absolute(), args.aosp.absolute(), args.output.absolute())

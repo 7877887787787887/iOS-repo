@@ -63,6 +63,8 @@ class Cleanup(unittest.TestCase):
     def test_pinned_code_and_manifest(self):
         with self.assertRaises(ValueError):
             module["receiver_flag"](bytes(1024))
+        with self.assertRaises(ValueError):
+            module["alias_flag"](bytes(1024))
         original = module["OLD_ROOT"]
         prefix = b"test\x62\x42\x0a\x40"
         change = module["compressed_manifest"]
@@ -70,6 +72,40 @@ class Cleanup(unittest.TestCase):
         for bad in (original, b"a"*63, b"z"*64):
             with self.assertRaises(ValueError):
                 change(prefix + original, bad)
+
+
+class HealthConnect(unittest.TestCase):
+    name = probe["CONTROLLER"]
+    destination = probe["RECEIVER"]
+    events = [(40, 1880, 10083, b"broadcast", destination), (52, 1880, None, None, None)]
+    manager = [(1000, 830, 41, 4, b"Start proc 1880:" + name + b"/u0a83 for broadcast " + destination),
+               (1000, 830, 69, 3, b"freezing 1880 " + name)]
+
+    def freeze(self, tag=30068, *, uid=1000, server=830, proc=1880, seq=70, extra=b""):
+        data = struct.pack("<IBBBi", tag, 3, 2, 0, proc) + string(self.name) + extra
+        return decoder["HEADER"].pack(uid, server, 830, seq, 1798142410, 10, len(data)) + data
+
+    def check(self, events=events, manager=manager, **kw):
+        cached = probe["cached_events"](self.freeze(**kw), 830)
+        return probe["check_controller"](830, events, manager, cached)
+
+    def test_same_process_cached_after_bind(self):
+        self.assertEqual(self.check(), (1880, 40, 52, 70))
+        for change in (dict(tag=30069), dict(server=842), dict(uid=10083), dict(proc=1881),
+                       dict(seq=69), dict(extra=b"x"), dict(events=self.events[:1]),
+                       dict(manager=self.manager[1:]), dict(manager=self.manager[:1])):
+            with self.assertRaises(ValueError):
+                self.check(**change)
+
+    def test_rejects_original_kill_or_failed_freeze(self):
+        for detail in (b"Unable to freeze binder for 1880: -11",
+                       b"Killing 1880:" + self.name + b"/u0a83 (adj 0): change " + self.name,
+                       b"Start proc 2055:" + self.name + b"/u0a83 for broadcast " + self.destination):
+            with self.assertRaises(ValueError):
+                self.check(manager=self.manager+[(1000, 830, 68, 6, detail)])
+        changed = (40, 1880, 10083, b"broadcast", b"another receiver")
+        with self.assertRaises(ValueError):
+            self.check(events=[changed, self.events[1]])
 
 
 if __name__ == "__main__":

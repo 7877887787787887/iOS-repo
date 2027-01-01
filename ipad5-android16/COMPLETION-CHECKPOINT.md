@@ -5,16 +5,16 @@ full boot under 30 seconds. The overall goal remains incomplete.
 
 | Requirement | Current evidence | Completion |
 | --- | --- | --- |
-| VM reaches interactive Android within 30 seconds | Trial 618 recorded Home at 23.38 s and launcher focus at 24.41 s. Separate cold starts confirmed the keyboard at 28.86 s and 31.95 s | Home demonstrated in the VM, keyboard timing varies |
-| VM navigation remains functional | Trial 617 reached all 22 targets. Two separate boots passed first-frame Clock selection after editing with short and full queries | Demonstrated for those actions |
-| Interactive performance | The median target time was 1.52 s. Cold Clock launches from search took 2.13 and 3.19 s | Further work needed |
-| No outstanding runtime faults | Trial 618 completed ExtServices cleanup with no restart in the retained log. Notification delivery, Binder freeze warnings and an earlier unidentified native signal still require investigation | Incomplete |
+| VM reaches interactive Android within 30 seconds | Trial 619 navigation reached Home at 22.90 s, launcher focus at 23.96 s and the drawer at 25.07 s. Two separate boots confirmed the keyboard at 28.1894 and 29.9974 s | Demonstrated in the VM, little margin on the slower run |
+| VM navigation remains functional | Trial 619 reached all 22 targets. Two additional boots passed short and full Clock searches | Demonstrated for those actions |
+| Interactive performance | The median target time was 1.54 s. Cold Clock launches from search took 3.01 and 3.99 s | Further work needed |
+| No outstanding runtime faults | The navigation run confirmed the controller froze normally and ExtServices completed cleanup. Intermittent keyboard cancellation, unrelated Binder callback throttling, notification delivery and a previous native fatal signal still need investigation | Incomplete |
 | Physical J72t Home and input | Earlier native Android startup reached framework completion but failed display/focus | Incomplete |
 | Physical boot under 30 seconds | No successful current-candidate physical timing | Unverified |
 | Physical graphics acceleration | Isolated PowerVR tests and simulated import tests passed, full Android presentation remains unverified | Incomplete |
 | Working hardware drivers under Android | Physical Wi-Fi connectivity, audio, charging, sleep and combined touch/display remain unverified | Incomplete |
-| Matching complete physical candidate | A separate trial 617 diagnostic archive includes the tested keyboard and launcher with the original physical YUV vendor, kernel and device tree | Prepared offline |
-| Reliable recovery on this candidate | Trial 617 disposable FAT publication and rollback passed. Early hardware hangs and timed recovery on the iPad remain unverified | Incomplete |
+| Matching complete physical candidate | Trial 619 includes updated ExtServices, Health Connect and Clock with the original physical YUV vendor, kernel and device tree | Prepared offline |
+| Reliable recovery on this candidate | Trial 619 disposable FAT publication and rollback passed. Early hardware hangs and timed recovery on the iPad remain unverified | Incomplete |
 
 ## Evidence and next diagnostic
 
@@ -37,6 +37,7 @@ required to resolve the physical display fault and prove the hardware goals.
 
 ## Saved results
 
+- [Trial 619 timing, Health Connect, graphics and J72t archive](boot/h4-startup619.md)
 - [Cold boot, scrolling, keyboard and ExtServices](boot/h4-vm-618.md)
 - [Immediate app selection and the new device archive](boot/h4-search617.md)
 - [On-screen keyboard and mapper startup](boot/h4-vm-keyboard616.md)
@@ -50,8 +51,8 @@ required to resolve the physical display fault and prove the hardware goals.
 - [Simulated boot-volume rollback](boot/h4-yuv-entry-fat608.txt)
 - [Package and archive details](TEST-RESULTS.md)
 
-The private archive is
-`/home/j72build/android16/private-0e82d1c5/j72t-yuv-complete609.zip`.
+The latest private archive is under the repository root at
+`outputs/ipad5-android16/VM-619/j72t-startup-complete619.zip`.
 Its SHA-256 is
-`60262c9c8bdb76f1223ba2cb5de4e08755e875fe7ff6ed91afeb2aa3855b5af1`.
+`89b37be404a0743214c354699b3e926f04fe7b383ac88ed6c29d814f0136736e`.
 It is a physical diagnostic candidate requiring a hardware trial.
