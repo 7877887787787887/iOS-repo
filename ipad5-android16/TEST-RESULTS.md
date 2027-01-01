@@ -9185,3 +9185,26 @@ VM also uses a different kernel and adapted initramfs. This was not a boot of
 the exact physical candidate, does not verify physical PowerVR import, display,
 touch or recovery, and does not establish the iPad's startup time. The
 extracted comparison does not cover SELinux labels or all filesystem metadata.
+
+## Diagnostic allocator VM navigation and sampled timing
+
+A fresh two-vCPU KVM trial used the same tablet321 system image and adapted
+vendor image compared above, including the diagnostic allocator. The observer
+matched a rendered Home frame 23.3 seconds after observation began. It then
+used synthetic input to complete 22 checked actions covering the drawer,
+Settings, Files, Clock, Search and returns Home. Every action produced its
+expected target during sampling. Android boot completion, enforcing SELinux,
+the allocator/mapper probe and a Launcher3 displayed event were also retained.
+The retained scan reported zero in its six monitored DRM error categories.
+[Recorded results](boot/h4-prime-navigation-vm565.txt),
+[observer](boot/test-h4-prime-navigation.py).
+
+In this run the first Settings target matched after 3033.8 ms and the second
+after 1776.2 ms; Files matched after 2359.7 and 2192.5 ms. These are sampled
+VM target-frame timings, not physical touchscreen latency, and can be affected
+by scheduling, animation and sampling. They do not establish instant app
+opening, 60 FPS or a physical iPad boot under 30 seconds. The VM kernel,
+initramfs, display, input and audio were adapted; the physical candidate and
+PowerVR display path remain untested. The retained-log scan cannot rule out
+events discarded before collection. Detailed synthetic frames and timings
+remain private on the build machine.

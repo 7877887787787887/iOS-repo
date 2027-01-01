@@ -1,0 +1,27 @@
+PASS matching Home frame observed within 23.3 seconds of observation
+PASS 22 VM navigation actions; 22 recorded a target match during sampling
+VM sampled target-match median 1610.5 ms
+LIMIT: VM display and synthetic input; no physical iPad latency or GPU test
+PASS 22 of 22 synthetic VM actions produced their matching target
+VM first changed sample: 22/22 recorded; median 624.3 ms
+VM selected actions: first-change ms, target-match ms
+drawer: 123.7 ms, 1138.0 ms
+return: 727.7 ms, 1244.3 ms
+settings: 413.6 ms, 3033.8 ms
+settings2: 806.8 ms, 1776.2 ms
+files: 599.8 ms, 2359.7 ms
+files2: 601.1 ms, 2192.5 ms
+tapSettings: 954.0 ms, 1491.4 ms
+tapFiles: 480.1 ms, 1899.8 ms
+tapClock: 371.5 ms, 1196.4 ms
+tapSearch: 191.4 ms, 1491.7 ms
+LIMIT: sampled VM frames; not physical iPad touch-to-photon latency
+VM retained DRM error counts client layer=0, PRIME import=0, framebuffer registration=0, atomic commit=0, composition=0, composition cleanup=0
+VM exit scan finished
+PASS Android init reached boot-complete with SELinux enforcing
+PASS VM-only probe used surfaceflinger domain and declared allocator/mapper
+PASS probe pid=1496 exited 0 and emitted a matching logd record
+LOG J72Mapper BOOT PASS RGBA RGBX BGRA allocator and declared mapper
+PASS Launcher3 displayed event was recorded in the same VM boot
+LOG ActivityTaskManager Displayed com.android.launcher3/.uioverrides.QuickstepLauncher for user 0: +2s428ms
+LIMIT: virtual hardware; no physical GPU import or touch interaction tested

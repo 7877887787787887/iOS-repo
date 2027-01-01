@@ -331,6 +331,14 @@ It does not compare SELinux labels or prove physical behavior.
 
     python3 -B test-h4-prime-vm-delta.py "$NEW_DIAGNOSTIC_PACKAGE/vendor.img" "$PREPARED_VM_VENDOR"
 
+`test-h4-prime-navigation.py` observes an already-running, disposable H4 VM
+with the tablet Canvas fixture, 2 GiB shared guest RAM, virtual input, preview
+markers and dedicated `state.sock` and `wake.sock` QMP sockets. It validates a
+Home frame and uses the existing input test to exercise 22 actions. It quits
+that VM when finished and writes screenshots and detailed timing into its
+private workspace. The launcher must independently verify image hashes and VM
+adaptations; this observer does not do so. Never point it at a physical device.
+
     python3 -IB h4-tablet-codec.py "$TABLET" "$CODEC"
     python3 -IB test-h4-dual.py --codec-tablet "$CODEC/trial"
 

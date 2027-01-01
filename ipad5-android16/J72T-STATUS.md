@@ -151,3 +151,6 @@ installed or booted. [Results](TEST-RESULTS.md#separate-tablet321-prime-diagnost
 The same allocator and system image passed another full Android VM startup
 with explicitly compared virtual-hardware adaptations. The physical candidate
 itself remains unbooted. [Results](TEST-RESULTS.md#diagnostic-package-and-adapted-android-vm-boot).
+The adapted VM also passed 22 sampled navigation actions with the diagnostic
+allocator. The physical display, touch response and boot time remain untested.
+[Results](TEST-RESULTS.md#diagnostic-allocator-vm-navigation-and-sampled-timing).
