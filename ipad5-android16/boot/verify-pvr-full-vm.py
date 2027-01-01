@@ -52,6 +52,74 @@ def log_record(ram, offset, size):
     return pid, seq, seconds, nanos
 
 
+def split_launcher_record(ram, offset, msg):
+    """Verify a logd header split across nonadjacent physical guest pages."""
+    page = 16384
+    tail = offset % page
+    cut = HEADER.size - tail
+    # Require the complete UID, PID and TID before the break and the
+    # timestamp and length after it. The text itself must be intact.
+    if not 12 <= cut <= 20 or not LAUNCHER.fullmatch(msg):
+        return None
+    start, end = offset - tail, offset + len(msg)
+    if end + HEADER.size > len(ram) or ram[offset:end] != msg:
+        return None
+    suffix = ram[start:offset]
+    following = HEADER.unpack_from(ram, end)
+    _, pid, tid, seq, sec, ns, length = following
+    if not (0 < pid < 4194304 and 0 < tid < 4194304 and 0 < seq < 1 << 48
+            and ns < 10**9 and 0 < length <= 4068 and end + HEADER.size + length <= len(ram)):
+        return None
+
+    # Android writes event 30009 before the text. Require user 0, the exact
+    # component, the same duration and thread, and ordered nearby timestamps.
+    name = b"com.android.launcher3/.uioverrides.QuickstepLauncher"
+    event = struct.pack("<IBBBiB", 30009, 3, 4, 0, 0, 0)
+    component = struct.pack("<BI", 2, len(name)) + name
+    found = []
+    for match in re.finditer(re.escape(component), ram):
+        pos = match.start() - 16
+        limit = match.end() + 5
+        if (pos < HEADER.size or limit > len(ram) or ram[pos:pos+12] != event
+                or ram[match.end()] or (pos-HEADER.size)//page != (limit-1)//page):
+            continue
+        ms = struct.unpack_from("<i", ram, limit-4)[0]
+        record = log_record(ram, pos, limit-pos)
+        if not record or not 0 < ms < 60000:
+            continue
+        duration = (f"{ms//1000}s" if ms >= 1000 else "") + (f"{ms%1000}ms" if ms%1000 else "")
+        if msg != (b"\x04ActivityTaskManager\0Displayed " + name
+                   + b" for user 0: +" + duration.encode() + b"\0"):
+            continue
+        found.append((pos-HEADER.size, bytes(ram[pos-HEADER.size:limit]), record))
+    if len(found) != 1:
+        return None
+    base, binary, (source, count, seconds, nanos) = found[0]
+    thread = HEADER.unpack_from(binary)[2]
+    if not (0 < source < 4194304 and 0 < thread < 4194304):
+        return None
+    prefix = binary[:12]
+    matches = []
+    for edge in range(page, len(ram)+1, page):
+        if edge-page == start or ram[edge-cut:edge-cut+12] != prefix:
+            continue
+        head = ram[edge-cut:edge]
+        record = log_record(head + suffix, HEADER.size, len(msg))
+        if not record:
+            continue
+        _, n, s, sub = record
+        if (0 < n-count <= 128 and 0 < seq-n <= 64
+                and 0 <= (s-seconds)*10**9 + sub-nanos <= 500000000
+                and 0 <= (sec-s)*10**9 + ns-sub <= 200000000):
+            matches.append((edge, head, record))
+    if len(matches) != 1:
+        return None
+    edge, head, record = matches[0]
+    if (ram[edge-cut:edge] == head and ram[start:end] == suffix + msg
+            and ram[base:base+len(binary)] == binary and HEADER.unpack_from(ram, end) == following):
+        return record
+
+
 def main():
     option = sys.argv[1] if len(sys.argv) == 3 else ''
     if len(sys.argv) != 2 and option not in ('--prime', '--prime-device', '--dumb-device', '--sphal', '--pvr-sphal', '--pvr-bridge', '--pvr-import'):
@@ -189,7 +257,10 @@ def main():
                 raise SystemExit("Missing ordered dumb-buffer diagnostic and controlled failure records")
         homes = []
         for match in LAUNCHER.finditer(ram):
-            record = log_record(ram, match.start(), len(match.group()))
+            if match.start() % 16384 < HEADER.size:
+                record = split_launcher_record(ram, match.start(), match.group())
+            else:
+                record = log_record(ram, match.start(), len(match.group()))
             if record and abs(record[2] - probe_records[0][0][2]) < 120:
                 homes.append((record, match.group()[1:].replace(b"\0", b" ").decode().strip()))
                 break

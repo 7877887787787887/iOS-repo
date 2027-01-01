@@ -30,6 +30,13 @@ SF_KEY = b"init.svc.surfaceflinger"
 
 
 def sf_offset(page):
+    return property_offset(page, SF_KEY, b"running")
+
+
+def property_offset(page, key, value):
+    """Return the offset of an exact, clean, short Bionic property in a single page."""
+    if not key or not value or len(value) > 91 or b"\0" in key + value:
+        raise ValueError("Invalid short property")
     if len(page) != PAGE or page[8:16] != SIGNATURE or any(page[16:128]):
         return None
     used = struct.unpack_from("<I", page)[0]
@@ -38,7 +45,7 @@ def sf_offset(page):
     data = page[128:128+used]
     offset = 0
     seen = set()
-    for token in SF_KEY.split(b"."):
+    for token in key.split(b"."):
         offset = NODE.unpack_from(data, offset)[4]
         while True:
             if (offset < 112 or offset % 4 or offset in seen
@@ -54,12 +61,14 @@ def sf_offset(page):
                 break
             # Bionic orders siblings by length before comparing bytes.
             offset = left if (len(token), token) < (size, label) else right
-    if prop < 112 or prop % 4 or prop + 97 + len(SF_KEY) > len(data):
+    if prop < 112 or prop % 4 or prop + 97 + len(key) > len(data):
         return None
-    if data[prop+96:prop+97+len(SF_KEY)] != SF_KEY + b"\0":
+    if data[prop+96:prop+97+len(key)] != key + b"\0":
         return None
-    if data[prop:prop+12] != b"\0\0\0\x07running\0":
-        raise ValueError("SurfaceFlinger property changed or not running")
+    if data[prop:prop+5+len(value)] != struct.pack("<I", len(value) << 24) + value + b"\0":
+        if key == SF_KEY:
+            raise ValueError("SurfaceFlinger property changed or not running")
+        raise ValueError("Unexpected or updated graphics property")
     return prop + 128
 
 

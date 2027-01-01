@@ -2,11 +2,14 @@
 import runpy
 import struct
 from pathlib import Path
+import tempfile
 import unittest
+from unittest.mock import patch
 
 here = Path(__file__).parent
 decoder = runpy.run_path(str(here / "read-vm-logd.py"))
 audit = runpy.run_path(str(here / "audit-graphics-services.py"))
+pacing = runpy.run_path(str(here / "h4-vm-pacing.py"))
 
 
 def prop(key, value, counter=0):
@@ -71,6 +74,48 @@ class ServiceCheck(unittest.TestCase):
             struct.pack_into("<I", bad, at, value)
             with self.assertRaises(ValueError):
                 find(bad)
+
+    def test_verified_profile_requires_exact_record(self):
+        key = b"init.svc.graphicsdriver"
+        page = self.page().replace(b"surfaceflinger", b"graphicsdriver").replace(b"running", b"enabled")
+        self.assertEqual(audit["property_offset"](page, key, b"enabled"), 488)
+        check = pacing["confirm"]
+        check(page + page, key, b"enabled")
+        other = bytearray(page)
+        other[4] = 2
+        with self.assertRaisesRegex(ValueError, "Conflicting"):
+            check(page + other, key, b"enabled")
+        with self.assertRaisesRegex(ValueError, "Missing"):
+            check(prop(key, b"enabled"), key, b"enabled")
+        for counter in (1, 2):
+            broken = bytearray(page)
+            broken[488] = counter
+            with self.assertRaises(ValueError):
+                check(page + broken, key, b"enabled")
+        for value in (b"running", b"enable", b"", b"enabled\0", b"a" * 92):
+            with self.assertRaises(ValueError):
+                check(page, key, value)
+
+    def test_pacing_rejects_invalid_inputs_and_existing_destinations(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "wrong"
+            source.write_bytes(b"unknown")
+            output = Path(tmp) / "new"
+            with self.assertRaisesRegex(ValueError, "timed trial"):
+                pacing["build"](source, source, "phase", output)
+            with patch.dict(pacing["os"].environ, J72T_VM_PANEL_TIMING="1", J72T_VM_PREFETCH="0"):
+                with self.assertRaisesRegex(ValueError, "length"):
+                    pacing["instrument"](source, source, output)
+            self.assertFalse(output.exists())
+            link = Path(tmp) / "broken"
+            link.symlink_to(output)
+            for path in (source, link):
+                with self.assertRaisesRegex(ValueError, "Use a new"):
+                    pacing["build"](source, source, "duration", path)
+                with self.assertRaisesRegex(ValueError, "Use a new"):
+                    pacing["instrument"](source, source, path)
+            self.assertEqual(source.read_bytes(), b"unknown")
+            self.assertFalse(output.exists())
 
     def test_live_duplicate_needs_an_unchanged_unique_rescan(self):
         from unittest.mock import patch

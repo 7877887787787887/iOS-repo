@@ -426,6 +426,32 @@ class StartupTests(unittest.TestCase):
         raw[-len(event):] = event
         self.assertEqual(list(parse(raw)), [])
 
+    def test_split_launcher_text_requires_independent_binary_display(self):
+        check = runpy.run_path(str(HERE / "verify-pvr-full-vm.py"))["split_launcher_record"]
+        name = b"com.android.launcher3/.uioverrides.QuickstepLauncher"
+        body = (struct.pack("<IBBBiBiBI", 30009, 3, 4, 0, 0, 0, 124, 2, len(name))
+                + name + struct.pack("<Bi", 0, 1693))
+        msg = b"\x04ActivityTaskManager\0Displayed " + name + b" for user 0: +1s693ms\0"
+        header = decoder["HEADER"].pack
+        event = header(1000, 838, 859, 12478, 300, 0, len(body)) + body
+        text = header(1000, 838, 859, 12490, 300, 10000000, len(msg))
+        following = header(10094, 1474, 1654, 12495, 300, 20000000, 49)
+        for cut in (12, 18, 20):
+            mem = bytearray(65536)
+            mem[500:500+len(event)] = event
+            mem[16384-cut:16384] = text[:cut]
+            tail = text[cut:] + msg + following
+            mem[32768:32768+len(tail)] = tail
+            pos = 32768 + len(text)-cut
+            self.assertEqual(check(mem, pos, msg), (838, 12490, 300, 10000000))
+            for index in (500, 504, 508, 512, 500+len(event)-4, 16384-cut, 16384-cut+8,
+                          32768, pos-2, pos+30, pos+len(msg)+12):
+                bad = bytearray(mem)
+                bad[index] ^= 128
+                self.assertIsNone(check(bad, pos, msg), (cut, index))
+            mem[-cut:] = text[:cut]
+            self.assertIsNone(check(mem, pos, msg))
+
     def test_codec_page_tail_requires_unique_next_entry(self):
         tag = b"J72Codec"
         first = b"[c2.android.vorbis.decoder#12] absent index=0x60010821 descriptors=30"
