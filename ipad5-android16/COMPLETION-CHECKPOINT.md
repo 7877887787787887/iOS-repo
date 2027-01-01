@@ -5,10 +5,10 @@ full boot under 30 seconds. The overall goal remains incomplete.
 
 | Requirement | Current evidence | Completion |
 | --- | --- | --- |
-| VM reaches interactive Android within 30 seconds | In trial 615 the default compositor reached Home at 24.13 s, launcher focus at 25.15 s and the drawer at 28.05 s | Demonstrated on virtual hardware |
-| VM navigation remains functional | Both OpenGL configurations passed all 22 actions and returned to a focused launcher with the same SystemUI | Demonstrated for those actions |
+| VM reaches interactive Android within 30 seconds | The recorded trial 616 boot reached Home at 23.06 s, launcher focus at 24.14 s and confirmed keyboard display at 28.03 s | Demonstrated on virtual hardware, times vary |
+| VM navigation remains functional | All 22 actions reached their targets on the patched trial 616 guest. Two separate boots passed typing, editing, opening Clock and returning Home | Demonstrated for those actions |
 | Interactive performance | The optional inline compositor reduced median time to the target screen by 23% in one comparison but slowed Settings scrolling | Keep the default while investigating frame times |
-| No outstanding runtime faults | LatinIME restarted after SIGKILL in trial 615. An earlier VM run recorded an unidentified native fatal signal | Both causes remain open |
+| No outstanding runtime faults | A reproduced LatinIME self-termination on boot was addressed in the VM. An earlier native fatal signal, notification service restarts and a premature launcher tap remain unresolved | Incomplete |
 | Physical J72t Home and input | Earlier native Android startup reached framework completion but failed display/focus | Incomplete |
 | Physical boot under 30 seconds | No successful current-candidate physical timing | Unverified |
 | Physical graphics acceleration | Isolated PowerVR tests and simulated import tests passed, full Android presentation remains unverified | Incomplete |
@@ -37,6 +37,7 @@ required to resolve the physical display fault and prove the hardware goals.
 
 ## Saved results
 
+- [On-screen keyboard and mapper startup](boot/h4-vm-keyboard616.md)
 - [Recorded boot, PowerVR image binding and rollback](boot/h4-vm-bind615.md)
 - [OpenGL comparison and Vulkan startup failure](boot/h4-renderengine614.md)
 - [Cold boot recording and PowerVR row alignment experiment](boot/h4-vm-pitch613.md)

@@ -1,0 +1,309 @@
+"""Test Android's on-screen keyboard with synthetic taps on a disposable H4 guest."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import runpy
+import socket
+import sys
+import threading
+import time
+
+HERE = Path(__file__).resolve().parent
+nav = runpy.run_path(str(HERE / "test-h4-prime-navigation.py"))
+ui = runpy.run_path(str(HERE / "check-h4-systemui.py"))
+tour = runpy.run_path(str(HERE / "record-h4-tour.py"))
+inputs = runpy.run_path(str(HERE / "h4-input-check.py"))
+vk = tour["vk"]
+CLOCK = ((125, 433), (311, 395), (294, 357), (125, 433), (277, 395))
+DELETE = (365, 357)
+
+
+def region(rgb, x1, y1, x2, y2):
+    return hashlib.sha256(b"".join(rgb[(384*y+x1)*3:(384*y+x2)*3]
+                                   for y in range(y1, y2))).hexdigest()
+
+
+def keyboard(fmt, rgb, text):
+    """Match reviewed LatinIME rows and the centered query left of the blinking caret."""
+    if fmt != "AR24" or len(rgb) != 384*512*3 or vk["striped_frame"](rgb):
+        return False
+    keys = region(rgb, 2, 345, 344, 457)
+    if text == "":
+        return (keys == "e571cf688bc6f5369c22b75d27380c4a91c5612394b5cfe05a4ad7236d2cc0cb"
+                and region(rgb, 174, 30, 190, 44) ==
+                "a4160077f85f339a398479396f7dd3b62981402144dd3bb1b034bbcb50f88071"
+                and region(rgb, 51, 71, 88, 123) ==
+                "3eaf8933995c1db9d673ab8a0b60cbf408614cb80b03929484a5115ee88431e1")
+    query = {
+        "Clock": "919775f170db45e337cbde581d5186a90ca2deac671091154cd9abd2f1cdbe00",
+        "Cloc": "7bff786b4079353938425d58b2d77e8882cce1745a57f10620429955f435d93a",
+    }
+    return (keys == "fd61d20a53b55e16fb4a72ffd88d2dcca8316dd07bfc1762a8ea5c14e5335d84"
+            and region(rgb, 171, 30, 199, 44) == query[text]
+            and region(rgb, 44, 106, 340, 129) ==
+            "8a3978790493781a6c443502c1c5107699a3f8b92860643ac061f5d77321f4fa")
+
+
+def verify_ime(rows, server):
+    """Require a single keyboard service launch with no retained death or restart."""
+    starts = set()
+    for uid, pid, seq, _, msg in rows:
+        if (uid, pid) != (1000, server) or b"com.android.inputmethod.latin" not in msg:
+            continue
+        match = re.match(rb"Start proc ([1-9][0-9]{0,6}):com\.android\.inputmethod\.latin/", msg)
+        if match and b".LatinIME}" in msg:
+            starts.add((seq, int(match[1])))
+        if any(key in msg for key in (b"has died", b"crashed service", b"ANR in", b"Killing ")):
+            raise ValueError(f"Keyboard restart or fault at sequence {seq}")
+    if len(starts) != 1:
+        raise ValueError("Missing or multiple keyboard service starts")
+    return starts.pop()[1]
+
+
+def ime_shown(rows):
+    """Tie Android's IME show acknowledgment to Launcher3's user-initiated request."""
+    pending, shown = set(), set()
+    for uid, pid, _, level, msg in sorted(set(rows), key=lambda row: row[2]):
+        if not 10000 <= uid < 100000 or not 0 < pid < 4194304 or level != 4:
+            continue
+        match = re.fullmatch(rb"com\.android\.launcher3:([a-f0-9]+): (.+)", msg.rstrip())
+        if not match:
+            continue
+        key = uid, pid, match[1]
+        if match[2] == b"onRequestShow at ORIGIN_CLIENT reason SHOW_SOFT_INPUT fromUser true":
+            pending.add(key)
+        elif key in pending:
+            if match[2] == b"onShown":
+                shown.add(key)
+                pending.remove(key)
+            if match[2].startswith((b"onFailed", b"onCancelled", b"onTimeout")):
+                pending.remove(key)
+    return shown
+
+
+def dismissed(fmt, rgb):
+    # Launcher3 returns to the app grid on an empty query. Wait for the
+    # placeholder and unobstructed lower drawer before starting a new search.
+    return (fmt == "AR24" and len(rgb) == 384*512*3 and not vk["striped_frame"](rgb)
+            and region(rgb, 171, 30, 199, 44) ==
+            "22fe318ddc08bca4334485453bf4afa81685bf0195dd71485527509cf41ecfc5"
+            and region(rgb, 51, 71, 88, 123) ==
+            "3eaf8933995c1db9d673ab8a0b60cbf408614cb80b03929484a5115ee88431e1"
+            and region(rgb, 2, 345, 344, 457) ==
+            "2347a6f98813bdccf68d6e1bf22e2f79029b301be70244b8f9c5bacc2116545a")
+
+
+class Recording:
+    """Retain only synthetic test frames from confirmed Home through final focus."""
+    def __init__(self, window):
+        self.window = window
+        self.frames, self.pixels, self.events = [], [], []
+        self.stop = threading.Event()
+        self.worker = threading.Thread(target=self.sample, daemon=True)
+        self.error = None
+
+    def start(self, rgb, sequence):
+        self.origin = time.monotonic()
+        self.frames.append((0., sequence))
+        self.pixels.append(rgb)
+        self.worker.start()
+
+    def sample(self):
+        try:
+            while not self.stop.wait(.004):
+                seq = int.from_bytes(self.window[:4], "little")
+                if seq & 1 or seq//2 <= self.frames[-1][1]:
+                    continue
+                sample = vk["sample"](self.window)
+                if sample and sample[0] > self.frames[-1][1]:
+                    if len(self.frames) >= 900:
+                        raise ValueError("Recording exceeded the preview limit")
+                    self.frames.append((time.monotonic() - self.origin, sample[0]))
+                    self.pixels.append(sample[-1])
+        except Exception as error:
+            self.error = error
+
+    def finish(self):
+        self.stop.set()
+        if self.worker.ident is not None:
+            self.worker.join()
+        if self.error:
+            raise self.error
+
+    def save(self, output):
+        output.mkdir(mode=0o700)
+        data = dict(duration=time.monotonic() - self.origin, events=self.events,
+                    frames=[(t, seq*2) for t, seq in self.frames])
+        tour["save_capture"](output, data, self.pixels)
+
+
+def exercise(stream, window, origin, mem, recording=None):
+    def cmd(action, **kwargs):
+        return tour["command"](stream, action, **kwargs)
+
+    if "QMP" not in json.loads(stream.readline()):
+        raise ValueError("Missing QMP greeting")
+    cmd("qmp_capabilities")
+    if not cmd("query-status")["running"]:
+        raise ValueError("Guest stopped")
+
+    last = 0
+
+    def expect(label, match, timeout=7):
+        nonlocal last
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            try:
+                last, _, fmt, _, rgb = vk["next_sample"](window, last, deadline)
+            except TimeoutError:
+                break
+            if match(fmt, rgb):
+                elapsed = time.monotonic() - origin
+                print(f"{label} at {elapsed:.4f} s, frame {last}", flush=True)
+                return elapsed, rgb
+        raise TimeoutError("Missing fresh frame for " + label)
+
+    def touch(x, y, *, swipe=False, label="Key"):
+        def axis(name, value, maximum):
+            return dict(type="abs", data=dict(axis=name, value=round(value*32767/maximum)))
+
+        def button(down):
+            return dict(type="btn", data=dict(button="left", down=down))
+
+        points = []
+        if recording:
+            points.append((time.monotonic() - recording.origin, x, y))
+        cmd("input-send-event", events=[axis("x", x, 383), axis("y", y, 511), button(True)])
+        try:
+            if swipe:
+                for i in range(1, 13):
+                    time.sleep(.012)
+                    row = round(y+(115-y)*i/12)
+                    if recording:
+                        points.append((time.monotonic() - recording.origin, x, row))
+                    cmd("input-send-event", events=[axis("y", row, 511)])
+                time.sleep(.012)
+            else:
+                time.sleep(.07)
+        finally:
+            cmd("input-send-event", events=[button(False)])
+        if recording:
+            recording.events.append((label, points, time.monotonic() - recording.origin))
+
+    def settled_result():
+        # A freshly painted result can still overlay a clickable Calendar
+        # cell during Launcher3's app-grid transition. Check both the icon
+        # and query over time before tapping. Never retry a wrong launch.
+        since = None
+        deadline = time.monotonic() + 3
+        while time.monotonic() < deadline:
+            sample = vk["sample"](window)
+            if (sample and keyboard(sample[2], sample[-1], "Clock")
+                    and region(sample[-1], 51, 71, 88, 123) ==
+                    "3687b134d255084ecf214cf0564e9cf0783e11ab26aab931bbf478072275419e"):
+                if since is None:
+                    since = time.monotonic()
+                if time.monotonic() - since >= .5:
+                    return
+            else:
+                since = None
+            time.sleep(.025)
+        raise TimeoutError("Clock result did not settle")
+
+    _, home = expect("Home", vk["launcher_sample"], 55)
+    if recording:
+        recording.start(home, last)
+    nav["require_boot"](mem, ui["decoder"])
+    record = ui["service_record"](mem)
+    if not ui["launcher_focused"](mem, *record[:2]):
+        raise ValueError("Launcher lacks focus")
+    print(f"Launcher focus at {time.monotonic() - origin:.4f} s", flush=True)
+    touch(184, 392, swipe=True, label="Apps")
+    drawer, _ = expect("Drawer", inputs["drawer"])
+    seen = set()
+
+    def open_keyboard():
+        touch(176, 38, label="Focus")
+        expect("Keyboard visible", lambda f, r: keyboard(f, r, ""))
+        # The first fully drawn keyboard can still be in its opening transition.
+        # Only send keys after a new acknowledgment for this show request.
+        deadline = time.monotonic() + 4
+        while time.monotonic() < deadline:
+            shown = ime_shown(ui["decoder"]["text_entries"](mem, b"ImeTracker"))
+            if shown - seen:
+                seen.update(shown)
+                elapsed = time.monotonic() - origin
+                print(f"IME show confirmed at {elapsed:.4f} s", flush=True)
+                return elapsed
+            time.sleep(.05)
+        raise TimeoutError("Android did not acknowledge the keyboard request")
+
+    ready = open_keyboard()
+    for name, keys, target in (("Search", CLOCK, "Clock"), ("Delete", [DELETE], "Cloc"),
+                               ("Clear", [DELETE]*4, ""), ("Retype", CLOCK, "Clock")):
+        for key in keys:
+            touch(*key, label=name)
+            time.sleep(.14)
+        if name == "Clear":
+            expect("Empty drawer after clear", dismissed)
+            open_keyboard()
+        else:
+            expect(name, lambda f, r: keyboard(f, r, target))
+    settled_result()
+    touch(68, 91, label="Clock")
+    expect("Clock", inputs["clock"], 10)
+    # The first taskbar tip may animate in after the app bar.
+    time.sleep(1.1)
+    sample = vk["sample"](window)
+    if sample and tour["taskbar_tip"](sample[-1]):
+        touch(261, 448, label="Done")
+        time.sleep(.8)
+    touch(302, 498, label="Home")
+    expect("Return Home", vk["launcher_sample"])
+    if ui["service_record"](mem) != record or not ui["launcher_focused"](mem, *record[:2]):
+        raise ValueError("SystemUI changed or final focus lost")
+    pid = verify_ime(ui["decoder"]["text_entries"](mem, b"ActivityManager"), record[0])
+    if drawer >= 30 or ready >= 30:
+        raise ValueError("Drawer or keyboard took 30 seconds or longer")
+    print(f"PASS keyboard pid={pid}, search, deletion, retyping, app launch and return")
+
+
+def main():
+    if len(sys.argv) != 2:
+        raise SystemExit("Expected QEMU launch time in monotonic nanoseconds")
+    work = Path.cwd()
+    origin = int(sys.argv[1]) / 1e9
+    if (work.parent != Path("/dev/shm") or not re.fullmatch("j72t-staged-[a-zA-Z0-9]{8}", work.name)
+            or work.stat().st_uid != os.getuid() or work.stat().st_mode & 0o077
+            or not 0 <= time.monotonic() - origin < 5
+            or not all((work / flag).is_file() for flag in
+                       ("adbe-preview", "h4-selftest", "input-enabled", "touch-enabled", "preview-enabled"))):
+        raise ValueError("Expected freshly started, private H4 VM")
+    for name in ("TABLET_STYLE", "LAUNCHER_CANVAS", "APP_CANVAS", "CLOCK_CANVAS", "BOUND_TABLET"):
+        os.environ["J72T_VM_" + name] = "1"
+    endpoint = work / "state.sock"
+    while not endpoint.exists() and time.monotonic() - origin < 5:
+        time.sleep(.02)
+    if endpoint.is_symlink() or not endpoint.is_socket() or endpoint.stat().st_uid != os.getuid():
+        raise ValueError("Unexpected input endpoint")
+    with nav["guest_memory"](work) as mem, socket.socket(socket.AF_UNIX) as sock:
+        sock.settimeout(5)
+        sock.connect(str(endpoint))
+        with sock.makefile("rwb", buffering=0) as stream, \
+                memoryview(mem)[vk["OFFSET"]:vk["OFFSET"] + vk["SIZE"]] as window:
+            output = os.getenv("J72T_VM_KEYBOARD_CAPTURE")
+            recording = Recording(window) if output else None
+            try:
+                exercise(stream, window, origin, mem, recording)
+            finally:
+                if recording:
+                    recording.finish()
+            tour["command"](stream, "quit")
+            if recording:
+                recording.save(Path(output))
+
+
+if __name__ == "__main__":
+    main()

@@ -16,6 +16,9 @@
 #include <string>
 #include <sys/system_properties.h>
 #include <unistd.h>
+#ifdef J72_M5_TIMING
+#include <android/log.h>
+#endif
 #include "pvr-mapper5-adapter.h"
 
 using aidl::android::hardware::graphics::allocator::IAllocator;
@@ -54,6 +57,9 @@ struct ResolveRequest {
     std::condition_variable done;
     bool complete = false;
     bool cancelled = false;
+#ifdef J72_M5_TIMING
+    bool first = false;
+#endif
     std::shared_ptr<MapperState> state;
 };
 
@@ -62,6 +68,9 @@ struct MapperResolver {
     std::condition_variable work;
     std::deque<std::shared_ptr<ResolveRequest>> queue;
     std::shared_ptr<MapperState> cached; /* worker thread only */
+#if defined(J72_M5_COLD_START) || defined(J72_M5_TIMING)
+    bool submitted = false; /* under mutex, never reset on failure or binder loss */
+#endif
 
     std::shared_ptr<MapperState> resolve_on_worker() {
         constexpr char service[] = "android.hardware.graphics.allocator.IAllocator/default";
@@ -115,6 +124,10 @@ struct MapperResolver {
                 self->queue.pop_front();
                 if (request->cancelled) continue;
             }
+#ifdef J72_M5_DELAY
+            /* Controlled startup delay in disposable guests only. */
+            if (request->first) usleep(75000);
+#endif
             auto result = self->resolve_on_worker();
             {
                 std::lock_guard<std::mutex> lock(self->mutex);
@@ -144,13 +157,38 @@ struct MapperResolver {
         queue.erase(std::remove_if(queue.begin(), queue.end(),
                                    [](const auto &item) { return item->cancelled; }), queue.end());
         if (queue.size() >= 32) return {};
+        int limit_ms = 50;
+#if defined(J72_M5_COLD_START) || defined(J72_M5_TIMING)
+        const bool first = !submitted;
+        submitted = true;
+#endif
+#ifdef J72_M5_COLD_START
+        /* Only the first lookup pays for Binder discovery and loading the
+         * mapper DSO. A stalled allocator must not extend subsequent waits. */
+        if (first) limit_ms = 150;
+#endif
+#ifdef J72_M5_TIMING
+        request->first = first;
+        const auto start = std::chrono::steady_clock::now();
+#endif
         queue.push_back(request);
         work.notify_one();
-        if (!request->done.wait_for(lock, std::chrono::milliseconds(50),
-                                    [&] { return request->complete; })) {
+        const bool completed = request->done.wait_for(lock, std::chrono::milliseconds(limit_ms),
+                                                      [&] { return request->complete; });
+        if (!completed)
             request->cancelled = true;
-            return {};
+#ifdef J72_M5_TIMING
+        lock.unlock();
+        if (first || !completed || !request->state) {
+            const auto us = std::chrono::duration_cast<std::chrono::microseconds>(
+                std::chrono::steady_clock::now() - start).count();
+            __android_log_print(ANDROID_LOG_INFO, "J72M5Time",
+                "first=%d limit_ms=%d elapsed_us=%lld result=%s", first, limit_ms,
+                static_cast<long long>(us),
+                !completed ? "timeout" : request->state ? "resolved" : "unavailable");
         }
+#endif
+        if (!completed) return {};
         return request->state;
     }
 };

@@ -50,6 +50,27 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 
 
 def timeline(events, duration):
+    if [e[0] for e in events[:2]] == ["Apps", "Focus"]:
+        # Use one chapter per edit, preserving the individual key markers.
+        groups = [("Apps", 1, "Swipe up for apps"), ("Focus", 1, "Show the keyboard"),
+                  ("Search", 5, "Type Clock"), ("Delete", 1, "Delete one letter"),
+                  ("Clear", 4, "Clear the search"), ("Focus", 1, "Reopen the keyboard"),
+                  ("Retype", 5, "Type Clock again"), ("Clock", 1, "Open Clock")]
+        if any(e[0] == "Done" for e in events):
+            groups.append(("Done", 1, "Dismiss the taskbar tip"))
+        groups.append(("Home", 1, "Return home"))
+        if [e[0] for e in events] != [name for name, n, _ in groups for _ in range(n)]:
+            raise ValueError("Unexpected keyboard actions")
+        starts, captions = [0.0], ["Tablet home screen"]
+        cursor = 0
+        for _, n, label in groups:
+            starts.append(events[cursor][1][0][0])
+            captions.append(label)
+            cursor += n
+        starts.append(duration)
+        if not all(0 <= a < b < 59 for a, b in zip(starts, starts[1:])):
+            raise ValueError("Unexpected keyboard timeline")
+        return starts, captions
     actions = ["Apps", "Settings", "Scroll down", "Scroll up", "Home", "Files", "Home", "Clock", "Home"]
     if len(events) == len(actions) + 1:
         actions.insert(2, "Done")
@@ -104,7 +125,7 @@ def guide(events, duration, boot=None):
         result += cue(0, offset, r"\pos(0,0)\p1\c&H544236&", "m 30 1170 l 734 1170 734 1175 30 1175")
     for i, (label, a, b) in enumerate(zip(captions, starts, starts[1:])):
         result += cue(a, b, r"\pos(30,1111)\b1\fs43\c&HFFFFFF&", label)
-        count = "HOME" if not i else f"{i:02d}  /  {len(events):02d}"
+        count = "HOME" if not i else f"{i:02d}  /  {len(captions)-1:02d}"
         result += cue(a, b, r"\an9\pos(738,1120)\b1\fs26\c&HE1E77D&", count)
     step = round(710 / len(captions))
     for i in range(len(captions)):
@@ -133,8 +154,12 @@ def wide_guide(events, duration):
     result += caption(0, duration, 110, 90, 34, mint, "ANDROID 16     /     J72t VM", True)
     result += caption(0, duration, 110, 146, 43, white, "One UI-inspired tablet layout")
     result += bar(0, duration, 110, 251, 762, 2, rail)
-    sections = [(0, "Home and apps"), (2, "Settings"), (labels.index("Scroll down"), "Scrolling"),
-                (labels.index("Open Files"), "Files"), (labels.index("Open Clock"), "Clock")]
+    if "Type Clock" in labels:
+        sections = [(0, "Home and apps"), (2, "Keyboard"), (4, "Edit search"),
+                    (6, "Repeat search"), (8, "Clock")]
+    else:
+        sections = [(0, "Home and apps"), (2, "Settings"), (labels.index("Scroll down"), "Scrolling"),
+                    (labels.index("Open Files"), "Files"), (labels.index("Open Clock"), "Clock")]
     for i, (label, a, b) in enumerate(zip(labels, starts, starts[1:])):
         result += caption(a, b, 104, 302, 90, white, label, True)
         for j, (first, name) in enumerate(sections):

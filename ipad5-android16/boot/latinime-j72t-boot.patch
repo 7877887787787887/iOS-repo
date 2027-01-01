@@ -1,0 +1,13 @@
+--- a/java/src/com/android/inputmethod/latin/SystemBroadcastReceiver.java
++++ b/java/src/com/android/inputmethod/latin/SystemBroadcastReceiver.java
+@@ -86,6 +86,10 @@
+         } else if (Intent.ACTION_BOOT_COMPLETED.equals(intentAction)) {
+             Log.i(TAG, "Boot has been completed");
+             toggleAppIcon(context);
++            // The keyboard service can already be bound while the default
++            // selection is still being initialized. Let Android manage the
++            // process lifetime after the boot broadcast.
++            return;
+         } else if (Intent.ACTION_LOCALE_CHANGED.equals(intentAction)) {
+             Log.i(TAG, "System locale changed");
+             KeyboardLayoutSet.onSystemLocaleChanged();

@@ -1,7 +1,16 @@
 #!/bin/bash
 # Experimental Android 16 mapper discovery provider. Inputs are read-only.
 set -euo pipefail
-[[ $# == 4 || ( $# == 5 && ( $5 == --test-allocator || $5 == --test-property ) ) ]] || { echo "Usage: $0 AOSP PREPARED_MINIGBM SYSTEM_IMG OUTPUT_DIR [--test-allocator|--test-property]" >&2; exit 64; }
+[[ $# == 4 || $# == 5 ]] || { echo "Usage: $0 AOSP PREPARED_MINIGBM SYSTEM_IMG OUTPUT_DIR [OPTION]" >&2; exit 64; }
+extra=()
+case "${5:-}" in
+    ''|--test-allocator|--test-property) ;;
+    --cold-start) extra=(-DJ72_M5_COLD_START) ;;
+    --vm-cold) extra=(-DJ72_M5_COLD_START -DJ72_M5_TIMING) ;;
+    --vm-cold-control) extra=(-DJ72_M5_TIMING -DJ72_M5_DELAY) ;;
+    --vm-cold-delay) extra=(-DJ72_M5_COLD_START -DJ72_M5_TIMING -DJ72_M5_DELAY) ;;
+    *) echo "Unknown mapper build option" >&2; exit 64 ;;
+esac
 a=$(realpath "$1"); d=$(realpath "$2"); system_img=$(realpath "$3")
 mkdir -p "$4"; out=$(realpath "$4")
 b=$(cd "$(dirname "$0")" && pwd)
@@ -61,7 +70,11 @@ cxx=(-std=gnu++20 -fvisibility-inlines-hidden
     -isystem "$tc/android_libc++/platform/aarch64/include/c++/v1"
     -isystem "$tc/include/c++/v1")
 
-"$cc" "${cxx[@]}" "${flags[@]}" -I"$out/gen" -Ihardware/interfaces/graphics/mapper/stable-c/include -I"$b" -Wall -Werror -c "$b/$source_file" -o "$out/provider.o"
+"$cc" "${cxx[@]}" "${flags[@]}" "${extra[@]}" -I"$out/gen" -Ihardware/interfaces/graphics/mapper/stable-c/include -I"$b" -Wall -Werror -c "$b/$source_file" -o "$out/provider.o"
 deps=("$out/lib/android.hardware.graphics.allocator-V2-ndk.so" "$d/lib/libbinder_ndk.so")
+if [[ ${5:-} == --vm-cold* ]]; then
+    echo "VM-only timing provider. Keep this out of physical images." >&2
+    deps+=("$d/lib/liblog.so")
+fi
 if [[ ${5:-} == --test-property ]]; then deps=(); fi
 "$cc" -target aarch64-linux-android36 -fuse-ld=lld -nostdlib -shared -Wl,-soname,"$soname",-z,max-page-size=16384,-z,now,-z,relro,--no-undefined,--gc-sections "$d/begin.o" "$out/provider.o" "${deps[@]}" "$d/lib/"{libc++,libc,libdl}.so "$tc/lib/clang/20/lib/linux/libclang_rt.builtins-aarch64-android.a" "$d/end.o" -o "$out/$soname"
