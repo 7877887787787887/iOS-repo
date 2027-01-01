@@ -313,6 +313,39 @@ class SystemUI(unittest.TestCase):
             with self.assertRaises(ValueError):
                 check(start + event, server, after)
 
+    def test_stable_service_identity_after_text_rotation(self):
+        name = b"com.android.systemui"
+        def field(raw):
+            return struct.pack("<BI", 2, len(raw)) + raw
+
+        def event(tag, seq, proc):
+            start = tag == 30014
+            data = struct.pack("<IBBBiBi", tag, 3, 6 if start else 3, 0, 0, 0, proc)
+            if start:
+                data += struct.pack("<Bi", 0, 10073)
+            data += field(name)
+            if start:
+                data += field(b"service") + field(b"{com.android.systemui/com.android.systemui.S}")
+            return header.pack(1000, 65, 69, seq, 0, 0, len(data)) + data
+
+        first = event(30014, 120, 1071)
+        bound = event(30010, 126, 1071)
+        text = record(b"ActivityManager", b"Start proc 1071:com.android.systemui/u0a73 for service", 123)
+        tail = record(b"ActivityManager", b"other service", 130)
+        timing = record(b"SystemUIBootTiming", b"StartServices took to complete: 1120ms", 145, 1071, 10073)
+        expected = (65, 120, 1071, 145, 1120)
+        for retained in (text + tail, tail):
+            self.assertEqual(probe["service_record"](first + bound + retained + timing, stable=True),
+                             expected)
+        self.assertEqual(probe["service_record"](first + bound + tail + timing), expected)
+        for bad in (first + tail, bound + tail, first + event(30010, 126, 1072) + tail,
+                    first + bound + event(30014, 151, 1072) + tail,
+                    first + bound + text.replace(b"1071:", b"1072:"),
+                    first + bound + record(b"ActivityManager", b"other", 118),
+                    first + bound + record(b"ActivityManager", name + b" has died", 151)):
+            with self.assertRaises(ValueError):
+                probe["service_record"](bad + timing, stable=True)
+
     def test_split_service_total(self):
         page = 16384
         am, timing = b"ActivityManager", b"SystemUIBootTiming"
@@ -329,6 +362,8 @@ class SystemUI(unittest.TestCase):
             return start.ljust(page - len(end), b"\0") + end + bytes(page) + tail * (2 if repeat else 1)
         for cut in (9, 15, 20, 28, 49, 57):
             self.assertEqual(probe["service_record"](pages(cut)), (65, 4, 120, 10, 924))
+        self.assertEqual(probe["split_service"](pages(), 65, 120, 4, 10001), {(10, 924)})
+        self.assertFalse(probe["split_service"](pages(), 65, 120, 4, 10002))
         for bad in (pages(8), pages(repeat=True), pages(left=b""), pages(right=b""),
                     pages(left=prev.replace(b"VendorServices", b"?")),
                     pages(right=record(am, b"status", 9)), pages(right=record(am, b"status", 1000)),

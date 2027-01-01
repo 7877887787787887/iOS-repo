@@ -242,7 +242,7 @@ def camera_guard(mem, server, after, early=None):
                 final_starts=len(current[0]), final_events=len(current[1]))
 
 
-def split_service(mem, server, ui, start):
+def split_service(mem, server, ui, start, expected_uid=None):
     """Recover one split StartServices total between two intact logd headers."""
     page = 16384
     tag = b"\x02SystemUIBootTiming\0"
@@ -261,6 +261,7 @@ def split_service(mem, server, ui, start):
         now = pos + length
         cut = edge - now - HEADER.size
         if (pid != ui or tid != ui or owner < 10000 or not start < seq < 1 << 48
+                or (expected_uid is not None and owner != expected_uid)
                 or ns >= 10**9 or not 9 <= cut < 60 or not previous.fullmatch(mem[pos:now])):
             continue
         uid, p, t, n, s, sub, size = HEADER.unpack_from(mem, now)
@@ -298,30 +299,54 @@ def split_service(mem, server, ui, start):
     return matches
 
 
-def service_record(mem):
+def service_record(mem, *, stable=False):
     starts = set()
+    first = {}
     for uid, pid, seq, _, msg in entries(mem, b"ActivityManager"):
         if uid != 1000:
             continue
+        first[pid] = min(first.get(pid, seq), seq)
         match = re.match(rb"Start proc ([1-9][0-9]{0,6}):com\.android\.systemui/", msg)
         if match:
             starts.add((pid, seq, int(match[1])))
         if b"com.android.systemui" in msg and (b"has died" in msg or b"ANR in" in msg):
             raise ValueError("SystemUI crash or unresponsive process")
-    if len(starts) != 1:
+    # Long navigation can rotate the ActivityManager text ring after the
+    # first observation. The event ring has independent start and bind
+    # records. Use the same event sequence at both ends of a long test.
+    owner = None
+    if (stable or not starts) and len(first) == 1:
+        server = next(iter(first))
+        events = sorted(set(decoder["process_events"](mem, server, b"com.android.systemui")))
+        if (len(events) != 2 or events[0][0] >= events[1][0]
+                or events[0][1] != events[1][1] or events[1][2:] != (None, None, None)
+                or events[0][3] != b"service" or not events[0][4].startswith(b"{com.android.systemui/")):
+            raise ValueError("Missing or conflicting SystemUI start and bind events")
+        start, ui, owner = events[0][:3]
+        bound = events[1][0]
+        if starts:
+            if len(starts) != 1 or not all(
+                    proc == ui and start < seq < bound for _, seq, proc in starts):
+                raise ValueError("Conflicting SystemUI text and event history")
+        elif first[server] <= bound:
+            raise ValueError("Missing SystemUI start inside retained ActivityManager history")
+    elif stable or len(starts) != 1:
         raise ValueError("Expected one retained SystemUI process start")
-    server, start, ui = starts.pop()
+    else:
+        server, start, ui = starts.pop()
     if server == ui or ui >= 4194304:
         raise ValueError("Invalid SystemUI process")
     finishes = set()
-    for _, pid, seq, _, msg in entries(mem, b"SystemUIBootTiming"):
+    for uid, pid, seq, _, msg in entries(mem, b"SystemUIBootTiming"):
         if pid != ui or seq <= start:
             continue
         match = re.fullmatch(rb"StartServices took to complete: ([0-9]+)ms", msg)
         if match:
+            if owner is not None and (uid != owner or seq <= bound):
+                raise ValueError("SystemUI timing disagrees with event history")
             finishes.add((seq, int(match[1])))
     if not finishes:
-        finishes = split_service(mem, server, ui, start)
+        finishes = split_service(mem, server, ui, start if owner is None else bound, owner)
     if len(finishes) != 1:
         raise ValueError("Expected one retained SystemUI StartServices result")
     return (server, start, ui, *finishes.pop())

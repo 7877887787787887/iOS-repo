@@ -302,6 +302,8 @@ def exercise(stream, window, origin, mem, recording=None, *, prefix=False):
     if recording:
         recording.start(home, last)
     nav["require_boot"](mem, ui["decoder"])
+    print(f"SELinux enforcing and boot completion observed by {time.monotonic() - origin:.4f} s",
+          flush=True)
     record = ui["service_record"](mem)
     if not ui["launcher_focused"](mem, *record[:2]):
         raise ValueError("Launcher lacks focus")

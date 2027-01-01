@@ -1,0 +1,52 @@
+from pathlib import Path
+import runpy
+import unittest
+
+
+pressure = runpy.run_path(str(Path(__file__).with_name("verify-h4-pressure-vm.py")))
+check = pressure["check"]
+name = pressure["CONTROLLER"]
+role = b"{" + name + b"/com.android.role.controller.service.RoleControllerServiceImpl}"
+events = [(92, 1014, 10023, b"service", role), (95, 1014, None, None, None)]
+starts = [(1000, 811, 93, 4, b"Start proc 1014:" + name + b"/u0a23 for service " + role)]
+init = [(1069, 452, 108+i, 4, msg) for i, msg in enumerate(pressure["MONITORS"])]
+kill = b"Kill 'com.android.provision' (1501), uid 10057, oom_score_adj 925 to free 100000kB rss"
+
+
+class PressureChecks(unittest.TestCase):
+    def test_rotated_activity_log_needs_positive_corroboration(self):
+        later = [(1000, 811, 159, 4, b"freezing 1014 " + name)]
+        self.assertEqual(check(811, events, later, init), (1014, 95, 452, 109, 0))
+        for bad in ([], later + [(1000, 811, 75, 4, b"pre-boot")],
+                    [(1000, 811, 159, 4, b"freezing 1015 " + name)]):
+            with self.assertRaises(ValueError):
+                check(811, events, bad, init)
+
+    def test_order_and_background_reclaim(self):
+        self.assertEqual(check(811, events, starts, init + [(1069, 452, 126, 4, kill)]),
+                         (1014, 95, 452, 109, 1))
+        for missing in ([], init[:1], init[1:], [init[0], (1069, 460, *init[1][2:])],
+                        [init[0], (1069, 452, 107, *init[1][3:])]):
+            with self.assertRaises(ValueError):
+                check(811, events, starts, missing)
+
+    def test_controller_restart_and_failure(self):
+        for bad in (events[:1], events + [(123, 1215, 10023, b"service", role)]):
+            with self.assertRaises(ValueError):
+                check(811, bad, starts, init)
+        with self.assertRaises(ValueError):
+            check(811, events, starts + [(1000, 811, 221, 4, name + b" has died")], init)
+        with self.assertRaises(ValueError):
+            check(811, events, [(1000, 812, 93, 4, starts[0][-1])], init)
+
+    def test_kills_are_attributed(self):
+        for seq, msg in ((99, kill), (155, kill[:19]), (155, kill.replace(b"925", b"100")),
+                         (155, kill.replace(b"10057", b"10023")),
+                         (155, kill.replace(b"1501", b"1014")),
+                         (155, kill.replace(b"com.android.provision", name))):
+            with self.assertRaises(ValueError):
+                check(811, events, starts, init + [(1069, 452, seq, 4, msg)])
+
+
+if __name__ == "__main__":
+    unittest.main()

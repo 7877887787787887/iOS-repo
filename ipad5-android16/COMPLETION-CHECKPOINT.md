@@ -5,10 +5,11 @@ full boot under 30 seconds. The overall goal remains incomplete.
 
 | Requirement | Current evidence | Completion |
 | --- | --- | --- |
-| VM reaches interactive Android within 30 seconds | Six trial 620 boots reached Home at 19.05–19.84 s and launcher focus at 20.08–20.91 s. Three successful search boots confirmed the keyboard at 24.43, 24.54 and 25.01 s | Demonstrated in the VM |
-| VM navigation remains functional | Trial 620 reached all 22 targets. Three runs passed Clock searches. A previous run rejected a conflicting second keyboard result | Demonstrated with an intermittent issue |
-| Interactive performance | Median target time was 1.57 s. Clock launches from search took 3.15–3.46 s. Both Settings swipes produced about 20 sampled changes per second | Further work needed |
-| Simulated PowerVR image imports | Five of six cases passed on the repeat search. The padded 1233 × 48 RGBA allocation failed with stage 13. Both full-size formats passed | Intermittent failure |
+| VM reaches interactive Android within 30 seconds | [Trial 621](boot/h4-mapper621.md) with the untimed mapper reached Home in 18.92 s. Boot completion with enforcing SELinux was observed by 19.19 s, focus by 19.94 s and keyboard by 24.03 s | Demonstrated in the VM |
+| VM navigation remains functional | Trial 621 matched all 22 navigation targets with the same SystemUI and final Launcher focus. The untimed search passed. An earlier run lost the keyboard acknowledgment | Demonstrated with an intermittent issue |
+| Interactive performance | Trial 621 reached Clock in 3.59 s from search. Trial 620 Settings swipes produced about 20 sampled changes per second | Further work needed |
+| Simulated PowerVR image imports | Trial 621 recovered a 75 ms delayed padded import. The 225 ms stall triggered rejection and later full-size imports succeeded. All six cases passed with the untimed mapper | Tested under controlled delays, intermittent risks remain |
+| Startup memory pressure | The control lost Permission Controller during direct reclaim. The trial 621 VM defers pressure monitoring until boot completion and verifies its activation | Tested in VM only |
 | No outstanding runtime faults | The navigation run confirmed the controller froze normally and ExtServices completed cleanup. Intermittent keyboard cancellation, unrelated Binder callback throttling, notification delivery and a previous native fatal signal still need investigation | Incomplete |
 | Physical J72t Home and input | Earlier native Android startup reached framework completion but failed display/focus | Incomplete |
 | Physical boot under 30 seconds | No successful current-candidate physical timing | Unverified |

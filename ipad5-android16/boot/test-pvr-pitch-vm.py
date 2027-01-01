@@ -5,6 +5,7 @@ import unittest
 
 
 probe = runpy.run_path(str(Path(__file__).with_name("verify-pvr-pitch-vm.py")))
+warm = runpy.run_path(str(Path(__file__).with_name("verify-pvr-warm-vm.py")))
 check = probe["check"]
 header = runpy.run_path(str(Path(__file__).with_name("read-vm-logd.py")))["HEADER"]
 
@@ -40,6 +41,50 @@ def fixture(mode):
 
 
 class PitchVerifier(unittest.TestCase):
+    def test_warm_trace_split_preserves_result_and_requires_a_neighbour(self):
+        for outcome in (b"timeout", b"resolved"):
+            data = (b"\x04J72M5Trace\x00fourcc=34324241 width=128 height=128 pitch=512 "
+                    b"first=1 delay_us=0 limit_ms=150 elapsed_us=160070 result=" + outcome + b"\0")
+            after = (b"\x04J72M5Time\x00first=1 limit_ms=150 elapsed_us=160112 result="
+                     + outcome + b"\0")
+            first = header.pack(1000, 1422, 1422, 11222, 72, 8000, len(data)) + data[:70]
+            tail = data[70:] + header.pack(1000, 1422, 1422, 11223, 72, 9000, len(after)) + after
+            mem = bytearray(65536)
+            mem[16384-len(first):16384] = first
+            mem[32768:32768+len(tail)] = tail
+            records = list(warm["read"](mem))
+            self.assertEqual(len(records), 2)
+            trace = next(row for row in records if row[4] == "J72M5Trace")
+            self.assertTrue(trace[5].endswith("result=" + outcome.decode()))
+            mem[32768+len(data)-70+12] ^= 1
+            with self.assertRaisesRegex(ValueError, "Unresolved timing"):
+                list(warm["read"](mem))
+
+    def test_delayed_lookup_same_app_result_and_recovery(self):
+        for mode, (delay, limit, result) in warm["MODES"].items():
+            rows = fixture("bind")
+            if mode != "delay":
+                rows[7:10] = [(*rows[9][:-1], warm["TARGET"] + " result=-1000072003 stage=13")]
+                rows[-2:] = [(*rows[-2][:3], 5, "J72AppPvrBridge",
+                              "UNAVAILABLE app ICD mapper lookup stage=113 uid=10045")]
+            elapsed = delay + 50 if result == "resolved" else 1000 * limit + 500
+            msg = ("fourcc=34324241 width=1233 height=48 pitch=5120 first=0 "
+                   f"delay_us={delay} limit_ms={limit} elapsed_us={elapsed} result={result}")
+            rows = [(*r[:2], r[2]*10, *r[3:]) for r in rows]
+            trace = (10045, 2043, 1065, 4, "J72M5Trace", msg)
+            self.assertEqual(warm["check"](rows + [trace], mode), elapsed)
+            for index, bad in ((0, 10046), (1, 2044), (2, 1091), (3, 5),
+                               (5, msg.replace("5120", "5116")),
+                               (5, msg.replace(f"elapsed_us={elapsed}", "elapsed_us=100"))):
+                damaged = list(trace)
+                damaged[index] = bad
+                with self.assertRaises(ValueError):
+                    warm["check"](rows + [tuple(damaged)], mode)
+            with self.assertRaises(ValueError):
+                warm["check"](rows[:-2] + [trace], mode)
+            with self.assertRaises(ValueError):
+                warm["check"](rows + [trace, (*trace[:2], 1066, *trace[3:])], mode)
+
     def test_allocation_failure_precedes_missing_bind_count(self):
         rows = fixture("bind")
         error = "format=1 width=1233 height=48 ahb=5120 image=5120 result=-1000072003 stage=13"

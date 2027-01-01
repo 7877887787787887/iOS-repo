@@ -1,5 +1,9 @@
 # J72t first-stage trial
 
+The [trial 621 VM report](h4-mapper621.md) covers delayed PowerVR imports,
+low-memory startup, and the untimed VM vendor image. The device archive
+remains at trial 620.
+
 The [trial 620 report](h4-preopt620.md) covers the updated offline device
 archive and independent ARM64 VM results. It includes the cold-boot
 timings, package verification, sensor discovery order, graphics checks

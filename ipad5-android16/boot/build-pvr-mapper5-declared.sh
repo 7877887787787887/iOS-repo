@@ -9,6 +9,12 @@ case "${5:-}" in
     --vm-cold) extra=(-DJ72_M5_COLD_START -DJ72_M5_TIMING) ;;
     --vm-cold-control) extra=(-DJ72_M5_TIMING -DJ72_M5_DELAY) ;;
     --vm-cold-delay) extra=(-DJ72_M5_COLD_START -DJ72_M5_TIMING -DJ72_M5_DELAY) ;;
+    --vm-warm-control) extra=(-DJ72_M5_COLD_START -DJ72_M5_TIMING -DJ72_M5_TRACE -DJ72_M5_WARM_DELAY_US=75000) ;;
+    --warm-grace) extra=(-DJ72_M5_COLD_START -DJ72_M5_GRACE) ;;
+    --vm-warm|--vm-warm-delay|--vm-warm-stall)
+        extra=(-DJ72_M5_COLD_START -DJ72_M5_GRACE -DJ72_M5_TIMING -DJ72_M5_TRACE)
+        if [[ $5 == --vm-warm-delay ]]; then extra+=(-DJ72_M5_WARM_DELAY_US=75000); fi
+        if [[ $5 == --vm-warm-stall ]]; then extra+=(-DJ72_M5_WARM_DELAY_US=225000); fi ;;
     *) echo "Unknown mapper build option" >&2; exit 64 ;;
 esac
 a=$(realpath "$1"); d=$(realpath "$2"); system_img=$(realpath "$3")
@@ -72,7 +78,7 @@ cxx=(-std=gnu++20 -fvisibility-inlines-hidden
 
 "$cc" "${cxx[@]}" "${flags[@]}" "${extra[@]}" -I"$out/gen" -Ihardware/interfaces/graphics/mapper/stable-c/include -I"$b" -Wall -Werror -c "$b/$source_file" -o "$out/provider.o"
 deps=("$out/lib/android.hardware.graphics.allocator-V2-ndk.so" "$d/lib/libbinder_ndk.so")
-if [[ ${5:-} == --vm-cold* ]]; then
+if [[ ${5:-} == --vm-cold* || ${5:-} == --vm-warm* ]]; then
     echo "VM-only timing provider. Keep this out of physical images." >&2
     deps+=("$d/lib/liblog.so")
 fi

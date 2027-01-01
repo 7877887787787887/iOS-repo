@@ -99,7 +99,9 @@ def main(work, tools, timeout, launch_ns=None):
         check = runpy.run_path(str(tools / 'check-h4-systemui.py'))
         with guest_memory(work) as ram:
             require_boot(ram, check['decoder'])
-            record = check['service_record'](ram)
+            print(f'SELinux enforcing and boot completion observed by {time.monotonic() - origin:.4f} s',
+                  flush=True)
+            record = check['service_record'](ram, stable=True)
             while not check['launcher_focused'](ram, *record[:2]):
                 if time.monotonic() - home > 5:
                     raise ValueError('No confirmed Launcher3 input focus')
@@ -127,7 +129,7 @@ def main(work, tools, timeout, launch_ns=None):
         with guest_memory(work) as ram:
             if check['decoder']['check_exit'](ram):
                 raise ValueError('VM exit scan failed')
-            if check['service_record'](ram) != record:
+            if check['service_record'](ram, stable=True) != record:
                 raise ValueError('SystemUI process changed during navigation')
             if not check['launcher_focused'](ram, *record[:2]):
                 raise ValueError('No confirmed Launcher3 focus after final return')

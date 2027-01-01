@@ -20,6 +20,9 @@
 #include <android/log.h>
 #endif
 #include "pvr-mapper5-adapter.h"
+#ifdef J72_M5_GRACE
+#include "pvr-mapper5-wait.h"
+#endif
 
 using aidl::android::hardware::graphics::allocator::IAllocator;
 
@@ -60,6 +63,9 @@ struct ResolveRequest {
 #ifdef J72_M5_TIMING
     bool first = false;
 #endif
+#ifdef J72_M5_TRACE
+    int delay_us = 0;
+#endif
     std::shared_ptr<MapperState> state;
 };
 
@@ -68,8 +74,14 @@ struct MapperResolver {
     std::condition_variable work;
     std::deque<std::shared_ptr<ResolveRequest>> queue;
     std::shared_ptr<MapperState> cached; /* worker thread only */
+#ifdef J72_M5_GRACE
+    J72MapperWait wait_policy; /* under mutex */
+#endif
 #if defined(J72_M5_COLD_START) || defined(J72_M5_TIMING)
     bool submitted = false; /* under mutex, never reset on failure or binder loss */
+#endif
+#ifdef J72_M5_WARM_DELAY_US
+    bool injected = false; /* disposable VM only, under mutex */
 #endif
 
     std::shared_ptr<MapperState> resolve_on_worker() {
@@ -128,6 +140,9 @@ struct MapperResolver {
             /* Controlled startup delay in disposable guests only. */
             if (request->first) usleep(75000);
 #endif
+#ifdef J72_M5_WARM_DELAY_US
+            if (request->delay_us) usleep(request->delay_us);
+#endif
             auto result = self->resolve_on_worker();
             {
                 std::lock_guard<std::mutex> lock(self->mutex);
@@ -151,7 +166,12 @@ struct MapperResolver {
         return status == 0;
     }
 
+#ifdef J72_M5_TRACE
+    std::shared_ptr<MapperState> resolve(uint32_t format, uint32_t width,
+                                         uint32_t height, uint64_t pitch) {
+#else
     std::shared_ptr<MapperState> resolve() {
+#endif
         auto request = std::make_shared<ResolveRequest>();
         std::unique_lock<std::mutex> lock(mutex);
         queue.erase(std::remove_if(queue.begin(), queue.end(),
@@ -169,16 +189,52 @@ struct MapperResolver {
 #endif
 #ifdef J72_M5_TIMING
         request->first = first;
+#ifdef J72_M5_WARM_DELAY_US
+        /* Reproduce a late worker on the first padded RGBA import only.
+         * No synthetic delay in the untimed build or the bad pitch case. */
+        if (!first && !injected && format == 0x34324241u && width == 1233 &&
+            height == 48 && pitch == 5120) {
+            request->delay_us = J72_M5_WARM_DELAY_US;
+            injected = true;
+        }
+#endif
+#endif
+#if defined(J72_M5_TIMING) || defined(J72_M5_GRACE)
         const auto start = std::chrono::steady_clock::now();
 #endif
         queue.push_back(request);
         work.notify_one();
+#ifdef J72_M5_GRACE
+        // A single late worker can still return a fresh, verified state. Wait
+        // on this request only, with an absolute cap including the first wait.
+        const bool eligible = wait_policy.begin();
+        auto ready = [&] { return request->complete; };
+        bool completed = request->done.wait_until(
+            lock, start + std::chrono::milliseconds(limit_ms), ready);
+        if (!completed && !first &&
+            wait_policy.extend(eligible, start, std::chrono::steady_clock::now())) {
+            limit_ms = J72MapperWait::cap.count();
+            completed = request->done.wait_until(lock, start + J72MapperWait::cap, ready);
+        }
+        wait_policy.finish(completed && request->state);
+#else
         const bool completed = request->done.wait_for(lock, std::chrono::milliseconds(limit_ms),
                                                       [&] { return request->complete; });
+#endif
         if (!completed)
             request->cancelled = true;
 #ifdef J72_M5_TIMING
         lock.unlock();
+#ifdef J72_M5_TRACE
+        const auto elapsed = std::chrono::duration_cast<std::chrono::microseconds>(
+            std::chrono::steady_clock::now() - start).count();
+        __android_log_print(ANDROID_LOG_INFO, "J72M5Trace",
+            "fourcc=%08x width=%u height=%u pitch=%llu first=%d delay_us=%d "
+            "limit_ms=%d elapsed_us=%lld result=%s", format, width, height,
+            static_cast<unsigned long long>(pitch), first, request->delay_us, limit_ms,
+            static_cast<long long>(elapsed),
+            !completed ? "timeout" : request->state ? "resolved" : "unavailable");
+#endif
         if (first || !completed || !request->state) {
             const auto us = std::chrono::duration_cast<std::chrono::microseconds>(
                 std::chrono::steady_clock::now() - start).count();
@@ -230,7 +286,11 @@ int j72_pvr_mapper5_query(const native_handle_t *native, uint32_t format,
         return 0;
     auto *resolver = get_resolver();
     if (!resolver) return 0;
+#ifdef J72_M5_TRACE
+    auto state = resolver->resolve(format, width, height, pitch);
+#else
     auto state = resolver->resolve();
+#endif
     if (!state) return 0;
     j72_m5_ops ops{state->mapper, import_buffer, metadata, free_buffer};
     j72_m5_layout layout{};
