@@ -12,6 +12,70 @@ pre = vm["pre"]
 
 
 class Preopt(unittest.TestCase):
+    def test_split_daemon_after_gc_requires_the_exact_package_decision(self):
+        header = vm["ui"]["decoder"]["HEADER"].pack
+        path = next(p for p in pre["locations"]() if p.endswith("/OsuLogin.apk"))
+        odex = (pre["OAT"] + pre["encoded"](path) + ".odex").encode()
+        info = (b"\x04artd\0GetBestInfo: odex next to the dex file (" + odex +
+                b") is kOatUpToDate with filter 'verify' executable 'false'\0")
+        def entry(tid, seq, body, system=False):
+            uid, pid = (1000, 837) if system else (1082, 957)
+            return header(uid, pid, tid, seq, 400, seq*1000, len(body)) + body
+        gc = b"\x04system_server\0Background concurrent mark compact GC freed 37MB\0"
+        result = (vm["RESULT_PREFIX"] + b"DexContainerFileDexoptResult{dexContainerFile=" +
+                  path.encode() + b", primaryAbi=true, abi=arm64-v8a, actualCompilerFilter=verify, "
+                  b"status=SKIPPED, dex2oatWallTimeMillis=0, dex2oatCpuTimeMillis=0, other=0}\0")
+        first = entry(848, 4629, gc, True) + entry(968, 4630, info)[:-114]
+        other = result.replace(b"OsuLogin", b"OtherApp")
+        tail = (info[-114:] + entry(965, 4631, info.replace(b"OsuLogin", b"OtherApp"))
+                + entry(965, 4632, vm["ART_SKIP"]) + entry(957, 4633, info)
+                + entry(957, 4634, b"\x04artd\0Should not recompile: current filter is better\0")
+                + entry(956, 4635, other, True) + entry(953, 4636, other, True)
+                + entry(968, 4637, vm["ART_SKIP"]) + entry(954, 4638, result, True))
+        data = bytearray(65536)
+        data[16384-len(first):16384] = first
+        data[32768:32768+len(tail)] = tail
+        check = vm["split_artd"]
+        self.assertEqual(list(check(data, 837)), [(1082, 957, 4630, 4, info[6:-1])])
+        self.assertFalse(list(check(data, 838)))
+        for offset in (16384-len(first), 16383, 32768, 32768+114+12,
+                       32768+tail.rfind(b"OsuLogin"), 32768+tail.rfind(vm["ART_SKIP"])-22,
+                       32768+tail.rfind(b"status=SKIPPED"), 32768+tail.rfind(vm["RESULT_PREFIX"])-26):
+            bad = bytearray(data)
+            bad[offset] ^= 1
+            self.assertFalse(list(check(bad, 837)), offset)
+        data[49152:49152+len(tail)] = tail
+        self.assertFalse(list(check(data, 837)))
+
+    def test_start_header_and_text_must_agree_for_on_hold_process(self):
+        d = vm["ui"]["decoder"]
+        name = b"android.ext.services"
+        def record(seq, msg):
+            return d["HEADER"].pack(1000, 837, 868, seq, 50, seq*1000, len(msg)) + msg
+        import struct
+        start = struct.pack("<IBBBiBiBi", 30014, 3, 6, 0, 0, 0, 1405, 0, 10099)
+        for part in (name, b"on-hold", b""):
+            start += struct.pack("<BI", 2, len(part)) + part
+        bound = struct.pack("<IBBBiBiBI", 30010, 3, 3, 0, 0, 0, 1405, 2, len(name)) + name
+        text = b"\x04ActivityManager\0Start proc 1405:android.ext.services/u0a99 for on-hold\0"
+        check = lambda mem: d["service_history"](mem, 837, name, b"on-hold", b"")
+        for cut in (1, 4, 9, 12):
+            mem = bytearray(65536)
+            head = record(10534, start)[:30+cut]
+            mem[16384-len(head):16384] = head
+            mem[1024:1024+30+len(text)] = record(10535, text)
+            tail = start[cut:] + record(10537, bound)
+            mem[32768:32768+len(tail)] = tail
+            events = check(mem)
+            self.assertEqual(events, [(10534, 1405, 10099, b"on-hold", b""),
+                                      (10537, 1405, None, None, None)])
+            for i in (1024+8, 1024+30+text.index(b"99"), 16383, 32768, 32768+len(start)-cut-1):
+                bad = bytearray(mem)
+                bad[i] ^= 1
+                self.assertEqual(check(bad), events[1:])
+            mem[49152:49152+len(tail)] = tail
+            self.assertEqual(check(mem), events[1:])
+
     def test_split_result_header_needs_the_exact_daemon_neighbors(self):
         header = vm["ui"]["decoder"]["HEADER"].pack
         path = next(iter(pre["locations"]()))

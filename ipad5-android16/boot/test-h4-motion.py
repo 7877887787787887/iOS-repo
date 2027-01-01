@@ -19,6 +19,34 @@ class Motion(unittest.TestCase):
             self.assertNotEqual(old, new)
         self.assertNotEqual(motion["SOURCE_SYSTEM"], motion["OUTPUT_SYSTEM"])
 
+    def test_home_input_must_be_the_complete_launch_only_build(self):
+        self.assertEqual(set(motion["PINS"]), set(motion["HOME_PINS"]))
+        for ext, (old, new) in motion["HOME_PINS"].items():
+            self.assertEqual(old, motion["PINS"][ext][1])
+            self.assertNotIn(new, motion["PINS"][ext])
+        self.assertEqual(len({motion[k] for k in ("INPUT", "RESULT", "HOME_RESULT")}), 3)
+        self.assertEqual(len({motion[k] for k in ("SOURCE_SYSTEM", "OUTPUT_SYSTEM", "HOME_SYSTEM")}), 3)
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaisesRegex(ValueError, "Unexpected Canvas launcher"):
+                motion["motion_dex"](Path(tmp), Path(tmp)/"new", b"wrong", home=True)
+            with self.assertRaisesRegex(ValueError, "Wrong launcher bundle"):
+                motion["inventory"](Path(tmp), home=True)
+
+    def test_dock_build_never_accepts_a_mixed_launcher(self):
+        for ext, (old, new) in motion["DOCK_PINS"].items():
+            self.assertEqual(old, motion["PINS"][ext][1])
+            self.assertNotIn(new, motion["HOME_PINS"][ext])
+        self.assertNotEqual(motion["DOCK_SYSTEM"], motion["HOME_SYSTEM"])
+        self.assertNotEqual(motion["DOCK_RESULT"], motion["HOME_RESULT"])
+        with self.assertRaisesRegex(ValueError, "Expected the Home return build"):
+            motion["shorten_dock"](bytes.fromhex("38010500130058020f00390005001300e8030f0013002c010f00"))
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            for ext in (".apk", ".odex", ".vdex"):
+                (folder / ("Launcher3QuickStep"+ext)).write_bytes(b"wrong")
+            with self.assertRaisesRegex(ValueError, "Unexpected launcher"):
+                motion["inventory"](folder, dock=True)
+
     def test_bad_launcher_never_reaches_java(self):
         with tempfile.TemporaryDirectory() as tmp:
             work = Path(tmp) / "work"
@@ -42,7 +70,7 @@ class Motion(unittest.TestCase):
                 motion["stage"](io.BytesIO(), Path(tmp), dest)
             self.assertEqual(dest.read_bytes(), b"keep")
             dest.unlink()
-            with patch.dict(motion["stage"].__globals__, inventory=lambda _: {}):
+            with patch.dict(motion["stage"].__globals__, inventory=lambda _, **kw: {}):
                 with self.assertRaisesRegex(ValueError, "Wrong input"):
                     motion["stage"](io.BytesIO(b"wrong"), Path(tmp), dest)
             self.assertEqual(list(Path(tmp).iterdir()), [])

@@ -1,0 +1,11 @@
+--- a/packages/apps/Launcher3/quickstep/src/com/android/launcher3/QuickstepTransitionManager.java
++++ b/packages/apps/Launcher3/quickstep/src/com/android/launcher3/QuickstepTransitionManager.java
+@@ -1863,7 +1863,7 @@
+         if (isPinnedTaskbarAndNotInDesktopMode) {
+             return PINNED_TASKBAR_TRANSITION_DURATION;
+         } else if (enableScalingRevealHomeAnimation() && !shouldOverrideToFastAnimation) {
+-            return TASKBAR_TO_HOME_DURATION_SLOW;
++            return 200; // Match the reduced-motion VM Home transition.
+         } else {
+             return TASKBAR_TO_HOME_DURATION_FAST;
+         }

@@ -1,0 +1,27 @@
+--- a/packages/apps/Launcher3/quickstep/src/com/android/launcher3/QuickstepTransitionManager.java
++++ b/packages/apps/Launcher3/quickstep/src/com/android/launcher3/QuickstepTransitionManager.java
+@@ -17,3 +17,4 @@
+ import static android.app.WindowConfiguration.ACTIVITY_TYPE_HOME;
+ import static android.app.WindowConfiguration.ACTIVITY_TYPE_STANDARD;
++import static android.app.WindowConfiguration.WINDOWING_MODE_FULLSCREEN;
+ import static android.app.WindowConfiguration.WINDOWING_MODE_MULTI_WINDOW;
+@@ -1897,8 +1898,18 @@
+             }
+ 
++            final int rotationChange = getRotationChange(appTargets);
+             RectF windowTargetBounds =
+-                    new RectF(getWindowTargetBounds(appTargets, getRotationChange(appTargets)));
++                    new RectF(getWindowTargetBounds(appTargets, rotationChange));
++            // Reduced-motion VM. Finish through the registered wallpaper runner.
++            if (rotationChange == 0 && appTargets.length == 2
++                    && appTargets[0].windowConfiguration.getWindowingMode() == WINDOWING_MODE_FULLSCREEN
++                    && appTargets[1].windowConfiguration.getWindowingMode() == WINDOWING_MODE_FULLSCREEN) {
++                TaskViewUtils.createSplitAuxiliarySurfacesAnimator(nonAppTargets, false, null);
++                mLauncher.clearForceInvisibleFlag(INVISIBLE_ALL);
++                result.setAnimation(null, mLauncher);
++                return;
++            }
+ 
+             final RectF resolveRectF = new RectF(windowTargetBounds);
+             for (RemoteAnimationTarget t : appTargets) {
+                 if (t.mode == MODE_CLOSING) {

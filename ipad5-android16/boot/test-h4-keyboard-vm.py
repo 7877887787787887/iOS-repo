@@ -6,7 +6,6 @@ from pathlib import Path
 import re
 import runpy
 import socket
-import struct
 import sys
 import threading
 import time
@@ -87,60 +86,9 @@ def verify_clock(rows, focus, server, after):
 
 
 def keyboard_history(mem, server):
-    """Check for am_proc_start split inside its tag on a 16 KiB boundary."""
-    decoder = ui["decoder"]
     name = b"com.android.inputmethod.latin"
-    events = sorted(set(decoder["process_events"](mem, server, name)))
-    if len(events) != 1 or events[0][2:] != (None, None, None):
-        return events
-    bound, pid = events[0][:2]
-    header, page = decoder["HEADER"], 16384
-    service = b"{" + name + b"/" + name + b".LatinIME}"
-    tag = struct.pack("<I", 30014)
-    matches = []
-    # Require an independent, intact text start with the same thread, PID,
-    # service and app UID, followed by the previously validated bind.
-    prefix = b"\x04ActivityManager\0Start proc %d:" % pid + name + b"/u0a"
-    for pos in decoder["literal_offsets"](mem, prefix, header.size):
-        text = header.unpack_from(mem, pos-header.size)
-        uid, source, thread, seq, sec, ns, size = text
-        if ((uid, source) != (1000, server) or not 0 < thread < 4194304 or not 0 < seq < bound
-                or not sec or ns >= 10**9 or not len(prefix) < size <= 4068
-                or (pos-header.size)//page != (pos+size-1)//page):
-            continue
-        body = mem[pos:pos+size]
-        match = re.fullmatch(rb"([0-9]{1,5}) for service " + re.escape(service) + rb"\0",
-                             body[len(prefix):])
-        if not match or int(match[1]) >= 90000:
-            continue
-        app = 10000 + int(match[1])
-        binary = tag + struct.pack("<BBBiBiBi", 3, 6, 0, 0, 0, pid, 0, app)
-        for item in (name, b"service", service):
-            binary += struct.pack("<BI", 2, len(item)) + item
-        for edge in range(page, len(mem)+1, page):
-            for cut in (1, 2, 3):
-                if mem[edge-cut:edge] != tag[:cut]:
-                    continue
-                start = edge-cut-header.size
-                fields = header.unpack_from(mem, start)
-                u, p, tid, n, s, frac, width = fields
-                if ((u, p, tid) != text[:3] or width != len(binary) or not 0 < n < seq <= n+16
-                        or frac >= 10**9 or not 0 <= (sec-s)*10**9 + ns-frac <= 200000000):
-                    continue
-                tail = binary[cut:]
-                for base in range(0, len(mem)-len(tail)-header.size, page):
-                    if base == edge-page or mem[base:base+len(tail)] != tail:
-                        continue
-                    following = header.unpack_from(mem, base+len(tail))
-                    a, b, t, index, stamp, nanos, length = following
-                    if ((a, b) == (1000, server) and 0 < t < 4194304 and seq < index <= n+64
-                            and nanos < 10**9 and 0 <= (stamp-sec)*10**9+nanos-ns <= 200000000
-                            and 0 < length <= 4068 and base+len(tail)+header.size+length <= len(mem)
-                            and mem[start:edge] == header.pack(*fields)+tag[:cut]
-                            and mem[pos-header.size:pos+size] == header.pack(*text)+body
-                            and mem[base:base+len(tail)+header.size] == tail+header.pack(*following)):
-                        matches.append((n, pid, app, b"service", service))
-    return matches + events if len(matches) == 1 else events
+    component = b"{" + name + b"/" + name + b".LatinIME}"
+    return ui["decoder"]["service_history"](mem, server, name, b"service", component)
 
 
 def verify_ime(rows, server, events=None):

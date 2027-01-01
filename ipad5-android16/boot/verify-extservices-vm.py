@@ -122,7 +122,7 @@ def cleanup_entries(mem):
 def verify(mem):
     server = ui["service_record"](mem)[0]
     decoder = ui["decoder"]
-    return check(server, decoder["process_events"](mem, server, NAME),
+    return check(server, decoder["service_history"](mem, server, NAME, b"on-hold", b""),
                  decoder["text_entries"](mem, b"ActivityManager"),
                  cleanup_entries(mem))
 

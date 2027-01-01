@@ -222,39 +222,79 @@ def paired_daemon_results(mem, stop, fields, following):
             and last[6] == len(end) and ns(first) <= ns(fields) <= ns(last) <= ns(first)+200000000)
 
 
+def preceding_server_gc(mem, start, fields, server):
+    """Identify a complete same-boot GC immediately before a split ART message."""
+    header = ui["decoder"]["HEADER"]
+    end = start - header.size
+    prefix = b"\x04system_server\0Background concurrent mark compact GC freed "
+    pos = mem.rfind(prefix, max(header.size, end-512), end)
+    if pos < header.size or (pos-header.size)//16384 != start//16384:
+        return False
+    uid, pid, tid, seq, s, n, length = header.unpack_from(mem, pos-header.size)
+    return ((uid, pid) == (1000, server) and 0 < tid < 4194304 and 0 < seq == fields[3]-1
+            and n < 10**9 and 0 <= (fields[4]-s)*10**9+fields[5]-n <= 200000000
+            and length == end-pos and mem[end-1] == 0 and mem[pos:end].count(b"\0") == 2)
+
+
 def interleaved_artd(mem, start, fields, server):
-    """Require both neighbors and an unbroken daemon sequence up to the original thread."""
+    """Require both neighbors and an unbroken ART sequence up to the original thread."""
     header = ui["decoder"]["HEADER"]
     uid, daemon, thread, seq, sec, ns, length = fields
     edge = (start // 16384 + 1) * 16384
     first = mem[start:edge]
     tail = length-len(first)
+    after_gc = preceding_server_gc(mem, start, fields, server)
     if (not 0 < tail < 512 or uid != 1082 or not 0 < seq < 1 << 48
             or not 0 < daemon < 4194304 or not 0 < thread < 4194304
             or not sec or ns >= 10**9 or not first.startswith(b"\x04artd\0GetBestInfo: odex next to ")
-            or not (previous_art_result(mem, start-header.size, server, fields)
+            or not (after_gc or previous_art_result(mem, start-header.size, server, fields)
                     or preceding_dex_time(mem, start, fields, daemon))):
         return
+    paths = {(b"\x04artd\0GetBestInfo: odex next to the dex file (" +
+              (pre["OAT"] + pre["encoded"](path) + ".odex").encode() +
+              b") is kOatUpToDate with filter 'verify' executable 'false'\0"): path.encode()
+             for path in pre["locations"]()} if after_gc else {}
     hits = []
     for page in range(0, len(mem)-16383, 16384):
         pos = page + tail
         if page == edge-16384 or mem[pos-1] != 0:
             continue
-        for delta in range(1, 5):
+        last = 0
+        verify_result = False
+        for delta in range(1, 11 if after_gc else 5):
             if pos + header.size > page + 16384:
                 break
             u, pid, tid, order, s, n, size = header.unpack_from(mem, pos)
             pos += header.size
-            if ((u, pid, order) != (1082, daemon, seq+delta) or not 0 < tid < 4194304
-                    or n >= 10**9 or not 0 <= (s-sec)*10**9+n-ns <= 200000000
+            elapsed = (s-sec)*10**9+n-ns
+            if (order != seq+delta or not 0 < tid < 4194304
+                    or n >= 10**9 or not last <= elapsed <= 200000000
                     or not 7 <= size <= 4068 or pos+size > page+16384):
                 break
+            last = elapsed
             body = mem[pos:pos+size]
             pos += size
+            if after_gc and (u, pid) == (1000, server):
+                if (not body.startswith(RESULT_PREFIX) or body.count(b"\0") != 2 or not body.endswith(b"}\0")
+                        or b"status=SKIPPED, dex2oatWallTimeMillis=0, dex2oatCpuTimeMillis=0," not in body):
+                    break
+                if verify_result:
+                    path = paths.get(bytes(first + mem[page:page+tail]))
+                    if path and b"{dexContainerFile=" + path + b", primaryAbi=true, abi=arm64-v8a," in body:
+                        hits.append((page, mem[page:pos]))
+                    break
+                continue
+            if (u, pid) != (1082, daemon) or verify_result:
+                break
             if tid == thread:
-                if delta > 1 and body == b"\x04artd\0Should not recompile\0":
+                if delta > 1 and body == ART_SKIP:
+                    if after_gc:
+                        verify_result = True
+                        continue
                     hits.append((page, mem[page:pos]))
                 break
+            if after_gc and body == b"\x04artd\0Should not recompile: current filter is better\0":
+                continue
             if (not body.startswith((b"\x04artd\0Running dex2oat: ", b"\x04artd\0GetBestInfo: ",
                                      DEX_EXIT, b"\x04artd\0Should not recompile\0"))
                     or not body.endswith(b"\0") or body.count(b"\0") != 2):
@@ -262,7 +302,8 @@ def interleaved_artd(mem, start, fields, server):
     if len(hits) == 1:
         page, fragment = hits[0]
         data = first + fragment[:tail]
-        if (mem[start:edge] == first and header.unpack_from(mem, start-header.size) == fields
+        if ((not after_gc or preceding_server_gc(mem, start, fields, server))
+                and mem[start:edge] == first and header.unpack_from(mem, start-header.size) == fields
                 and mem[page:page+len(fragment)] == fragment and b"\0" not in data[6:-1]):
             return data
 
