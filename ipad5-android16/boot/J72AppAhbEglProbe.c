@@ -6,6 +6,7 @@
 #include <EGL/eglext.h>
 #include <GLES2/gl2.h>
 #include <GLES2/gl2ext.h>
+#include <dlfcn.h>
 #include <jni.h>
 #include <poll.h>
 #include <stddef.h>
@@ -117,5 +118,48 @@ done:
     if (fence >= 0) close(fence);
     if (locked) AHardwareBuffer_unlock(buffer, NULL);
     if (buffer) AHardwareBuffer_release(buffer);
+    return result;
+}
+
+/* VM-only test of the loader's SP-HAL transition from an ordinary app. The
+ * hook exists only in the specially instrumented ICD, never in a release. */
+JNIEXPORT jint JNICALL
+Java_org_j72t_vmhardwareprobe_J72AppHardwareBufferProbe_testPvrMapperBridge(JNIEnv *env, jclass type)
+{
+    (void)env; (void)type;
+    int result = 1;
+    void *vulkan = dlopen("libvulkan.so", RTLD_NOW | RTLD_LOCAL);
+    void *hal = NULL;
+    AHardwareBuffer *buffer = NULL;
+    typedef void *(*load_fn)(const char *, int);
+    typedef int (*unload_fn)(void *);
+    typedef int (*query_fn)(const native_handle_t *, uint32_t, uint32_t, uint32_t, uint64_t);
+    load_fn load = vulkan ? (load_fn)dlsym(vulkan, "android_load_sphal_library") : NULL;
+    unload_fn unload = vulkan ? (unload_fn)dlsym(vulkan, "android_unload_sphal_library") : NULL;
+    if (!vulkan) goto done;
+    result = 2;
+    if (!load || !unload) goto done;
+    result = 3;
+    hal = load("/vendor/lib64/hw/vulkan.j72s.so", RTLD_NOW | RTLD_LOCAL);
+    if (!hal) goto done;
+    query_fn query = (query_fn)dlsym(hal, "j72_pvr_vm_probe_layout");
+    result = 4;
+    if (!query) goto done;
+    AHardwareBuffer_Desc desc = { .width = 128, .height = 128, .layers = 1,
+        .format = AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM,
+        .usage = AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE | AHARDWAREBUFFER_USAGE_GPU_COLOR_OUTPUT };
+    result = 5;
+    if (AHardwareBuffer_allocate(&desc, &buffer) || !buffer) goto done;
+    AHardwareBuffer_describe(buffer, &desc);
+    const native_handle_t *native = AHardwareBuffer_getNativeHandle(buffer);
+    uint64_t pitch = (uint64_t)desc.stride * 4;
+    result = 6;
+    if (!native || !pitch || query(native, UINT32_C(0x34324241), desc.width, desc.height, pitch) != 1 ||
+        query(native, UINT32_C(0x34324241), desc.width, desc.height, pitch + 4) != 0) goto done;
+    result = 0;
+done:
+    if (buffer) AHardwareBuffer_release(buffer);
+    if (hal && unload) unload(hal);
+    if (vulkan) dlclose(vulkan);
     return result;
 }

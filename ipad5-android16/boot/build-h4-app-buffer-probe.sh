@@ -40,8 +40,10 @@ root = Path(sys.argv[1])
 with zipfile.ZipFile(root / 'runtime.apex') as archive:
     archive.extract('apex_payload.img', root)
 PY
-    debugfs -R "dump /lib64/bionic/libc.so $out/native-libs/libc.so" "$out/apex_payload.img" 2>>"$out/debugfs.log"
-    test -s "$out/native-libs/libc.so"
+    for lib in libc libdl; do
+        debugfs -R "dump /lib64/bionic/$lib.so $out/native-libs/$lib.so" "$out/apex_payload.img" 2>>"$out/debugfs.log"
+        test -s "$out/native-libs/$lib.so"
+    done
     tc="$a/prebuilts/clang/host/linux-x86/clang-r547379"
     "$tc/bin/clang" -target aarch64-linux-android36 -fPIC -O2 -Wall -Wextra -Werror \
         -DANDROID -D__BIONIC_NO_PAGE_SIZE_MACRO -D_FILE_OFFSET_BITS=64 \
@@ -54,7 +56,7 @@ PY
         -c "$here/J72AppAhbEglProbe.c" -o "$out/native.o"
     "$tc/bin/clang" -target aarch64-linux-android36 -fuse-ld=lld -nostdlib -shared \
         -Wl,-z,max-page-size=16384,-z,now,-z,relro,--no-undefined \
-        "$out/native.o" "$out/native-libs/"{libnativewindow,libEGL,libGLESv2,libc}.so \
+        "$out/native.o" "$out/native-libs/"{libnativewindow,libEGL,libGLESv2,libdl,libc}.so \
         -o "$out/lib/arm64-v8a/libj72tahb.so"
     (cd "$out" && zip -q -X base.apk classes.dex && zip -q -X -0 base.apk lib/arm64-v8a/libj72tahb.so)
 else

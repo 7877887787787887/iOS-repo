@@ -18,6 +18,7 @@ import java.nio.ByteBuffer;
 public final class J72AppHardwareBufferProbe extends BroadcastReceiver {
     private static final String TAG = "J72AppBuffer";
     private static native int testHardwareBufferEgl(int format, int width, int height, boolean gpuOnly);
+    private static native int testPvrMapperBridge();
 
     @Override public void onReceive(Context context, Intent intent) {
         if (intent == null || !Intent.ACTION_BOOT_COMPLETED.equals(intent.getAction())) return;
@@ -104,6 +105,12 @@ public final class J72AppHardwareBufferProbe extends BroadcastReceiver {
                         Log.i("J72AppGles", "PASS GPU-only EGL format=" + format + " size="
                                 + size[0] + "x" + size[1] + " four-corner readback uid=" + Process.myUid());
                     }
+                }
+                status = testPvrMapperBridge();
+                if (status == 0) {
+                    Log.i("J72AppPvrBridge", "PASS app ICD mapper lookup valid and wrong-pitch rejected uid=" + Process.myUid());
+                } else {
+                    Log.w("J72AppPvrBridge", "UNAVAILABLE app ICD mapper lookup stage=" + status + " uid=" + Process.myUid());
                 }
             } catch (UnsatisfiedLinkError missing) {
                 Log.w("J72AppGles", "SKIP HardwareBuffer EGL probe: native library unavailable", missing);

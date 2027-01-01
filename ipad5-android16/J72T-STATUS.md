@@ -106,6 +106,9 @@ still need physical validation.
 In a separate full-Android VM test, a VM-only ICD hook called the driver's
 actual mapper-provider lookup with a real buffer: the correct pitch passed
 and an incorrect pitch failed. That test did not exercise Vulkan GPU import.
+A later VM trial also reached that hook from a normal `untrusted_app` using
+an explicit test-only SP-HAL lookup; normal Vulkan driver selection and
+physical GPU behavior remain unverified.
 [Diagnostic and evidence](TEST-RESULTS.md#bounded-binder-resolver-and-real-hung-allocator-vm-diagnostic-552).
 
 ## Performance and next acceptance test

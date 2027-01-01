@@ -1,5 +1,29 @@
 # J72t iPad Android 16 build and runtime audit
 
+## Ordinary app to experimental PowerVR mapper in a VM
+
+In a full enforcing Android KVM boot, an `untrusted_app` allocated a real
+128×128 RGBA HardwareBuffer and explicitly loaded the VM-only PowerVR test
+HAL through the SP-HAL loader function resolved from `libvulkan.so`. Its
+test-only ICD hook invoked the driver's actual mapper-provider lookup: the
+real layout passed and a deliberately wrong pitch failed. The verifier tied
+the result to the app PID/UID, its untrusted-app allocator and mapper service
+lookups, and the preceding ordered RGBA/BGRA EGL buffer tests. A modified
+app success record was rejected. The separate SurfaceFlinger-domain probe
+and Launcher3 display were also reported in the same boot.
+[VM record](boot/app-pvr-mapper-vm588.txt).
+
+The VM-only test APK SHA-256 is
+`cfee93a04e652110ad4a559ea27ebc925d94d8ccc3eb29603ffe037e339baaf1`.
+The adapted VM system image SHA-256 is
+`6c06e58b6fccca8779db79291fd8a0c68cb206a14a0422eff0656e4b41b08d63`;
+its vendor image is
+`0f31e6daf676b18c85fc92c56ee8f5f20bc5d6739088ad21bf82274a85f394fe`.
+The app explicitly uses a platform-private loader function for this probe;
+it does not show that the normal Vulkan loader selects PowerVR, that the
+full Vulkan memory import works, or that the iPad GPU or display works. The
+test ICD's extra hook must never be installed on the iPad.
+
 ## PowerVR ICD-to-mapper connection in full Android VM
 
 A disposable test-only ICD exposes a hook that calls the experimental

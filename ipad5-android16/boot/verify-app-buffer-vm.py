@@ -13,13 +13,14 @@ import sys
 HEADER = struct.Struct('<IIIQIIH')
 MARKER = re.compile(rb'\x04J72AppBuffer\x00PASS real RGBA and RGBX hardware buffers uid=([0-9]+)\x00')
 
-gles = len(sys.argv) == 3 and sys.argv[1] in ('--gles', '--ahb-egl', '--ahb-bgra', '--ahb-panel', '--ahb-gpu')
-ahb_egl = gles and sys.argv[1] in ('--ahb-egl', '--ahb-bgra', '--ahb-panel', '--ahb-gpu')
-ahb_bgra = gles and sys.argv[1] in ('--ahb-bgra', '--ahb-panel', '--ahb-gpu')
-ahb_panel = gles and sys.argv[1] in ('--ahb-panel', '--ahb-gpu')
-ahb_gpu = gles and sys.argv[1] == '--ahb-gpu'
+gles = len(sys.argv) == 3 and sys.argv[1] in ('--gles', '--ahb-egl', '--ahb-bgra', '--ahb-panel', '--ahb-gpu', '--pvr-bridge')
+ahb_egl = gles and sys.argv[1] in ('--ahb-egl', '--ahb-bgra', '--ahb-panel', '--ahb-gpu', '--pvr-bridge')
+ahb_bgra = gles and sys.argv[1] in ('--ahb-bgra', '--ahb-panel', '--ahb-gpu', '--pvr-bridge')
+ahb_panel = gles and sys.argv[1] in ('--ahb-panel', '--ahb-gpu', '--pvr-bridge')
+ahb_gpu = gles and sys.argv[1] in ('--ahb-gpu', '--pvr-bridge')
+pvr_bridge = gles and sys.argv[1] == '--pvr-bridge'
 if len(sys.argv) != 2 and not gles:
-    raise SystemExit('Usage: verify-app-buffer-vm.py [--gles|--ahb-egl|--ahb-bgra|--ahb-panel|--ahb-gpu] RAM')
+    raise SystemExit('Usage: verify-app-buffer-vm.py [--gles|--ahb-egl|--ahb-bgra|--ahb-panel|--ahb-gpu|--pvr-bridge] RAM')
 path = Path(sys.argv[-1]).resolve(strict=True)
 if not path.is_relative_to(Path('/dev/shm')) or path.name != 'ram' or not path.is_file():
     raise SystemExit('Expected a VM RAM file under /dev/shm')
@@ -121,6 +122,21 @@ with path.open('rb') as stream, mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS
                             if (cpu[3] >= gpu[3] or abs(cpu[4] - gpu[4]) >= 30 or
                                     (i + 1 < len(ordered) and gpu[3] >= ordered[i + 1][3])):
                                 raise SystemExit('GPU-only HardwareBuffer EGL records out of order')
+                        if pvr_bridge:
+                            marker = (b'\x04J72AppPvrBridge\0PASS app ICD mapper lookup valid and '
+                                      b'wrong-pitch rejected uid=' + uid_bytes + b'\0')
+                            bridges = []
+                            offset = 0
+                            while (offset := ram.find(marker, offset)) >= 0:
+                                if offset >= HEADER.size:
+                                    entry = HEADER.unpack_from(ram, offset - HEADER.size)
+                                    u, p, t, s, sec, ns, size = entry
+                                    if u == uid and p == pid and t and s and sec and ns < 1_000_000_000 and size == len(marker):
+                                        bridges.append(entry)
+                                offset += len(marker)
+                            if not any(gpu_ordered[-1][3] < bridge[3] and abs(gpu_ordered[-1][4] - bridge[4]) < 30
+                                       for bridge in bridges):
+                                raise SystemExit('Missing ordered app PowerVR mapper bridge record')
             print('PASS untrusted app allocated RGBA and RGBX HardwareBuffers with SELinux enforcing')
             print('PASS app PID and UID match allocator and mapper service lookups')
             if gles:
@@ -133,7 +149,12 @@ with path.open('rb') as stream, mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS
                 print('PASS RGBA and BGRA HardwareBuffers at 1536x48, 1233x48 and 1536x2048 passed four-corner EGL readback')
             if ahb_gpu:
                 print('PASS same sizes and formats passed four-corner rendering with GPU-only buffer usage')
-            print('LIMIT virtual hardware only; no physical PowerVR presentation or app-side SPHAL driver test')
+            if pvr_bridge:
+                print('PASS same untrusted app reached the VM-only ICD mapper hook and rejected wrong pitch')
+            if pvr_bridge:
+                print('LIMIT explicit VM-only SPHAL test hook; no production Vulkan selection or physical GPU presentation')
+            else:
+                print('LIMIT virtual hardware only; no physical PowerVR presentation or app-side SPHAL driver test')
             break
     else:
         raise SystemExit('No app log record matched an untrusted-app allocator and mapper lookup')
