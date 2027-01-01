@@ -13,6 +13,60 @@ actions = ("Apps", "Settings", "Scroll down", "Scroll up", "Home", "Files", "Hom
 events = [(action, [(t, 100, 150)], t + .08) for t, action in enumerate(actions, 1)]
 
 
+class CanvasMap(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.api = runpy.run_path(str(Path(__file__).with_name("audit-h4-canvas-map.py")))
+
+    @staticmethod
+    def events(held=True):
+        return [(1, 101, 7, 0x311 if held else 0x305, 0xa20,
+                 9990000, 10000000, 7990000, 8000000),
+                (2, 101, 7, 0x312 if held else 0x302, 0xa20,
+                 21000000, 21001000, 17000000, 17001000)]
+
+    def test_find_aligned_events_for_process(self):
+        record = self.api["EVENT"]
+        self.assertEqual(record.size, 64)
+        a, b = self.events()
+        mem = b"".join(record.pack(self.api["TAG"], *row) for row in (a, b))
+        offsets = lambda *_: [0, 1, 64, 128]
+        self.assertEqual(list(self.api["entries"](mem, 101, offsets)), [a, b])
+        self.assertEqual(list(self.api["entries"](mem, 102, offsets)), [])
+
+    def test_measure_and_enforce_mode(self):
+        for mode, other in (("hold", "trace"), ("trace", "hold")):
+            pairs, missing = self.api["pair"](self.events(mode == "hold"), 101)
+            self.assertFalse(missing)
+            posts = [(1, 21201000)]
+            report = self.api["summarize"](pairs, posts, mode)
+            self.assertEqual(report["ms"]["locked"]["median"], 11)
+            self.assertEqual(report["ms"]["thread_cpu"]["median"], 9)
+            self.assertEqual(report["new_mappings"], int(mode == "trace"))
+            for bad, which in ((posts, other), (posts * 2, mode),
+                               (posts + [(2, 30000000)], mode)):
+                with self.assertRaises(ValueError):
+                    self.api["summarize"](pairs, bad, which)
+
+    def test_reject_conflicting_pairs_and_partial_history(self):
+        a, b = self.events()
+        for bad in ([a], [b], [a, (2, 101, 8, *b[3:])], [a, b, self.events(False)[0]],
+                    [a, self.events(False)[1]], [a, (*b[:-2], 20000000, 20000001)]):
+            with self.assertRaises(ValueError):
+                self.api["pair"](bad, 101)
+        self.assertEqual(self.api["pair"]([a, b, (3, *a[1:])], 101)[1], [3])
+
+    def test_duplicate_surface_needs_unique_unlock(self):
+        pairs, _ = self.api["pair"](self.events(), 101)
+        row = [101, 1000] + [0]*6 + [21201000, 0, 4, 0, 0]
+        check = self.api["corroborate"]
+        self.assertEqual(check([row, row], pairs), [row])
+        for other, events in ((row, {}), (row, {**pairs, 21001001: ()}),
+                              (row[:-1] + [2], pairs)):
+            with self.assertRaises(ValueError):
+                check([row, other], events)
+
+
 class FrameTimeline(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -154,6 +208,32 @@ class ColdTour(unittest.TestCase):
 
 
 class GuidedTour(unittest.TestCase):
+    def test_adjust_trim_without_changing_speed_or_inventing_frames(self):
+        short = runpy.run_path(str(Path(__file__).with_name("render-h4-swipes.py")))
+        data = dict(duration=24., frames=[], events=[], scroll_pairs=3)
+        rows = {}
+        for i, key in enumerate(short["KEYS"]):
+            t, seq = 4*i + 1, 8*i + 2
+            data["events"].append(("Scroll up" if i % 2 else "Scroll down", [(t, 0, 0)], t+.5))
+            data["frames"].extend([(t-.8, seq-2), (t+.101, seq), (t+.115, seq+2), (t+.7, seq+4)])
+            rows[key] = dict(black_frames=0, missed_captures=0, changes=3,
+                             drm=dict(first_sequence=seq, last_sequence=seq+4),
+                             guest_changes_per_s=5., max_gap_without_capture_loss_ms=585.)
+        clips = short["segments"](data, rows)
+        stamps = [t for t, _ in data["frames"]]
+        self.assertNotIn(1, short["indices"](stamps, clips[0][0]))
+        adjusted, counts = short["align"](data, rows, clips, True)
+        self.assertEqual(counts, [(3, 3)] * 6)
+        for i, (clip, new) in enumerate(zip(clips, adjusted, strict=True)):
+            self.assertLessEqual(abs(new[0] - clip[0]), 1/120)
+            self.assertEqual(clip[1:], new[1:])
+            selected = short["indices"](stamps, new[0])
+            self.assertEqual(len(selected), 120)
+            self.assertEqual(sorted(set(selected)), list(range(4*i, 4*i+4)))
+        data["frames"][3] = (1.116, 6)
+        with self.assertRaises(ValueError):
+            short["align"](data, rows, clips, True)
+
     def test_swipe_clips_never_hide_a_missed_capture_or_truncate_motion(self):
         short = runpy.run_path(str(Path(__file__).with_name("render-h4-swipes.py")))
         data = dict(duration=24., frames=[], events=[], scroll_pairs=3)

@@ -4,6 +4,15 @@ set -euo pipefail
 umask 077
 [[ $# == 3 || $# == 4 ]] || exit 2
 opaque=${4:-}
+map_mode=
+case "$opaque" in
+    --vm-map-trace|--vm-map-hold)
+        [[ ${J72T_PRIME_DIAGNOSTIC:-0} == 3 ]] || exit 2
+        map_mode=${opaque#--vm-map-}
+        set -- "$1" "$2" "$3" --adbe-yuv-cpu
+        opaque=$4
+        ;;
+esac
 case "$opaque" in
     --adbe-yv12|--adbe-formats|--adbe-fp16|--adbe-layers|--adbe-yuv-cpu) opaque=--adbe-local ;;
     --opaque-scanout|--adbe-local) ;;
@@ -82,6 +91,15 @@ git -C external/minigbm archive 10d2dbeec1d248e7a040ecab225a075caa34b2bf |tar -x
         # read a vendor debug property from every app that maps a buffer.
         test "$(grep -Fc 'minigbm_debug = drv_get_os_option(MINIGBM_DEBUG);' drv.c)" = 1
         sed -i 's/minigbm_debug = drv_get_os_option(MINIGBM_DEBUG);/minigbm_debug = NULL;/' drv.c
+        if [[ -n $map_mode ]]; then
+            sha256sum -c - <<'SUMS'
+dd252899676ed89f044ad47ea6fa0eff1a4ad138de8ab30fed1c4494f10b6acc  drv.c
+ff73206a03047b238088648560761f6869d96899972d7321fbfd6920389c1a55  drv_priv.h
+d06605a6ad5670cea6466d89863276e46ded8c9cdca628b250939a4227e5e0b7  dumb_driver.c
+SUMS
+            cp "$b/h4-canvas-map.inc" .
+            git apply --no-index "$b/h4-canvas-map.patch"
+        fi
     fi
 )
 aidl=hardware/interfaces/graphics/common/aidl/aidl_api/android.hardware.graphics.common/6
@@ -112,6 +130,7 @@ flags=(-target aarch64-linux-android36 -O2 -fPIC -ffunction-sections -fdata-sect
     -isystem bionic/libc/kernel/android/scsi
     -isystem bionic/libc/kernel/android/uapi)
 if [[ $opaque == --opaque-scanout ]]; then flags+=(-DJ72_PVR_OPAQUE_SCANOUT); fi
+if [[ $map_mode == hold ]]; then flags+=(-DJ72_VM_HOLD_MAP=1); fi
 cxx=(-std=gnu++20 -fvisibility-inlines-hidden
     -isystem system/libbase/include -Wno-invalid-offsetof
     -isystem system/memory/libion/kernel-headers -fno-exceptions -fno-rtti -nostdinc++
@@ -188,10 +207,19 @@ if [[ $opaque == --adbe-local ]]; then
     elif [[ $4 == --adbe-fp16 || $4 == --adbe-layers || $4 == --adbe-yuv-cpu ]]; then
         # Exercise the same patched combinations and layouts on the build host.
         drm="$a/external/libdrm"
-        cc -std=gnu11 -O2 -ffunction-sections -fdata-sections -Wl,--gc-sections \
+        host_flags=()
+        if [[ -n $map_mode ]]; then host_flags+=(-D_GNU_SOURCE); fi
+        if [[ $map_mode == hold ]]; then host_flags+=(-DJ72_VM_HOLD_MAP=1); fi
+        cc -std=gnu11 -O2 "${host_flags[@]}" -ffunction-sections -fdata-sections -Wl,--gc-sections \
             -I"$d/src" -I"$drm" -I"$drm/include/drm" "$b/test-h4-fp16.c" \
             "$d"/src/{drv,drv_array_helpers,drv_helpers}.c -o "$d/test-h4-fp16"
         "$d/test-h4-fp16" "$4"
+        if [[ -n $map_mode ]]; then
+            cc -std=gnu11 -O2 -ffunction-sections -fdata-sections -Wl,--gc-sections \
+                -Wall -Werror "${host_flags[@]}" -I"$d/src" -I"$drm" -I"$drm/include/drm" \
+                "$b/test-h4-canvas-map.c" "$d"/src/{drv_helpers,drv_array_helpers}.c -o "$d/test-map"
+            "$d/test-map"
+        fi
     fi
     echo 'PASS J72t direct ADBE allocator, matching dependencies and exported ABI'
     exit 0

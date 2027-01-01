@@ -15,6 +15,40 @@ LENGTH = 2  # seconds per gesture including lead-in and settling
 KEYS = ("down", "up", "down2", "up2", "down3", "up3")
 
 
+def indices(stamps, start):
+    return [bisect.bisect_right(stamps, start + frame/FPS) - 1
+            for frame in range(LENGTH * FPS)]
+
+
+def align(data, results, clips, require_all=False):
+    # The virtual panel and encoder clocks have independent phases. Only shift
+    # the idle trim. Never retime events or change the duration of a frame.
+    stamps, seqs = zip(*data["frames"], strict=True)
+    output, counts = [], []
+    for key, (base, *info) in zip(KEYS, clips, strict=True):
+        row = results[key]["drm"]
+        motion = {i for i, seq in enumerate(seqs)
+                  if row["first_sequence"] <= seq <= row["last_sequence"]}
+        best = None
+        for tick in range(-60, 60):
+            start = base + tick/(120*FPS)
+            if (start < 0 or start + LENGTH > data["duration"]
+                    or (output and start < output[-1][0] + LENGTH)):
+                continue
+            samples = indices(stamps, start)
+            if samples[0] < 0 or start > stamps[min(motion)] or samples[-1] < max(motion):
+                continue
+            score = (len(motion.difference(samples)), abs(tick), start)
+            if best is None or score < best:
+                best = score
+        if best is None or (require_all and best[0]):
+            raise ValueError(f"Cannot cover the full {key} gesture at {FPS} FPS")
+        lost, _, start = best
+        output.append((start, *info))
+        counts.append((len(motion) - lost, len(motion)))
+    return output, counts
+
+
 def segments(data, results):
     if data.get("scroll_pairs") != 3 or any(r["black_frames"] for r in results.values()):
         raise ValueError("Expected three scroll pairs without black frames")
@@ -58,11 +92,13 @@ def captions(clips):
     return "".join(lines)
 
 
-def encode(folder, output):
+def encode(folder, output, require_all=False):
     audit = runpy.run_path(str(HERE / "audit-h4-tour.py"))
     results = audit["audit"](folder)
     data = json.loads((folder / "tour.json").read_text())
-    clips = segments(data, results)
+    clips, coverage = align(data, results, segments(data, results), require_all)
+    for key, (used, total) in zip(KEYS, coverage, strict=True):
+        print(key, f"{used}/{total} captured frames scheduled")
     stamps, seqs = zip(*data["frames"], strict=True)
     with tempfile.TemporaryDirectory() as tmp:
         (Path(tmp) / "rates.ass").write_text(captions(clips))
@@ -75,8 +111,7 @@ def encode(folder, output):
         with subprocess.Popen(args, cwd=tmp, stdin=subprocess.PIPE) as ff:
             last = None
             for start, *_ in clips:
-                for frame in range(LENGTH * FPS):
-                    index = bisect.bisect_right(stamps, start + frame/FPS) - 1
+                for index in indices(stamps, start):
                     if index < 0:
                         raise ValueError("Missing lead-in")
                     if last != index:
@@ -94,10 +129,12 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folder", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--require-all", action="store_true",
+                        help="Fail if the 60 FPS export would skip any measured panel sample")
     args = parser.parse_args()
     for var in list(os.environ):
         if var.startswith("J72T_VM_"):
             del os.environ[var]
     for name in ("TABLET_STYLE", "LAUNCHER_CANVAS", "APP_CANVAS", "PANEL_TIMING", "CLOCK_CANVAS"):
         os.environ["J72T_VM_"+name] = "1"
-    encode(args.folder, args.output)
+    encode(args.folder, args.output, args.require_all)

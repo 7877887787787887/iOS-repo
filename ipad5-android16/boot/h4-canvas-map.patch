@@ -1,0 +1,47 @@
+--- a/drv_priv.h
++++ b/drv_priv.h
+@@ -48,3 +48,4 @@
+ 	union bo_handle handle;
+ 	void *priv;
++	struct mapping *h4_map;
+ };
+--- a/drv.c
++++ b/drv.c
+@@ -48,2 +48,3 @@
+ extern const struct backend backend_adbe;
++#include "h4-canvas-map.inc"
+ extern const struct backend backend_evdi;
+@@ -427,3 +428,4 @@
+ void drv_bo_destroy(struct bo *bo)
+ {
++	h4_release(bo);
+ 	if (!bo->is_test_buffer && drv_bo_release(bo)) {
+@@ -509,3 +511,4 @@
+ 
++	struct h4_map_event event = h4_begin(bo, map_flags, 1);
+ 	mapping.rect = *rect;
+ 	mapping.refcount = 1;
+@@ -539,3 +542,4 @@
+ 
++	event.action |= 4;
+ 	mapping.vma = calloc(1, sizeof(*mapping.vma));
+ 	if (!mapping.vma) {
+@@ -563,2 +567,3 @@
+ exact_match:
++	h4_hold(bo, *map_data, &event);
+ 	drv_bo_invalidate(bo, *map_data);
+@@ -566,3 +571,4 @@
+ 	addr += drv_bo_get_plane_offset(bo, plane);
++	h4_end(event, event.pid && bo->h4_map);
+ 	pthread_mutex_unlock(&drv->mappings_lock);
+ 	return (void *)addr;
+@@ -643,7 +649,9 @@
+ 
++	struct h4_map_event event = h4_begin(bo, mapping->vma->map_flags, 2);
+ 	if (bo->drv->backend->bo_flush)
+ 		ret = bo->drv->backend->bo_flush(bo, mapping);
+ 	else
+ 		ret = drv_bo_unmap(bo, mapping);
++	h4_end(event, event.pid && bo->h4_map);
+ 
+ 	return ret;

@@ -20,6 +20,16 @@ require, digest = tools["require"], tools["digest"]
 BASE_GUEST = "9e3a1301be80199c5ef2f5c829469433914145d6d7bb3e99899e54fe89a0d4da"
 TIMED = "50aa5d355c0f6958a848f976bc283aa9a41af69b43403ba0426cbcf23315cf47"
 SYSTEM = "6432d7bb62bdaa78a1957f66f82d1f8eb705e22af05c95729455163849498083"
+# Each map trial uses the shift vendor/guest pair, varying just gralloc.
+# Pin the library, resulting ext4 partition and rebound guest in that order.
+MAPS = {
+    "trace": ("3a4b268308217af444c1ff10f270ad923b05ed99ac94c6531e55d1991f206c4b",
+              "f0fee032f9fbaea6c200cdcdd84090b03f1acfd3f68c13a397335f39ead5e378",
+              "da3c38e4f081868aa7b4684c02a7546c6a76948f301fca3b7f08514ef9bf1ba3"),
+    "hold": ("61b282984a438333472fdfb02d93966911718301c60f4e486b619c8788152102",
+             "52d6a696257d371f48ef8dd6793c0f935e325bb56a230eb650ad19b13df98c4e",
+             "6a3fcc9963a71bdd8817cbb9f02e950087e2ca45a8ad820abe0cb7cc3ddb76f7"),
+}
 RENDERERS = {
     "color": "c4f54e61f9872e75077c55c58b8604dff581ddf1b55aec8e2032f15888f850fe",
     "gputime": "2124f3875043654de46dbf7c9092aa4837ec724a720d510f927409346acea79d",
@@ -102,18 +112,48 @@ def properties(data, profile):
 
 def ramdisk(blob, profile):
     require(digest(blob) == TIMED, "Expected the timed trial 622 ramdisk")
+    return rebind(blob, tools["VENDOR"], *PINS[profile])
+
+
+def rebind(blob, original, new, expected):
     stream = zlib.decompressobj(31)
     stream.decompress(blob)
     require(stream.eof and stream.unused_data, "Missing guest ramdisk overlay")
     raw = gzip.decompress(stream.unused_data)
-    old = tools["VENDOR"].encode()
-    new, expected = PINS[profile]
+    old = original.encode()
     require(raw.count(old) == 1 and raw.count(SYSTEM.encode()) == 1, "Wrong image bindings")
     result = blob
-    if profile != "control":
+    if original != new:
         result = blob[:-len(stream.unused_data)] + gzip.compress(raw.replace(old, new.encode()), 6, mtime=0)
     require(digest(result) == expected, "Unexpected updated ramdisk")
     return result
+
+
+def build_map(profile, vendor, guest, library, output):
+    require(not os.path.lexists(output), "Use a new VM output directory")
+    lib_pin, image_pin, guest_pin = MAPS[profile]
+    original, source_pin = PINS["shift"]
+    require(guest.is_file() and not guest.is_symlink() and guest.stat().st_size <= 32 << 20,
+            "Expected a regular shift guest image")
+    blob = guest.read_bytes()
+    require(digest(blob) == source_pin, "Expected the shift profile ramdisk")
+    init = rebind(blob, original, image_pin, guest_pin)
+    gralloc = tools["verified"](library, 104960, lib_pin)
+    with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
+        stage = Path(tmp) / "guest"
+        stage.mkdir(mode=0o700)
+        image = stage / "vendor.img"
+        image.write_bytes(tools["verified"](vendor, 192 << 20, original))
+        edit = runpy.run_path(str(HERE / "responsive-images.py"))
+        edit["update"](image, "/lib64/libminigbm_gralloc.so", "same_process_hal_file",
+                       "39004be8a1b4ae322118236a7a8a516f3048aea8956a9f106e7f1f807261c9a6",
+                       lambda _: gralloc, mode="0644")
+        subprocess.run(["e2fsck", "-fn", image], check=True, capture_output=True)
+        require(edit["digest"](image) == image_pin, "Unexpected mapper vendor readback")
+        (stage / "images.sha256").write_bytes(manifest(image_pin))
+        (stage / "guest.gz").write_bytes(init)
+        stage.rename(output)
+    print("PASS VM mapper", profile, "vendor", image_pin)
 
 
 def build(vendor, guest, profile, output, composer=None, renderer=None):
@@ -193,6 +233,10 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="mode", required=True)
     instrument_cmd = commands.add_parser("instrument")
+    mapper = commands.add_parser("map")
+    mapper.add_argument("profile", choices=MAPS)
+    for key in ("vendor", "guest", "library", "output"):
+        mapper.add_argument(key, type=Path)
     for key in ("guest", "module", "output"):
         instrument_cmd.add_argument(key, type=Path)
     for method, inputs in (("build", ("vendor", "guest", "output")), ("check", ("ram",))):
@@ -206,6 +250,8 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if args.mode == "instrument":
         instrument(args.guest, args.module, args.output)
+    elif args.mode == "map":
+        build_map(args.profile, args.vendor, args.guest, args.library, args.output)
     elif args.mode == "build":
         build(args.vendor, args.guest, args.profile, args.output, args.composer, args.renderer)
     else:

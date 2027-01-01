@@ -83,7 +83,7 @@ def summarize(boot, data, rows, composer):
                 frames=len(data["frames"]), swipes=results)
 
 
-def audit(path, folder, profile=None):
+def audit(path, folder, profile=None, map_mode=None):
     stopped(path)
     tour = runpy.run_path(str(HERE / "audit-h4-tour.py"))
     video = runpy.run_path(str(HERE / "render-h4-tour.py"))
@@ -103,9 +103,11 @@ def audit(path, folder, profile=None):
         raise ValueError("Home pixels missing from timed boot")
     rows, composer = comp["audit"](path, sub, direct=True, include_tour=True)
     result = summarize(boot, data, rows, composer)
+    if map_mode and ("timeline" not in data or profile != "shift"):
+        raise ValueError("Canvas measurements need the timed shift profile")
     if "timeline" in data:
         timeline = runpy.run_path(str(HERE / "audit-h4-timeline.py"))
-        result["timeline"] = timeline["audit"](path.parent, data, rows, history, SWIPES, comp)
+        result["timeline"] = timeline["audit"](path.parent, data, rows, history, SWIPES, comp, map_mode)
     if profile is not None:
         pacing = runpy.run_path(str(HERE / "h4-vm-pacing.py"))
         if profile not in pacing["OFFSETS"]:
@@ -128,10 +130,11 @@ if __name__ == "__main__":
     parser.add_argument("ram", type=Path)
     parser.add_argument("capture", type=Path)
     parser.add_argument("--profile", help="Require the named cached scheduling profile in guest properties")
+    parser.add_argument("--canvas-map", choices=("trace", "hold"))
     args = parser.parse_args()
     for key in list(os.environ):
         if key.startswith("J72T_VM_") and key != "J72T_VM_NATIVE_SCAN":
             del os.environ[key]
     for key in ("TABLET_STYLE", "LAUNCHER_CANVAS", "APP_CANVAS", "PANEL_TIMING", "CLOCK_CANVAS"):
         os.environ["J72T_VM_"+key] = "1"
-    print(json.dumps(audit(args.ram.absolute(), args.capture, args.profile), indent=2))
+    print(json.dumps(audit(args.ram.absolute(), args.capture, args.profile, args.canvas_map), indent=2))

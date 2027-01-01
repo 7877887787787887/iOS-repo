@@ -39,11 +39,16 @@ def ms(duration):
     return round(duration / 1e6, 3)
 
 
-def analyze(sample, frames, pid):
+def analyze(sample, frames, pid, canvas=None):
     # Each frame is the sequence, validation start, end of present, HWC
     # requested timestamp and VKMS flip from the verified direct route.
     display = unique(sample["display"], 7, 3)
-    surfaces = unique((s for s in sample["surface"] if s[:2] == [pid, 1000]), 13, 10)
+    candidates = [s for s in sample["surface"] if s[:2] == [pid, 1000]]
+    posts = []
+    if canvas:
+        reader, pairs, mode = canvas
+        candidates = reader["corroborate"](candidates, pairs)
+    surfaces = unique(candidates, 13, 10)
     missing, gaps, ready, actual_latch = [], [], [], []
     hosts, durations, layers = [], set(), set()
     previous = None
@@ -68,6 +73,7 @@ def analyze(sample, frames, pid):
                 raise ValueError(f"Unexpected software Canvas timing at {seq}")
             layers.add(layer)
             ready.append(wake-post)
+            posts.append((seq, post))
             # Layer::updateLastLatchTime stores this frame's latch in the
             # following buffer's SurfaceFrame. The final one is unavailable.
             if previous:
@@ -90,19 +96,28 @@ def analyze(sample, frames, pid):
     if (len(layers) != 1 or len(durations) != 1 or not actual_latch
             or len(ready) * 10 < len(frames) * 9):
         raise ValueError("Insufficient or inconsistent software frame coverage")
-    return dict(frames=len(frames), matched_posts=len(ready), missing=missing,
+    result = dict(frames=len(frames), matched_posts=len(ready), missing=missing,
                 layer=layers.pop(), prediction_to_target_ms=ms(durations.pop()),
                 median_post_to_wake_ms=ms(statistics.median(ready)),
                 median_wake_delay_ms=ms(statistics.median(hosts)),
                 median_wake_to_latch_ms=ms(statistics.median(actual_latch)), gaps=gaps)
+    if canvas:
+        result["canvas"] = reader["summarize"](pairs, posts, mode)
+    return result
 
 
-def audit(work, data, rows, history, keys, composer):
+def audit(work, data, rows, history, keys, composer, map_mode=None):
     check = runpy.run_path(str(HERE / "check-h4-systemui.py"))
     nav = runpy.run_path(str(HERE / "test-h4-prime-navigation.py"))
+    canvas = None
     with nav["guest_memory"](work) as mem:
         pid = settings_process(check, mem)
         records = composer["entries"](mem)
+        if map_mode:
+            reader = runpy.run_path(str(HERE / "audit-h4-canvas-map.py"))
+            events = reader["entries"](mem, pid, check["decoder"]["literal_offsets"])
+            pairs, partial = reader["pair"](events, pid)
+            canvas = reader, pairs, map_mode
     events = [pts[0][0] for name, pts, _ in data["events"] if name.startswith("Scroll ")]
     commits = {row[0]: row for row in history}
     times = {seq: t for t, seq in data["frames"]}
@@ -122,7 +137,10 @@ def audit(work, data, rows, history, keys, composer):
             drm = commits[seq]
             hwc, = [r for r in records.values() if r[3] <= drm[2] <= r[4]]
             frames.append((seq, hwc[0], hwc[4], hwc[5], drm[6]))
-        results[key] = analyze(sample, frames, pid)
+        results[key] = analyze(sample, frames, pid, canvas)
     if len({r["layer"] for r in results.values()}) != 1:
         raise ValueError("Settings changed layer during the tour")
-    return dict(settings_pid=pid, swipes=results)
+    result = dict(settings_pid=pid, swipes=results)
+    if canvas:
+        result.update(map_mode=map_mode, incomplete_pairs=partial)
+    return result
