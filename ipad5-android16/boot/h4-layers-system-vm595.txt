@@ -1,0 +1,11 @@
+PASS Android init reached boot-complete with SELinux enforcing
+PASS VM-only probe used surfaceflinger domain and declared allocator/mapper
+PASS probe pid=1500 exited 0 and emitted a matching logd record
+LOG J72Sphal PASS real AHB and declared mapper via SPHAL namespace
+PASS system-path probe opened declared provider through exported SPHAL namespace
+PASS PowerVR ICD loaded in SPHAL with enforcing SELinux, SurfaceFlinger domain and generated linker configuration
+PASS PowerVR probe created a Vulkan instance and found no physical GPU
+PASS VM-only ICD hook resolved the real mapper for an AHB and rejected a wrong pitch
+PASS Launcher3 displayed event was recorded in the same VM boot
+LOG ActivityTaskManager Displayed com.android.launcher3/.uioverrides.QuickstepLauncher for user 0: +1s908ms
+LIMIT: virtual hardware; no physical GPU import or touch interaction tested

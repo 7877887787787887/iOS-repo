@@ -225,3 +225,9 @@ host format checks, package binding and a 522-path vendor comparison passed.
 This combined candidate has not been run in Android or on the iPad, and no
 entry has been prepared for it.
 [Results](TEST-RESULTS.md#combined-display-diagnostic-and-client-format-candidate).
+
+The combined diagnostic allocator has now run in an adapted full Android VM
+using virtual ADBE. An ordinary app allocated FP16 and RGB10 buffers and
+passed the existing RGBA/BGRA software-rendering checks. Physical ADBE,
+PowerVR, pixel correctness for the two new formats and iPad startup remain
+unverified. [Results](TEST-RESULTS.md#combined-allocator-under-a-full-android-vm).

@@ -9793,3 +9793,40 @@ The candidate has no prepared boot entry and was not installed or run in
 Android or on the iPad. The formats' previous VM tests used earlier
 allocators, not this combined binary. No physical display, decoding,
 GPU acceleration or recovery claim follows from these host tests.
+
+## Combined allocator under a full Android VM
+
+The exact combined display-diagnostic allocator from the host-only candidate
+was placed in a disposable adapted Android VM vendor image. The VM uses a
+VKMS virtual display identifying as `adbe`; its kernel and initramfs differ
+from the physical candidate. Android reached boot completion with SELinux
+enforcing, and Launcher3 was reported displayed. A system-path mapper and
+SP-HAL probe passed. An ordinary app allocated and imported RGBA and BGRA
+buffers at 1536x48, 1233x48 and 1536x2048 with four-corner ANGLE/SwiftShader
+readback. It also exercised the VM-only PowerVR ICD import hook with a real
+AHB and simulated winsys.
+[System result](boot/h4-layers-system-vm595.txt),
+[app result](boot/h4-layers-app-vm595.txt).
+
+A second VM boot used the same allocator and an updated test app. The same
+untrusted app allocated FP16 and RGB10 Android hardware buffers, with
+matching allocator/mapper service identities and ordered records, while the
+other app checks continued to pass. The verifier rejected a removed RGB10
+success record. [Result](boot/h4-layers-app-vm596.txt). These two checks only
+allocate and describe FP16 and RGB10 buffers; they do not test their pixel
+contents. The YV12 format in the combined build has only the host fixture
+coverage in this particular test.
+
+The second VM's adapted system and vendor image SHA-256 values were
+`528fee582ef0cdebd1bb340466c66d43e0b6887f4606215ce1c06d8cf81b5694`
+and `7c9cbf03fc3fdee0ea68dd0c167af474bcb59c912eef92e14b0ee63b2dac293b`.
+Read-only extraction verified allocator SHA-256
+`486ab6b5c35fb1891bfb5f1c95d96a71e2f062fa832781da25d390fdb6ae8db0`
+and VM-only APK SHA-256
+`e11c776a0f2ff2b7dd96e67526408f4865923eb9b9502b29ae2dd0772fab6455`.
+The final VM initramfs contained the matching image manifest.
+
+These are virtual display and software-rendering results. They do not
+establish physical ADBE ioctl behavior, PowerVR GPU rendering, iPad touch,
+or the physical boot time. The combined physical diagnostic remains
+unstaged and has no prepared boot entry.

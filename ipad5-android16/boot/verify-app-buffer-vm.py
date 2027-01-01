@@ -13,15 +13,16 @@ import sys
 HEADER = struct.Struct('<IIIQIIH')
 MARKER = re.compile(rb'\x04J72AppBuffer\x00PASS real RGBA and RGBX hardware buffers uid=([0-9]+)\x00')
 
-gles = len(sys.argv) == 3 and sys.argv[1] in ('--gles', '--ahb-egl', '--ahb-bgra', '--ahb-panel', '--ahb-gpu', '--pvr-bridge', '--pvr-import')
-ahb_egl = gles and sys.argv[1] in ('--ahb-egl', '--ahb-bgra', '--ahb-panel', '--ahb-gpu', '--pvr-bridge', '--pvr-import')
-ahb_bgra = gles and sys.argv[1] in ('--ahb-bgra', '--ahb-panel', '--ahb-gpu', '--pvr-bridge', '--pvr-import')
-ahb_panel = gles and sys.argv[1] in ('--ahb-panel', '--ahb-gpu', '--pvr-bridge', '--pvr-import')
-ahb_gpu = gles and sys.argv[1] in ('--ahb-gpu', '--pvr-bridge', '--pvr-import')
-pvr_bridge = gles and sys.argv[1] in ('--pvr-bridge', '--pvr-import')
-pvr_import = gles and sys.argv[1] == '--pvr-import'
+gles = len(sys.argv) == 3 and sys.argv[1] in ('--gles', '--ahb-egl', '--ahb-bgra', '--ahb-panel', '--ahb-gpu', '--pvr-bridge', '--pvr-import', '--layers')
+ahb_egl = gles and sys.argv[1] in ('--ahb-egl', '--ahb-bgra', '--ahb-panel', '--ahb-gpu', '--pvr-bridge', '--pvr-import', '--layers')
+ahb_bgra = gles and sys.argv[1] in ('--ahb-bgra', '--ahb-panel', '--ahb-gpu', '--pvr-bridge', '--pvr-import', '--layers')
+ahb_panel = gles and sys.argv[1] in ('--ahb-panel', '--ahb-gpu', '--pvr-bridge', '--pvr-import', '--layers')
+ahb_gpu = gles and sys.argv[1] in ('--ahb-gpu', '--pvr-bridge', '--pvr-import', '--layers')
+pvr_bridge = gles and sys.argv[1] in ('--pvr-bridge', '--pvr-import', '--layers')
+pvr_import = gles and sys.argv[1] in ('--pvr-import', '--layers')
+layers = gles and sys.argv[1] == '--layers'
 if len(sys.argv) != 2 and not gles:
-    raise SystemExit('Usage: verify-app-buffer-vm.py [--gles|--ahb-egl|--ahb-bgra|--ahb-panel|--ahb-gpu|--pvr-bridge|--pvr-import] RAM')
+    raise SystemExit('Usage: verify-app-buffer-vm.py [--gles|--ahb-egl|--ahb-bgra|--ahb-panel|--ahb-gpu|--pvr-bridge|--pvr-import|--layers] RAM')
 path = Path(sys.argv[-1]).resolve(strict=True)
 if not path.is_relative_to(Path('/dev/shm')) or path.name != 'ram' or not path.is_file():
     raise SystemExit('Expected a VM RAM file under /dev/shm')
@@ -35,6 +36,8 @@ with path.open('rb') as stream, mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS
     kernel = ram[max(0, anchor - 200_000):anchor + 1_000_000]
     if b'enforcing=1 old_enforcing=0' not in kernel or b'processing action (sys.boot_completed=1)' not in kernel:
         raise SystemExit('Missing enforcing SELinux or boot-complete evidence')
+    if layers and b'Initialized adbe 1.0.0 for vkms on minor ' not in kernel:
+        raise SystemExit('Missing virtual ADBE DRM driver initialization')
     for match in MARKER.finditer(ram):
         if match.start() < HEADER.size:
             continue
@@ -49,6 +52,24 @@ with path.open('rb') as stream, mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS
         if re.search(allocator, kernel) and re.search(mapper, kernel):
             if gles:
                 uid_bytes = str(uid).encode()
+                if layers:
+                    layer_records = []
+                    for fmt in (22, 43):
+                        marker = (b'\x04J72AppLayers\0PASS allocate format=' + str(fmt).encode() +
+                                  b' uid=' + uid_bytes + b'\0')
+                        candidates = []
+                        offset = 0
+                        while (offset := ram.find(marker, offset)) >= 0:
+                            if offset >= HEADER.size:
+                                entry = HEADER.unpack_from(ram, offset - HEADER.size)
+                                u, p, t, s, sec, ns, size = entry
+                                if u == uid and p == pid and t and s and sec and ns < 1_000_000_000 and size == len(marker):
+                                    candidates.append(entry)
+                            offset += len(marker)
+                        layer_records.append(candidates)
+                    if not all(layer_records) or not any(seq < fp[3] < rgb10[3] and abs(seconds-rgb10[4]) < 30
+                        for fp in layer_records[0] for rgb10 in layer_records[1]):
+                        raise SystemExit('Missing ordered same-app FP16 and RGB10 buffer allocation records')
                 patterns = [
                     rb'\x04J72AppGles\x00PASS pbuffer RGBA pixel ext_bgra=true apple_bgra=(?:true|false) uid=' + uid_bytes + rb'\x00',
                     rb'\x04J72AppGles\x00renderer=ANGLE \([^\x00]{0,200}SwiftShader[^\x00]{0,200}\)\x00',
@@ -169,6 +190,8 @@ with path.open('rb') as stream, mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS
                 print('PASS same untrusted app reached the VM-only ICD mapper hook and rejected wrong pitch')
             if pvr_import:
                 print('PASS same untrusted app used real AHB ICD import with a simulated winsys')
+            if layers:
+                print('PASS virtual ADBE DRM driver initialized and same untrusted app allocated FP16 and RGB10 Android hardware buffers')
             if pvr_bridge:
                 print('LIMIT explicit VM-only SPHAL test hook; no production Vulkan selection or physical GPU presentation')
             else:

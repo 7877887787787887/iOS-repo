@@ -35,6 +35,17 @@ public final class J72AppHardwareBufferProbe extends BroadcastReceiver {
                 }
             }
             Log.i(TAG, "PASS real RGBA and RGBX hardware buffers uid=" + Process.myUid());
+            for (int format : new int[]{HardwareBuffer.RGBA_FP16, HardwareBuffer.RGBA_1010102}) {
+                try (HardwareBuffer buffer = HardwareBuffer.create(128, 128, format, 1, usage)) {
+                    if (buffer == null || buffer.getWidth() != 128 || buffer.getHeight() != 128
+                            || buffer.getLayers() != 1 || buffer.getFormat() != format
+                            || (buffer.getUsage() & usage) != usage)
+                        throw new IllegalStateException("Wrong high-precision buffer description");
+                    Log.i("J72AppLayers", "PASS allocate format=" + format + " uid=" + Process.myUid());
+                } catch (RuntimeException unavailable) {
+                    Log.w("J72AppLayers", "FAIL allocate format=" + format + " uid=" + Process.myUid(), unavailable);
+                }
+            }
             checkGles();
         } catch (RuntimeException error) {
             Log.e(TAG, "FAIL hardware-buffer or GLES check", error);
