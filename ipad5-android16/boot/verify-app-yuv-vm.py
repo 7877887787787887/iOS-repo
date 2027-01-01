@@ -4,6 +4,7 @@ import mmap
 import os
 from pathlib import Path
 import re
+import runpy
 import struct
 import sys
 
@@ -17,11 +18,12 @@ def entry(data, offset, size):
     return uid,pid,seq
 
 def check(data, mode):
-    for match in APP.finditer(data):
-        app = entry(data,match.start(),len(match.group()))
-        if not app or app[0] != int(match.group(1)) or not 10000 <= app[0] < 100000:
+    reader = runpy.run_path(str(Path(__file__).with_name("read-vm-logd.py")))
+    for fields, body in reader["app_entries"](data, b"J72AppBuffer"):
+        match = APP.fullmatch(body)
+        uid, pid, _, sequence, sec, _, _ = fields
+        if not match or not sec or uid != int(match.group(1)) or not 10000 <= uid < 100000:
             continue
-        uid,pid,sequence = app
         if mode == '--success':
             needle = b'\x04J72AppYuv\0PASS flexible YUV three-plane CPU readback uid=' + str(uid).encode() + b'\0'
         else:

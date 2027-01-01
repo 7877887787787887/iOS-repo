@@ -166,6 +166,32 @@ class Preopt(unittest.TestCase):
             self.assertIsNone(vm["art_continuation"](buf, offset, fields))
             buf[pos] ^= 1
 
+    def test_split_service_tag_needs_exact_prefix_and_unique_successor(self):
+        header = vm["ui"]["decoder"]["HEADER"]
+        body = b"Dexopt result: [packageName = com.android.providers.media.module] status=SKIPPED"
+        payload = b"\x04ArtService\0" + body + b"\0"
+        fields = (1000, 834, 955, 4727, 1798142391, 658493536, len(payload))
+        timing = (b"\x04dex2oat64\0dex2oat took 175.827ms (50.005ms cpu) (threads: 2) "
+                  b"arena alloc=0B (0B) java alloc=32KB (32768B)\0")
+        status = b"\x04artd\0dex2oat returned code 0\0"
+        first = header.pack(1082, 978, 978, 4728, 1798142391, 658649166, len(timing)) + timing
+        second = header.pack(1082, 957, 961, 4729, 1798142391, 659000001, len(status)) + status
+        scan = vm["split_result_prefixes"]
+        for cut in (1, 7, 11, 19, len(vm["RESULT_PREFIX"])-1):
+            buf = bytearray(65536)
+            before = header.pack(*fields)+payload[:cut]
+            after = payload[cut:] + first + second
+            buf[16384-len(before):16384] = before
+            buf[32768:32768+len(after)] = after
+            self.assertEqual(list(scan(buf, 834)), [(1000, 834, 4727, 4, body)])
+            self.assertFalse(list(scan(buf, 835)))
+            for pos in (32768, 32768+len(after)-2):
+                buf[pos] ^= 1
+                self.assertFalse(list(scan(buf, 834)))
+                buf[pos] ^= 1
+            buf[49152:49152+len(after)] = after
+            self.assertFalse(list(scan(buf, 834)))
+
     def test_preserves_kernel_recovery_and_board(self):
         old, new = export["startup"]["inventory"](), export["inventory"]()
         self.assertEqual(list(old), list(new))

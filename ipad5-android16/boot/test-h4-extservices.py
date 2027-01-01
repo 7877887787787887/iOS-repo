@@ -25,6 +25,28 @@ def event(seq, start, pid=1477, server=834, nsec=11, extra=b""):
 
 
 class Cleanup(unittest.TestCase):
+    def test_bound_name_split_requires_unique_system_event_and_started_pid(self):
+        def records(cut=25, server=834, pid=1477, seq=30, ns=149362311, duplicate=False):
+            buf = bytearray(65536)
+            first = event(10, True)
+            bound = event(12, False, pid=pid)
+            after = event(seq, True, pid=1949, server=server, nsec=ns)
+            split = decoder["HEADER"].size + cut
+            buf[:len(first)] = first
+            buf[16384-split:16384] = bound[:split]
+            suffix = bound[split:]+after
+            buf[32768:32768+len(suffix)] = suffix
+            if duplicate:
+                buf[49152:49152+len(suffix)] = suffix
+            return list(decoder["process_events"](buf, 834, key))
+
+        result = (12, 1477, None, None, None)
+        for cut in (22, 25, 34, 40):
+            self.assertEqual(records(cut).count(result), 1)
+        for bad in (dict(server=835), dict(pid=1478), dict(seq=12), dict(seq=100),
+                    dict(ns=240000000), dict(duplicate=True)):
+            self.assertFalse(any(row[2] is None for row in records(**bad)))
+
     events = [event(10, True), event(12, False)]
     manager = [(1000, 834, 11, 4, b"Start proc 1477:android.ext.services/u0a90 for on-hold")]
     receiver = [(10090, 1477, i, *step) for i, step in enumerate(probe["STEPS"], 14)]

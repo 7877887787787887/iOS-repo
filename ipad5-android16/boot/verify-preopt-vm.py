@@ -63,14 +63,17 @@ def accepted(server, artd, results):
     return len(confirmed)
 
 
-def art_continuation(mem, start, fields):
+RESULT_PREFIX = b"\x04ArtService\0Dexopt result: "
+
+
+def art_continuation(mem, start, fields, *, split_prefix=False):
     """Require unique adjacent ART evidence before crossing a guest page."""
     header = ui["decoder"]["HEADER"]
     uid, _, _, seq, sec, ns, length = fields
     cut = 16384 - start % 16384
     first = mem[start:start+cut]
     if not (uid == 1000 and cut < length <= 640 and
-            first.startswith(b"\x04ArtService\0Dexopt result: ")):
+            (first.startswith(RESULT_PREFIX) or (split_prefix and RESULT_PREFIX.startswith(first)))):
         return None
     tail = length - cut
     hits = []
@@ -111,6 +114,7 @@ def art_continuation(mem, start, fields):
                     and mem[end+header.size:last] == result and length2 == len(result)):
                 adjacent, end = True, last
         if (len(data) == size and adjacent and data.endswith(b"\0") and
+                (not split_prefix or (first+mem[page:page+tail]).startswith(RESULT_PREFIX)) and
                 b"\0" not in data.split(b"\0", 1)[1][:-1]):
             hits.append((page, mem[page:end]))
     if len(hits) != 1:
@@ -119,6 +123,24 @@ def art_continuation(mem, start, fields):
     if mem[page:page+len(fragment)] == fragment and first == mem[start:start+cut]:
         return first + fragment[:tail]
     return None
+
+
+def split_result_prefixes(mem, server):
+    """Recover split ArtService tags from the intact header and adjacent log records."""
+    header = ui["decoder"]["HEADER"]
+    for edge in range(16384, len(mem)+1, 16384):
+        pos = mem.rfind(b"\x04", edge-len(RESULT_PREFIX)+1, edge)
+        if pos < 0 or not RESULT_PREFIX.startswith(mem[pos:edge]):
+            continue
+        fields = header.unpack_from(mem, pos-header.size)
+        uid, pid, tid, seq, sec, ns, length = fields
+        if ((uid, pid) != (1000, server) or not 0 < tid < 4194304 or not 0 < seq < 1 << 48
+                or not sec or ns >= 10**9 or not 80 < length <= 640):
+            continue
+        data = art_continuation(mem, pos, fields, split_prefix=True)
+        if (data and data.endswith(b"\0") and b"\0" not in data[len(RESULT_PREFIX):-1]
+                and header.unpack_from(mem, pos-header.size) == fields):
+            yield uid, pid, seq, data[0], data[len(b"\x04ArtService\0"):-1]
 
 
 def split_artd(mem):
@@ -273,6 +295,7 @@ def verify(mem):
     entries = decoder["text_entries"]
     results = set(entries(mem, b"ArtService", continuation=art_continuation))
     results.update(split_result_headers(mem, server))
+    results.update(split_result_prefixes(mem, server))
     count = accepted(server, artd_entries(mem), results)
     print(f"PASS sensor HAL pid={sensor_pid} registered before system server lookup")
     print(f"PASS {count} up-to-date APEX APK pairs, Android skipped recompilation for all {count}")

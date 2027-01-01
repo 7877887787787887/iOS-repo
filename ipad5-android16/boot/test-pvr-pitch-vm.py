@@ -41,6 +41,67 @@ def fixture(mode):
 
 
 class PitchVerifier(unittest.TestCase):
+    def test_split_buffer_header_requires_same_uid_and_both_neighbors(self):
+        reader = runpy.run_path(str(Path(__file__).with_name("read-vm-logd.py")))
+        previous = b"\x03System\0diagnostic event\0"
+        payload = b"\x04J72AppBuffer\0PASS real RGBA and RGBX hardware buffers uid=10042\0"
+        after = b"\x04J72AppLayers\0PASS allocate format=22 uid=10042\0"
+        fields = (10042, 1918, 1918, 15469, 1798142404, 873000011, len(payload))
+
+        def read(cut=16, user=1000, uid=10042, seq=15470, duplicate=False, prior_ns=865255473):
+            first = header.pack(user, 839, 1005, 15468, 1798142404, prior_ns, len(previous))+previous
+            second = header.pack(*fields)+payload
+            last = header.pack(uid, 1918, 1918, seq, 1798142404, 873709899, len(after))+after
+            buf = bytearray(65536)
+            prefix, suffix = first+second[:cut], second[cut:]+last
+            buf[16384-len(prefix):16384] = prefix
+            buf[32768:32768+len(suffix)] = suffix
+            if duplicate:
+                buf[65536-len(prefix):] = prefix
+            return list(reader["app_entries"](buf, b"J72AppBuffer"))
+
+        for cut in (12, 16, 21, 29):
+            self.assertEqual(read(cut), [(fields, payload)])
+        for bad in (dict(cut=11), dict(user=1001), dict(uid=10043), dict(seq=15471),
+                    dict(prior_ns=880000000), dict(duplicate=True)):
+            with self.assertRaisesRegex(ValueError, "split app buffer"):
+                read(**bad)
+
+    def test_split_import_header_requires_unique_mapper_and_next_record(self):
+        reader = runpy.run_path(str(Path(__file__).with_name("read-vm-logd.py")))
+        bridge = (b"\x04J72AppPvrBridge\0PASS app ICD mapper lookup valid and "
+                  b"wrong-pitch rejected uid=10041\0")
+        payload = (b"\x04J72AppPvrImport\0PASS app ICD real AHB import with "
+                   b"simulated winsys uid=10041\0")
+        later = b"\x05Scanner\0next record\0"
+        fields = (10041, 1926, 1926, 15971, 1798142405, 447902046, len(payload))
+
+        def fixture(cut=3, uid=10041, order=15974, ns=533664102, duplicate=False):
+            first = header.pack(uid, 1926, 1926, 15970, 1798142405, 447857769, len(bridge))+bridge
+            second = header.pack(*fields)+payload
+            last = header.pack(10094, 1462, 1656, order, 1798142405, ns, len(later))+later
+            buf = bytearray(65536)
+            prefix, suffix = first+second[:cut], second[cut:]+last
+            buf[16384-len(prefix):16384] = prefix
+            buf[32768:32768+len(suffix)] = suffix
+            if duplicate:
+                buf[65536-len(prefix):] = prefix
+            return buf
+
+        def read(mem):
+            return reader["app_entries"](mem, b"J72AppPvrImport")
+        for cut in (1, 3, 8, 19, 29):
+            mem = fixture(cut)
+            self.assertEqual(list(read(mem)), [(fields, payload)])
+            # The unrelated physical page before the suffix has no bearing on the UID.
+            mem[32765:32768] = b"xyz"
+            self.assertEqual(list(read(mem)), [(fields, payload)])
+        for bad in (dict(uid=10042), dict(order=15971), dict(ns=447000000),
+                    dict(ns=900000000), dict(duplicate=True)):
+            with self.assertRaisesRegex(ValueError, "split import header"):
+                list(read(fixture(**bad)))
+        self.assertEqual(list(read(header.pack(*fields)+payload)), [(fields, payload)])
+
     def test_warm_trace_split_preserves_result_and_requires_a_neighbour(self):
         for outcome in (b"timeout", b"resolved"):
             data = (b"\x04J72M5Trace\x00fourcc=34324241 width=128 height=128 pitch=512 "

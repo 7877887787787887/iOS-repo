@@ -137,7 +137,7 @@ def match_swipe(records, commits, window, calls=None, layers=None):
         k: round(statistics.median(s[k] for s in samples if k in s)/1e6, 3) for k in samples[-1]})
 
 
-def audit(path, folder, driver=False, direct=False):
+def audit(path, folder, driver=False, direct=False, *, include_tour=False):
     if (path.name != "ram" or path.resolve(strict=True) != path or path.parent.parent != Path("/dev/shm")
             or not re.fullmatch(r"j72t-staged-[a-zA-Z0-9]{8}", path.parent.name)
             or (path.parent / "state.sock").exists()):
@@ -159,7 +159,7 @@ def audit(path, folder, driver=False, direct=False):
         report["direct"] = True
     if driver:
         report.update(retained_slow_calls=len(calls), incomplete_records=incomplete)
-    return report
+    return (result, report) if include_tour else report
 
 
 if __name__ == "__main__":

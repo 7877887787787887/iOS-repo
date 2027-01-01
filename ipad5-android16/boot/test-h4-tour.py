@@ -13,6 +13,62 @@ actions = ("Apps", "Settings", "Scroll down", "Scroll up", "Home", "Files", "Hom
 events = [(action, [(t, 100, 150)], t + .08) for t, action in enumerate(actions, 1)]
 
 
+class ColdTour(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.cold = runpy.run_path(str(Path(__file__).with_name("verify-h4-cold-tour.py")))
+        cls.recorder = runpy.run_path(str(Path(__file__).with_name("record-h4-tour.py")))
+
+    def test_raw_boot_and_navigation_must_match_the_same_commit_history(self):
+        link = self.cold["link_frames"]
+        boot = dict(frames=[[1., 2]], guest_ns=[123])
+        tour = dict(frames=[[0., 6]], guest_ns=[234])
+        history = [[2, 0, 0, 0, 123], [6, 0, 0, 0, 234]]
+        link(boot, tour, history)
+        for invalid in (history[:1], history * 2, [history[0], [6, 0, 0, 0, 235]]):
+            with self.assertRaises(ValueError):
+                link(boot, tour, invalid)
+        with self.assertRaises(ValueError):
+            link(tour, boot, history)
+
+    def test_no_longer_wait_or_reduced_input_rate_before_motion(self):
+        verify = self.cold["verify_route"]
+        due = 1.7
+        events = []
+        for label, x, y, end, hold, duration in self.recorder["scroll_route"](3):
+            count = self.recorder["moves"](y, end, hold) if y != end else 0
+            events.append((label, [(due, x, y)] * (count+1), due+hold))
+            due += duration
+        data = dict(events=events, scroll_pairs=3, duration=due)
+        verify(data, self.recorder)
+        with self.assertRaises(ValueError):
+            verify(dict(data, scroll_pairs=1), self.recorder)
+        steps = events[2][1]
+        steps[0] = (steps[0][0]+15.2, steps[0][1], steps[0][2])
+        with self.assertRaises(ValueError):
+            verify(data, self.recorder)
+        steps.pop(0)
+        with self.assertRaises(ValueError):
+            verify(data, self.recorder)
+
+    def test_strict_boot_deadline_and_full_motion_required(self):
+        boot = dict(home=18.7, boot_checked=19.4, focus=19.9, duration=20.)
+        tour = dict(frames=[[0., 200]], events=events)
+        row = dict(black_frames=0, changes=29, missed_captures=0, first_change_ms=60.,
+                   max_gap_without_capture_loss_ms=17., guest_changes_per_s=59.7, drm=dict(commits=30))
+        rows = {key: dict(row) for key in self.cold["SWIPES"]}
+        rows["drawer"] = dict(black_frames=0, first_ms=1200.)
+        comp = dict({key: dict(commits=30) for key in self.cold["SWIPES"]}, direct=True)
+        summarize = self.cold["summarize"]
+        self.assertEqual(summarize(boot, tour, rows, comp)["drawer_s"], 22.2)
+        for bad in (dict(focus=30., duration=30.), dict(boot_checked=20.), dict(focus=19.)):
+            with self.assertRaises(ValueError):
+                summarize(dict(boot, **bad), tour, rows, comp)
+        for bad in (dict(missed_captures=1), dict(black_frames=1), dict(drm=dict(commits=29))):
+            with self.assertRaises(ValueError):
+                summarize(boot, tour, dict(rows, up3=dict(row, **bad)), comp)
+
+
 class GuidedTour(unittest.TestCase):
     def test_swipe_clips_never_hide_a_missed_capture_or_truncate_motion(self):
         short = runpy.run_path(str(Path(__file__).with_name("render-h4-swipes.py")))

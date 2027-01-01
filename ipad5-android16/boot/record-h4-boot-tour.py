@@ -19,7 +19,7 @@ check = runpy.run_path(str(HERE / "check-h4-systemui.py"))
 
 def boot(work, dest, origin):
     frames, pixels, stamps = [], [], []
-    home = focus = record = None
+    home = boot_checked = focus = record = None
     with nav["guest_memory"](work) as ram:
         with memoryview(ram)[vk["OFFSET"]:vk["OFFSET"] + vk["SIZE"]] as window:
             while time.monotonic() - origin < 60:
@@ -38,6 +38,8 @@ def boot(work, dest, origin):
                             home = stamp
                             print(f"Rendered Home at {home:.4f} s", flush=True)
                             nav["require_boot"](ram, check["decoder"])
+                            boot_checked = time.monotonic() - origin
+                            print(f"Boot completion and enforcing SELinux confirmed by {boot_checked:.4f} s", flush=True)
                             record = check["service_record"](ram)
                 if record and check["launcher_focused"](ram, *record[:2]):
                     focus = time.monotonic() - origin
@@ -63,7 +65,7 @@ def boot(work, dest, origin):
                     finally:
                         tour["command"](stream, "quit")
             data = dict(frames=frames, duration=start - origin, guest_ns=stamps,
-                        home=home, focus=focus)
+                        home=home, boot_checked=boot_checked, focus=focus)
             tour["save_capture"](dest, data, pixels)
             tour["save_timing"](output, lambda offset, size: ram[offset:offset + size])
             if check["service_record"](ram) != record or not check["launcher_focused"](ram, *record[:2]):

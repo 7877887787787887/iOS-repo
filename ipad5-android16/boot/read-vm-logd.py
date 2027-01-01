@@ -261,6 +261,101 @@ def split_bridge_headers(mem):
             yield choices[0], mem[pos:end]
 
 
+def buffer_header(mem, edge, length, end, suffix, following):
+    """Require complete matching system and app records around a split Buffer header."""
+    uid, pid, tid, seq, sec, ns, size = following
+    after = b"\x04J72AppLayers\0PASS allocate format=22 uid=" + str(uid).encode() + b"\0"
+    cut = HEADER.size-length
+    if (not 10000 <= uid < 100000 or pid != tid or seq < 3 or cut < 12 or
+            suffix[end-edge+HEADER.size:] != after or size != len(after)):
+        return
+    for start in literal_offsets(mem, struct.pack("<III", uid, pid, tid), HEADER.size):
+        if (start+cut) % 16384 or start+cut > len(mem) or start//16384 == edge//16384:
+            continue
+        first = mem[start:start+cut]
+        fields = HEADER.unpack(first + suffix[:length])
+        if (fields[3] != seq-1 or fields[5] >= 10**9 or fields[6] != end-edge-length
+                or not 0 <= (sec-fields[4])*10**9+ns-fields[5] <= 250000000):
+            continue
+        # The preceding system_server log must end at the exact byte of the split header.
+        for off in literal_offsets(mem, struct.pack("<Q", seq-2), max(12, start-4096), start):
+            pos = off-12
+            if pos//16384 != start//16384 or pos+HEADER.size >= start:
+                continue
+            user, proc, thread, _, s, n, width = HEADER.unpack_from(mem, pos)
+            prior = mem[pos+HEADER.size:start]
+            if (user == 1000 and 0 < proc < 4194304 and 0 < thread < 4194304 and n < 10**9
+                    and 0 <= (fields[4]-s)*10**9+fields[5]-n <= 250000000
+                    and 4 <= width == len(prior) <= 4068 and 2 <= prior[0] <= 7
+                    and b"\0" in prior[2:-1] and prior[-1] == 0 and mem[start:start+cut] == first):
+                yield fields
+
+
+def app_entries(mem, name):
+    """Read ordinary app buffer and import results, including split logd headers."""
+    page = 16384
+    if name not in (b"J72AppBuffer", b"J72AppPvrImport"):
+        raise ValueError("Unknown app probe")
+    tag = name+b"\0"
+    bridge = b"\x04J72AppPvrBridge\0PASS app ICD mapper lookup valid and wrong-pitch rejected uid="
+    for off in literal_offsets(mem, tag, HEADER.size + 1):
+        pos = off - 1
+        if not 2 <= mem[pos] <= 7:
+            continue
+        edge = pos - pos % page
+        length = pos - edge
+        if length >= HEADER.size or length == 0:
+            fields = HEADER.unpack_from(mem, pos-HEADER.size)
+            _, pid, tid, seq, _, ns, n = fields
+            if (0 < pid < 4194304 and 0 < tid < 4194304 and 0 < seq < 1 << 48
+                    and ns < 10**9 and len(tag)+2 <= n <= 4068):
+                body = mem[pos:pos+n]
+                if len(body) == n and body.endswith(b"\0") and HEADER.unpack_from(mem, pos-HEADER.size) == fields:
+                    yield fields, body
+            continue
+        # Never take missing bytes from an unrelated preceding physical page.
+        end = mem.find(b"\0", off+len(tag), pos+161) + 1
+        if not end or end + HEADER.size > len(mem):
+            continue
+        following = HEADER.unpack_from(mem, end)
+        _, p, t, order, sec, ns, size = following
+        last = end + HEADER.size + size
+        if not (0 < p < 4194304 and 0 < t < 4194304 and 0 < order < 1 << 48
+                and ns < 10**9 and 4 <= size <= 4068 and last <= len(mem)):
+            continue
+        neighbor = mem[end+HEADER.size:last]
+        if not (2 <= neighbor[0] <= 7 and b"\0" in neighbor[2:-1] and neighbor[-1] == 0):
+            continue
+        suffix = mem[edge:last]
+        if name == b"J72AppBuffer":
+            choices = list(buffer_header(mem, edge, length, end, suffix, following))
+            if len(choices) != 1 or suffix != mem[edge:last] or HEADER.unpack_from(mem, end) != following:
+                raise ValueError("Unconfirmed split app buffer header")
+            yield choices[0], suffix[length:end-edge]
+            continue
+        # The import header must start immediately after a same-thread mapper record.
+        candidates = []
+        for start in literal_offsets(mem, bridge, HEADER.size):
+            prior = HEADER.unpack_from(mem, start-HEADER.size)
+            uid, pid, tid, seq, s, n, width = prior
+            cut = start + width
+            boundary = cut + HEADER.size - length
+            if (not 10000 <= uid < 100000 or not 0 < pid == tid < 4194304 or n >= 10**9 or not s
+                    or not 0 < seq < order-1 or boundary % page or boundary > len(mem)
+                    or boundary-page == edge or mem[start:cut] != bridge + str(uid).encode()+b"\0"):
+                continue
+            fields = HEADER.unpack(mem[cut:boundary] + suffix[:length])
+            if (fields[:4] == (uid, pid, tid, seq+1) and fields[6] == end-pos and fields[5] < 10**9
+                    and 0 <= (fields[4]-s)*10**9+fields[5]-n <= 250000000
+                    and 0 < order-fields[3] <= 64 and 0 <= (sec-fields[4])*10**9+ns-fields[5] <= 250000000
+                    and mem[start-HEADER.size:boundary] == HEADER.pack(*prior) + bridge
+                    + str(uid).encode()+b"\0" + HEADER.pack(*fields)[:HEADER.size-length]):
+                candidates.append(fields)
+        if len(candidates) != 1 or suffix != mem[edge:last] or HEADER.unpack_from(mem, end) != following:
+            raise ValueError("Unconfirmed split import header")
+        yield candidates[0], suffix[length:end-edge]
+
+
 def split_gpu_readbacks(mem, uid, pid):
     """Recover readbacks split across guest pages, tied to the app's next log."""
     if not (10000 <= uid < 100000 and 0 < pid < 4194304):
@@ -388,6 +483,8 @@ def process_events(mem, server, name):
     """Read user-zero am_proc_start and am_proc_bound from the actual system server."""
     if not re.fullmatch(rb"[a-z][a-z0-9_.]+", name) or not 0 < server < 4194304:
         raise ValueError("Invalid service identity")
+    started = set()
+    bound = set()
     for pos in literal_offsets(mem, name, HEADER.size + 21):
         for tag, prefix in ((30010, 21), (30014, 26)):
             start = pos - prefix
@@ -408,6 +505,7 @@ def process_events(mem, server, name):
                 continue
             if tag == 30010:
                 if data[16:] == struct.pack("<BI", 2, len(name)) + name:
+                    bound.add(proc)
                     yield seq, proc, None, None, None
                 continue
             if data[16] != 0:
@@ -419,7 +517,45 @@ def process_events(mem, server, name):
                 values.append(data[offset+5:offset+5+n])
                 offset += 5 + n
             if offset == size and len(values) == 3 and values[0] == name and 10000 <= app < 100000:
+                started.add(proc)
                 yield seq, proc, app, values[1], values[2]
+    for proc in started - bound:
+        yield from split_proc_bound(mem, server, name, proc)
+
+
+def split_proc_bound(mem, server, name, proc):
+    """A process name can cross a page. Require a unique adjacent system event."""
+    page = 16384
+    prefix = struct.pack("<IBBBiBiBI", 30010, 3, 3, 0, 0, 0, proc, 2, len(name))
+    for start in literal_offsets(mem, prefix, HEADER.size):
+        edge = (start // page + 1) * page
+        head = mem[start:edge]
+        count = len(head)-len(prefix)
+        if not (0 < count < len(name) and head == prefix + name[:count]):
+            continue
+        fields = HEADER.unpack_from(mem, start-HEADER.size)
+        uid, pid, tid, seq, sec, ns, length = fields
+        if ((uid, pid) != (1000, server) or not 0 < tid < 4194304 or not 0 < seq < 1 << 48
+                or not sec or ns >= 10**9 or length != len(prefix)+len(name)):
+            continue
+        suffix = name[count:]
+        matches = []
+        for pos in range(0, len(mem)-len(suffix)-HEADER.size, page):
+            if pos == edge-page or mem[pos:pos+len(suffix)] != suffix:
+                continue
+            next_pos = pos+len(suffix)
+            u, p, t, n, s, frac, width = HEADER.unpack_from(mem, next_pos)
+            body = next_pos+HEADER.size
+            if ((u, p) != (1000, server) or not 0 < t < 4194304 or not 0 < n-seq <= 64
+                    or frac >= 10**9 or not 0 <= (s-sec)*10**9+frac-ns <= 200000000
+                    or not 6 <= width <= 4068 or body+width > len(mem)
+                    or mem[body+4] != 3 or not 0 < mem[body+5] <= 64):
+                continue
+            matches.append((pos, mem[pos:body+width]))
+        if len(matches) == 1 and HEADER.unpack_from(mem, start-HEADER.size) == fields and mem[start:edge] == head:
+            pos, data = matches[0]
+            if mem[pos:pos+len(data)] == data:
+                yield seq, proc, None, None, None
 
 
 def slow_dispatch(mem):

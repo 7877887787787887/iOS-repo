@@ -101,6 +101,11 @@ def records(ram):
         return decoder["tagged_continuation"](mem, start, fields, b"\x04J72PvrBind\0", (after,))
 
     for tag in TAGS:
+        if tag in ("J72AppBuffer", "J72AppPvrImport"):
+            for fields, body in decoder["app_entries"](ram, tag.encode()):
+                msg = body.split(b"\0", 1)[1][:-1].decode("ascii")
+                yield fields[0], fields[1], fields[3], body[0], tag, msg
+            continue
         continuation = followed_by_mesa if tag == "J72PvrBind" else None
         for uid, pid, seq, level, msg in decoder["text_entries"](ram, tag.encode(), continuation=continuation):
             yield uid, pid, seq, level, tag, msg.decode("ascii")

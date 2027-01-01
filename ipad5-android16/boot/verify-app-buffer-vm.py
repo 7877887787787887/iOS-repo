@@ -40,10 +40,12 @@ with path.open('rb') as stream, mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS
         raise SystemExit('Missing enforcing SELinux or boot-complete evidence')
     if layers and b'Initialized adbe 1.0.0 for vkms on minor ' not in kernel:
         raise SystemExit('Missing virtual ADBE DRM driver initialization')
-    for match in MARKER.finditer(ram):
-        if match.start() < HEADER.size:
+    reader = runpy.run_path(str(Path(__file__).with_name("read-vm-logd.py")))
+    for fields, body in reader["app_entries"](ram, b"J72AppBuffer"):
+        match = MARKER.fullmatch(body)
+        if not match:
             continue
-        uid, pid, tid, seq, seconds, nanos, length = HEADER.unpack_from(ram, match.start() - HEADER.size)
+        uid, pid, tid, seq, seconds, nanos, length = fields
         if (uid != int(match.group(1)) or not 10000 <= uid < 100000 or not pid or not tid or
                 not seq or not seconds or nanos >= 1_000_000_000 or length != len(match.group())):
             continue
@@ -140,7 +142,6 @@ with path.open('rb') as stream, mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS
                             if u == uid and p == pid and t and s and sec and ns < 1_000_000_000 and size == len(item.group()):
                                 gpu_found[(item.group(1), item.group(2))] = entry
                         if not all(key in gpu_found for key in expected):
-                            reader = runpy.run_path(str(Path(__file__).with_name("read-vm-logd.py")))
                             for key, entry in reader["split_gpu_readbacks"](ram, uid, pid):
                                 if gpu_found.setdefault(key, entry) != entry:
                                     raise SystemExit("Conflicting split GPU readbacks")
@@ -165,7 +166,6 @@ with path.open('rb') as stream, mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS
                                         bridges.append(entry)
                                 offset += len(marker)
                             if not bridges:
-                                reader = runpy.run_path(str(Path(__file__).with_name("read-vm-logd.py")))
                                 for entry, payload in reader["split_bridge_headers"](ram):
                                     if entry[:2] == (uid, pid) and payload == marker:
                                         bridges.append(entry)
@@ -176,15 +176,8 @@ with path.open('rb') as stream, mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS
                             if pvr_import:
                                 marker = (b'\x04J72AppPvrImport\0PASS app ICD real AHB import with '
                                           b'simulated winsys uid=' + uid_bytes + b'\0')
-                                imports = []
-                                offset = 0
-                                while (offset := ram.find(marker, offset)) >= 0:
-                                    if offset >= HEADER.size:
-                                        entry = HEADER.unpack_from(ram, offset - HEADER.size)
-                                        u, p, t, seq, sec, ns, size = entry
-                                        if u == uid and p == pid and t and seq and sec and ns < 1_000_000_000 and size == len(marker):
-                                            imports.append(entry)
-                                    offset += len(marker)
+                                imports = [entry for entry, payload in reader["app_entries"](ram, b"J72AppPvrImport")
+                                           if entry[:2] == (uid, pid) and entry[4] and payload == marker]
                                 if not any(bridge[3] < imported[3] and abs(bridge[4] - imported[4]) < 30
                                            for bridge in bridges for imported in imports):
                                     raise SystemExit('Missing ordered app PowerVR real AHB import record')
