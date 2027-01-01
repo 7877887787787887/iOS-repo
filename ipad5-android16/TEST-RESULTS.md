@@ -1,5 +1,31 @@
 # J72t iPad Android 16 build and runtime audit
 
+## Experimental PowerVR ICD in full Android SP-HAL namespace
+
+A disposable full Android KVM boot used the plane-fd-validated experimental
+ICD through a separate VM-only service. The probe checked its own SELinux
+domain was `u:r:surfaceflinger:s0`, opened the generated linker configuration,
+verified the exported `sphal` namespace, loaded the experimental Vulkan HAL
+through `android_load_sphal_library`, enumerated six instance extensions,
+created a Vulkan instance and found no physical GPU. Its init service exited
+successfully; the verifier matched its UID/PID to the Android log record and
+rejected an altered success record. SELinux was enforcing, the existing mapper
+SP-HAL probe passed and Launcher3 was reported displayed in the same boot.
+[VM record](boot/pvr-icd-sphal-vm586.txt).
+
+The isolated guest used an enlarged VM vendor image with the experimental HAL,
+ICD and Rogue library, a VM-only probe/service, and the existing software
+renderer. Its image SHA-256 values were
+`1625cabc9fe31346e744e24c564af9b90a7825e15a008c7e2c42a5c3bc63fc69`
+for system and
+`c06942331448c3b608ddefbf8c76581b7430a26fc885af9b0dc63bc89f018b73`
+for vendor. The probe SHA-256 was
+`25277756c18545d895c1967edab00b009c352c76fa18f2edddd7cc4b60669d01`.
+This improves on the earlier minimal guest's linker-path test; it does not
+create a PowerVR device, execute the ICD's AHB import branch, render on the
+physical GPU, or establish iPad display or touch behavior. No physical image
+or iPad boot entry was modified.
+
 ## Experimental PowerVR plane-fd validation
 
 The experimental AHB importer previously validated plane format, modifier,

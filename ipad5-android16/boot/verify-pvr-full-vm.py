@@ -37,6 +37,8 @@ DUMB_DIAGNOSTIC = re.compile(
     rb"DRM_IOCTL_MODE_CREATE_DUMB failed \(fd=[0-9]+ errno=25 format=34324241 "
     rb"width=1536 height=48 aligned=1536x64 bpp=32 drm_stat=1 drm_dev=1:3\)\n\x00"
 )
+PVR_SPHAL_PROBE = (b"\x04J72PvrSphal\0PASS experimental ICD SPHAL instance "
+                   b"extensions=6 physical=0 domain=surfaceflinger linkerconfig=present\0")
 
 
 def log_record(ram, offset, size):
@@ -50,9 +52,9 @@ def log_record(ram, offset, size):
 
 def main():
     option = sys.argv[1] if len(sys.argv) == 3 else ''
-    if len(sys.argv) != 2 and option not in ('--prime', '--prime-device', '--dumb-device', '--sphal'):
-        raise SystemExit("Usage: verify-pvr-full-vm.py [--prime|--prime-device|--dumb-device|--sphal] RAM")
-    prime, sphal = option in ('--prime', '--prime-device', '--dumb-device'), option == '--sphal'
+    if len(sys.argv) != 2 and option not in ('--prime', '--prime-device', '--dumb-device', '--sphal', '--pvr-sphal'):
+        raise SystemExit("Usage: verify-pvr-full-vm.py [--prime|--prime-device|--dumb-device|--sphal|--pvr-sphal] RAM")
+    prime, sphal = option in ('--prime', '--prime-device', '--dumb-device'), option in ('--sphal', '--pvr-sphal')
     path = Path(sys.argv[-1]).resolve(strict=True)
     if not path.is_relative_to(Path("/dev/shm")) or path.name != "ram" or not path.is_file():
         raise SystemExit("Expected a VM RAM file under /dev/shm")
@@ -98,6 +100,30 @@ def main():
                 offset += len(probe)
         if not probe_records:
             raise SystemExit("Missing matching Android logd probe result")
+        if option == '--pvr-sphal':
+            start = log.find(b"init: starting service 'j72t_vm_pvr_probe'")
+            if start < 0:
+                raise SystemExit('PowerVR SPHAL probe did not start')
+            end = log.find(b"init: Sending signal 9 to service 'j72t_vm_pvr_probe'", start)
+            if end < 0:
+                raise SystemExit('PowerVR SPHAL probe did not exit')
+            service = log[start:end]
+            started = re.search(rb"started service 'j72t_vm_pvr_probe' has pid ([0-9]+)", service)
+            exited = re.search(rb"Service 'j72t_vm_pvr_probe' \(pid ([0-9]+)\) exited with status ([0-9]+)", service)
+            if not started or not exited or started.group(1) != exited.group(1) or exited.group(2) != b'0':
+                raise SystemExit('PowerVR SPHAL probe did not exit successfully')
+            pvr_pid = int(started.group(1))
+            if any(b'j72t-pvr-sphal' in line for line in re.findall(rb'[^\x00\n]*avc:  denied[^\x00\n]*', service)):
+                raise SystemExit('PowerVR SPHAL probe received an SELinux denial')
+            matches = []
+            offset = 0
+            while (offset := ram.find(PVR_SPHAL_PROBE, offset)) >= 0:
+                record = log_record(ram, offset, len(PVR_SPHAL_PROBE))
+                if record and record[0] == pvr_pid:
+                    matches.append(record)
+                offset += len(PVR_SPHAL_PROBE)
+            if not matches:
+                raise SystemExit('Missing matching PowerVR SPHAL probe log record')
         if prime:
             controlled = []
             offset = 0
@@ -146,6 +172,9 @@ def main():
         print("LOG " + probe_records[0][1][1:].replace(b"\0", b" ").decode().strip())
         if sphal:
             print("PASS system-path probe opened declared provider through exported SPHAL namespace")
+        if option == '--pvr-sphal':
+            print('PASS PowerVR ICD loaded in SPHAL with enforcing SELinux, SurfaceFlinger domain and generated linker configuration')
+            print('PASS PowerVR probe created a Vulkan instance and found no physical GPU')
         if prime:
             print("PASS same process logged expected ENOTTY and numeric PRIME failure details")
         if option in ('--prime-device', '--dumb-device'):

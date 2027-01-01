@@ -1,0 +1,10 @@
+# VM-only diagnostic. Never install on the physical iPad.
+service j72t_vm_pvr_probe /system/bin/j72t-pvr-sphal-probe
+    class late_start
+    user system
+    group graphics drmrpc
+    disabled
+    oneshot
+
+on property:sys.boot_completed=1
+    start j72t_vm_pvr_probe
