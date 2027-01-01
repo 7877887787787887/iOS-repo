@@ -1,5 +1,28 @@
 # J72t iPad Android 16 build and runtime audit
 
+## Host-only local display diagnostic package
+
+Built and verified the mode-3 local-display and PRIME diagnostic in a separate
+host-only tablet321 package. The private candidate is at
+`/home/j72build/android16/private-0e82d1c5/dumb-device-package572` in WSL.
+The original system image remains an external verified reference. The new
+vendor and initrd are bound to a distinct stage path.
+
+Vendor SHA-256:
+`f11dd516abee5ed7b12cd54766975ab361fe152e0be8367c501541b4b0f99f54`.
+Initrd SHA-256:
+`8ac038be49b7ed6d393288b5f368b3b40240c12e613627653119869d393776cd`.
+The shared verifier checked the kernel, image binding, recovery files,
+allocator and filesystem. An extracted comparison checked 522 vendor paths
+and found only the allocator content changed; the builder separately checks
+its mode and SELinux label. Modified allocator, system reference and initrd
+were rejected, as was an attempt to overwrite the candidate. The earlier
+mode-2 package still passed its original verification and delta comparison.
+[Test record](boot/h4-dumb-device-package-test.txt).
+
+No boot entry was created and no iPad image or storage was changed. This is
+an untested physical diagnostic, not proof of Android display or recovery.
+
 ## Local display allocation diagnostic and physical log clarification
 
 In the older 82a606a8 physical run, a 1536×2048 framebuffer allocation
@@ -29,8 +52,9 @@ SELinux enforcing and Launcher3 display were also verified in that VM boot.
 
 The new mode-3 ARM64 allocator SHA-256 is
 `7ae35a3b66fbc64ede09610461d2b91dededc348021b9e68b6f42dd3abdd5308`.
-It has not been packaged for the iPad. The VM used simulated graphics and a
-deliberate test error; it does not show whether the physical Skia fix works.
+It was subsequently placed in the host-only package described above. The VM
+used simulated graphics and a deliberate test error; it does not show whether
+the physical Skia fix works.
 
 ## Host-only PRIME device-info package
 

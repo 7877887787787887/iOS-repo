@@ -5,10 +5,13 @@ import runpy
 import sys
 
 here = Path(__file__).resolve().parent
-device = runpy.run_path(str(here / 'h4-prime-device-package.py'))
-delta = runpy.run_path(str(here / 'test-h4-prime-delta.py'))
-delta['main'].__globals__['pkg'] = device['config']
 if __name__ == '__main__':
-    if len(sys.argv) != 3:
-        raise SystemExit('Expected TABLET321 CANDIDATE')
-    delta['main'](*(Path(arg).absolute() for arg in sys.argv[1:]))
+    args = sys.argv[1:]
+    dumb = args[:1] == ['--dumb-device']
+    args = args[1:] if dumb else args
+    if len(args) != 2:
+        raise SystemExit('Expected [--dumb-device] TABLET321 CANDIDATE')
+    device = runpy.run_path(str(here / ('h4-dumb-device-package.py' if dumb else 'h4-prime-device-package.py')))
+    delta = runpy.run_path(str(here / 'test-h4-prime-delta.py'))
+    delta['main'].__globals__['pkg'] = device['config']
+    delta['main'](*(Path(arg).absolute() for arg in args))

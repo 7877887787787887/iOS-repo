@@ -18,8 +18,8 @@ The earlier physical `-12` allocation result is a generic Android
 `NO_RESOURCES` mapping, not proof of the underlying ioctl errno. The same
 trial subsequently hit a separate Skia texture-format crash after a temporary
 local-allocator switch. A new opt-in diagnostic also covers local display
-buffer creation; it has passed a simulated-error VM test but is not yet
-packaged or physically tested.
+buffer creation; it has passed a simulated-error VM test and its host-only
+package has been verified. It has not been physically staged or tested.
 
 ## Build and startup
 

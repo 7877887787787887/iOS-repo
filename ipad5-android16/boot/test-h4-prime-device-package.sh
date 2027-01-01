@@ -1,12 +1,15 @@
 #!/bin/bash
 # Run against a private host-only candidate; never writes to the source.
 set -euo pipefail
-[[ $# == 3 ]] || { echo 'Usage: test-h4-prime-device-package.sh TABLET321 ALLOCATOR CANDIDATE' >&2; exit 64; }
+mode=()
+if [[ ${1:-} == --dumb-device ]]; then mode=(--dumb-device); shift; fi
+[[ $# == 3 ]] || { echo 'Usage: test-h4-prime-device-package.sh [--dumb-device] TABLET321 ALLOCATOR CANDIDATE' >&2; exit 64; }
 here=$(cd "$(dirname "$0")" && pwd)
 source=$(realpath -e "$1"); allocator=$(realpath -e "$2"); candidate=$(realpath -e "$3")
 pkg="$here/h4-prime-device-package.py"
+if (( ${#mode[@]} )); then pkg="$here/h4-dumb-device-package.py"; fi
 python3 "$pkg" verify "$source" "$allocator" "$candidate"
-python3 "$here/test-h4-prime-device-delta.py" "$source" "$candidate"
+python3 "$here/test-h4-prime-device-delta.py" "${mode[@]}" "$source" "$candidate"
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 cp -a --reflink=auto "$candidate" "$tmp/candidate"
