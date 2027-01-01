@@ -11,6 +11,7 @@
 #include <poll.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <string.h>
 #include <unistd.h>
 
 JNIEXPORT jint JNICALL
@@ -24,7 +25,10 @@ Java_org_j72t_vmhardwareprobe_J72AppHardwareBufferProbe_testHardwareBufferEgl(
     GLuint texture = 0, framebuffer = 0;
     EGLDisplay display = eglGetCurrentDisplay();
     if (format != AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM &&
-        format != AHARDWAREBUFFER_FORMAT_B8G8R8A8_UNORM) return 9;
+        format != AHARDWAREBUFFER_FORMAT_B8G8R8A8_UNORM &&
+        format != AHARDWAREBUFFER_FORMAT_R16G16B16A16_FLOAT &&
+        format != AHARDWAREBUFFER_FORMAT_R10G10B10A2_UNORM) return 9;
+    const size_t bytes_per_pixel = format == AHARDWAREBUFFER_FORMAT_R16G16B16A16_FLOAT ? 8 : 4;
     if (width < 1 || height < 1 || width > 4096 || height > 4096 ||
         ((width == 1) != (height == 1))) return 9;
     PFNEGLGETNATIVECLIENTBUFFERANDROIDPROC get_client =
@@ -46,7 +50,7 @@ Java_org_j72t_vmhardwareprobe_J72AppHardwareBufferProbe_testHardwareBufferEgl(
     if (actual.width != (uint32_t)width || actual.height != (uint32_t)height ||
         actual.layers != 1 || actual.format != (uint32_t)format || (actual.usage & desc.usage) != desc.usage ||
         (gpu_only && (actual.usage & AHARDWAREBUFFER_USAGE_CPU_WRITE_MASK)) || actual.stride < actual.width ||
-        (size_t)actual.stride > SIZE_MAX / 4 / actual.height) goto done;
+        (size_t)actual.stride > SIZE_MAX / bytes_per_pixel / actual.height) goto done;
     const uint8_t colors[4][4] = {{64,128,191,255},{213,37,91,255},{17,203,71,255},{109,43,227,255}};
     const uint32_t xs[4] = {0, (uint32_t)width - 1, 0, (uint32_t)width - 1};
     const uint32_t ys[4] = {0, 0, (uint32_t)height - 1, (uint32_t)height - 1};
@@ -58,11 +62,23 @@ Java_org_j72t_vmhardwareprobe_J72AppHardwareBufferProbe_testHardwareBufferEgl(
         locked = 1;
         if (!data) goto done;
         for (int i = 0; i < points; ++i) {
-            uint8_t *pixel = (uint8_t *)data + ((size_t)ys[i] * actual.stride + xs[i]) * 4;
-            pixel[0] = colors[i][format == AHARDWAREBUFFER_FORMAT_B8G8R8A8_UNORM ? 2 : 0];
-            pixel[1] = colors[i][1];
-            pixel[2] = colors[i][format == AHARDWAREBUFFER_FORMAT_B8G8R8A8_UNORM ? 0 : 2];
-            pixel[3] = colors[i][3];
+            uint8_t *pixel = (uint8_t *)data + ((size_t)ys[i] * actual.stride + xs[i]) * bytes_per_pixel;
+            if (format == AHARDWAREBUFFER_FORMAT_R16G16B16A16_FLOAT) {
+                _Float16 components[4];
+                for (int j = 0; j < 4; ++j) components[j] = (_Float16)(colors[i][j] / 255.0f);
+                memcpy(pixel, components, sizeof(components));
+            } else if (format == AHARDWAREBUFFER_FORMAT_R10G10B10A2_UNORM) {
+                uint32_t packed = ((uint32_t)colors[i][0] * 1023 + 127) / 255 |
+                    (((uint32_t)colors[i][1] * 1023 + 127) / 255 << 10) |
+                    (((uint32_t)colors[i][2] * 1023 + 127) / 255 << 20) |
+                    (((uint32_t)colors[i][3] * 3 + 127) / 255 << 30);
+                memcpy(pixel, &packed, sizeof(packed));
+            } else {
+                pixel[0] = colors[i][format == AHARDWAREBUFFER_FORMAT_B8G8R8A8_UNORM ? 2 : 0];
+                pixel[1] = colors[i][1];
+                pixel[2] = colors[i][format == AHARDWAREBUFFER_FORMAT_B8G8R8A8_UNORM ? 0 : 2];
+                pixel[3] = colors[i][3];
+            }
         }
         result = 4;
         if (AHardwareBuffer_unlock(buffer, &fence)) goto done;
@@ -104,10 +120,36 @@ Java_org_j72t_vmhardwareprobe_J72AppHardwareBufferProbe_testHardwareBufferEgl(
     }
     result = 8;
     for (int i = 0; i < points; ++i) {
-        uint8_t readback[4] = {0};
-        glReadPixels((GLint)xs[i], (GLint)ys[i], 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, readback);
-        if (glGetError() != GL_NO_ERROR || readback[0] != colors[i][0] || readback[1] != colors[i][1] ||
-            readback[2] != colors[i][2] || readback[3] != colors[i][3]) goto done;
+        if (format == AHARDWAREBUFFER_FORMAT_R16G16B16A16_FLOAT) {
+            float readback[4] = {0};
+            glReadPixels((GLint)xs[i], (GLint)ys[i], 1, 1, GL_RGBA, GL_FLOAT, readback);
+            GLenum error = glGetError();
+            if (error != GL_NO_ERROR) {
+                result = 1000 + (int)error;
+                goto done;
+            }
+            for (int channel = 0; channel < 4; ++channel) {
+                float expected = colors[i][channel] / 255.0f;
+                if (!(readback[channel] >= expected - 0.001f && readback[channel] <= expected + 0.001f)) {
+                    result = 100 + i * 4 + channel;
+                    goto done;
+                }
+            }
+        } else {
+            uint8_t readback[4] = {0};
+            glReadPixels((GLint)xs[i], (GLint)ys[i], 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, readback);
+            GLenum error = glGetError();
+            if (error != GL_NO_ERROR) {
+                result = 1000 + (int)error;
+                goto done;
+            }
+            for (int channel = 0; channel < 4; ++channel) {
+                if (readback[channel] != colors[i][channel]) {
+                    result = 100 + i * 4 + channel;
+                    goto done;
+                }
+            }
+        }
     }
     result = 0;
 done:

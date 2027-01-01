@@ -9851,3 +9851,29 @@ initrd rejection, rollback and preservation of the synthetic Omarchy default.
 No device was contacted and no real boot entry, image or default was changed.
 A live preflight, recovery readiness, actual iPad boot and display still
 require physical testing.
+
+## FP16 and RGB10 Android buffer pixel readback
+
+A disposable full Android VM boot used the combined allocator and a test app
+that CPU-wrote four distinct corner colors to 128x128 FP16 and RGB10
+hardware buffers, imported them into EGL and read them back. The same
+untrusted app's allocation, service identity, EGL readback and test-only
+PowerVR mapper/import checks passed with enforcing SELinux. RGB10 was checked
+as 8-bit RGBA output; FP16 was checked as floating-point output with a
+0.001 per-channel tolerance. The verifier rejected a removed FP16 success
+record. [VM result](boot/h4-layers-pixels-vm600.txt).
+
+An earlier test incorrectly requested unsigned-byte pixels from an FP16
+framebuffer and received `GL_INVALID_OPERATION`; the final check uses
+`GL_FLOAT`. The final VM boot also recorded two enforcing SELinux read
+denials for the app against `vendor_j72t_mesa_prop`; these did not prevent
+the tested operations, but their source and impact remain to be resolved.
+The verifier's pass is not a claim of zero SELinux denials.
+
+The adapted VM system and vendor image hashes were respectively
+`e07b5541d6a5d3832e85600e383bcd31e205a8606dffa172d1125dea4cbe901d`
+and `7c9cbf03fc3fdee0ea68dd0c167af474bcb59c912eef92e14b0ee63b2dac293b`.
+The VM-only APK hash was
+`f6b613c33e059915001fd2fe395a7bdac17c5496bfbe8972a1b37e005d267934`.
+These are software-rendered virtual-display results, not evidence of a
+physical iPad display or PowerVR GPU rendering.

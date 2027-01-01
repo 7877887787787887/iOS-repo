@@ -229,10 +229,15 @@ on the iPad. Its entry and preflight are prepared offline.
 The combined diagnostic allocator has now run in an adapted full Android VM
 using virtual ADBE. An ordinary app allocated FP16 and RGB10 buffers and
 passed the existing RGBA/BGRA software-rendering checks. Physical ADBE,
-PowerVR, pixel correctness for the two new formats and iPad startup remain
-unverified. [Results](TEST-RESULTS.md#combined-allocator-under-a-full-android-vm).
+PowerVR, physical pixel correctness and iPad startup remain unverified. [Results](TEST-RESULTS.md#combined-allocator-under-a-full-android-vm).
 
 The combined diagnostic now has a distinct pinned entry and read-only
 preflight. Mocked preflight, five-profile isolation and disposable FAT
 rollback tests passed. It remains unstaged and untested on the iPad.
 [Results](TEST-RESULTS.md#combined-diagnostic-entry-and-preflight).
+
+The combined allocator's FP16 and RGB10 buffers have now passed four-corner
+EGL pixel checks in the software-rendered Android VM. Two app SELinux
+denials for a vendor Mesa property were observed and remain under
+investigation; physical rendering is unverified.
+[Results](TEST-RESULTS.md#fp16-and-rgb10-android-buffer-pixel-readback).

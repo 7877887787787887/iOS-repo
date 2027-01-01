@@ -117,6 +117,13 @@ public final class J72AppHardwareBufferProbe extends BroadcastReceiver {
                                 + size[0] + "x" + size[1] + " four-corner readback uid=" + Process.myUid());
                     }
                 }
+                for (int format : new int[]{HardwareBuffer.RGBA_FP16, HardwareBuffer.RGBA_1010102}) {
+                    status = testHardwareBufferEgl(format, 128, 128, false);
+                    if (status == 0)
+                        Log.i("J72AppLayers", "PASS EGL pixels format=" + format + " uid=" + Process.myUid());
+                    else
+                        Log.w("J72AppLayers", "FAIL EGL pixels format=" + format + " stage=" + status + " uid=" + Process.myUid());
+                }
                 status = testPvrMapperBridge();
                 if (status == 0) {
                     Log.i("J72AppPvrBridge", "PASS app ICD mapper lookup valid and wrong-pitch rejected uid=" + Process.myUid());
