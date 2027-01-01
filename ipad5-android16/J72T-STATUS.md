@@ -103,6 +103,9 @@ loaded in a no-GPU guest. It also loaded in a full enforcing Android VM through
 the SP-HAL namespace with generated linker configuration and the
 SurfaceFlinger security domain. Its AHB import branch and conservative check
 still need physical validation.
+In a separate full-Android VM test, a VM-only ICD hook called the driver's
+actual mapper-provider lookup with a real buffer: the correct pitch passed
+and an incorrect pitch failed. That test did not exercise Vulkan GPU import.
 [Diagnostic and evidence](TEST-RESULTS.md#bounded-binder-resolver-and-real-hung-allocator-vm-diagnostic-552).
 
 ## Performance and next acceptance test

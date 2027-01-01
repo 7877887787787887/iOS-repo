@@ -7,6 +7,10 @@
 #include <stdint.h>
 #include <string.h>
 #include <unistd.h>
+#ifdef J72T_VM_MAPPER_HOOK
+#include <android/hardware_buffer.h>
+#include <vndk/hardware_buffer.h>
+#endif
 
 int main(void)
 {
@@ -54,6 +58,24 @@ int main(void)
     uint32_t physical = 0;
     VkResult status = enumerate(instance, &physical, NULL);
     destroy(instance, NULL);
+#ifdef J72T_VM_MAPPER_HOOK
+    typedef int (*mapper_query)(const native_handle_t *, uint32_t, uint32_t, uint32_t, uint64_t);
+    mapper_query query = (mapper_query)dlsym(library, "j72_pvr_vm_probe_layout");
+    if (!query) { __android_log_write(ANDROID_LOG_ERROR, "J72PvrBridge", "FAIL test hook missing"); return 12; }
+    AHardwareBuffer_Desc desc = { .width = 128, .height = 128, .layers = 1,
+        .format = AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM,
+        .usage = AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE | AHARDWAREBUFFER_USAGE_GPU_COLOR_OUTPUT };
+    AHardwareBuffer *buffer = NULL;
+    if (AHardwareBuffer_allocate(&desc, &buffer) || !buffer) return 13;
+    AHardwareBuffer_describe(buffer, &desc);
+    const native_handle_t *native = AHardwareBuffer_getNativeHandle(buffer);
+    uint64_t pitch = (uint64_t)desc.stride * 4;
+    int valid = native && pitch && query(native, UINT32_C(0x34324241), desc.width, desc.height, pitch) == 1 &&
+                query(native, UINT32_C(0x34324241), desc.width, desc.height, pitch + 4) == 0;
+    AHardwareBuffer_release(buffer);
+    if (!valid) { __android_log_write(ANDROID_LOG_ERROR, "J72PvrBridge", "FAIL mapper bridge"); return 14; }
+    __android_log_write(ANDROID_LOG_INFO, "J72PvrBridge", "PASS ICD mapper lookup real AHB valid and wrong-pitch rejected");
+#endif
     if (status != VK_SUCCESS || physical != 0 || common->close(common) || unload(library)) return 8;
     dlclose(support);
     __android_log_print(ANDROID_LOG_INFO, "J72PvrSphal",

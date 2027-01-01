@@ -1,0 +1,5 @@
+PASS previous object reproduced; patched ARM64 ICD linked with matching dependencies and expected exports
+PASS VM-only mapper probe hook exported; never use this ICD on the iPad
+PASS 16 KiB ELF alignment; host build RUNPATH and private source paths removed
+ICD SHA256 0badd4c0a55f893bb4c5064f7b3744059574e3ad8cd4d5d4b8458ab16d7924c8
+LIMIT experimental linked ICD; reused existing build objects; no physical GPU test

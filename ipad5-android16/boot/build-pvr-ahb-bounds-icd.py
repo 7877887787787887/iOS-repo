@@ -15,8 +15,9 @@ import subprocess
 import sys
 import tempfile
 
-if len(sys.argv) != 5:
-    raise SystemExit('Usage: build-pvr-ahb-bounds-icd.py AOSP PREPARED_MESA MESA_BUILD NEW_OUTPUT')
+if len(sys.argv) not in (5, 6) or (len(sys.argv) == 6 and sys.argv[5] != '--vm-hook'):
+    raise SystemExit('Usage: build-pvr-ahb-bounds-icd.py AOSP PREPARED_MESA MESA_BUILD NEW_OUTPUT [--vm-hook]')
+vm_hook = len(sys.argv) == 6
 aosp, prepared, build = (Path(arg).resolve(strict=True) for arg in sys.argv[1:4])
 output = Path(sys.argv[4]).absolute()
 if os.path.lexists(output) or not output.parent.is_dir():
@@ -84,6 +85,14 @@ with tempfile.TemporaryDirectory(prefix='.j72t-pvr-icd-', dir=output.parent) as 
     compile_to(compile_args, old_object)
     if sha(old_object) != sha(build / obj):
         raise SystemExit('Existing PowerVR object does not match its prepared source')
+    if vm_hook:
+        device_source = root / 'src/imagination/vulkan/pvr_device.c'
+        text = device_source.read_text()
+        anchor = '   dlclose(lib);\n   return valid;\n}\n#endif\n'
+        hook = (here / 'pvr-ahb-vm-mapper-hook.inc').read_text()
+        if text.count(anchor) != 1:
+            raise SystemExit('Unexpected PowerVR mapper bridge')
+        device_source.write_text(text.replace(anchor, anchor[:-len('#endif\n')] + hook + '#endif\n'))
     compile_args[compile_args.index('-c') + 1] = str(root / 'src/imagination/vulkan/pvr_device.c')
     compile_args.append('-ffile-prefix-map=' + str(root) + '=/j72t-source')
     new_object = root / 'bounds.o'
@@ -108,7 +117,10 @@ with tempfile.TemporaryDirectory(prefix='.j72t-pvr-icd-', dir=output.parent) as 
     new_dynamic, new_dump = dynamic(built)
     if old_dynamic != new_dynamic or 'RUNPATH' in new_dump or 'RPATH' in new_dump:
         raise SystemExit('Unexpected dynamic dependencies or host runtime path')
-    if exports(previous) != exports(built):
+    expected_exports = exports(previous)
+    if vm_hook:
+        expected_exports = sorted(expected_exports + [('j72_pvr_vm_probe_layout', 'T')])
+    if expected_exports != exports(built):
         raise SystemExit('Exported ICD symbols changed unexpectedly')
     header = subprocess.check_output([str(tc / 'llvm-readelf'), '-h', str(built)], text=True)
     segments = subprocess.check_output([str(tc / 'llvm-readelf'), '-lW', str(built)], text=True)
@@ -117,12 +129,16 @@ with tempfile.TemporaryDirectory(prefix='.j72t-pvr-icd-', dir=output.parent) as 
         raise SystemExit('Expected an ARM64 library with 16 KiB aligned segments')
     manifest = {'mesa_revision': head, 'patch_sha256': sha(here / 'pvr-ahb-import-experimental.patch'),
                 'prior_object_sha256': sha(old_object), 'new_object_sha256': sha(new_object),
-                'icd_sha256': sha(built), 'note': 'Experimental; reused private build objects; no iPad install.'}
+                'icd_sha256': sha(built), 'vm_only_hook': vm_hook,
+                'hook_sha256': sha(here / 'pvr-ahb-vm-mapper-hook.inc') if vm_hook else None,
+                'note': 'Experimental; reused private build objects; no iPad install.'}
     (candidate / 'manifest.json').write_text(json.dumps(manifest, indent=2, sort_keys=True) + '\n')
     rename = ctypes.CDLL(None, use_errno=True).renameat2
     if rename(-100, os.fsencode(candidate), -100, os.fsencode(output), 1):
         raise OSError(ctypes.get_errno(), 'Cannot publish new ICD directory')
-    print('PASS previous object reproduced; patched ARM64 ICD linked with matching dependencies and exports')
+    print('PASS previous object reproduced; patched ARM64 ICD linked with matching dependencies and expected exports')
+    if vm_hook:
+        print('PASS VM-only mapper probe hook exported; never use this ICD on the iPad')
     print('PASS 16 KiB ELF alignment; host build RUNPATH and private source paths removed')
     print('ICD SHA256', manifest['icd_sha256'])
     print('LIMIT experimental linked ICD; reused existing build objects; no physical GPU test')

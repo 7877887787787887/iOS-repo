@@ -39,6 +39,7 @@ DUMB_DIAGNOSTIC = re.compile(
 )
 PVR_SPHAL_PROBE = (b"\x04J72PvrSphal\0PASS experimental ICD SPHAL instance "
                    b"extensions=6 physical=0 domain=surfaceflinger linkerconfig=present\0")
+PVR_BRIDGE_PROBE = b"\x04J72PvrBridge\0PASS ICD mapper lookup real AHB valid and wrong-pitch rejected\0"
 
 
 def log_record(ram, offset, size):
@@ -52,9 +53,9 @@ def log_record(ram, offset, size):
 
 def main():
     option = sys.argv[1] if len(sys.argv) == 3 else ''
-    if len(sys.argv) != 2 and option not in ('--prime', '--prime-device', '--dumb-device', '--sphal', '--pvr-sphal'):
-        raise SystemExit("Usage: verify-pvr-full-vm.py [--prime|--prime-device|--dumb-device|--sphal|--pvr-sphal] RAM")
-    prime, sphal = option in ('--prime', '--prime-device', '--dumb-device'), option in ('--sphal', '--pvr-sphal')
+    if len(sys.argv) != 2 and option not in ('--prime', '--prime-device', '--dumb-device', '--sphal', '--pvr-sphal', '--pvr-bridge'):
+        raise SystemExit("Usage: verify-pvr-full-vm.py [--prime|--prime-device|--dumb-device|--sphal|--pvr-sphal|--pvr-bridge] RAM")
+    prime, sphal = option in ('--prime', '--prime-device', '--dumb-device'), option in ('--sphal', '--pvr-sphal', '--pvr-bridge')
     path = Path(sys.argv[-1]).resolve(strict=True)
     if not path.is_relative_to(Path("/dev/shm")) or path.name != "ram" or not path.is_file():
         raise SystemExit("Expected a VM RAM file under /dev/shm")
@@ -100,7 +101,7 @@ def main():
                 offset += len(probe)
         if not probe_records:
             raise SystemExit("Missing matching Android logd probe result")
-        if option == '--pvr-sphal':
+        if option in ('--pvr-sphal', '--pvr-bridge'):
             start = log.find(b"init: starting service 'j72t_vm_pvr_probe'")
             if start < 0:
                 raise SystemExit('PowerVR SPHAL probe did not start')
@@ -124,6 +125,21 @@ def main():
                 offset += len(PVR_SPHAL_PROBE)
             if not matches:
                 raise SystemExit('Missing matching PowerVR SPHAL probe log record')
+            if option == '--pvr-bridge':
+                caller = b'Caller(pid=' + str(pvr_pid).encode() + b',uid=1000,sid=u:r:surfaceflinger:s0) Found '
+                if (caller + b'android.hardware.graphics.allocator.IAllocator/default' not in service or
+                        caller + b'mapper/minigbm' not in service):
+                    raise SystemExit('Missing PowerVR probe allocator or mapper lookup')
+                bridge_records = []
+                offset = 0
+                while (offset := ram.find(PVR_BRIDGE_PROBE, offset)) >= 0:
+                    record = log_record(ram, offset, len(PVR_BRIDGE_PROBE))
+                    if record and record[0] == pvr_pid:
+                        bridge_records.append(record)
+                    offset += len(PVR_BRIDGE_PROBE)
+                if not any(bridge[1] < done[1] and abs(bridge[2] - done[2]) < 10
+                           for bridge in bridge_records for done in matches):
+                    raise SystemExit('Missing ordered PowerVR ICD mapper bridge record')
         if prime:
             controlled = []
             offset = 0
@@ -172,9 +188,11 @@ def main():
         print("LOG " + probe_records[0][1][1:].replace(b"\0", b" ").decode().strip())
         if sphal:
             print("PASS system-path probe opened declared provider through exported SPHAL namespace")
-        if option == '--pvr-sphal':
+        if option in ('--pvr-sphal', '--pvr-bridge'):
             print('PASS PowerVR ICD loaded in SPHAL with enforcing SELinux, SurfaceFlinger domain and generated linker configuration')
             print('PASS PowerVR probe created a Vulkan instance and found no physical GPU')
+        if option == '--pvr-bridge':
+            print('PASS VM-only ICD hook resolved the real mapper for an AHB and rejected a wrong pitch')
         if prime:
             print("PASS same process logged expected ENOTTY and numeric PRIME failure details")
         if option in ('--prime-device', '--dumb-device'):

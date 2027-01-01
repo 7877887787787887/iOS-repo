@@ -1,5 +1,32 @@
 # J72t iPad Android 16 build and runtime audit
 
+## PowerVR ICD-to-mapper connection in full Android VM
+
+A disposable test-only ICD exposes a hook that calls the experimental
+driver's actual `pvr_try_mapper5_layout` function. In an enforcing full
+Android VM, a SurfaceFlinger-domain service loaded that ICD through the
+exported SP-HAL namespace, allocated a real 128×128 RGBA HardwareBuffer,
+and called the hook. The ICD's own `dlopen` resolved the declared mapper
+provider, accepted the real buffer's layout, and rejected a deliberately
+wrong pitch. Android service-manager records for the same probe PID confirmed
+allocator and mapper lookups. The probe created a Vulkan instance and found
+no physical GPU; the existing mapper probe and Launcher3 display also passed.
+The verifier rejected a modified bridge success record.
+[VM result](boot/pvr-icd-mapper-vm587.txt).
+
+The hook is inserted only with `--vm-hook` and is not part of the normal
+experimental ICD. A default rebuild matched the previous non-hook ICD bytes.
+The hook ICD SHA-256 is
+`0badd4c0a55f893bb4c5064f7b3744059574e3ad8cd4d5d4b8458ab16d7924c8`;
+the VM probe is
+`65d66a5423454959a0e74d3a967898065750a9b58aad9688f5a159614c06df0e`.
+The adapted VM system and vendor image SHA-256 values are respectively
+`c39bd3ea4753ba1a88f102de83a0fe702b0a339010a4aa2926a854f43a27349d`
+and `0f31e6daf676b18c85fc92c56ee8f5f20bc5d6739088ad21bf82274a85f394fe`.
+This is a metadata-connection test, not a call to the complete Vulkan memory
+import branch. It does not test physical PowerVR execution, presentation or
+the iPad, and the experimental extension remains unadvertised.
+
 ## Experimental PowerVR ICD in full Android SP-HAL namespace
 
 A disposable full Android KVM boot used the plane-fd-validated experimental
