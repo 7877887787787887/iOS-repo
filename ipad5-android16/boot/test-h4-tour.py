@@ -220,6 +220,16 @@ class TourAudit(unittest.TestCase):
             with self.assertRaises(ValueError):
                 profile(altered, *args)
 
+    def test_display_gaps_distinguish_requested_and_flip_intervals(self):
+        gaps = runpy.run_path(str(Path(__file__).with_name("audit-h4-composer.py")))["refresh_gaps"]
+        timeline = [(2, 10, 11), (4, 43, 44), (6, 59, 77), (8, 92, 93)]
+        frames = [(k, want*1000000, flip*1000000) for k, want, flip in timeline]
+        self.assertEqual(gaps(frames), dict(intervals=3, requested=[4, 8], flip=[4, 6], flip_only=[6]))
+        self.assertIsNone(gaps([(2, 0, 1), (4, 1, 2)]))
+        for bad in (frames[::2], [(2, 1, 1), (4, 1, 2)], [(2, 1, 2), (4, 2, 1)]):
+            with self.assertRaises(ValueError):
+                gaps(bad)
+
     def test_composer_matching_requires_one_present_per_commit(self):
         api = runpy.run_path(str(Path(__file__).with_name("audit-h4-composer.py")))
         records = [api["ENTRY"].pack(api["MAGIC"], i, t-18, t-17, t-3, t-1, t+1, t+2)

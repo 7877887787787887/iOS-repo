@@ -31,6 +31,11 @@ COMPOSERS = {
     "direct": (302800, "653294b22818084e18a0913ef6bcde499e53d1c0876ec460c5ed8c16ca550f95"),
     "cached": (302856, "557adfb99c7cfe478db31f0b7025ed2fb233d7c34822a70194d5ade86e7788f5"),
 }
+OFFSETS = {
+    "shift": {"ro.surface_flinger.vsync_sf_event_phase_offset_ns": "4000000"},
+    "lead": {"ro.surface_flinger.vsync_event_phase_offset_ns": "-2000000"},
+}
+COMPOSERS.update({key: COMPOSERS["cached"] for key in OFFSETS})
 SETTINGS = {
     "control": {},
     **{key: {} for key in COMPOSERS},
@@ -38,6 +43,7 @@ SETTINGS = {
     "duration": {"debug.sf.use_phase_offsets_as_durations": "true", "debug.sf.late.sf.duration": "30000000"},
     "pace": {"debug.sf.enable_gl_backpressure": "false"},
     "phase": {"ro.surface_flinger.vsync_sf_event_phase_offset_ns": "8000000"},
+    **OFFSETS,
 }
 # SHA-256 of the standalone vendor image and matching timed guest ramdisk.
 PINS = {
@@ -50,6 +56,10 @@ PINS = {
                "ae5ee6c3b5a02609a67295c8ee1ea81c35024f2bda2e3a36824e9f12b8ad1f7f"),
     "cached": ("7536c663520b7108f0f53b289548e612ab111a7784dbc27e406e183104988b97",
                "04a93026396034cd133dc9af9870ce8e522f5f37cc3d43d82829e47c597608ce"),
+    "shift": ("5f55b03eefd3d107f1c3cf48b73d4d329bdb8ecbf5788d093d7dc2b990fdd7ab",
+              "87555d06066d164fe32cd329af0773296f1619a287caa388ccb7f24c3084bcaf"),
+    "lead": ("251eeb4007115275f6e7bdec882935f301f2771425b7a37540d0ef71c1501dd6",
+             "5389fa474b723bba70ec57c7ad8ed002c8728a48b6d2def1a9fee112e44666d9"),
     "color": ("0f285496b94aba32fabad8d988b978574b1f0f9cbc2db917a728d47da2b446c7",
               "ca5a7404602fe248cda2b50fc5789be9b1d7dd0ad93f8ebda7165e7cdc90626d"),
     "gputime": ("652d84b0eb75b045359a07161f68f8e202272dc26ea69b4bb57bec2c5038a50f",
@@ -162,13 +172,17 @@ def confirm(mem, key, value):
     require(unique is not None, "Missing verified tree for " + key.decode())
 
 
-def verify(mem, profile):
-    require(profile not in COMPOSERS and profile not in RENDERERS,
-            "Use audit-h4-composer.py with the captured frames for driver profiles")
+def confirm_properties(mem, profile):
     for key, value in SETTINGS[profile].items():
         confirm(mem, key.encode(), value.encode())
     for name in (b"surfaceflinger", b"vendor.hwcomposer-3"):
         confirm(mem, b"init.svc." + name, b"running")
+
+
+def verify(mem, profile):
+    require(profile not in COMPOSERS and profile not in RENDERERS,
+            "Use audit-h4-composer.py with the captured frames for driver profiles")
+    confirm_properties(mem, profile)
     print("PASS retained graphics service states and", len(SETTINGS[profile]),
           "explicit VM settings for", profile)
     print("LIMIT property records do not establish per-frame scheduling decisions")

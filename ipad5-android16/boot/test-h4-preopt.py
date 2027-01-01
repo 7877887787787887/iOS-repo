@@ -192,6 +192,30 @@ class Preopt(unittest.TestCase):
             buf[49152:49152+len(after)] = after
             self.assertFalse(list(scan(buf, 834)))
 
+    def test_art_result_between_timing_and_daemon_exit(self):
+        header = vm["ui"]["decoder"]["HEADER"]
+        timing = vm["DEX_TIME"] + b"196.198ms (52.640ms cpu) (threads: 2) arena alloc=0B (0B) java alloc=32KB\0"
+        status = vm["DEX_EXIT"]
+        message = b"Dexopt result: [packageName = com.android.ondevicepersonalization.services] status=SKIPPED"
+        payload = b"\x04ArtService\0" + message + b"\0"
+        stamp = 1798142391
+        previous = header.pack(1082, 985, 985, 5509, stamp, 646546129, len(timing)) + timing
+        result = header.pack(1000, 842, 961, 5510, stamp, 647004592, len(payload))
+        following = header.pack(1082, 964, 969, 5511, stamp, 652943499, len(status)) + status
+        buf = bytearray(65536)
+        head = previous + result + payload[:8]
+        tail = payload[8:] + following
+        start = 16384 - len(head)
+        buf[start:16384] = head
+        buf[32768:32768+len(tail)] = tail
+        scan = vm["split_result_prefixes"]
+        self.assertEqual(list(scan(buf, 842)), [(1000, 842, 5510, 4, message)])
+        for index in (start, start+4, start+12, start+20, start+28, start+31,
+                      start+len(previous)-1, 32768+len(tail)-2):
+            buf[index] ^= 1
+            self.assertFalse(list(scan(buf, 842)))
+            buf[index] ^= 1
+
     def test_preserves_kernel_recovery_and_board(self):
         old, new = export["startup"]["inventory"](), export["inventory"]()
         self.assertEqual(list(old), list(new))

@@ -96,6 +96,38 @@ class ServiceCheck(unittest.TestCase):
             with self.assertRaises(ValueError):
                 check(page, key, value)
 
+    @staticmethod
+    def single_property(key, value):
+        raw = bytearray(16384)
+        struct.pack_into("<IIII", raw, 0, 16384, 0, 0x504f5250, 0xfc6ed0ab)
+        parts = [b"", *key.split(b".")]
+        for i, label in enumerate(parts):
+            pos = 128 + i*128
+            last = i == len(parts)-1
+            struct.pack_into("<5I", raw, pos, len(label), 768 if last else 0,
+                             0, 0, 0 if last else (i+1)*128)
+            raw[pos+20:pos+20+len(label)] = label
+        record = prop(key, value)
+        raw[896:896+len(record)] = record
+        return raw
+
+    def test_cached_offsets_require_matching_services_and_values(self):
+        check = pacing["confirm_properties"]
+        hwc = self.single_property(b"init.svc.vendor.hwcomposer-3", b"running")
+        services = self.page() + hwc
+        for name, other, key, value in (
+                ("shift", "lead", b"vsync_sf_event_phase_offset_ns", b"4000000"),
+                ("lead", "shift", b"vsync_event_phase_offset_ns", b"-2000000")):
+            setting = self.single_property(b"ro.surface_flinger." + key, value)
+            check(services + setting, name)
+            self.assertEqual(pacing["COMPOSERS"][name], pacing["COMPOSERS"]["cached"])
+            with self.assertRaises(ValueError):
+                check(services + setting, other)
+            for bad in (services, hwc + setting, self.page() + setting,
+                        services + setting.replace(value, b"1"*len(value))):
+                with self.assertRaises(ValueError):
+                    check(bad, name)
+
     def test_driver_profiles_require_paired_artifacts_and_captures(self):
         self.assertEqual(set(pacing["SETTINGS"]), set(pacing["PINS"]))
         dummy = Path("unused")

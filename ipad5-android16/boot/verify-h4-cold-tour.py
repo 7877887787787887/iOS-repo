@@ -83,7 +83,7 @@ def summarize(boot, data, rows, composer):
                 frames=len(data["frames"]), swipes=results)
 
 
-def audit(path, folder):
+def audit(path, folder, profile=None):
     stopped(path)
     tour = runpy.run_path(str(HERE / "audit-h4-tour.py"))
     video = runpy.run_path(str(HERE / "render-h4-tour.py"))
@@ -103,6 +103,17 @@ def audit(path, folder):
         raise ValueError("Home pixels missing from timed boot")
     rows, composer = comp["audit"](path, sub, direct=True, include_tour=True)
     result = summarize(boot, data, rows, composer)
+    if profile is not None:
+        pacing = runpy.run_path(str(HERE / "h4-vm-pacing.py"))
+        if profile not in pacing["OFFSETS"]:
+            raise ValueError("Expected an explicit cached compositor scheduling profile")
+        nav = runpy.run_path(str(HERE / "test-h4-prime-navigation.py"))
+        with nav["guest_memory"](path.parent) as mem:
+            pacing["confirm_properties"](mem, profile)
+        result["settings"] = pacing["OFFSETS"][profile]
+        result["refresh_gaps"] = {key: composer[key]["refresh_gaps"] for key in SWIPES}
+        if any(not data for data in result["refresh_gaps"].values()):
+            raise ValueError("Missing requested presentation timestamps")
     for script, *args in CHECKS:
         stopped(path)
         subprocess.run([sys.executable, "-IB", HERE / script, *args, path], check=True, stdout=sys.stderr)
@@ -113,10 +124,11 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("ram", type=Path)
     parser.add_argument("capture", type=Path)
+    parser.add_argument("--profile", help="Require the named cached scheduling profile in guest properties")
     args = parser.parse_args()
     for key in list(os.environ):
         if key.startswith("J72T_VM_") and key != "J72T_VM_NATIVE_SCAN":
             del os.environ[key]
     for key in ("TABLET_STYLE", "LAUNCHER_CANVAS", "APP_CANVAS", "PANEL_TIMING", "CLOCK_CANVAS"):
         os.environ["J72T_VM_"+key] = "1"
-    print(json.dumps(audit(args.ram.absolute(), args.capture), indent=2))
+    print(json.dumps(audit(args.ram.absolute(), args.capture, args.profile), indent=2))

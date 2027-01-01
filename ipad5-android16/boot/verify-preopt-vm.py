@@ -64,6 +64,23 @@ def accepted(server, artd, results):
 
 
 RESULT_PREFIX = b"\x04ArtService\0Dexopt result: "
+DEX_TIME = b"\x04dex2oat64\0dex2oat took "
+DEX_EXIT = b"\x04artd\0dex2oat returned code 0\0"
+
+
+def preceding_dex_time(mem, start, fields, daemon):
+    """A dexopt result can land between the compiler timing and its daemon exit."""
+    header = ui["decoder"]["HEADER"]
+    end = start-header.size
+    low = max(start//16384*16384+header.size, end-512)
+    pos = mem.rfind(DEX_TIME, low, end)
+    if pos < 0:
+        return False
+    uid, pid, tid, seq, sec, ns, length = header.unpack_from(mem, pos-header.size)
+    return (uid == 1082 and 0 < pid == tid < 4194304 and pid != daemon
+            and seq+1 == fields[3] and ns < 10**9 and 80 < length == end-pos <= 512
+            and 0 <= (fields[4]-sec)*10**9+fields[5]-ns <= 200000000
+            and mem[end-1] == 0 and b"\0" not in mem[pos+len(DEX_TIME):end-1])
 
 
 def art_continuation(mem, start, fields, *, split_prefix=False):
@@ -84,7 +101,8 @@ def art_continuation(mem, start, fields, *, split_prefix=False):
         u, pid, tid, n, s, nanos, size = following
         sibling = u == 1000 and pid == fields[1]
         if ((u != 1082 and not sibling) or not 0 < pid < 4194304 or not 0 < tid < 4194304 or n != seq + 1 or
-                nanos >= 10**9 or not 0 <= (s-sec)*10**9+nanos-ns <= 200000000 or not 80 < size <= 512):
+                nanos >= 10**9 or not 0 <= (s-sec)*10**9+nanos-ns <= 200000000 or
+                not (80 < size <= 512 or size == len(DEX_EXIT))):
             continue
         body = page + tail + header.size
         data = mem[body:body+size]
@@ -104,14 +122,15 @@ def art_continuation(mem, start, fields, *, split_prefix=False):
                         and b"] DexContainerFileDexoptResult{dexContainerFile=/" in data
                         and b"primaryAbi=true, abi=arm64-v8a," in data
                         and mem[page+tail-1:page+tail] == b"\0")
-        elif (pid == tid and data.startswith(b"\x04dex2oat64\0dex2oat took ") and
+        elif size == len(DEX_EXIT):
+            adjacent = data == DEX_EXIT and preceding_dex_time(mem, start, fields, pid)
+        elif (pid == tid and data.startswith(DEX_TIME) and
                 end+header.size <= len(mem)):
             user, proc, thread, order, sec2, ns2, length2 = header.unpack_from(mem, end)
-            result = b"\x04artd\0dex2oat returned code 0\0"
             last = end + header.size + length2
             if (user == 1082 and 0 < proc < 4194304 and proc != pid and 0 < thread < 4194304
                     and order == n+1 and ns2 < 10**9 and 0 <= (sec2-s)*10**9+ns2-nanos <= 200000000
-                    and mem[end+header.size:last] == result and length2 == len(result)):
+                    and mem[end+header.size:last] == DEX_EXIT and length2 == len(DEX_EXIT)):
                 adjacent, end = True, last
         if (len(data) == size and adjacent and data.endswith(b"\0") and
                 (not split_prefix or (first+mem[page:page+tail]).startswith(RESULT_PREFIX)) and

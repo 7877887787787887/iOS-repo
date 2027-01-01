@@ -74,6 +74,25 @@ def direct_layout(rows):
                                     (2, 234, b"AB24", 2, 1814))]
 
 
+def refresh_gaps(frames):
+    """Compare requested and actual frame spacing on the fixed 60 Hz test display."""
+    # An interval longer than 1.5 refresh periods is a long gap. A new
+    # DRM commit can still carry identical pixels, so this complements
+    # the preview content check rather than estimating the visible FPS.
+    if len(frames) < 2 or any(request <= 0 for _, request, _ in frames):
+        return None
+    requested, actual = [], []
+    for (a, want, flip), (b, next_want, next_flip) in zip(frames, frames[1:]):
+        if b != a+2 or next_want <= want or next_flip <= flip:
+            raise ValueError("Reordered 60 Hz presentation history")
+        if next_want-want > 25_000_000:
+            requested.append(b)
+        if next_flip-flip > 25_000_000:
+            actual.append(b)
+    return dict(intervals=len(frames)-1, requested=requested, flip=actual,
+                flip_only=sorted(set(actual)-set(requested)))
+
+
 def match_swipe(records, commits, window, calls=None, layers=None):
     first, last = window["first_sequence"], window["last_sequence"]
     if (not 0 < first < last <= first + 4094 or first % 2 or last % 2
@@ -83,6 +102,7 @@ def match_swipe(records, commits, window, calls=None, layers=None):
     if len(by_key) != len(commits):
         raise ValueError("Duplicate DRM commits")
     samples = []
+    timeline = []
     previous = None
     for key in range(first, last+1, 2):
         row = by_key.get(key)
@@ -93,7 +113,8 @@ def match_swipe(records, commits, window, calls=None, layers=None):
         matches = [(k, values) for k, values in records.items() if values[3] <= submit <= values[4]]
         if len(matches) != 1:
             raise ValueError(f"Expected one HWC present around DRM sequence {key}")
-        order, (start, end, target, present, done, _) = matches[0]
+        order, (start, end, target, present, done, requested) = matches[0]
+        timeline.append((key, requested, row[6]))
         if not 0 < start <= end <= present <= submit <= done:
             raise ValueError("Incomplete presentation timeline")
         sample = dict(validation=end-start, present_to_submit=submit-present, submit_to_return=done-submit)
@@ -133,7 +154,7 @@ def match_swipe(records, commits, window, calls=None, layers=None):
     intervals = [s["interval"] for s in samples[1:]]
     if round(statistics.median(intervals)/1e6, 3) != window["ms"]["submit_interval"]["median"]:
         raise ValueError("Submission interval disagrees with tour")
-    return dict(commits=len(samples), median_ms={
+    return dict(commits=len(samples), refresh_gaps=refresh_gaps(timeline), median_ms={
         k: round(statistics.median(s[k] for s in samples if k in s)/1e6, 3) for k in samples[-1]})
 
 
