@@ -1,0 +1,4 @@
+PASS untrusted app allocated RGBA and RGBX HardwareBuffers with SELinux enforcing
+PASS app PID and UID match allocator and mapper service lookups
+PASS same app reported ANGLE/SwiftShader BGRA support and read back RGBA and BGRA texture pixels
+LIMIT virtual hardware only; no physical PowerVR presentation or app-side SPHAL driver test

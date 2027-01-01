@@ -13,9 +13,10 @@ import sys
 HEADER = struct.Struct('<IIIQIIH')
 MARKER = re.compile(rb'\x04J72AppBuffer\x00PASS real RGBA and RGBX hardware buffers uid=([0-9]+)\x00')
 
-if len(sys.argv) != 2:
-    raise SystemExit('Usage: verify-app-buffer-vm.py RAM')
-path = Path(sys.argv[1]).resolve(strict=True)
+gles = len(sys.argv) == 3 and sys.argv[1] == '--gles'
+if len(sys.argv) != 2 and not gles:
+    raise SystemExit('Usage: verify-app-buffer-vm.py [--gles] RAM')
+path = Path(sys.argv[-1]).resolve(strict=True)
 if not path.is_relative_to(Path('/dev/shm')) or path.name != 'ram' or not path.is_file():
     raise SystemExit('Expected a VM RAM file under /dev/shm')
 info = path.stat()
@@ -40,8 +41,33 @@ with path.open('rb') as stream, mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS
         allocator = prefix + sid + rb'android\.hardware\.graphics\.allocator\.IAllocator/default'
         mapper = prefix + sid + rb'mapper/minigbm'
         if re.search(allocator, kernel) and re.search(mapper, kernel):
+            if gles:
+                uid_bytes = str(uid).encode()
+                patterns = (
+                    rb'\x04J72AppGles\x00PASS pbuffer RGBA pixel ext_bgra=true apple_bgra=(?:true|false) uid=' + uid_bytes + rb'\x00',
+                    rb'\x04J72AppGles\x00renderer=ANGLE \([^\x00]{0,200}SwiftShader[^\x00]{0,200}\)\x00',
+                    rb'\x04J72AppGles\x00PASS BGRA texture RGBA readback uid=' + uid_bytes + rb'\x00',
+                )
+                records = []
+                for pattern in patterns:
+                    found = []
+                    for item in re.finditer(pattern, ram):
+                        if item.start() < HEADER.size:
+                            continue
+                        entry = HEADER.unpack_from(ram, item.start() - HEADER.size)
+                        u, p, t, s, sec, ns, size = entry
+                        if u == uid and p == pid and t and s and sec and ns < 1_000_000_000 and size == len(item.group()):
+                            found.append(entry)
+                    records.append(found)
+                if not all(records) or not any(
+                    seq < pixel[3] < renderer[3] < bgra[3] and abs(seconds - bgra[4]) < 120
+                    for pixel in records[0] for renderer in records[1] for bgra in records[2]
+                ):
+                    raise SystemExit('Missing ordered app GLES renderer and BGRA readback records')
             print('PASS untrusted app allocated RGBA and RGBX HardwareBuffers with SELinux enforcing')
             print('PASS app PID and UID match allocator and mapper service lookups')
+            if gles:
+                print('PASS same app reported ANGLE/SwiftShader BGRA support and read back RGBA and BGRA texture pixels')
             print('LIMIT virtual hardware only; no physical PowerVR presentation or app-side SPHAL driver test')
             break
     else:

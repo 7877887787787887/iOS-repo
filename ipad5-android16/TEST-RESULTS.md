@@ -1,5 +1,26 @@
 # J72t iPad Android 16 build and runtime audit
 
+## Android app GLES BGRA VM check
+
+An ordinary `untrusted_app` in a fresh enforcing Android KVM guest allocated
+the RGBA and RGBX hardware buffers used by the earlier app test, then created
+an EGL pbuffer context. It reported ANGLE on SwiftShader and the
+`GL_EXT_texture_format_BGRA8888` extension. A known RGBA clear read back the
+expected pixel. A one-pixel BGRA texture with bytes 191,128,64,255 was attached
+to a framebuffer and read back as RGBA 64,128,191,255 with no GLES error.
+The app PID and UID matched the allocator/mapper lookups and all three ordered
+app GLES log records. A modified BGRA success record was rejected by the
+verifier. Android reported Launcher3 displayed in that boot.
+[VM record](boot/app-gles-bgra-vm575.txt).
+
+The signed VM test APK SHA-256 is
+`5c3d83fd769d806603837ae18c53539c73e96effab526bcbfb25d7e41492cb1c`;
+the adapted VM system image is
+`16b27afc56c99ff06f6932c37ac974c939951aff56e34b662ac0fde43224208d`.
+The VM uses SwiftShader and virtual hardware. The texture test does not import
+an Android HardwareBuffer into EGL and does not demonstrate physical PowerVR,
+iPad panel presentation or the earlier physical Skia crash being fixed.
+
 ## Skia BGRA format mapping check
 
 The 82a606a8 physical trial's temporary local-allocator switch reached a
