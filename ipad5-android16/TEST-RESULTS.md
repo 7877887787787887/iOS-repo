@@ -1,5 +1,29 @@
 # J72t iPad Android 16 build and runtime audit
 
+## PRIME device-info diagnostic, December 31
+
+Added an additional opt-in allocator build (`J72T_PRIME_DIAGNOSTIC=2`) that
+retains the saved ioctl errno and records whether `fstat` succeeded for the
+importing DRM fd and buffer fd, the DRM device major/minor, buffer mode and
+buffer size. The default allocator and the existing diagnostic mode remain
+unchanged. The diagnostic adds no installation or iPad boot entry.
+
+The host test exercises the actual twice-patched import function, successful
+and failed stat calls, missing ioctl errno, and stat/logging calls that alter
+errno. Both the new test and the original errno regression passed. The ARM64
+diagnostic allocator built with ABI checks; its SHA-256 is
+`ec6f1b32d6a6c9c1d378bebd1013784998727c2eca1f5e8ccab878902832b1af`.
+
+An isolated Android VM deliberately tried an ioctl on `/dev/null`. The new
+record correctly reported ENOTTY, character device 1:3, successful stat
+checks, and the synthetic buffer's mode and size. The verifier matched the
+error and successful probe to the same Android process. SELinux was enforcing,
+the guest reached boot complete around 21.3 seconds, and Launcher3 was
+reported displayed. The VM-only vendor image SHA-256 was
+`7b98fd21642860e96841866ef15640d888ed26708463d5e22129157c7ac08cbd`.
+This injected error is not the iPad failure. This build has not been packaged
+for the physical iPad, and no physical PowerVR import or boot was tested.
+
 ## Ordinary app hardware-buffer check, December 31
 
 In an isolated Pi KVM guest, the VM-only `J72AppHardwareBufferProbe` was

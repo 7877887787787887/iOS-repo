@@ -25,6 +25,12 @@ PRIME_DIAGNOSTIC = re.compile(
     rb"DRM_IOCTL_PRIME_FD_TO_HANDLE failed \(fd=[0-9]+ errno=25 plane=0 "
     rb"format=34324241 width=128 height=128\)\n\0"
 )
+PRIME_DEVICE_DIAGNOSTIC = re.compile(
+    rb"\x06\[minigbm:drv_prime_bo_import\([0-9]+\)\]\x00"
+    rb"DRM_IOCTL_PRIME_FD_TO_HANDLE failed \(fd=[0-9]+ errno=25 plane=0 "
+    rb"format=34324241 width=128 height=128 drm_stat=1 drm_dev=1:3 "
+    rb"buffer_stat=1 buffer_mode=20666 buffer_size=0\)\n\x00"
+)
 
 
 def log_record(ram, offset, size):
@@ -38,9 +44,9 @@ def log_record(ram, offset, size):
 
 def main():
     option = sys.argv[1] if len(sys.argv) == 3 else ''
-    if len(sys.argv) != 2 and option not in ('--prime', '--sphal'):
-        raise SystemExit("Usage: verify-pvr-full-vm.py [--prime|--sphal] RAM")
-    prime, sphal = option == '--prime', option == '--sphal'
+    if len(sys.argv) != 2 and option not in ('--prime', '--prime-device', '--sphal'):
+        raise SystemExit("Usage: verify-pvr-full-vm.py [--prime|--prime-device|--sphal] RAM")
+    prime, sphal = option in ('--prime', '--prime-device'), option == '--sphal'
     path = Path(sys.argv[-1]).resolve(strict=True)
     if not path.is_relative_to(Path("/dev/shm")) or path.name != "ram" or not path.is_file():
         raise SystemExit("Expected a VM RAM file under /dev/shm")
@@ -95,7 +101,8 @@ def main():
                     controlled.append(record)
                 offset += len(PRIME_MARKER)
             errors = []
-            for match in PRIME_DIAGNOSTIC.finditer(ram):
+            diagnostic = PRIME_DEVICE_DIAGNOSTIC if option == '--prime-device' else PRIME_DIAGNOSTIC
+            for match in diagnostic.finditer(ram):
                 record = log_record(ram, match.start(), len(match.group()))
                 if record and record[0] == int(pid):
                     errors.append(record)
@@ -121,6 +128,8 @@ def main():
             print("PASS system-path probe opened declared provider through exported SPHAL namespace")
         if prime:
             print("PASS same process logged expected ENOTTY and numeric PRIME failure details")
+        if option == '--prime-device':
+            print("PASS diagnostic recorded /dev/null device and buffer stat details")
         print("PASS Launcher3 displayed event was recorded in the same VM boot")
         print("LOG " + homes[0][1])
         print("LIMIT: virtual hardware; no physical GPU import or touch interaction tested")

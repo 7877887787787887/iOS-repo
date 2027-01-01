@@ -10,6 +10,9 @@ this iPad remains unconfirmed.
 The latest isolated VM test also verified that a normal `untrusted_app`
 process could allocate RGBA and RGBX hardware buffers with SELinux enforcing.
 The physical PowerVR buffer-import and display path remains the key blocker.
+An opt-in allocator diagnostic now records the failing device and buffer
+details in addition to errno; it passed an injected-error VM test and awaits
+physical packaging and testing.
 
 ## Build and startup
 
