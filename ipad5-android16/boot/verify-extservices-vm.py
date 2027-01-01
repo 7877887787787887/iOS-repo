@@ -54,12 +54,77 @@ def check(server, events, manager, receiver):
     return pid, start, bound, last
 
 
+def cleanup_entries(mem):
+    """Read an intact receiver payload even when its log header crosses a 16K page."""
+    decoder = ui["decoder"]
+    header = decoder["HEADER"]
+    rows = list(decoder["text_entries"](mem, b"extservices"))
+    # Use only the page containing the matching BOOT_COMPLETED log. Walk
+    # actual serialized entries up to the cut, then require the next record
+    # after the deletion result to corroborate its sequence and time.
+    first = b"\x04extservices\0" + STEPS[0][1] + b"\0"
+    start_rows = {r for r in rows if r[3:] == STEPS[0]}
+    if len(start_rows) != 1:
+        return rows
+    uid, pid, seq, _, _ = start_rows.pop()
+    pages = []
+    for pos in decoder["literal_offsets"](mem, first, header.size):
+        begin = pos - header.size
+        fields = header.unpack_from(mem, begin)
+        if (fields[:4] != (uid, pid, pid, seq) or fields[-1] != len(first)
+                or begin // 16384 != pos // 16384):
+            continue
+        boundary = (begin // 16384 + 1) * 16384
+        if boundary > len(mem):
+            continue
+        prev, stamp, p = seq-1, 0, begin
+        while p + header.size <= boundary:
+            _, writer, tid, n, sec, ns, length = header.unpack_from(mem, p)
+            now = sec * 10**9 + ns
+            end = p + header.size + length
+            if (not 0 < writer < 4194304 or not 0 < tid < 4194304 or
+                    not prev < n < 1 << 48 or ns >= 10**9 or now < stamp or
+                    not 1 <= length <= 4068 or end > boundary or mem[end-1] != 0):
+                break
+            p, prev, stamp = end, n, now
+        if 16 <= boundary-p < header.size:
+            pages.append((p, boundary, prev, stamp))
+    if len(pages) != 1:
+        return rows
+    p, boundary, prev, stamp = pages[0]
+    head = mem[p:boundary]
+    hits = []
+    key = b"\x03extservices\0AdServices files cleanup receiver data deletion success: "
+    for pos in decoder["literal_offsets"](mem, key, 0):
+        tail = pos % 16384
+        if tail + len(head) != header.size or pos-tail == boundary-16384:
+            continue
+        user, writer, thread, n, sec, ns, length = header.unpack(head + mem[pos-tail:pos])
+        now = sec * 10**9 + ns
+        if ((user, writer, thread) != (uid, pid, pid) or not prev < n < 1 << 48 or
+                ns >= 10**9 or not 0 <= now-stamp <= 200000000 or
+                length not in (len(key)+5, len(key)+6) or pos+length+header.size > len(mem)):
+            continue
+        payload = mem[pos:pos+length]
+        _, w, t, following, s, nanos, size = header.unpack_from(mem, pos+length)
+        end = pos+length+header.size+size
+        if (payload not in (key+b"true\0", key+b"false\0") or
+                not 0 < w < 4194304 or not 0 < t < 4194304 or following != n+1 or
+                nanos >= 10**9 or not 0 <= s*10**9+nanos-now <= 200000000 or
+                not 0 < size <= 4068 or end > len(mem) or mem[end-1] != 0):
+            continue
+        hits.append((uid, pid, n, payload[0], payload[len(b"\x03extservices\0"):-1]))
+    if len(hits) > 1:
+        raise ValueError("Ambiguous ExtServices page continuation")
+    return rows + hits
+
+
 def verify(mem):
     server = ui["service_record"](mem)[0]
     decoder = ui["decoder"]
     return check(server, decoder["process_events"](mem, server, NAME),
                  decoder["text_entries"](mem, b"ActivityManager"),
-                 decoder["text_entries"](mem, b"extservices"))
+                 cleanup_entries(mem))
 
 
 def cached_events(mem, server):

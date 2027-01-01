@@ -64,7 +64,7 @@ def accepted(server, artd, results):
 
 
 def art_continuation(mem, start, fields):
-    """Require a unique following artd record before crossing a guest page."""
+    """Require unique adjacent ART evidence before crossing a guest page."""
     header = ui["decoder"]["HEADER"]
     uid, _, _, seq, sec, ns, length = fields
     cut = 16384 - start % 16384
@@ -84,15 +84,94 @@ def art_continuation(mem, start, fields):
             continue
         body = page + tail + header.size
         data = mem[body:body+size]
-        if (len(data) == size and data.startswith(b"\x04artd\0GetBestInfo: odex next to the dex file (")
-                and data.endswith(b"\0")):
-            hits.append((page, mem[page:body+size]))
+        # The following record can also describe a resource-only package.
+        # It anchors the page boundary and never counts as an accepted ODEX.
+        adjacent = (data.startswith(b"\x04artd\0GetBestInfo: odex next to the dex file (")
+                    or data == (b"\x04artd\0GetBestInfo: /apex/com.android.permission/priv-app/"
+                                b"SafetyCenterResources@BP2A.250605.031.A2/"
+                                b"SafetyCenterResources.apk has no usable artifacts\0"))
+        end = body+size
+        # A concurrent compilation can interleave with the verification
+        # results. Require BOTH its timing record and artd's exit status.
+        if (pid == tid and data.startswith(b"\x04dex2oat64\0dex2oat took ") and
+                end+header.size <= len(mem)):
+            user, proc, thread, order, sec2, ns2, length2 = header.unpack_from(mem, end)
+            result = b"\x04artd\0dex2oat returned code 0\0"
+            last = end + header.size + length2
+            if (user == 1082 and 0 < proc < 4194304 and proc != pid and 0 < thread < 4194304
+                    and order == n+1 and ns2 < 10**9 and 0 <= (sec2-s)*10**9+ns2-nanos <= 200000000
+                    and mem[end+header.size:last] == result and length2 == len(result)):
+                adjacent, end = True, last
+        if (len(data) == size and adjacent and data.endswith(b"\0") and
+                b"\0" not in data.split(b"\0", 1)[1][:-1]):
+            hits.append((page, mem[page:end]))
     if len(hits) != 1:
         return None
     page, fragment = hits[0]
     if mem[page:page+len(fragment)] == fragment and first == mem[start:start+cut]:
         return first + fragment[:tail]
     return None
+
+
+def split_artd(mem):
+    """Rejoin a page-split GetBestInfo only with its adjacent same-thread follow-up."""
+    header = ui["decoder"]["HEADER"]
+    prefix = b"\x04artd\0GetBestInfo: odex next to the dex file ("
+    after = b"\x04artd\0Should not recompile\0"
+    size = 16384
+    # The tag itself can straddle pages. Start with the intact next entry
+    # rather than relying on a contiguous tag for the first entry.
+    followers = {}
+    for pos in ui["decoder"]["literal_offsets"](mem, after, header.size):
+        start = pos - header.size
+        tail = start % size
+        if not 0 < tail < 512 or pos + len(after) > len(mem):
+            continue
+        uid, pid, tid, seq, sec, ns, length = header.unpack_from(mem, start)
+        if (uid == 1082 and 0 < pid < 4194304 and 0 < tid < 4194304 and
+                1 < seq < 1 << 48 and ns < 10**9 and length == len(after)):
+            frag = mem[start-tail:pos+length]
+            followers.setdefault((pid, tid, seq-1), []).append((start-tail, tail, sec, ns, frag))
+    if not followers:
+        return
+    for boundary in range(size, len(mem), size):
+        # Match even a one-byte prefix at the end of the first page.
+        window = mem[boundary-512:boundary]
+        idx = window.rfind(b"\x04")
+        if idx < 0:
+            continue
+        cut = len(window) - idx
+        if not window[idx:].startswith(prefix[:cut]):
+            continue
+        start = boundary - cut
+        cursor = start - header.size
+        fields = header.unpack_from(mem, cursor)
+        uid, pid, tid, seq, sec, ns, length = fields
+        if not (uid == 1082 and cut < length <= 512 and ns < 10**9):
+            continue
+        hits = followers.get((pid, tid, seq), ())
+        if len(hits) != 1:
+            continue
+        page, tail, seconds, nanos, fragment = hits[0]
+        if (page == boundary-size or tail+cut != length or
+                not 0 <= (seconds-sec)*10**9+nanos-ns <= 200000000):
+            continue
+        data = window[-cut:] + fragment[:tail]
+        if (data.startswith(prefix) and data.endswith(b"\0") and b"\0" not in data[6:-1]
+                and mem[cursor:boundary] == header.pack(*fields) + window[-cut:]
+                and mem[page:page+len(fragment)] == fragment):
+            yield uid, pid, seq, data[0], data[6:-1]
+
+
+def artd_entries(mem):
+    entries = ui["decoder"]["text_entries"](mem, b"artd")
+    split = list(split_artd(mem))
+    # Ignore a contiguous misread of the same header only when the page
+    # boundary and the complete following record were independently checked.
+    recovered = {row[:3] for row in split}
+    check(len(recovered) == len(split), "Conflicting split ART records")
+    yield from (row for row in entries if row[:3] not in recovered)
+    yield from split
 
 
 def verify(mem):
@@ -102,7 +181,7 @@ def verify(mem):
     anchor = next(decoder["literal_offsets"](mem, b"Run /j72t-preinit as init process", 0))
     sensor_pid = registration(mem[max(0, anchor - 200000):anchor + 1000000], server)
     entries = decoder["text_entries"]
-    count = accepted(server, entries(mem, b"artd"),
+    count = accepted(server, artd_entries(mem),
                      entries(mem, b"ArtService", continuation=art_continuation))
     print(f"PASS sensor HAL pid={sensor_pid} registered before system server lookup")
     print(f"PASS {count} up-to-date APEX APK pairs, Android skipped recompilation for all {count}")

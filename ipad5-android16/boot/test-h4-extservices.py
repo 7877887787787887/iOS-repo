@@ -33,6 +33,34 @@ class Cleanup(unittest.TestCase):
         history = decoder["process_events"](b"".join(events), 834, key)
         return probe["check"](834, history, manager, receiver)
 
+    def test_split_cleanup_header_requires_unique_proven_adjacent_pages(self):
+        def entry(seq, msg, pid=1477, level=3):
+            payload = bytes([level])+b"extservices\0"+msg+b"\0"
+            return decoder["HEADER"].pack(10090, pid, pid, seq, 12, seq, len(payload)) + payload
+
+        def fixture(cut, *, pid=1477, next_seq=17, result=b"true"):
+            first = entry(14, probe["STEPS"][0][1], level=4) + entry(15, b"interleaved", 1888)
+            split = entry(16, probe["STEPS"][1][1].replace(b"true", result), pid)
+            tail = split[cut:] + entry(next_seq, b"following")
+            buf = bytearray(65536)
+            buf[16384-cut-len(first):16384] = first+split[:cut]
+            buf[32768:32768+len(tail)] = tail
+            return buf
+
+        def read(buf):
+            return probe["cleanup_entries"](bytes(buf))
+
+        for cut in (16, 29):
+            data = fixture(cut)
+            self.assertIn((10090, 1477, 16, *probe["STEPS"][1]), read(data))
+            data[49152:] = data[32768:49152]
+            with self.assertRaisesRegex(ValueError, "Ambiguous"):
+                read(data)
+            for bad in (fixture(cut, pid=1777), fixture(cut, next_seq=18)):
+                self.assertNotIn((10090, 1477, 16, *probe["STEPS"][1]), read(bad))
+            with self.assertRaisesRegex(ValueError, "Boot cleanup failed"):
+                self.check(receiver=read(fixture(cut, result=b"false")))
+
     def test_coherent_history(self):
         self.assertEqual(self.check(events=self.events[::-1]*2), (1477, 10, 12, 17))
         extra = (1000, 834, 18, 4, b"Start proc 1800:.adservices/u0a90 for broadcast {android.ext.services/other}")

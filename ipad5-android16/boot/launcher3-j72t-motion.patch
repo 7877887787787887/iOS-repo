@@ -1,0 +1,43 @@
+--- a/packages/apps/Launcher3/quickstep/src/com/android/launcher3/QuickstepTransitionManager.java
++++ b/packages/apps/Launcher3/quickstep/src/com/android/launcher3/QuickstepTransitionManager.java
+@@ -345,20 +345,26 @@
+             }
+         });
+ 
+-        RemoteAnimationRunnerCompat runner = createAppLaunchRunner(v, onEndCallback);
+-
+-        // Note that this duration is a guess as we do not know if the animation will be a
+-        // recents launch or not for sure until we know the opening app targets.
+-        long duration = fromRecents
+-                ? RECENTS_LAUNCH_DURATION
+-                : APP_LAUNCH_DURATION;
+-
+-        long statusBarTransitionDelay = duration - STATUS_BAR_TRANSITION_DURATION
+-                - STATUS_BAR_TRANSITION_PRE_DELAY;
+-        ActivityOptions options = ActivityOptions.makeRemoteAnimation(
+-                new RemoteAnimationAdapter(runner, duration, statusBarTransitionDelay),
+-                new RemoteTransition(runner.toRemoteTransition(),
+-                        mLauncher.getIApplicationThread(), "QuickstepLaunch"));
++        ActivityOptions options;
++        if (!fromRecents) {
++            // Software Canvas VM. Leave the original callbacks and taskbar handling below.
++            options = ActivityOptions.makeCustomAnimation(mLauncher, 0, 0);
++        } else {
++            RemoteAnimationRunnerCompat runner = createAppLaunchRunner(v, onEndCallback);
++
++            // Note that this duration is a guess as we do not know if the animation will be a
++            // recents launch or not for sure until we know the opening app targets.
++            long duration = fromRecents
++                    ? RECENTS_LAUNCH_DURATION
++                    : APP_LAUNCH_DURATION;
++
++            long statusBarTransitionDelay = duration - STATUS_BAR_TRANSITION_DURATION
++                    - STATUS_BAR_TRANSITION_PRE_DELAY;
++            options = ActivityOptions.makeRemoteAnimation(
++                    new RemoteAnimationAdapter(runner, duration, statusBarTransitionDelay),
++                    new RemoteTransition(runner.toRemoteTransition(),
++                            mLauncher.getIApplicationThread(), "QuickstepLaunch"));
++        }
+         IRemoteCallback endCallback = completeRunnableListCallback(onEndCallback, mLauncher);
+         options.setOnAnimationAbortListener(endCallback);
+         options.setOnAnimationFinishedListener(endCallback);

@@ -12,6 +12,29 @@ pre = vm["pre"]
 
 
 class Preopt(unittest.TestCase):
+    def test_split_daemon_tag_and_payload_need_one_same_thread_followup(self):
+        header = vm["ui"]["decoder"]["HEADER"]
+        msg = (b"GetBestInfo: odex next to the dex file (/system/framework/oat/arm64/app.odex) "
+               b"is kOatUpToDate with filter 'verify' executable 'false'")
+        first = b"\x04artd\0" + msg + b"\0"
+        second = b"\x04artd\0Should not recompile\0"
+        head = header.pack(1082, 966, 975, 5042, 12, 428291703, len(first))
+        follow = header.pack(1082, 966, 975, 5043, 12, 428492777, len(second))
+        for cut in (1, 4, 6, 23, len(first)-13, len(first)-1):
+            buf = bytearray(65536)
+            buf[16384-cut-len(head):16384] = head + first[:cut]
+            fragment = first[cut:] + follow + second
+            buf[32768:32768+len(fragment)] = fragment
+            self.assertEqual(list(vm["split_artd"](buf)), [(1082, 966, 5042, 4, msg)])
+            self.assertIn((1082, 966, 5042, 4, msg), list(vm["artd_entries"](buf)))
+            for index in (0, 4, 8, 12, 20, 28, 32):
+                pos = 32768 + len(first) - cut + index
+                buf[pos] ^= 1
+                self.assertEqual(list(vm["split_artd"](buf)), [])
+                buf[pos] ^= 1
+            buf[49152:49152+len(fragment)] = fragment
+            self.assertEqual(list(vm["split_artd"](buf)), [])
+
     def test_preopt_bundle_rejects_missing_extra_and_corrupt_files(self):
         names = [pre["encoded"](p) + ext for p in pre["locations"]() for ext in (".odex", ".vdex")]
         for contents in (names[:-1], names + ["../bad"], names):
@@ -40,6 +63,46 @@ class Preopt(unittest.TestCase):
         buf[32778] ^= 1
         buf[49162+12] ^= 1
         self.assertIsNone(vm["art_continuation"](buf, offset, fields))
+
+    def test_resource_only_neighbor_is_not_an_accepted_artifact(self):
+        header = vm["ui"]["decoder"]["HEADER"]
+        first = b"\x04ArtService\0Dexopt result: verify, status=SKIPPED\0"
+        after = (b"\x04artd\0GetBestInfo: /apex/com.android.permission/priv-app/"
+                 b"SafetyCenterResources@BP2A.250605.031.A2/"
+                 b"SafetyCenterResources.apk has no usable artifacts\0")
+        fields = (1000, 837, 956, 5384, 12, 341224240, len(first))
+        second = header.pack(1082, 959, 966, 5385, 12, 344180833, len(after))
+        buf = bytearray(65536)
+        offset = 16384-len(first)+10
+        buf[offset:16384] = first[:-10]
+        suffix = first[-10:] + second + after
+        buf[32768:32768+len(suffix)] = suffix
+        self.assertEqual(vm["art_continuation"](buf, offset, fields), first)
+        with self.assertRaisesRegex(ValueError, "Incomplete ARM64 preopt evidence"):
+            vm["accepted"](837, [(1082, 959, 5385, 4, after[6:-1])], [])
+        buf[32768+len(suffix)-4] ^= 1
+        self.assertIsNone(vm["art_continuation"](buf, offset, fields))
+
+    def test_interleaved_compilation_needs_both_neighbors(self):
+        header = vm["ui"]["decoder"]["HEADER"]
+        first = b"\x04ArtService\0Dexopt result: verify, status=SKIPPED\0"
+        fields = (1000, 833, 949, 5849, 12, 650173629, len(first))
+        timing = (b"\x04dex2oat64\0dex2oat took 170.100ms (54.727ms cpu) (threads: 2) "
+                  b"arena alloc=0B (0B) java alloc=32KB (32768B)\0")
+        status = b"\x04artd\0dex2oat returned code 0\0"
+        prefix = header.pack(1082, 975, 975, 5850, 12, 661798536, len(timing)) + timing
+        follow = header.pack(1082, 955, 963, 5851, 12, 664771518, len(status)) + status
+        buf = bytearray(65536)
+        offset = 16384-len(first)+10
+        buf[offset:16384] = first[:-10]
+        suffix = first[-10:] + prefix + follow
+        buf[32768:32768+len(suffix)] = suffix
+        self.assertEqual(vm["art_continuation"](buf, offset, fields), first)
+        for index in (0, 12, 20, len(follow)-2):
+            pos = 32778+len(prefix)+index
+            buf[pos] ^= 1
+            self.assertIsNone(vm["art_continuation"](buf, offset, fields))
+            buf[pos] ^= 1
 
     def test_preserves_kernel_recovery_and_board(self):
         old, new = export["startup"]["inventory"](), export["inventory"]()

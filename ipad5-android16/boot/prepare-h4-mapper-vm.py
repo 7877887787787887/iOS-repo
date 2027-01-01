@@ -42,12 +42,16 @@ def debug(image, command, *, write=False):
     return ret.stdout
 
 
-def replace(image, path, old_pin, data, label):
+def replace(image, path, old_pin, data, label, *, same_blocks=False):
     old = debug(image, "cat " + path)
-    require(digest(old) == old_pin and len(old) <= len(data), "Unexpected VM file")
+    if same_blocks:
+        require((len(old)+4095)//4096 == (len(data)+4095)//4096, "File block count changed")
+    else:
+        require(len(old) <= len(data), "Unexpected VM file length")
+    require(digest(old) == old_pin, "Unexpected VM file")
     info = debug(image, "stat " + path)
     require(label in info and b"Type: regular" in info and b"EXTENTS:" in info, "Wrong inode")
-    # Both updates fit in already allocated 4 KiB blocks. Preserve the inodes,
+    # All updates fit in already allocated 4 KiB blocks. Preserve the inodes,
     # mode, labels, ownership and existing placement on this pinned image.
     extents = info.split(b"EXTENTS:")[1]
     blocks = {}
@@ -55,13 +59,17 @@ def replace(image, path, old_pin, data, label):
         require(int(b or a) - int(a) == int(end or start) - int(start), "Nonlinear extent")
         for n in range(int(a), int(b or a)+1):
             blocks[n] = int(start) + n - int(a)
+    limit = image.stat().st_size // 4096
     with image.open("r+b") as out:
         for pos in range(0, len(data), 4096):
+            if data[pos:pos+4096] == old[pos:pos+4096]:
+                continue
             block = blocks.get(pos // 4096, 0)
-            require(0 < block < 49152, "Missing file block")
+            require(0 < block < limit, "Missing file block")
             out.seek(4096 * block)
             out.write(data[pos:pos+4096])
-    debug(image, f"sif {path} size {len(data)}", write=True)
+    if len(old) != len(data):
+        debug(image, f"sif {path} size {len(data)}", write=True)
     require(debug(image, "cat " + path) == data, "Readback mismatch")
     require(label in debug(image, "stat " + path), "Lost SELinux label")
 
