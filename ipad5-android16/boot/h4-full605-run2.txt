@@ -1,0 +1,73 @@
+VM action                 input ms     first ms    target ms    since launch ms
+drawer                     24178.2         33.0        830.4           25008.6
+return                     27439.3        718.2       1402.8           28842.1
+apps                       30641.9        134.9        650.5           31292.4
+settings                   33785.9        715.4       2184.2           35970.1
+leave                      43299.4        354.0       1843.7           45143.1
+apps2                      47681.5        146.3        642.9           48324.4
+settings2                  50841.2        733.7       2054.1           52895.3
+leave2                     60432.5        819.2       1813.4           62245.9
+filemenu                   64843.3        151.8        647.9           65491.2
+files                      67947.9        594.5       2468.9           70416.8
+fileexit                   76354.6        773.2       1864.2           78218.8
+filemenu2                  80782.5        135.2        633.8           81416.3
+files2                     83886.9        598.9       1849.0           85735.9
+fileexit2                  92257.5        788.8       1647.0           93904.5
+tapSettings                96644.6        609.0       1427.8           98072.4
+homeSettings              105118.3        639.3       1565.1          106683.4
+tapFiles                  109442.4        589.2       1741.4          111183.8
+homeFiles                 117770.8        605.2       1563.0          119333.8
+tapClock                  122129.9        568.7       1494.9          123624.8
+homeClock                 130557.8        635.8       1576.3          132134.1
+tapSearch                 134879.5        187.1       1404.3          136283.8
+homeSearch                143583.6       1135.1       2182.9          145766.5
+Times use the host monotonic clock. First change and target match are relative to input.
+Median first change 602.0 ms
+PASS matching Home frame observed after 23.217 seconds of observation
+VM launch to rendered Home 23272.2 ms
+VM launch to observed Launcher3 focus 24135.7 ms
+PASS 22 VM navigation actions; 22 recorded a target match during sampling
+VM sampled target-match median 1570.7 ms
+LIMIT: VM display and synthetic input; no physical iPad latency or GPU test
+VM launch to first sampled drawer target 25008.6 ms
+VM launch to first sampled return target 28842.1 ms
+PASS rendered Home, confirmed focus and sampled drawer target before 30 seconds
+CHECK verify-pvr-full-vm.py --pvr-bridge
+PASS Android init reached boot-complete with SELinux enforcing
+PASS VM-only probe used surfaceflinger domain and declared allocator/mapper
+PASS probe pid=1499 exited 0 and emitted a matching logd record
+LOG J72Sphal PASS real AHB and declared mapper via SPHAL namespace
+PASS system-path probe opened declared provider through exported SPHAL namespace
+PASS PowerVR ICD loaded in SPHAL with enforcing SELinux, SurfaceFlinger domain and generated linker configuration
+PASS PowerVR probe created a Vulkan instance and found no physical GPU
+PASS VM-only ICD hook resolved the real mapper for an AHB and rejected a wrong pitch
+PASS Launcher3 displayed event was recorded in the same VM boot
+LOG ActivityTaskManager Displayed com.android.launcher3/.uioverrides.QuickstepLauncher for user 0: +2s139ms
+LIMIT: virtual hardware; no physical GPU import or touch interaction tested
+CHECK verify-app-buffer-vm.py --layers-pixel
+PASS untrusted app allocated RGBA and RGBX HardwareBuffers with SELinux enforcing
+PASS app PID and UID match allocator and mapper service lookups
+PASS same app reported ANGLE/SwiftShader BGRA support and read back RGBA and BGRA texture pixels
+PASS same app CPU-wrote an RGBA HardwareBuffer, imported it to EGL and read back its pixel
+PASS same app imported a BGRA HardwareBuffer and verified its RGBA channel order
+PASS RGBA and BGRA HardwareBuffers at 1536x48, 1233x48 and 1536x2048 passed four-corner EGL readback
+PASS same sizes and formats passed four-corner rendering with GPU-only buffer usage
+PASS same untrusted app reached the VM-only ICD mapper hook and rejected wrong pitch
+PASS same untrusted app used real AHB ICD import with a simulated winsys
+PASS virtual ADBE DRM driver initialized and same untrusted app allocated FP16 and RGB10 Android hardware buffers
+PASS same app imported FP16 and RGB10 buffers to EGL and checked four corners
+LIMIT explicit VM-only SPHAL test hook; no production Vulkan selection or physical GPU presentation
+CHECK verify-app-yuv-vm.py --success
+PASS matching ordinary-app YUV three-plane CPU readback
+LIMIT virtual hardware; no iPad, GPU YUV import or physical video tested
+CHECK verify-pvr-app-property-vm.py
+PASS no retained vendor Mesa property denial from the tested app
+LIMIT retained app log records only; not proof of zero denials elsewhere or on the iPad
+CHECK read-vm-logd.py --check-exit
+VM native log marker search exit scan
+VM retained activity display Settings 1750ms sequence 16144
+VM retained activity display Files 1625ms sequence 17692
+VM retained activity display Files 844ms sequence 18215
+VM retained activity display Files 755ms sequence 19077
+VM retained DRM error counts client layer=0, PRIME import=0, framebuffer registration=0, atomic commit=0, composition=0, composition cleanup=0
+VM exit scan finished

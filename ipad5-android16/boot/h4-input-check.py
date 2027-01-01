@@ -240,7 +240,27 @@ def settled_buttons(rgb):
     return hashlib.sha256(bits).hexdigest() == "aa66b3518935b67da090144859ae0dd0b1d47c436ca0e337ab8bf0129d4a700e"
 
 
-def check(work, output, origin=None, stream=None, ring=None, checkpoint=None, *, focus_delivered=False):
+def drawer_home_row(fmt, rgb):
+    """Locate all three navigation glyphs on the fixed portrait Canvas drawer."""
+    if not drawer(fmt, rgb):
+        raise ValueError("Expected the rendered app drawer before returning Home")
+    # Two observed layouts: dark buttons at the bottom or light buttons above
+    # an empty navigation strip. A blank bar is not a valid touch target.
+    rows = []
+    for y, expected in ((498, "bd07077571ba9e5f387e43c0b8aabe562677ed3dc485d9219cbb3ee51710a127"),
+                        (459, "9b2a9f7f8bbd5372b289f67206f7bd99d91b67284945d0720fe1717eedeafa3c")):
+        bits = bytes((max(rgb[k:k+3]) < 130 if y == 498 else min(rgb[k:k+3]) > 224)
+                     for x in (268, 302, 336) for r in range(y-7, y+8)
+                     for k in range((384*r+x-7)*3, (384*r+x+8)*3, 3))
+        if hashlib.sha256(bits).hexdigest() == expected:
+            rows.append(y)
+    if len(rows) != 1:
+        raise ValueError("Missing or ambiguous drawer navigation buttons")
+    return rows[0]
+
+
+def check(work, output, origin=None, stream=None, ring=None, checkpoint=None, *, focus_delivered=False,
+          locate_drawer_home=False):
     def expect(name, match, previous=0, *, restore_ms=None):
         deadline = time.monotonic() + 10
         tablet_wake = restore_ms is not None and os.getenv("J72T_VM_BOUND_TABLET") == "1"
@@ -339,6 +359,11 @@ def check(work, output, origin=None, stream=None, ring=None, checkpoint=None, *,
             actions.append(("tap" + label, (x, y, 65, 8, None), match))
             actions.append(("home" + label, (302, 498, 65, 4, None), vk["launcher_sample"]))
     for name, action, match in actions:
+        if name == "return" and locate_drawer_home:
+            _, _, fmt, _, rgb = vk["snapshot"](work)
+            row = drawer_home_row(fmt, rgb)
+            action = (302, row, *action[2:])
+            print("VM drawer Home button row", row, flush=True)
         timing = samples[match]
         result = measure(work, *action, match=timing, origin=origin)
         second = name in ("settings2", "tapSettings") and os.environ.get("J72T_VM_FILES_TEST") == "1"
@@ -404,7 +429,8 @@ def check(work, output, origin=None, stream=None, ring=None, checkpoint=None, *,
     return result
 
 
-def run(work, destination, origin=None, ring=None, checkpoint=None, *, focus_delivered=False):
+def run(work, destination, origin=None, ring=None, checkpoint=None, *, focus_delivered=False,
+        locate_drawer_home=False):
     work = work.resolve(strict=True)
     endpoint = work / "state.sock"
     if (work.parent != Path("/dev/shm") or not re.fullmatch("j72t-staged-[a-zA-Z0-9]{8}", work.name)
@@ -425,7 +451,7 @@ def run(work, destination, origin=None, ring=None, checkpoint=None, *, focus_del
             try:
                 destination.mkdir(mode=0o700)
                 return check(work, destination, origin, stream, ring, checkpoint,
-                             focus_delivered=focus_delivered)
+                             focus_delivered=focus_delivered, locate_drawer_home=locate_drawer_home)
             finally:
                 # Allow the harness to scan retained logd data before guest RAM is released.
                 command(stream, "quit")

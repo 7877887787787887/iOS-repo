@@ -363,6 +363,47 @@ that VM when finished and writes screenshots and detailed timing into its
 private workspace. The launcher must independently verify image hashes and VM
 adaptations; this observer does not do so. Never point it at a physical device.
 
+### Timed navigation with the full Android graphics probes
+
+For the tablet Canvas VM, take a host monotonic timestamp immediately before
+starting the prepared two-vCPU QEMU command. Pass it as the fourth argument.
+The clock includes process startup and excludes image preparation. Keep the
+same private memory file until all checks finish, including on a failed run.
+The input test sends QMP quit when it finishes. Use the launcher's timeout
+and cleanup if the observer fails before the input test starts.
+
+    export J72T_VM_NATIVE_SCAN=1  # when _h4scan.so is built beside read-vm-logd.py
+    origin=$(python3 -c 'import time; print(time.monotonic_ns())')
+    "${qemu_command[@]}" &
+    guest=$!
+    python3 -B "$tools/test-h4-prime-navigation.py" "$work" "$tools" 65 "$origin"
+    wait "$guest"
+
+Timed mode checks the boot property and enforcing SELinux before input,
+identifies the SystemUI service start, and waits for Launcher3 to receive
+focus. It locates the Home button on the first drawer frame. Both the
+drawer icon grid and exactly one recognized set of navigation glyphs must
+be present. The normal and raised positions have distinct glyph masks.
+The observer requires all 22 sampled targets in order, the same SystemUI
+process and Launcher3 focus after returning Home, and a clean exit scan.
+The first drawer match must precede 30 seconds even after accounting for
+rounding of the two timing components. The three-argument mode still uses
+observation time and the original input sequence.
+
+For the adapted full605 guest only, check the retained data from that same
+boot with these commands. Run the exit scan even if navigation fails.
+
+    python3 -B "$tools/read-vm-logd.py" --check-exit "$work/ram"
+    python3 -B "$tools/verify-pvr-full-vm.py" --pvr-bridge "$work/ram"
+    python3 -B "$tools/verify-app-buffer-vm.py" --layers-pixel "$work/ram"
+    python3 -B "$tools/verify-app-yuv-vm.py" --success "$work/ram"
+    python3 -B "$tools/verify-pvr-app-property-vm.py" "$work/ram"
+
+Run `python3 -IB test-h4-navigation-timing.py` for the synthetic controls.
+See [timed VM results](h4-full605-navigation.md) for the measured scope.
+
+### Additional tablet checks
+
     python3 -IB h4-tablet-codec.py "$TABLET" "$CODEC"
     python3 -IB test-h4-dual.py --codec-tablet "$CODEC/trial"
 
