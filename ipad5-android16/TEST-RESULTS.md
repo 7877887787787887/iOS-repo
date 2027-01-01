@@ -1,5 +1,24 @@
 # J72t iPad Android 16 build and runtime audit
 
+## GPU-usage-only HardwareBuffer VM checks
+
+The ordinary-app test now repeats each panel-size RGBA and BGRA case with
+only Android GPU sampling and GPU color-output usage requested. It imports
+each HardwareBuffer into EGL without a CPU lock, clears four individual
+corner pixels through GLES and reads back the expected RGBA colors. All six
+GPU-usage cases and all six CPU-written cases passed at 1536×48, 1233×48 and
+1536×2048 in one enforcing Android KVM boot. The verifier matched the ordered
+records to the app's UID/PID and rejected an altered full-size BGRA result.
+Android reported Launcher3 displayed. [VM record](boot/app-ahb-gpu-vm580.txt).
+
+VM APK SHA-256:
+`59c0f7f1384c9a2b72a5715c138291d26318a7624046c119420fcbee63c592aa`.
+Adapted VM system image SHA-256:
+`ee3ea93251daa89fb8b6bb268a2c4cf2f438a9db1328b527d7d47ebfa44d3cf9`.
+GPU-only describes the requested Android buffer usage; the guest renders via
+ANGLE/SwiftShader in software. The check samples four pixels per buffer and
+does not establish physical PowerVR acceleration, scanout or touch.
+
 ## Panel-size HardwareBuffer-to-EGL VM checks
 
 In a fresh enforcing Android KVM boot, an ordinary app allocated RGBA and
@@ -17,9 +36,9 @@ VM APK SHA-256:
 `fb693853c2b2b42b2fdecbc122e556e37eba1f7c38fd90e8be9728d6240076bb`.
 Adapted VM system image SHA-256:
 `ff0ec4602a31af16bc8a2ff81a8d38992984c7c3cc168f3c22a9ee14ce25bb17`.
-Each case sampled four pixels, not the entire image. All allocations included
-CPU-write usage. This does not verify physical PowerVR, GPU-only allocations,
-compositor presentation, the iPad panel or touch.
+Each case sampled four pixels, not the entire image. All allocations in that
+test included CPU-write usage; a later GPU-usage-only VM test is above. Neither
+verifies physical PowerVR, compositor presentation, the iPad panel or touch.
 
 ## Android BGRA HardwareBuffer-to-EGL VM check
 

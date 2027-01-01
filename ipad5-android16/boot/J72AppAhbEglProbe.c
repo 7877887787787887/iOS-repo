@@ -1,5 +1,5 @@
-/* VM-only JNI check: CPU-write an Android HardwareBuffer, import to EGL,
- * attach it to GLES and read the pixel. Does not access a physical iPad. */
+/* VM-only JNI check: import an Android HardwareBuffer into EGL, then read
+ * pixels written by the CPU or GLES. Does not access a physical iPad. */
 #include <android/hardware_buffer.h>
 #include <vndk/hardware_buffer.h>
 #include <EGL/egl.h>
@@ -14,7 +14,7 @@
 
 JNIEXPORT jint JNICALL
 Java_org_j72t_vmhardwareprobe_J72AppHardwareBufferProbe_testHardwareBufferEgl(
-    JNIEnv *env, jclass type, jint format, jint width, jint height)
+    JNIEnv *env, jclass type, jint format, jint width, jint height, jboolean gpu_only)
 {
     (void)env; (void)type;
     int result = 1, fence = -1, locked = 0;
@@ -35,39 +35,42 @@ Java_org_j72t_vmhardwareprobe_J72AppHardwareBufferProbe_testHardwareBufferEgl(
     if (display == EGL_NO_DISPLAY || !get_client || !create_image || !destroy_image || !image_target) goto done;
     AHardwareBuffer_Desc desc = { .width = (uint32_t)width, .height = (uint32_t)height, .layers = 1,
         .format = (uint32_t)format,
-        .usage = AHARDWAREBUFFER_USAGE_CPU_WRITE_OFTEN | AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE |
-                 AHARDWAREBUFFER_USAGE_GPU_COLOR_OUTPUT };
+        .usage = AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE | AHARDWAREBUFFER_USAGE_GPU_COLOR_OUTPUT |
+                 (gpu_only ? 0 : AHARDWAREBUFFER_USAGE_CPU_WRITE_OFTEN) };
     result = 2;
     if (AHardwareBuffer_allocate(&desc, &buffer) || !buffer) goto done;
     AHardwareBuffer_Desc actual = {0};
     AHardwareBuffer_describe(buffer, &actual);
     result = 10;
     if (actual.width != (uint32_t)width || actual.height != (uint32_t)height ||
-        actual.layers != 1 || actual.format != (uint32_t)format || actual.stride < actual.width ||
+        actual.layers != 1 || actual.format != (uint32_t)format || (actual.usage & desc.usage) != desc.usage ||
+        (gpu_only && (actual.usage & AHARDWAREBUFFER_USAGE_CPU_WRITE_MASK)) || actual.stride < actual.width ||
         (size_t)actual.stride > SIZE_MAX / 4 / actual.height) goto done;
-    void *data = NULL;
-    result = 3;
-    if (AHardwareBuffer_lock(buffer, AHARDWAREBUFFER_USAGE_CPU_WRITE_OFTEN, -1, NULL, &data)) goto done;
-    locked = 1;
-    if (!data) goto done;
     const uint8_t colors[4][4] = {{64,128,191,255},{213,37,91,255},{17,203,71,255},{109,43,227,255}};
     const uint32_t xs[4] = {0, (uint32_t)width - 1, 0, (uint32_t)width - 1};
     const uint32_t ys[4] = {0, 0, (uint32_t)height - 1, (uint32_t)height - 1};
     const int points = width == 1 ? 1 : 4;
-    for (int i = 0; i < points; ++i) {
-        uint8_t *pixel = (uint8_t *)data + ((size_t)ys[i] * actual.stride + xs[i]) * 4;
-        pixel[0] = colors[i][format == AHARDWAREBUFFER_FORMAT_B8G8R8A8_UNORM ? 2 : 0];
-        pixel[1] = colors[i][1];
-        pixel[2] = colors[i][format == AHARDWAREBUFFER_FORMAT_B8G8R8A8_UNORM ? 0 : 2];
-        pixel[3] = colors[i][3];
-    }
-    result = 4;
-    if (AHardwareBuffer_unlock(buffer, &fence)) goto done;
-    locked = 0;
-    if (fence >= 0) {
-        struct pollfd wait = { .fd = fence, .events = POLLIN };
-        if (poll(&wait, 1, 5000) != 1 || !(wait.revents & POLLIN) || (wait.revents & (POLLERR | POLLNVAL))) goto done;
-        close(fence); fence = -1;
+    if (!gpu_only) {
+        void *data = NULL;
+        result = 3;
+        if (AHardwareBuffer_lock(buffer, AHARDWAREBUFFER_USAGE_CPU_WRITE_OFTEN, -1, NULL, &data)) goto done;
+        locked = 1;
+        if (!data) goto done;
+        for (int i = 0; i < points; ++i) {
+            uint8_t *pixel = (uint8_t *)data + ((size_t)ys[i] * actual.stride + xs[i]) * 4;
+            pixel[0] = colors[i][format == AHARDWAREBUFFER_FORMAT_B8G8R8A8_UNORM ? 2 : 0];
+            pixel[1] = colors[i][1];
+            pixel[2] = colors[i][format == AHARDWAREBUFFER_FORMAT_B8G8R8A8_UNORM ? 0 : 2];
+            pixel[3] = colors[i][3];
+        }
+        result = 4;
+        if (AHardwareBuffer_unlock(buffer, &fence)) goto done;
+        locked = 0;
+        if (fence >= 0) {
+            struct pollfd wait = { .fd = fence, .events = POLLIN };
+            if (poll(&wait, 1, 5000) != 1 || !(wait.revents & POLLIN) || (wait.revents & (POLLERR | POLLNVAL))) goto done;
+            close(fence); fence = -1;
+        }
     }
     EGLClientBuffer client = get_client(buffer);
     const EGLint attrs[] = { EGL_IMAGE_PRESERVED_KHR, EGL_TRUE, EGL_NONE };
@@ -87,6 +90,17 @@ Java_org_j72t_vmhardwareprobe_J72AppHardwareBufferProbe_testHardwareBufferEgl(
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture, 0);
     result = 7;
     if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE || glGetError() != GL_NO_ERROR) goto done;
+    if (gpu_only) {
+        glEnable(GL_SCISSOR_TEST);
+        for (int i = 0; i < points; ++i) {
+            glScissor((GLint)xs[i], (GLint)ys[i], 1, 1);
+            glClearColor(colors[i][0] / 255.0f, colors[i][1] / 255.0f,
+                         colors[i][2] / 255.0f, colors[i][3] / 255.0f);
+            glClear(GL_COLOR_BUFFER_BIT);
+        }
+        glDisable(GL_SCISSOR_TEST);
+        if (glGetError() != GL_NO_ERROR) goto done;
+    }
     result = 8;
     for (int i = 0; i < points; ++i) {
         uint8_t readback[4] = {0};

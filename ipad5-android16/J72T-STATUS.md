@@ -26,7 +26,8 @@ import and panel behavior remain unverified.
 An ordinary VM app confirmed ANGLE/SwiftShader BGRA texture upload and pixel
 readback, then imported RGBA and BGRA Android HardwareBuffers into EGL and read
 their pixels. Four-corner checks also passed both formats at 1536×48,
-1233×48 and 1536×2048 in the VM. Native iPad GPU rendering remains unverified.
+1233×48 and 1536×2048 in the VM, including buffers requested with GPU usage
+only. Native iPad GPU rendering remains unverified.
 
 ## Build and startup
 

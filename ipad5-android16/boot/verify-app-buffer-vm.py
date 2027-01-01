@@ -13,12 +13,13 @@ import sys
 HEADER = struct.Struct('<IIIQIIH')
 MARKER = re.compile(rb'\x04J72AppBuffer\x00PASS real RGBA and RGBX hardware buffers uid=([0-9]+)\x00')
 
-gles = len(sys.argv) == 3 and sys.argv[1] in ('--gles', '--ahb-egl', '--ahb-bgra', '--ahb-panel')
-ahb_egl = gles and sys.argv[1] in ('--ahb-egl', '--ahb-bgra', '--ahb-panel')
-ahb_bgra = gles and sys.argv[1] in ('--ahb-bgra', '--ahb-panel')
-ahb_panel = gles and sys.argv[1] == '--ahb-panel'
+gles = len(sys.argv) == 3 and sys.argv[1] in ('--gles', '--ahb-egl', '--ahb-bgra', '--ahb-panel', '--ahb-gpu')
+ahb_egl = gles and sys.argv[1] in ('--ahb-egl', '--ahb-bgra', '--ahb-panel', '--ahb-gpu')
+ahb_bgra = gles and sys.argv[1] in ('--ahb-bgra', '--ahb-panel', '--ahb-gpu')
+ahb_panel = gles and sys.argv[1] in ('--ahb-panel', '--ahb-gpu')
+ahb_gpu = gles and sys.argv[1] == '--ahb-gpu'
 if len(sys.argv) != 2 and not gles:
-    raise SystemExit('Usage: verify-app-buffer-vm.py [--gles|--ahb-egl|--ahb-bgra|--ahb-panel] RAM')
+    raise SystemExit('Usage: verify-app-buffer-vm.py [--gles|--ahb-egl|--ahb-bgra|--ahb-panel|--ahb-gpu] RAM')
 path = Path(sys.argv[-1]).resolve(strict=True)
 if not path.is_relative_to(Path('/dev/shm')) or path.name != 'ram' or not path.is_file():
     raise SystemExit('Expected a VM RAM file under /dev/shm')
@@ -101,6 +102,25 @@ with path.open('rb') as stream, mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS
                     if not any(base[3] < ordered[0][3] and abs(base[4] - ordered[-1][4]) < 30
                                for base in records[4]) or any(a[3] >= b[3] for a, b in zip(ordered, ordered[1:])):
                         raise SystemExit('Panel-size HardwareBuffer EGL records out of order')
+                    if ahb_gpu:
+                        gpu_pattern = (rb'\x04J72AppGles\x00PASS GPU-only EGL format=(1|5) '
+                                       rb'size=(1536x48|1233x48|1536x2048) four-corner readback uid='
+                                       + uid_bytes + rb'\x00')
+                        gpu_found = {}
+                        for item in re.finditer(gpu_pattern, ram):
+                            if item.start() < HEADER.size:
+                                continue
+                            entry = HEADER.unpack_from(ram, item.start() - HEADER.size)
+                            u, p, t, s, sec, ns, size = entry
+                            if u == uid and p == pid and t and s and sec and ns < 1_000_000_000 and size == len(item.group()):
+                                gpu_found[(item.group(1), item.group(2))] = entry
+                        if not all(key in gpu_found for key in expected):
+                            raise SystemExit('Missing GPU-only HardwareBuffer EGL records')
+                        gpu_ordered = [gpu_found[key] for key in expected]
+                        for i, (cpu, gpu) in enumerate(zip(ordered, gpu_ordered)):
+                            if (cpu[3] >= gpu[3] or abs(cpu[4] - gpu[4]) >= 30 or
+                                    (i + 1 < len(ordered) and gpu[3] >= ordered[i + 1][3])):
+                                raise SystemExit('GPU-only HardwareBuffer EGL records out of order')
             print('PASS untrusted app allocated RGBA and RGBX HardwareBuffers with SELinux enforcing')
             print('PASS app PID and UID match allocator and mapper service lookups')
             if gles:
@@ -111,6 +131,8 @@ with path.open('rb') as stream, mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS
                 print('PASS same app imported a BGRA HardwareBuffer and verified its RGBA channel order')
             if ahb_panel:
                 print('PASS RGBA and BGRA HardwareBuffers at 1536x48, 1233x48 and 1536x2048 passed four-corner EGL readback')
+            if ahb_gpu:
+                print('PASS same sizes and formats passed four-corner rendering with GPU-only buffer usage')
             print('LIMIT virtual hardware only; no physical PowerVR presentation or app-side SPHAL driver test')
             break
     else:
