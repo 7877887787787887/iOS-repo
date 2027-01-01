@@ -49,7 +49,7 @@ PY
         -isystem "$a/bionic/libc/kernel/uapi" -isystem "$a/bionic/libc/kernel/android/uapi" \
         -isystem "$a/frameworks/native/libs/nativewindow/include" \
         -isystem "$a/frameworks/native/libs/nativebase/include" -isystem "$a/frameworks/native/libs/arect/include" \
-        -isystem "$a/system/core/libsystem/include" \
+        -isystem "$a/system/core/libsystem/include" -isystem "$a/system/core/libcutils/include" \
         -isystem "$a/frameworks/native/opengl/include" -isystem "$a/libnativehelper/include_jni" \
         -c "$here/J72AppAhbEglProbe.c" -o "$out/native.o"
     "$tc/bin/clang" -target aarch64-linux-android36 -fuse-ld=lld -nostdlib -shared \

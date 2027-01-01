@@ -1,5 +1,25 @@
 # J72t iPad Android 16 build and runtime audit
 
+## Android BGRA HardwareBuffer-to-EGL VM check
+
+The ordinary-app VM probe now tests Android's platform BGRA hardware-buffer
+format (value 5) in addition to RGBA. It allocated the 1×1 buffer, wrote
+BGRA bytes 191,128,64,255 through a CPU lock, unlocked and waited for any
+fence, imported it as an EGL image, attached it to a GLES framebuffer and read
+RGBA bytes 64,128,191,255. The same app and boot also passed RGBA hardware-
+buffer import, ordinary BGRA texture readback, Binder allocator/mapper checks
+and enforcing SELinux. Launcher3 was reported displayed. The verifier matched
+the ordered records to the app UID/PID and rejected a modified BGRA result.
+[VM record](boot/app-ahb-bgra-vm578.txt).
+
+The signed VM test APK SHA-256 is
+`2626827ef38a17abe8c9ef544cd3b18cfa3e73cb63ef5b801bd0d4123327b4a5`,
+and the adapted VM system image SHA-256 is
+`cf5dcff02394cba3e3a2004f1e86c3f01e80ee56e5f25a1a8b0e8e0fb7d45f7c`.
+The BGRA value comes from Android's platform-private header, and the test uses
+ANGLE/SwiftShader on virtual hardware. It does not test Skia's full rendering
+pipeline, PowerVR, iPad panel presentation or touch.
+
 ## Android app HardwareBuffer-to-EGL VM check
 
 An ordinary Android app allocated a 1×1 RGBA HardwareBuffer with CPU-write,
@@ -20,9 +40,9 @@ Its SHA-256 is
 `a0e55a5bd3b9f0850284197282a8b6a8977498d2df07697dd32098851d403c76`.
 The VM-only system image SHA-256 is
 `4edc87051fa597e28527acb5b6557b8b2797aebfb787754243ddbf1fef1c1ca8`.
-This verifies one RGBA buffer in a virtual SwiftShader app context. It does
-not verify BGRA HardwareBuffer import, the real PowerVR GPU, SurfaceFlinger
-presentation or the iPad display.
+This verified one RGBA buffer in a virtual SwiftShader app context. The later
+separate BGRA test is described above. Neither verifies the real PowerVR GPU,
+SurfaceFlinger presentation or the iPad display.
 
 ## Android app GLES BGRA VM check
 

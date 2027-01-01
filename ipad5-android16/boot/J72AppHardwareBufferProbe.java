@@ -17,7 +17,7 @@ import java.nio.ByteBuffer;
 /** Disposable VM-only test; it never presents a frame or accesses the iPad. */
 public final class J72AppHardwareBufferProbe extends BroadcastReceiver {
     private static final String TAG = "J72AppBuffer";
-    private static native int testHardwareBufferEgl();
+    private static native int testHardwareBufferEgl(int format);
 
     @Override public void onReceive(Context context, Intent intent) {
         if (intent == null || !Intent.ACTION_BOOT_COMPLETED.equals(intent.getAction())) return;
@@ -83,9 +83,13 @@ public final class J72AppHardwareBufferProbe extends BroadcastReceiver {
             else Log.w("J72AppGles", "SKIP BGRA texture: EXT_texture_format_BGRA8888 unavailable");
             try {
                 System.loadLibrary("j72tahb");
-                int status = testHardwareBufferEgl();
+                int status = testHardwareBufferEgl(HardwareBuffer.RGBA_8888);
                 if (status != 0) throw new IllegalStateException("HardwareBuffer EGL stage " + status);
                 Log.i("J72AppGles", "PASS HardwareBuffer EGL RGBA readback uid=" + Process.myUid());
+                // Android's platform-private B8G8R8A8 format has value 5.
+                status = testHardwareBufferEgl(5);
+                if (status != 0) throw new IllegalStateException("BGRA HardwareBuffer EGL stage " + status);
+                Log.i("J72AppGles", "PASS HardwareBuffer EGL BGRA readback uid=" + Process.myUid());
             } catch (UnsatisfiedLinkError missing) {
                 Log.w("J72AppGles", "SKIP HardwareBuffer EGL probe: native library unavailable", missing);
             }

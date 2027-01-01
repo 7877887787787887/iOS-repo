@@ -13,10 +13,11 @@ import sys
 HEADER = struct.Struct('<IIIQIIH')
 MARKER = re.compile(rb'\x04J72AppBuffer\x00PASS real RGBA and RGBX hardware buffers uid=([0-9]+)\x00')
 
-gles = len(sys.argv) == 3 and sys.argv[1] in ('--gles', '--ahb-egl')
-ahb_egl = gles and sys.argv[1] == '--ahb-egl'
+gles = len(sys.argv) == 3 and sys.argv[1] in ('--gles', '--ahb-egl', '--ahb-bgra')
+ahb_egl = gles and sys.argv[1] in ('--ahb-egl', '--ahb-bgra')
+ahb_bgra = gles and sys.argv[1] == '--ahb-bgra'
 if len(sys.argv) != 2 and not gles:
-    raise SystemExit('Usage: verify-app-buffer-vm.py [--gles|--ahb-egl] RAM')
+    raise SystemExit('Usage: verify-app-buffer-vm.py [--gles|--ahb-egl|--ahb-bgra] RAM')
 path = Path(sys.argv[-1]).resolve(strict=True)
 if not path.is_relative_to(Path('/dev/shm')) or path.name != 'ram' or not path.is_file():
     raise SystemExit('Expected a VM RAM file under /dev/shm')
@@ -51,6 +52,8 @@ with path.open('rb') as stream, mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS
                 ]
                 if ahb_egl:
                     patterns.append(rb'\x04J72AppGles\x00PASS HardwareBuffer EGL RGBA readback uid=' + uid_bytes + rb'\x00')
+                if ahb_bgra:
+                    patterns.append(rb'\x04J72AppGles\x00PASS HardwareBuffer EGL BGRA readback uid=' + uid_bytes + rb'\x00')
                 records = []
                 for pattern in patterns:
                     found = []
@@ -72,12 +75,19 @@ with path.open('rb') as stream, mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS
                     for bgra in records[2] for hardware in records[3]
                 ):
                     raise SystemExit('Missing ordered app HardwareBuffer EGL readback')
+                if ahb_bgra and not any(
+                    rgba[3] < bgra[3] and abs(rgba[4] - bgra[4]) < 10
+                    for rgba in records[3] for bgra in records[4]
+                ):
+                    raise SystemExit('Missing ordered app BGRA HardwareBuffer EGL readback')
             print('PASS untrusted app allocated RGBA and RGBX HardwareBuffers with SELinux enforcing')
             print('PASS app PID and UID match allocator and mapper service lookups')
             if gles:
                 print('PASS same app reported ANGLE/SwiftShader BGRA support and read back RGBA and BGRA texture pixels')
             if ahb_egl:
                 print('PASS same app CPU-wrote an RGBA HardwareBuffer, imported it to EGL and read back its pixel')
+            if ahb_bgra:
+                print('PASS same app imported a BGRA HardwareBuffer and verified its RGBA channel order')
             print('LIMIT virtual hardware only; no physical PowerVR presentation or app-side SPHAL driver test')
             break
     else:

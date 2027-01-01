@@ -1,6 +1,7 @@
 /* VM-only JNI check: CPU-write an Android HardwareBuffer, import to EGL,
  * attach it to GLES and read the pixel. Does not access a physical iPad. */
 #include <android/hardware_buffer.h>
+#include <vndk/hardware_buffer.h>
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
 #include <GLES2/gl2.h>
@@ -12,7 +13,7 @@
 #include <unistd.h>
 
 JNIEXPORT jint JNICALL
-Java_org_j72t_vmhardwareprobe_J72AppHardwareBufferProbe_testHardwareBufferEgl(JNIEnv *env, jclass type)
+Java_org_j72t_vmhardwareprobe_J72AppHardwareBufferProbe_testHardwareBufferEgl(JNIEnv *env, jclass type, jint format)
 {
     (void)env; (void)type;
     int result = 1, fence = -1, locked = 0;
@@ -20,6 +21,8 @@ Java_org_j72t_vmhardwareprobe_J72AppHardwareBufferProbe_testHardwareBufferEgl(JN
     EGLImageKHR image = EGL_NO_IMAGE_KHR;
     GLuint texture = 0, framebuffer = 0;
     EGLDisplay display = eglGetCurrentDisplay();
+    if (format != AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM &&
+        format != AHARDWAREBUFFER_FORMAT_B8G8R8A8_UNORM) return 9;
     PFNEGLGETNATIVECLIENTBUFFERANDROIDPROC get_client =
         (PFNEGLGETNATIVECLIENTBUFFERANDROIDPROC)eglGetProcAddress("eglGetNativeClientBufferANDROID");
     PFNEGLCREATEIMAGEKHRPROC create_image = (PFNEGLCREATEIMAGEKHRPROC)eglGetProcAddress("eglCreateImageKHR");
@@ -28,7 +31,7 @@ Java_org_j72t_vmhardwareprobe_J72AppHardwareBufferProbe_testHardwareBufferEgl(JN
         (PFNGLEGLIMAGETARGETTEXTURE2DOESPROC)eglGetProcAddress("glEGLImageTargetTexture2DOES");
     if (display == EGL_NO_DISPLAY || !get_client || !create_image || !destroy_image || !image_target) goto done;
     AHardwareBuffer_Desc desc = { .width = 1, .height = 1, .layers = 1,
-        .format = AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM,
+        .format = (uint32_t)format,
         .usage = AHARDWAREBUFFER_USAGE_CPU_WRITE_OFTEN | AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE |
                  AHARDWAREBUFFER_USAGE_GPU_COLOR_OUTPUT };
     result = 2;
@@ -39,7 +42,10 @@ Java_org_j72t_vmhardwareprobe_J72AppHardwareBufferProbe_testHardwareBufferEgl(JN
     locked = 1;
     if (!data) goto done;
     uint8_t *pixel = data;
-    pixel[0] = 64; pixel[1] = 128; pixel[2] = 191; pixel[3] = 255;
+    pixel[0] = format == AHARDWAREBUFFER_FORMAT_B8G8R8A8_UNORM ? 191 : 64;
+    pixel[1] = 128;
+    pixel[2] = format == AHARDWAREBUFFER_FORMAT_B8G8R8A8_UNORM ? 64 : 191;
+    pixel[3] = 255;
     result = 4;
     if (AHardwareBuffer_unlock(buffer, &fence)) goto done;
     locked = 0;
