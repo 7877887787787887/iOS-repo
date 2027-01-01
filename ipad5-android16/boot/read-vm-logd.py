@@ -320,6 +320,44 @@ def text_entries(mem, tag, *, continuation=None):
         yield uid, pid, seq, payload[0], payload[1 + len(key):-1]
 
 
+def process_events(mem, server, name):
+    """Read user-zero am_proc_start and am_proc_bound from the actual system server."""
+    if not re.fullmatch(rb"[a-z][a-z0-9_.]+", name) or not 0 < server < 4194304:
+        raise ValueError("Invalid service identity")
+    for pos in literal_offsets(mem, name, HEADER.size + 21):
+        for tag, prefix in ((30010, 21), (30014, 26)):
+            start = pos - prefix
+            if start < HEADER.size:
+                continue
+            fields = HEADER.unpack_from(mem, start - HEADER.size)
+            uid, pid, tid, seq, _, ns, size = fields
+            if ((uid, pid) != (1000, server) or not 0 < tid < 4194304 or not 0 < seq < 1 << 48
+                    or ns >= 10**9 or not prefix + len(name) <= size <= 4068):
+                continue
+            data = mem[start:start + size]
+            if (len(data) != size or data[:12] != struct.pack("<IBBBiB", tag, 3, 3 if tag == 30010 else 6, 0, 0, 0)
+                    or data[prefix:prefix+len(name)] != name
+                    or HEADER.unpack_from(mem, start - HEADER.size) != fields):
+                continue
+            proc = struct.unpack_from("<i", data, 12)[0]
+            if not 0 < proc < 4194304:
+                continue
+            if tag == 30010:
+                if data[16:] == struct.pack("<BI", 2, len(name)) + name:
+                    yield seq, proc, None, None, None
+                continue
+            if data[16] != 0:
+                continue
+            app = struct.unpack_from("<i", data, 17)[0]
+            offset, values = 21, []
+            while len(values) < 3 and offset + 5 <= size and data[offset] == 2:
+                n = struct.unpack_from("<I", data, offset+1)[0]
+                values.append(data[offset+5:offset+5+n])
+                offset += 5 + n
+            if offset == size and len(values) == 3 and values[0] == name and 10000 <= app < 100000:
+                yield seq, proc, app, values[1], values[2]
+
+
 def slow_dispatch(mem):
     """Retained Android main-thread event times. Do not print message data."""
     rows = set()

@@ -85,7 +85,7 @@ def verify_clock(rows, focus, server, after):
     return start, shown, min(entered)
 
 
-def verify_ime(rows, server):
+def verify_ime(rows, server, events=None):
     """Require a single keyboard service launch with no retained death or restart."""
     starts = set()
     for uid, pid, seq, _, msg in rows:
@@ -96,6 +96,17 @@ def verify_ime(rows, server):
             starts.add((seq, int(match[1])))
         if any(key in msg for key in (b"has died", b"crashed service", b"ANR in", b"Killing ")):
             raise ValueError(f"Keyboard restart or fault at sequence {seq}")
+    if events is not None:
+        # A text start can straddle noncontiguous pages. Verify the complete
+        # binary start and bind, and reject conflicting text evidence.
+        history = sorted(set(events))
+        if (len(history) != 2 or history[0][0] >= history[1][0]
+                or history[0][1] != history[1][1] or history[0][3:] != (
+                    b"service", b"{com.android.inputmethod.latin/com.android.inputmethod.latin.LatinIME}")
+                or history[1][2:] != (None, None, None) or len(starts) > 1
+                or any(pid != history[0][1] for _, pid in starts)):
+            raise ValueError("Missing or conflicting keyboard process history")
+        return history[0][1]
     if len(starts) != 1:
         raise ValueError("Missing or multiple keyboard service starts")
     return starts.pop()[1]
@@ -120,6 +131,35 @@ def ime_shown(rows):
             if match[2].startswith((b"onFailed", b"onCancelled", b"onTimeout")):
                 pending.remove(key)
     return shown
+
+
+def ime_hidden(rows, seen, server, ime):
+    """Require a new hide after the confirmed Launcher show, before refocusing."""
+    shown = set()
+    pending = set()
+    for uid, pid, _, level, msg in sorted(set(rows), key=lambda row: row[2]):
+        if level != 4:
+            continue
+        match = re.fullmatch(rb"(com\.android\.launcher3|system_server):([a-f0-9]+): (.+)", msg.rstrip())
+        if not match:
+            continue
+        origin, token, detail = match.groups()
+        key = origin, token
+        if origin == b"com.android.launcher3":
+            if detail == b"onShown" and (uid, pid, token) in seen:
+                shown.add((uid, pid))
+            if (uid, pid) in shown and detail == (
+                    b"onRequestHide at ORIGIN_CLIENT reason HIDE_SOFT_INPUT_BY_INSETS_API fromUser false"):
+                pending.add(key)
+        elif pending and (uid, pid) == (1000, server) and detail == (
+                b"onRequestHide at ORIGIN_SERVER reason IME_REQUESTED_CHANGED_LISTENER fromUser false"):
+            pending.add(key)
+        if key in pending and ((uid, pid) in shown or (pid == ime and 10000 <= uid < 100000)):
+            if detail == b"onHidden":
+                return True
+            if detail.startswith((b"onFailed", b"onCancelled", b"onTimeout")):
+                pending.remove(key)
+    return False
 
 
 def dismissed(fmt, rgb):
@@ -243,6 +283,11 @@ def exercise(stream, window, origin, mem, recording=None, *, prefix=False):
     drawer, _ = expect("Drawer", inputs["drawer"])
     seen = set()
 
+    def keyboard_pid():
+        decoder = ui["decoder"]
+        return verify_ime(decoder["text_entries"](mem, b"ActivityManager"), record[0],
+                          decoder["process_events"](mem, record[0], b"com.android.inputmethod.latin"))
+
     def open_keyboard():
         touch(176, 38, label="Focus")
         expect("Keyboard visible", lambda f, r: keyboard(f, r, ""))
@@ -269,6 +314,13 @@ def exercise(stream, window, origin, mem, recording=None, *, prefix=False):
                 time.sleep(.14)
         if name == "Clear":
             expect("Empty drawer after clear", dismissed)
+            ime = keyboard_pid()
+            deadline = time.monotonic() + 4
+            while not ime_hidden(ui["decoder"]["text_entries"](mem, b"ImeTracker"), seen, record[0], ime):
+                if time.monotonic() >= deadline:
+                    raise TimeoutError("No confirmed keyboard dismissal")
+                time.sleep(.05)
+            print(f"IME hide confirmed at {time.monotonic() - origin:.4f} s", flush=True)
             open_keyboard()
         elif name == "Retype":
             expect("Prefix" if prefix else name, lambda f, r: clock_result(f, r, prefix))
@@ -290,13 +342,11 @@ def exercise(stream, window, origin, mem, recording=None, *, prefix=False):
     expect("Return Home", vk["launcher_sample"])
     if ui["service_record"](mem) != record or not ui["launcher_focused"](mem, *record[:2]):
         raise ValueError("SystemUI changed or final focus lost")
-    pid = verify_ime(ui["decoder"]["text_entries"](mem, b"ActivityManager"), record[0])
+    pid = keyboard_pid()
     clock = verify_clock(ui["decoder"]["text_entries"](mem, b"ActivityTaskManager"),
                          ui["focus_events"](mem, *record[:2]), *record[:2])
     print("Clock launch, display and input focus sequences", *clock)
-    if drawer >= 30 or ready >= 30:
-        raise ValueError("Drawer or keyboard took 30 seconds or longer")
-    print(f"PASS keyboard pid={pid}, search, deletion, retyping, app launch and return")
+    return pid, drawer, ready
 
 
 def main():
@@ -328,13 +378,17 @@ def main():
                 raise ValueError("Keyboard recording requires the complete query")
             recording = Recording(window) if output else None
             try:
-                exercise(stream, window, origin, mem, recording, prefix=prefix)
+                pid, drawer, ready = exercise(stream, window, origin, mem, recording, prefix=prefix)
             finally:
                 if recording:
                     recording.finish()
             tour["command"](stream, "quit")
             if recording:
                 recording.save(Path(output))
+            # Keep the complete interaction for diagnosis even on a slow boot.
+            if drawer >= 30 or ready >= 30:
+                raise ValueError("Drawer or keyboard took 30 seconds or longer")
+            print(f"PASS keyboard pid={pid}, search, deletion, retyping, app launch and return")
 
 
 if __name__ == "__main__":

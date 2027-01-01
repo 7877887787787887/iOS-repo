@@ -5,10 +5,10 @@ full boot under 30 seconds. The overall goal remains incomplete.
 
 | Requirement | Current evidence | Completion |
 | --- | --- | --- |
-| VM reaches interactive Android within 30 seconds | The recorded trial 617 boot reached Home at 23.00 s, launcher focus at 24.10 s and confirmed keyboard display at 28.20 s | Demonstrated on virtual hardware, times vary |
+| VM reaches interactive Android within 30 seconds | Trial 618 recorded Home at 23.38 s and launcher focus at 24.41 s. Separate cold starts confirmed the keyboard at 28.86 s and 31.95 s | Home demonstrated in the VM, keyboard timing varies |
 | VM navigation remains functional | Trial 617 reached all 22 targets. Two separate boots passed first-frame Clock selection after editing with short and full queries | Demonstrated for those actions |
 | Interactive performance | The median target time was 1.52 s. Cold Clock launches from search took 2.13 and 3.19 s | Further work needed |
-| No outstanding runtime faults | The VM handled the previously failing Calendar tap. Notification service restarts, Binder freeze warnings and an earlier unidentified native signal still require investigation | Incomplete |
+| No outstanding runtime faults | Trial 618 completed ExtServices cleanup with no restart in the retained log. Notification delivery, Binder freeze warnings and an earlier unidentified native signal still require investigation | Incomplete |
 | Physical J72t Home and input | Earlier native Android startup reached framework completion but failed display/focus | Incomplete |
 | Physical boot under 30 seconds | No successful current-candidate physical timing | Unverified |
 | Physical graphics acceleration | Isolated PowerVR tests and simulated import tests passed, full Android presentation remains unverified | Incomplete |
@@ -37,6 +37,7 @@ required to resolve the physical display fault and prove the hardware goals.
 
 ## Saved results
 
+- [Cold boot, scrolling, keyboard and ExtServices](boot/h4-vm-618.md)
 - [Immediate app selection and the new device archive](boot/h4-search617.md)
 - [On-screen keyboard and mapper startup](boot/h4-vm-keyboard616.md)
 - [Recorded boot, PowerVR image binding and rollback](boot/h4-vm-bind615.md)

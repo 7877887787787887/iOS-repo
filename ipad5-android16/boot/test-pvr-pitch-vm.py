@@ -55,13 +55,14 @@ class PitchVerifier(unittest.TestCase):
         buf[2*page:2*page+len(body)] = body
         return buf
 
-    def test_bind_tag_split_only_with_unique_contiguous_pitch(self):
-        for split in range(5, 12):
+    def test_bind_split_only_with_unique_contiguous_pitch(self):
+        size = header.unpack_from(self.torn_record(), 16384 - 7 - header.size)[-1]
+        for split in range(5, size):
             rows = list(probe["split_bind_records"](self.torn_record(split), header))
             self.assertEqual(rows, [(10041, 2028, 15046, 4, "J72PvrBind",
                                      "format=5 width=1536 height=2048 rollback=1 maps=2 "
                                      "unmaps=1 frees=2 stage=0")])
-        for kw in (dict(tail_extra=1), dict(tid=2029), dict(seq=15048),
+        for kw in (dict(split=size), dict(split=4), dict(tail_extra=1), dict(tid=2029), dict(seq=15048),
                    dict(nsec=18491228), dict(nsec=300000000)):
             self.assertFalse(list(probe["split_bind_records"](self.torn_record(**kw), header)))
         dup = self.torn_record()
@@ -70,7 +71,7 @@ class PitchVerifier(unittest.TestCase):
             list(probe["split_bind_records"](dup, header))
 
     def test_torn_rollback_preserves_the_actual_error(self):
-        broken = list(probe["split_bind_records"](self.torn_record(frees=3), header))
+        broken = list(probe["split_bind_records"](self.torn_record(split=51, frees=3), header))
         self.assertIn("frees=3", broken[0][-1])
         rows = fixture("bind")
         rows[-4] = (*rows[-4][:-1], broken[0][-1])

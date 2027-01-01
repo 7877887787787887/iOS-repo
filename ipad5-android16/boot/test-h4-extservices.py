@@ -1,0 +1,76 @@
+"""Offline checks for the ExtServices assembly and the VM process evidence."""
+from pathlib import Path
+import runpy
+import struct
+import unittest
+
+here = Path(__file__).resolve().parent
+module = runpy.run_path(str(here / "build-h4-extservices.py"))
+probe = runpy.run_path(str(here / "verify-extservices-vm.py"))
+decoder = probe["ui"]["decoder"]
+key = probe["NAME"]
+
+
+def string(value):
+    return struct.pack("<BI", 2, len(value)) + value
+
+
+def event(seq, start, pid=1477, server=834, nsec=11, extra=b""):
+    data = struct.pack("<IBBBiBi", 30014 if start else 30010, 3, 6 if start else 3, 0, 0, 0, pid)
+    data += (struct.pack("<Bi", 0, 10090) if start else b"") + string(key)
+    if start:
+        data += string(b"on-hold") + string(b"")
+    data += extra
+    return decoder["HEADER"].pack(1000, server, 834, seq, 1798142400, nsec, len(data)) + data
+
+
+class Cleanup(unittest.TestCase):
+    events = [event(10, True), event(12, False)]
+    manager = [(1000, 834, 11, 4, b"Start proc 1477:android.ext.services/u0a90 for on-hold")]
+    receiver = [(10090, 1477, i, *step) for i, step in enumerate(probe["STEPS"], 14)]
+
+    def check(self, events=events, manager=manager, receiver=receiver):
+        history = decoder["process_events"](b"".join(events), 834, key)
+        return probe["check"](834, history, manager, receiver)
+
+    def test_coherent_history(self):
+        self.assertEqual(self.check(events=self.events[::-1]*2), (1477, 10, 12, 17))
+        extra = (1000, 834, 18, 4, b"Start proc 1800:.adservices/u0a90 for broadcast {android.ext.services/other}")
+        self.assertEqual(self.check(manager=self.manager+[extra]), (1477, 10, 12, 17))
+
+    def test_missing_ambiguous_or_invalid_process(self):
+        for bad in ([], [event(12, False, 1551)], [event(12, False, server=835)],
+                    [event(12, False, nsec=10**9)], [event(12, False, extra=b"x")],
+                    [event(12, False), event(13, True)], [event(8, False)]):
+            with self.assertRaises(ValueError):
+                self.check(events=self.events[:1]+bad)
+        with self.assertRaises(ValueError):
+            self.check(manager=[])
+
+    def test_restart_or_incomplete_cleanup(self):
+        for msg in (b"Killing 1477:android.ext.services/u0a90 (adj 0): change android.ext.services",
+                    b"Scheduling restart of crashed service android.ext.services/.notification.Assistant",
+                    b"Start proc 1852:android.ext.services/u0a90 for service"):
+            with self.assertRaises(ValueError):
+                self.check(manager=self.manager+[(1000, 834, 18, 4, msg)])
+        for i in range(4):
+            with self.assertRaises(ValueError):
+                self.check(receiver=self.receiver[:i]+self.receiver[i+1:])
+        for bad in ((10090, 1550, 17), (10091, 1477, 17), (10090, 1477, 13)):
+            with self.assertRaises(ValueError):
+                self.check(receiver=self.receiver[:3]+[(*bad, *probe["STEPS"][-1])])
+
+    def test_pinned_code_and_manifest(self):
+        with self.assertRaises(ValueError):
+            module["receiver_flag"](bytes(1024))
+        original = module["OLD_ROOT"]
+        prefix = b"test\x62\x42\x0a\x40"
+        change = module["compressed_manifest"]
+        self.assertEqual(change(prefix + original, b"e"*64), prefix + b"e"*64)
+        for bad in (original, b"a"*63, b"z"*64):
+            with self.assertRaises(ValueError):
+                change(prefix + original, bad)
+
+
+if __name__ == "__main__":
+    unittest.main()

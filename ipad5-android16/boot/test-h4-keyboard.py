@@ -32,12 +32,42 @@ class Keyboard(unittest.TestCase):
         for k, v in enumerate((10072, 1404, 38, 5, b"com.android.launcher3:def: onShown")):
             self.assertFalse(shown([start, (*end[:k], v, *end[k+1:])]))
 
+    def test_hide_requires_confirmed_show_and_matching_writer(self):
+        shown = {(10071, 1403, b"abc")}
+        rows = [
+            (10071, 1403, 43, 4, b"com.android.launcher3:abc: onShown"),
+            (10071, 1403, 51, 4, b"com.android.launcher3:def: onRequestHide at ORIGIN_CLIENT "
+                                 b"reason HIDE_SOFT_INPUT_BY_INSETS_API fromUser false\n"),
+            (1000, 837, 54, 4, b"system_server:123: onRequestHide at ORIGIN_SERVER "
+                               b"reason IME_REQUESTED_CHANGED_LISTENER fromUser false\n"),
+            (10064, 1512, 55, 4, b"system_server:123: onHidden")]
+        hidden = keyboard["ime_hidden"]
+        self.assertTrue(hidden(reversed(rows), shown, 837, 1512))
+        self.assertTrue(hidden(rows[:2] + [(10071, 1403, 53, 4, b"com.android.launcher3:def: onHidden")],
+                               shown, 837, 1512))
+        for i in range(len(rows)):
+            self.assertFalse(hidden(rows[:i] + rows[i+1:], shown, 837, 1512))
+        self.assertFalse(hidden(rows, set(), 837, 1512))
+        self.assertFalse(hidden(rows, shown, 836, 1512))
+        self.assertFalse(hidden(rows, shown, 837, 1511))
+        for row in [(10064, 1512, 50, 4, b"system_server:123: onHidden"),
+                    (10064, 1512, 55, 4, b"system_server:122: onHidden")]:
+            self.assertFalse(hidden(rows[:-1] + [row], shown, 837, 1512))
+
     def test_keyboard_restart_is_a_failure_even_when_typing_recovers(self):
         check = keyboard["verify_ime"]
         message = (b"Start proc 1526:com.android.inputmethod.latin/u0a63 for service "
                    b"{com.android.inputmethod.latin/com.android.inputmethod.latin.LatinIME}")
         start = 1000, 838, 11831, 4, message
         self.assertEqual(check([start, start], 838), 1526)
+        events = [(11830, 1526, 10063, b"service", message[message.index(b"{"):]),
+                  (11839, 1526, None, None, None)]
+        self.assertEqual(check([], 838, events), 1526)
+        self.assertEqual(check([start], 838, events), 1526)
+        for bad in (events[:1], events[1:], events + [(11840, 1580, None, None, None)],
+                    [events[0], (11839, 1527, None, None, None)]):
+            with self.assertRaises(ValueError):
+                check([start], 838, bad)
         for detail in (b"Process com.android.inputmethod.latin (pid 1526) has died: fg  IMPB",
                        b"Scheduling restart of crashed service com.android.inputmethod.latin/.LatinIME",
                        message.replace(b"1526", b"1708")):

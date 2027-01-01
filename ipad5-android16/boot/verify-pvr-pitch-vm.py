@@ -10,7 +10,7 @@ TAGS = ("J72AppBuffer", "J72PvrPitch", "J72AppPvrBridge", "J72AppPvrImport", "J7
 
 
 def split_bind_records(ram, header):
-    """Handle a torn Bind tag only when an adjacent Pitch record anchors its tail.
+    """Handle a torn Bind entry only when an adjacent Pitch record anchors its tail.
 
     logd serializes records consecutively in guest virtual memory. Adjacent
     16 KiB pages can be far apart in the stopped VM's physical RAM file.
@@ -20,15 +20,16 @@ def split_bind_records(ram, header):
     bind, pitch = b"\x04J72PvrBind\0", b"\x04J72PvrPitch\0"
     heads, tails = {}, {}
     for edge in range(0, len(ram), page):
-        # Limit this repair to a recognizable prefix split inside the tag.
+        # The boundary can fall inside the tag or its payload.
         if edge:
-            pos = ram.rfind(bind[:5], edge - len(bind) + 1, edge)
-            if pos >= 0 and bind.startswith(ram[pos:edge]):
+            pos = ram.rfind(bind[:5], edge - 159, edge)
+            if pos >= 0 and ram[pos:min(edge, pos + len(bind))] == bind[:edge-pos]:
                 start = pos - header.size
                 fields = header.unpack_from(ram, start)
                 uid, pid, tid, seq, sec, ns, length = fields
                 if (10000 <= uid < 100000 and 0 < pid < 4194304 and 0 < tid < 4194304
-                        and 0 < seq < 1 << 48 and ns < 10**9 and len(bind) < length <= 160):
+                        and 0 < seq < 1 << 48 and ns < 10**9
+                        and max(len(bind), edge - pos) < length <= 160):
                     key = uid, pid, tid, seq
                     heads.setdefault(key, []).append((start, ram[start:edge], fields))
         # The next complete log entry must start exactly after the remaining
