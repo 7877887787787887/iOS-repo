@@ -1,5 +1,31 @@
 # J72t iPad Android 16 build and runtime audit
 
+## Linked experimental PowerVR bounds-fix ICD
+
+The backing-bounds fix below was linked into a separate Android ARM64
+PowerVR ICD using existing private Mesa build objects. Before relinking, the
+prior `pvr_device.c` object was recompiled and matched byte-for-byte; the
+prepared versions of the four patched Mesa files matched the expected prior
+source. The new library's exported symbols and dynamic dependencies matched
+the earlier ICD, ELF LOAD segments were 16 KiB aligned, and host build RUNPATH
+and private source paths were removed. Two separate links using the same
+existing inputs produced identical bytes. [Build record](boot/pvr-ahb-linked-583.txt).
+
+The stripped ICD SHA-256 is
+`cce4bbad606aa29056796526274a24b2cc7b708776420e93fc81053c49af65ae`.
+Its private WSL directory is
+`/home/j72build/android16/private-0e82d1c5/pvr-ahb-bounds583`. It is not in
+the iPad image or a release package.
+
+An isolated ARM64 KVM guest loaded the pinned ICD through the experimental
+HAL, enumerated six instance extensions, created a Vulkan instance and found no
+physical GPU. The separate Android allocator Binder test also passed its
+RGBA/BGRA transfers. [Guest record](boot/pvr-ahb-load-vm583.txt),
+[pinned runner](boot/test-pvr-ahb-bounds-vm.sh). The guest reported a missing
+generated linker configuration and used its test library path. This was not
+a full enforcing Android boot, GPU-device creation, actual AHB import through
+PowerVR, or physical iPad test. The AHB extension remains unadvertised.
+
 ## Experimental PowerVR AHB backing-bounds fix
 
 Review found a real gap in the experimental PowerVR hardware-buffer import
@@ -27,8 +53,9 @@ format-and-usage mapping regression passed.
 The earlier simulated-winsys positive image tests therefore did not prove
 valid backing geometry; the corrected fixture and new checks supersede that
 part of their evidence. This change is in the experimental, unadvertised
-PowerVR AHB prototype only. It has not been linked into a new complete driver,
-installed on the iPad, or tested with a physical GPU or display.
+PowerVR AHB prototype only. A later private ICD link and no-GPU guest load are
+described above. It has not been installed on the iPad or tested with a
+physical GPU or display.
 
 ## GPU-usage-only HardwareBuffer VM checks
 

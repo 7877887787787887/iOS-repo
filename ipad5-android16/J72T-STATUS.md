@@ -95,7 +95,8 @@ extension remains unadvertised.
 The prototype now also rejects image dimensions, pitch or image requirements
 that exceed the actual backing. This fixes a gap found in its old simulated
 fixture; the changed source passed host regressions and an Android ARM64
-object compile, but no new linked driver or physical test has been completed.
+object compile. A separate experimental ICD was subsequently linked and
+loaded in a no-GPU Android guest. Physical PowerVR testing remains outstanding.
 [Diagnostic and evidence](TEST-RESULTS.md#bounded-binder-resolver-and-real-hung-allocator-vm-diagnostic-552).
 
 ## Performance and next acceptance test

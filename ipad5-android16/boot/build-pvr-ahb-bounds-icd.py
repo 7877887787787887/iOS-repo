@@ -1,0 +1,122 @@
+#!/usr/bin/env python3
+"""Link a private experimental ARM64 ICD from verified existing build objects.
+
+Not a release build or installer. The caller must use an unused output path.
+"""
+import ctypes
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+import tempfile
+
+if len(sys.argv) != 5:
+    raise SystemExit('Usage: build-pvr-ahb-bounds-icd.py AOSP PREPARED_MESA MESA_BUILD NEW_OUTPUT')
+aosp, prepared, build = (Path(arg).resolve(strict=True) for arg in sys.argv[1:4])
+output = Path(sys.argv[4]).absolute()
+if os.path.lexists(output) or not output.parent.is_dir():
+    raise SystemExit('Expected an unused output path in an existing directory')
+mesa = aosp / 'external/mesa3d'
+ninja = aosp / 'prebuilts/build-tools/linux-x86/bin/ninja'
+tc = aosp / 'prebuilts/clang/host/linux-x86/clang-r547379/bin'
+here = Path(__file__).resolve().parent
+head = subprocess.check_output(['git', '-C', str(mesa), 'rev-parse', 'HEAD'], text=True).strip()
+if head != '1ab807486dbc8cd2a1bb6c10d2ebebc5e545faca':
+    raise SystemExit('Unexpected Mesa revision')
+files = ('src/imagination/vulkan/pvr_private.h', 'src/imagination/vulkan/pvr_device.c',
+         'src/imagination/vulkan/pvr_image.c', 'src/vulkan/runtime/vk_android.c')
+obj = 'src/imagination/vulkan/libvulkan_powervr_mesa.so.p/pvr_device.c.o'
+lib = 'src/imagination/vulkan/libvulkan_powervr_mesa.so'
+
+def sha(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+def command(target):
+    lines = subprocess.check_output([str(ninja), '-C', str(build), '-t', 'commands', target], text=True).splitlines()
+    return shlex.split(lines[-1])
+
+def compile_to(args, out):
+    args = list(args)
+    args[args.index('-o') + 1] = str(out)
+    for option in ('-MF', '-MQ', '-MT'):
+        if option in args:
+            index = args.index(option)
+            del args[index:index + 2]
+    subprocess.run(args, cwd=build, check=True)
+
+def dynamic(path):
+    data = subprocess.check_output([str(tc / 'llvm-readelf'), '-d', str(path)], text=True)
+    return re.findall(r'\((?:NEEDED|SONAME)\).*?\[([^]]+)\]', data), data
+
+def exports(path):
+    lines = subprocess.check_output([str(tc / 'llvm-nm'), '-D', '--defined-only', '--format=posix', str(path)], text=True).splitlines()
+    return sorted(tuple(line.split()[:2]) for line in lines)
+
+os.umask(0o077)
+with tempfile.TemporaryDirectory(prefix='.j72t-pvr-icd-', dir=output.parent) as tmp:
+    root = Path(tmp)
+    for name in files:
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(mesa / name, root / name)
+    with (here / 'pvr-ahb-import-experimental.patch').open('rb') as patch:
+        subprocess.run(['patch', '-s', '-d', str(root), '-p1'], stdin=patch, check=True)
+    for name in files:
+        actual = (root / name).read_text()
+        if name.endswith('/pvr_device.c'):
+            start = actual.index('      /* A matching reported allocationSize')
+            end = actual.index('      ahb_fd.sType = ', start)
+            actual = actual[:start] + actual[end:]
+        if actual != (prepared / name).read_text():
+            raise SystemExit('Prepared source differs from expected prior source: ' + name)
+    old_object = root / 'previous.o'
+    compile_args = command(obj)
+    compile_to(compile_args, old_object)
+    if sha(old_object) != sha(build / obj):
+        raise SystemExit('Existing PowerVR object does not match its prepared source')
+    compile_args[compile_args.index('-c') + 1] = str(root / 'src/imagination/vulkan/pvr_device.c')
+    compile_args.append('-ffile-prefix-map=' + str(root) + '=/j72t-source')
+    new_object = root / 'bounds.o'
+    compile_to(compile_args, new_object)
+    link = command(lib)
+    if link.count(obj) != 1:
+        raise SystemExit('Unexpected PowerVR link inputs')
+    link[link.index(obj)] = str(new_object)
+    candidate = root / 'candidate'
+    candidate.mkdir(mode=0o700)
+    built = candidate / 'libvulkan_powervr_mesa.so'
+    link[link.index('-o') + 1] = str(built)
+    # Build-tree RUNPATHs include host-private paths; Android resolves vendor
+    # dependencies through its linker namespace instead.
+    link = [arg for arg in link if not arg.startswith('-Wl,-rpath,')]
+    subprocess.run(link, cwd=build, check=True)
+    subprocess.run([str(tc / 'llvm-strip'), '--strip-unneeded', str(built)], check=True)
+    if os.fsencode(root) in built.read_bytes() or b'/home/j72build/' in built.read_bytes():
+        raise SystemExit('Private build path embedded in ICD')
+    previous = build / lib
+    old_dynamic, _ = dynamic(previous)
+    new_dynamic, new_dump = dynamic(built)
+    if old_dynamic != new_dynamic or 'RUNPATH' in new_dump or 'RPATH' in new_dump:
+        raise SystemExit('Unexpected dynamic dependencies or host runtime path')
+    if exports(previous) != exports(built):
+        raise SystemExit('Exported ICD symbols changed unexpectedly')
+    header = subprocess.check_output([str(tc / 'llvm-readelf'), '-h', str(built)], text=True)
+    segments = subprocess.check_output([str(tc / 'llvm-readelf'), '-lW', str(built)], text=True)
+    loads = [line.split() for line in segments.splitlines() if line.strip().startswith('LOAD ')]
+    if 'AArch64' not in header or not loads or any(int(line[-1], 16) < 16384 for line in loads):
+        raise SystemExit('Expected an ARM64 library with 16 KiB aligned segments')
+    manifest = {'mesa_revision': head, 'patch_sha256': sha(here / 'pvr-ahb-import-experimental.patch'),
+                'prior_object_sha256': sha(old_object), 'new_object_sha256': sha(new_object),
+                'icd_sha256': sha(built), 'note': 'Experimental; reused private build objects; no iPad install.'}
+    (candidate / 'manifest.json').write_text(json.dumps(manifest, indent=2, sort_keys=True) + '\n')
+    rename = ctypes.CDLL(None, use_errno=True).renameat2
+    if rename(-100, os.fsencode(candidate), -100, os.fsencode(output), 1):
+        raise OSError(ctypes.get_errno(), 'Cannot publish new ICD directory')
+    print('PASS previous object reproduced; patched ARM64 ICD linked with matching dependencies and exports')
+    print('PASS 16 KiB ELF alignment; host build RUNPATH and private source paths removed')
+    print('ICD SHA256', manifest['icd_sha256'])
+    print('LIMIT experimental linked ICD; reused existing build objects; no physical GPU test')
