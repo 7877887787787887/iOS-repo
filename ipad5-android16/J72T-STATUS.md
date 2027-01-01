@@ -213,3 +213,8 @@ The VM-only real-buffer ICD import check now also passes in an ordinary
 hook and simulated winsys; native GPU import and presentation are still
 unverified.
 [Results](TEST-RESULTS.md#app-domain-experimental-icd-import-with-a-real-android-buffer).
+
+The more complete host-only local-display diagnostic now has its own pinned
+entry and read-only preflight. Simulated preflight, profile-isolation and
+disposable boot-volume tests passed; it is not installed or tested on the
+iPad. [Results](TEST-RESULTS.md#local-display-diagnostic-entry-and-preflight-preparation).

@@ -213,21 +213,22 @@ LAUNCH_PROFILES = {
     'launch104': ('7374c43ab7eaf48661f2344eedad72454d5648ac130c237776ebbd3f7da2ca58', 14934793),
     'tablet321': ('652778c45a525a538e5aa4a753ebeb4bf8ddf57e5189fc59daf82732c59b1ac7', 14934848),
     'prime-diagnostic': ('6af9c6a1003631d35ccb3e4e9ccf6dc564e20d3dc4b57c4125b349c58e3ea8ed', 14934831),
+    'display-diagnostic': ('4c10ce1e97143931bb1de869e11ff8f0bd803155a86bf51fdb19995c2aa2efaa', 14934828),
 }
 LAUNCH_NAMES = ('linux', 'initrd', 's8003-j72t.dtb', 'images.sha256', 'required-args.txt', 'HOST-ONLY.txt')
 
 
 def launch_files(files, root, profile='launch104'):
     require(profile in LAUNCH_PROFILES, 'Unknown launch profile')
-    if profile in ('tablet321', 'prime-diagnostic'):
+    if profile in ('tablet321', 'prime-diagnostic', 'display-diagnostic'):
         require(set(files) == set(LAUNCH_NAMES), 'Unexpected trial files')
         listing = ''.join(f"{hashlib.sha256(files[name]).hexdigest()}  {name}\n" for name in LAUNCH_NAMES).encode('ascii')
         require(hashlib.sha256(listing).hexdigest() == LAUNCH_PROFILES[profile][0], 'Wrong trial payloads')
         root = str(uuid.UUID(root))
         require(root != str(uuid.UUID(int=0)), 'Root PARTUUID must not be nil')
-        tag = 'dev-j72t-android-' + ('db861783' if profile == 'tablet321' else 'e0e202e8')
+        tag = 'dev-j72t-android-' + {'tablet321': 'db861783', 'prime-diagnostic': 'e0e202e8', 'display-diagnostic': 'f11dd516'}[profile]
         board = 's8003-j72t.dtb'
-        title = 'Android 16 J72t tablet321 trial' if profile == 'tablet321' else 'Android 16 J72t PRIME diagnostic trial'
+        title = {'tablet321': 'Android 16 J72t tablet321 trial', 'prime-diagnostic': 'Android 16 J72t PRIME diagnostic trial', 'display-diagnostic': 'Android 16 J72t display diagnostic trial'}[profile]
         text = (f'title {title}\n'
                 f'version 7.3.0-rc1-j72t-android-dev16k\n'
                 f'sort-key zz-j72t-trial\narchitecture aa64\n'
@@ -320,7 +321,8 @@ def simulate_launch(stream, profile='launch104'):
             "Launch entry collision")
     stage = Path({'launch104': '/j72t-android-stage-65f9956e',
                   'tablet321': '/j72t-android-stage-7158b701-2e13bba1',
-                  'prime-diagnostic': '/j72t-android-stage-7158b701-10f33e86'}[profile])
+                  'prime-diagnostic': '/j72t-android-stage-7158b701-10f33e86',
+                  'display-diagnostic': '/j72t-android-stage-7158b701-f11dd516'}[profile])
     needed = 1409286144 + 134217728
     if os.path.lexists(stage):
         require(stage.is_dir() and stage.resolve() == stage and stage.stat().st_uid == 0
@@ -364,7 +366,8 @@ def simulate_launch(stream, profile='launch104'):
 
 if __name__=='__main__':
     profiles_for_simulation = {'--simulate-launch': 'launch104', '--simulate-tablet321': 'tablet321',
-                               '--simulate-prime-diagnostic': 'prime-diagnostic'}
+                               '--simulate-prime-diagnostic': 'prime-diagnostic',
+                               '--simulate-display-diagnostic': 'display-diagnostic'}
     if len(sys.argv) == 2 and sys.argv[1] in profiles_for_simulation:
         simulate_launch(sys.stdin.buffer, profiles_for_simulation[sys.argv[1]])
         sys.exit(0)

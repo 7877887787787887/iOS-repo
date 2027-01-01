@@ -9735,3 +9735,28 @@ replacement, and the resulting image was rehashed.
 This verifies app-process access to the experimental memory-import logic, not
 normal Vulkan driver selection, GPU import, rendering, or iPad behavior.
 Neither the test app nor test ICD is intended for the iPad.
+
+## Local-display diagnostic entry and preflight preparation
+
+The host-only mode-3 diagnostic package now has a separate pinned Orchard
+entry and read-only preflight profile, `display-diagnostic`. It combines
+the local dumb-buffer and PRIME import error details needed to distinguish
+the last physical trial's unresolved graphics failures. The preflight
+verifies the candidate, allocator, original system reference, kernel and
+initrd binding before any remote access, then dispatches the read-only
+simulator. The entry uses its own trial identifier and stage path.
+
+With simulated device state and mocked SSH, the new profile passed the
+preflight and rejected a pending-entry collision, mixed tablet profile and
+wrong allocator. The existing PRIME diagnostic profile was retested.
+[Preflight result](boot/h4-display-diagnostic-preflight592.txt).
+A separate four-profile test accepted each pinned stream only under its own
+profile and rejected all twelve cross-profile substitutions.
+[Isolation result](boot/h4-diagnostic-profiles592.txt).
+A disposable FAT volume test passed readback, changed-initrd rejection,
+collision handling, rollback and preservation of the synthetic Omarchy
+default. [FAT result](boot/h4-display-diagnostic-fat592.txt).
+
+These checks did not connect to the iPad, inspect its boot volume, install an
+entry or demonstrate recovery or Android graphics. The candidate remains
+host-only until the device is available and live checks have passed.

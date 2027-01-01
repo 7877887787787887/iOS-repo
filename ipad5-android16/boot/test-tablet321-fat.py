@@ -31,7 +31,7 @@ def mount_field(field):
 
 
 def main(trial, profile="tablet321"):
-    check(profile in ("tablet321", "prime-diagnostic"), "Unknown test profile")
+    check(profile in ("tablet321", "prime-diagnostic", "display-diagnostic"), "Unknown test profile")
     check(os.geteuid() != 0 and WORK.parent == Path("/dev/shm")
           and WORK.name.startswith("j72t-bootcopy-") and WORK.resolve() == WORK,
           "Expected an unprivileged disposable workspace")
@@ -73,8 +73,9 @@ def main(trial, profile="tablet321"):
               "Writer does not match independently checked tablet321 entry")
         plan["validate_entry"](reader, root, entry_text, {Path(k).name: len(v) for k, v in blobs.items()})
     else:
-        check(tag == "dev-j72t-android-e0e202e8" and "PRIME diagnostic trial" in entry_text,
-              "Wrong diagnostic entry")
+        expected = {"prime-diagnostic": ("dev-j72t-android-e0e202e8", "PRIME diagnostic trial"),
+                    "display-diagnostic": ("dev-j72t-android-f11dd516", "display diagnostic trial")}[profile]
+        check(tag == expected[0] and expected[1] in entry_text, "Wrong diagnostic entry")
     changed = dict(files)
     changed["initrd"] = changed["initrd"][:-1] + bytes([changed["initrd"][-1] ^ 1])
     try:
@@ -158,8 +159,9 @@ def main(trial, profile="tablet321"):
 
 if __name__ == "__main__":
     args = sys.argv[1:]
-    profile = "prime-diagnostic" if args[:1] == ["--prime-diagnostic"] else "tablet321"
-    if profile == "prime-diagnostic":
+    profile = ("prime-diagnostic" if args[:1] == ["--prime-diagnostic"] else
+               "display-diagnostic" if args[:1] == ["--display-diagnostic"] else "tablet321")
+    if profile != "tablet321":
         args = args[1:]
     if len(args) != 1:
         raise SystemExit("Expected [--prime-diagnostic] TRIAL")
