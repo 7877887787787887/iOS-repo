@@ -156,6 +156,13 @@ Java_org_j72t_vmhardwareprobe_J72AppHardwareBufferProbe_testPvrMapperBridge(JNIE
     result = 6;
     if (!native || !pitch || query(native, UINT32_C(0x34324241), desc.width, desc.height, pitch) != 1 ||
         query(native, UINT32_C(0x34324241), desc.width, desc.height, pitch + 4) != 0) goto done;
+    typedef int (*import_fn)(AHardwareBuffer *);
+    import_fn import = (import_fn)dlsym(hal, "j72_pvr_vm_probe_import");
+    result = 7;
+    if (!import) goto done;
+    int import_status = import(buffer);
+    result = 100 + import_status;
+    if (import_status != 0) goto done;
     result = 0;
 done:
     if (buffer) AHardwareBuffer_release(buffer);

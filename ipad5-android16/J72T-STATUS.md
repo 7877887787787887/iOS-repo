@@ -207,3 +207,9 @@ simulated GPU winsys. Valid import and invalid-layout cases passed; the normal
 ICD remains unchanged. Physical GPU import and Android presentation on the
 iPad still require hardware testing.
 [Results](TEST-RESULTS.md#real-android-hardware-buffer-import-through-the-experimental-icd-in-a-vm).
+
+The VM-only real-buffer ICD import check now also passes in an ordinary
+`untrusted_app` process under enforcing SELinux. This uses an explicit test
+hook and simulated winsys; native GPU import and presentation are still
+unverified.
+[Results](TEST-RESULTS.md#app-domain-experimental-icd-import-with-a-real-android-buffer).

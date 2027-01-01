@@ -109,6 +109,7 @@ public final class J72AppHardwareBufferProbe extends BroadcastReceiver {
                 status = testPvrMapperBridge();
                 if (status == 0) {
                     Log.i("J72AppPvrBridge", "PASS app ICD mapper lookup valid and wrong-pitch rejected uid=" + Process.myUid());
+                    Log.i("J72AppPvrImport", "PASS app ICD real AHB import with simulated winsys uid=" + Process.myUid());
                 } else {
                     Log.w("J72AppPvrBridge", "UNAVAILABLE app ICD mapper lookup stage=" + status + " uid=" + Process.myUid());
                 }

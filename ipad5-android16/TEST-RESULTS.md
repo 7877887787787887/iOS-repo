@@ -9709,3 +9709,29 @@ test harness; that harness issue was corrected before the passing run.
 This does not test a physical GPU, GPU memory import, rendering, touch, or the
 iPad. The test-only ICD must not be installed on the iPad; full Android PowerVR
 integration remains experimental and the AHB extension remains unadvertised.
+
+## App-domain experimental ICD import with a real Android buffer
+
+An ordinary `untrusted_app` in a disposable full Android VM loaded the
+VM-only experimental PowerVR ICD explicitly through the SP-HAL test hook.
+The same app allocated a real RGBA Android hardware buffer and called the
+ICD's actual AHB memory-import path, with a simulated winsys instead of GPU
+ioctls. The test also rejected incorrect pitch and allocation size. The
+verifier matched the app UID and PID to allocator and mapper lookups, checked
+ordered app log records, and confirmed SELinux enforcing. It rejected a
+removed import-success marker.
+[Result](boot/app-pvr-import-vm591.txt).
+
+The signed VM-only test APK SHA-256 was
+`9ed510c213c10c4c62c0099ce0c3e31ddc2471c10b89850ee246f90837cf6453`.
+The VM-only system and vendor images were respectively
+`2043d9d7699929de235e86a00139d30a9da0c6b83ed6aaf9a6ab7e080e343e73` and
+`17a1bc22e77a044c422fa1e571b45f0651b1567e20a0e2d42176ebc5992bd3dc`.
+The VM-only ICD was identical to the prior system-process test. Before
+patching, a read/write inspection mount changed the isolated system image's
+filesystem metadata; a clean filesystem check was run before and after the
+replacement, and the resulting image was rehashed.
+
+This verifies app-process access to the experimental memory-import logic, not
+normal Vulkan driver selection, GPU import, rendering, or iPad behavior.
+Neither the test app nor test ICD is intended for the iPad.

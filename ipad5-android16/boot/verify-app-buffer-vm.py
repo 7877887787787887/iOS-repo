@@ -13,14 +13,15 @@ import sys
 HEADER = struct.Struct('<IIIQIIH')
 MARKER = re.compile(rb'\x04J72AppBuffer\x00PASS real RGBA and RGBX hardware buffers uid=([0-9]+)\x00')
 
-gles = len(sys.argv) == 3 and sys.argv[1] in ('--gles', '--ahb-egl', '--ahb-bgra', '--ahb-panel', '--ahb-gpu', '--pvr-bridge')
-ahb_egl = gles and sys.argv[1] in ('--ahb-egl', '--ahb-bgra', '--ahb-panel', '--ahb-gpu', '--pvr-bridge')
-ahb_bgra = gles and sys.argv[1] in ('--ahb-bgra', '--ahb-panel', '--ahb-gpu', '--pvr-bridge')
-ahb_panel = gles and sys.argv[1] in ('--ahb-panel', '--ahb-gpu', '--pvr-bridge')
-ahb_gpu = gles and sys.argv[1] in ('--ahb-gpu', '--pvr-bridge')
-pvr_bridge = gles and sys.argv[1] == '--pvr-bridge'
+gles = len(sys.argv) == 3 and sys.argv[1] in ('--gles', '--ahb-egl', '--ahb-bgra', '--ahb-panel', '--ahb-gpu', '--pvr-bridge', '--pvr-import')
+ahb_egl = gles and sys.argv[1] in ('--ahb-egl', '--ahb-bgra', '--ahb-panel', '--ahb-gpu', '--pvr-bridge', '--pvr-import')
+ahb_bgra = gles and sys.argv[1] in ('--ahb-bgra', '--ahb-panel', '--ahb-gpu', '--pvr-bridge', '--pvr-import')
+ahb_panel = gles and sys.argv[1] in ('--ahb-panel', '--ahb-gpu', '--pvr-bridge', '--pvr-import')
+ahb_gpu = gles and sys.argv[1] in ('--ahb-gpu', '--pvr-bridge', '--pvr-import')
+pvr_bridge = gles and sys.argv[1] in ('--pvr-bridge', '--pvr-import')
+pvr_import = gles and sys.argv[1] == '--pvr-import'
 if len(sys.argv) != 2 and not gles:
-    raise SystemExit('Usage: verify-app-buffer-vm.py [--gles|--ahb-egl|--ahb-bgra|--ahb-panel|--ahb-gpu|--pvr-bridge] RAM')
+    raise SystemExit('Usage: verify-app-buffer-vm.py [--gles|--ahb-egl|--ahb-bgra|--ahb-panel|--ahb-gpu|--pvr-bridge|--pvr-import] RAM')
 path = Path(sys.argv[-1]).resolve(strict=True)
 if not path.is_relative_to(Path('/dev/shm')) or path.name != 'ram' or not path.is_file():
     raise SystemExit('Expected a VM RAM file under /dev/shm')
@@ -137,6 +138,21 @@ with path.open('rb') as stream, mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS
                             if not any(gpu_ordered[-1][3] < bridge[3] and abs(gpu_ordered[-1][4] - bridge[4]) < 30
                                        for bridge in bridges):
                                 raise SystemExit('Missing ordered app PowerVR mapper bridge record')
+                            if pvr_import:
+                                marker = (b'\x04J72AppPvrImport\0PASS app ICD real AHB import with '
+                                          b'simulated winsys uid=' + uid_bytes + b'\0')
+                                imports = []
+                                offset = 0
+                                while (offset := ram.find(marker, offset)) >= 0:
+                                    if offset >= HEADER.size:
+                                        entry = HEADER.unpack_from(ram, offset - HEADER.size)
+                                        u, p, t, seq, sec, ns, size = entry
+                                        if u == uid and p == pid and t and seq and sec and ns < 1_000_000_000 and size == len(marker):
+                                            imports.append(entry)
+                                    offset += len(marker)
+                                if not any(bridge[3] < imported[3] and abs(bridge[4] - imported[4]) < 30
+                                           for bridge in bridges for imported in imports):
+                                    raise SystemExit('Missing ordered app PowerVR real AHB import record')
             print('PASS untrusted app allocated RGBA and RGBX HardwareBuffers with SELinux enforcing')
             print('PASS app PID and UID match allocator and mapper service lookups')
             if gles:
@@ -151,6 +167,8 @@ with path.open('rb') as stream, mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS
                 print('PASS same sizes and formats passed four-corner rendering with GPU-only buffer usage')
             if pvr_bridge:
                 print('PASS same untrusted app reached the VM-only ICD mapper hook and rejected wrong pitch')
+            if pvr_import:
+                print('PASS same untrusted app used real AHB ICD import with a simulated winsys')
             if pvr_bridge:
                 print('LIMIT explicit VM-only SPHAL test hook; no production Vulkan selection or physical GPU presentation')
             else:
