@@ -7,6 +7,7 @@ import mmap
 import os
 from pathlib import Path
 import re
+import runpy
 import struct
 import sys
 
@@ -139,6 +140,12 @@ with path.open('rb') as stream, mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS
                             if u == uid and p == pid and t and s and sec and ns < 1_000_000_000 and size == len(item.group()):
                                 gpu_found[(item.group(1), item.group(2))] = entry
                         if not all(key in gpu_found for key in expected):
+                            reader = runpy.run_path(str(Path(__file__).with_name("read-vm-logd.py")))
+                            for key, entry in reader["split_gpu_readbacks"](ram, uid, pid):
+                                if gpu_found.setdefault(key, entry) != entry:
+                                    raise SystemExit("Conflicting split GPU readbacks")
+                                print("LOG validated split GPU readback at sequence", entry[3])
+                        if not all(key in gpu_found for key in expected):
                             raise SystemExit('Missing GPU-only HardwareBuffer EGL records')
                         gpu_ordered = [gpu_found[key] for key in expected]
                         for i, (cpu, gpu) in enumerate(zip(ordered, gpu_ordered)):
@@ -157,6 +164,12 @@ with path.open('rb') as stream, mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS
                                     if u == uid and p == pid and t and s and sec and ns < 1_000_000_000 and size == len(marker):
                                         bridges.append(entry)
                                 offset += len(marker)
+                            if not bridges:
+                                reader = runpy.run_path(str(Path(__file__).with_name("read-vm-logd.py")))
+                                for entry, payload in reader["split_bridge_headers"](ram):
+                                    if entry[:2] == (uid, pid) and payload == marker:
+                                        bridges.append(entry)
+                                        print("LOG validated split mapper header at sequence", entry[3])
                             if not any(gpu_ordered[-1][3] < bridge[3] and abs(gpu_ordered[-1][4] - bridge[4]) < 30
                                        for bridge in bridges):
                                 raise SystemExit('Missing ordered app PowerVR mapper bridge record')

@@ -40,6 +40,57 @@ def fixture(mode):
 
 
 class PitchVerifier(unittest.TestCase):
+    def test_allocation_failure_precedes_missing_bind_count(self):
+        rows = fixture("bind")
+        error = "format=1 width=1233 height=48 ahb=5120 image=5120 result=-1000072003 stage=13"
+        rows[7:10] = [(*rows[9][:-1], error)]
+        rows[-2:] = [(*rows[-2][:3], 5, "J72AppPvrBridge",
+                      "UNAVAILABLE app ICD mapper lookup stage=113 uid=10045")]
+        with self.assertRaisesRegex(ValueError, "Image probe failed at logd sequence 109, " + error):
+            check(rows, bind=True)
+        rows[7] = (*rows[7][:-1], error.replace("stage=13", "stage=0"))
+        with self.assertRaisesRegex(ValueError, "Expected 21 records, found 18"):
+            check(rows, bind=True)
+
+    def test_split_bind_requires_mesa_and_preserves_failure(self):
+        for stage in (0, 5):
+            record = (b"\x04J72PvrBind\0format=1 width=1233 height=48 rollback=0 maps=2 unmaps=2 "
+                      + f"frees=2 stage={stage}".encode() + b"\0")
+            after = b"\x05MESA\0Gralloc doesn't support lock_ycbcr (video buffers won't be supported)\0"
+            first = header.pack(10045, 1968, 1968, 15148, 65, 15100, len(record)) + record[:-7]
+            last = record[-7:] + header.pack(10045, 1968, 1968, 15149, 65, 15200, len(after)) + after
+            mem = bytearray(65536)
+            mem[16384-len(first):16384] = first
+            mem[32768:32768+len(last)] = last
+            rows = list(probe["records"](mem))
+            self.assertEqual(len(rows), 1)
+            self.assertTrue(rows[0][-1].endswith(f"stage={stage}"))
+            mem[32768+7+12] ^= 1
+            self.assertNotIn(rows[0], list(probe["records"](mem)))
+
+    def test_split_mapper_header_needs_both_neighbours(self):
+        rows = fixture("bind")[-3:]
+        def record(row):
+            uid, pid, seq, level, tag, msg = row
+            body = bytes([level]) + tag.encode() + b"\0" + msg.encode() + b"\0"
+            return header.pack(uid, pid, pid, seq, 79, 10000*seq, len(body)) + body
+        pitch, bridge, imported = map(record, rows)
+        mem = bytearray(4*16384)
+        prefix = pitch + bridge[:13]
+        suffix = bridge[13:] + imported
+        mem[16384-len(prefix):16384] = prefix
+        mem[32768:32768+len(suffix)] = suffix
+        read = probe["records"]
+        self.assertEqual(sorted(set(read(mem))), rows)
+        for p in (16384-len(prefix)+12, 16384-9, 32768+3, 32768+15,
+                  32768+len(bridge)-13+8, 32768+len(bridge)-13+12):
+            mem[p] ^= 1
+            self.assertNotIn(rows[1], list(read(mem)))
+            mem[p] ^= 1
+        mem[65536-len(prefix):65536] = prefix
+        with self.assertRaisesRegex(ValueError, "Ambiguous"):
+            list(read(mem))
+
     def torn_record(self, split=7, *, tail_extra=0, seq=15047, tid=2028,
                     nsec=18553784, frees=2):
         page = 16384

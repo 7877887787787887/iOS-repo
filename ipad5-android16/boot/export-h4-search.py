@@ -36,11 +36,12 @@ def inventory():
     return specs
 
 
-def check_trial(trial, original=None, *, system=SYSTEM, initrd=INITRD, preinit=PREINIT, stage=STAGE):
+def check_trial(trial, original=None, *, system=SYSTEM, initrd=INITRD, preinit=PREINIT, stage=STAGE,
+                vendor=package["VENDOR"]):
     tablet = package["TABLET"]
     pair, files, _ = tablet["c"]["verify_inputs"](
         trial["linux"], trial["initrd"], tablet["dual"]["KERNEL"], initrd)
-    check(pair == {"system.img": system, "vendor.img": package["VENDOR"]}
+    check(pair == {"system.img": system, "vendor.img": vendor}
           and files["images.sha256"] == trial["images.sha256"], "Wrong device image binding")
     check(sha(files["j72t-preinit"]) == preinit and files["j72t-preinit"].count(stage.encode()) == 4,
           "Unexpected staging or mount logic")
@@ -50,7 +51,7 @@ def check_trial(trial, original=None, *, system=SYSTEM, initrd=INITRD, preinit=P
     check(listing == trial["SHA256SUMS"], "Wrong trial checksums")
 
 
-def rebind(trial, *, prior=package, system=SYSTEM, stage=STAGE, validate=check_trial):
+def rebind(trial, *, prior=package, system=SYSTEM, stage=STAGE, validate=check_trial, vendor=package["VENDOR"]):
     tablet = package["TABLET"]
     pair, files, _ = tablet["c"]["verify_inputs"](
         trial["linux"], trial["initrd"], tablet["dual"]["KERNEL"], prior["INITRD"])
@@ -58,7 +59,8 @@ def rebind(trial, *, prior=package, system=SYSTEM, stage=STAGE, validate=check_t
           and files["images.sha256"] == trial["images.sha256"]
           and sha(files["j72t-preinit"]) == prior["PREINIT"], "Wrong original binding")
     edits = {"j72t-preinit": files["j72t-preinit"].replace(prior["STAGE"].encode(), stage.encode()),
-             "images.sha256": trial["images.sha256"].replace(prior["SYSTEM"].encode(), system.encode())}
+             "images.sha256": trial["images.sha256"].replace(prior["SYSTEM"].encode(), system.encode())
+                              .replace(package["VENDOR"].encode(), vendor.encode())}
     trial["images.sha256"] = edits["images.sha256"]
     trial["initrd"] = tablet["dual"]["merge"]["replace"](gzip.decompress(trial["initrd"]), edits)
     trial["SHA256SUMS"] = "".join(f"{sha(trial[n])}  {n}\n" for n in package["TRIAL_NAMES"]).encode()
@@ -109,8 +111,8 @@ def build(source, home, keyboard, output):
              inventory=inventory, rebind=rebind, verify=verify)
 
 
-def assemble(source, output, updates, *, prior, prefix, inventory, rebind, verify):
-    """Check the prior archive and publish a new, separately bound system image."""
+def assemble(source, output, updates, *, prior, prefix, inventory, rebind, verify, edit_pair=None):
+    """Check the prior archive and publish a new, separately bound image pair."""
     check(not os.path.lexists(output) and output.parent.is_dir(), "Expected unused output path")
     check(shutil.disk_usage("/dev/shm").free > 2 << 30, "Need 2 GiB of scratch space")
     with tempfile.TemporaryDirectory(dir="/dev/shm") as tmp, \
@@ -130,8 +132,11 @@ def assemble(source, output, updates, *, prior, prefix, inventory, rebind, verif
         system = root / "pair/system.img"
         for path, (pin, content) in updates.items():
             images["update"](system, path, "system_file", pin, lambda _, body=content: body)
-        check(images["digest"](system) == inventory()["pair/system.img"][1], "Unexpected patched image")
-        for image in (system, root / "pair/vendor.img"):
+        vendor = root / "pair/vendor.img"
+        if edit_pair is not None:
+            edit_pair(system, vendor)
+        for image in (system, vendor):
+            check(images["digest"](image) == inventory()["pair/" + image.name][1], "Unexpected patched image")
             subprocess.run(["e2fsck", "-fn", image], check=True, capture_output=True)
         trial = {file.name: file.read_bytes() for file in (root / "trial").iterdir()}
         rebind(trial)

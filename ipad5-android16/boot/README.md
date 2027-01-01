@@ -1,5 +1,10 @@
 # J72t first-stage trial
 
+The [trial 620 report](h4-preopt620.md) covers the updated offline device
+archive and independent ARM64 VM results. It includes the cold-boot
+timings, package verification, sensor discovery order, graphics checks
+and limits of the remaining physical validation.
+
 ### Offline J72t tablet app package
 
 The tablet308 candidate combines the original launch104 hardware

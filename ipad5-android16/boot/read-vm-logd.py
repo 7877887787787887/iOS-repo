@@ -206,7 +206,7 @@ def tagged_continuation(mem, start, fields, tag, successors):
                 and 11 <= size <= 160 and body+size <= len(mem)):
             continue
         other = mem[body:body+size]
-        if other.startswith(successors) and other.endswith(b"\0"):
+        if other.startswith(successors) and other.endswith(b"\0") and other.count(b"\0") == 2:
             matches.append((pos, following, other, mem[page:pos]))
     if len(matches) != 1:
         return None
@@ -216,6 +216,70 @@ def tagged_continuation(mem, start, fields, tag, successors):
             or mem[pos+HEADER.size:pos+HEADER.size+len(other)] != other):
         return None
     return prefix + tail
+
+
+def split_bridge_headers(mem):
+    """Join a split header only between consecutive Pitch and Import records."""
+    page = 16384
+    bridge = b"\x04J72AppPvrBridge\0"
+    pitch = b"\x04J72PvrPitch\0"
+    for pos in literal_offsets(mem, bridge, 0):
+        edge = pos - pos % page
+        if not 0 < pos-edge < HEADER.size:
+            continue
+        end = mem.find(b"\0", pos+len(bridge), pos+160) + 1
+        if not end or end + HEADER.size > len(mem):
+            continue
+        after = HEADER.unpack_from(mem, end)
+        uid, pid, tid, seq, sec, ns, size = after
+        if not (10000 <= uid < 100000 and 0 < pid == tid < 4194304 and 2 < seq < 1 << 48
+                and sec and ns < 10**9 and 20 < size <= 160):
+            continue
+        following = mem[end+HEADER.size:end+HEADER.size+size]
+        if not (len(following) == size and following.startswith(b"\x04J72AppPvrImport\0")
+                and following.endswith(b" uid=" + str(uid).encode() + b"\0")):
+            continue
+        missing = HEADER.size - (pos-edge)
+        tail = mem[edge:pos]
+        choices = []
+        for off in literal_offsets(mem, pitch, HEADER.size):
+            prior = HEADER.unpack_from(mem, off-HEADER.size)
+            start = off + prior[6]
+            if (prior[:4] != (uid, pid, tid, seq-2) or prior[5] >= 10**9
+                    or not len(pitch) < prior[6] <= 160 or (start+missing) % page
+                    or start+missing > len(mem) or mem[start-1] != 0 or start // page == edge // page):
+                continue
+            fields = HEADER.unpack(mem[start:start+missing] + tail)
+            if (fields[:4] != (uid, pid, tid, seq-1) or fields[6] != end-pos or fields[5] >= 10**9
+                    or not 0 <= (fields[4]-prior[4])*10**9+fields[5]-prior[5] <= 250000000
+                    or not 0 <= (sec-fields[4])*10**9+ns-fields[5] <= 250000000):
+                continue
+            choices.append(fields)
+        if len(choices) > 1:
+            raise ValueError("Ambiguous split mapper header")
+        if choices:
+            yield choices[0], mem[pos:end]
+
+
+def split_gpu_readbacks(mem, uid, pid):
+    """Recover readbacks split across guest pages, tied to the app's next log."""
+    if not (10000 <= uid < 100000 and 0 < pid < 4194304):
+        return
+    tag = b"\x04J72AppGles\0"
+    prefix = tag + b"PASS GPU-only EGL format="
+    expected = re.compile(re.escape(prefix) + rb"(1|5) size=(1536x48|1233x48|1536x2048)"
+                          + rb" four-corner readback uid=" + str(uid).encode() + rb"\x00")
+    after = (tag + b"PASS HardwareBuffer EGL format=",
+             b"\x04J72AppLayers\0PASS EGL pixels format=22 uid=" + str(uid).encode() + b"\0")
+    for start in literal_offsets(mem, prefix, HEADER.size):
+        offset = start - HEADER.size
+        fields = HEADER.unpack_from(mem, offset)
+        if (fields[:3] != (uid, pid, pid) or not 0 < fields[3] < 1 << 48
+                or not fields[4] or fields[5] >= 10**9 or offset // 16384 != start // 16384):
+            continue
+        payload = tagged_continuation(mem, start, fields, prefix, after)
+        if payload and (match := expected.fullmatch(payload)) and HEADER.unpack_from(mem, offset) == fields:
+            yield match.groups(), fields
 
 
 POWER_PREFIX = b"\x04PowerManagerService\0"

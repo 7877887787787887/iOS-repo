@@ -14,6 +14,27 @@ native = decoder["native_find"]
 
 
 class MarkerSearch(unittest.TestCase):
+    def test_gpu_page_continuation_requires_matching_successor(self):
+        mem = bytearray(65536)
+        first = b"\x04J72AppGles\0PASS GPU-only EGL format=5 size=1536x2048 four-corner readback uid=10044\0"
+        next_msg = b"\x04J72AppLayers\0PASS EGL pixels format=22 uid=10044\0"
+        entry = 10044, 1958, 1958, 14721, 1798142404, 897782436, len(first)
+        after = 10044, 1958, 1958, 14722, 1798142404, 898791602, len(next_msg)
+        header = decoder["HEADER"]
+        prefix = header.pack(*entry) + first[:-20]
+        suffix = first[-20:] + header.pack(*after) + next_msg
+        mem[16384-len(prefix):16384] = prefix
+        mem[32768:32768+len(suffix)] = suffix
+        def read():
+            return list(decoder["split_gpu_readbacks"](mem, 10044, 1958))
+        self.assertEqual(read(), [((b"5", b"1536x2048"), entry)])
+        for i in (0, 20, 24, 28, 32, 40, 48, 50):
+            mem[32768+i] ^= 1
+            self.assertFalse(read())
+            mem[32768+i] ^= 1
+        mem[49152:49152+len(suffix)] = suffix
+        self.assertFalse(read())
+
     def test_backend(self):
         self.assertEqual(native is not None, os.environ.get("J72T_VM_NATIVE_SCAN") == "1")
 

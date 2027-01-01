@@ -9,6 +9,24 @@ mapper = runpy.run_path(str(here / "verify-pvr-cold-vm.py"))
 
 
 class Keyboard(unittest.TestCase):
+    def test_second_show_diagnostic_requires_both_writers_and_both_outcomes(self):
+        seen = {(10072, 1329, b"first")}
+        tag = b"com.android.launcher3:3d09dd9e: "
+        rows = [(10072, 1329, 15650, 4, tag + b"onRequestShow at ORIGIN_CLIENT reason SHOW_SOFT_INPUT fromUser true\n"),
+                (10072, 1329, 15657, 4, tag + b"onCancelled at PHASE_CLIENT_ON_CONTROLS_CHANGED"),
+                (10072, 1329, 15662, 4, tag + b"onShown"),
+                (1000, 838, 15663, 4, tag + b"setFinished on previously finished token at PHASE_NOT_SET with STATUS_SUCCESS")]
+        check = keyboard["repeated_finish"]
+        self.assertFalse(keyboard["ime_shown"](rows))
+        self.assertEqual(check(reversed(rows), seen, 838, 15649)[2], (15650, 15657, 15662, 15663))
+        for i in range(len(rows)):
+            self.assertIsNone(check(rows[:i] + rows[i+1:], seen, 838, 15649))
+        self.assertIsNone(check(rows, set(), 838, 15649))
+        self.assertIsNone(check(rows, seen, 839, 15649))
+        self.assertIsNone(check(rows, seen, 838, 15650))
+        for msg in (b"onFailed", b"onCancelled at PHASE_CLIENT_ALREADY_HIDDEN", b"onTimeout"):
+            self.assertIsNone(check([rows[0], (*rows[1][:4], tag + msg), *rows[2:]], seen, 838, 15649))
+
     def test_chapters_group_keystrokes_and_require_full_sequence(self):
         render = runpy.run_path(str(here / "render-h4-tour.py"))
         names = (["Apps", "Focus"] + ["Search"]*5 + ["Delete"] + ["Clear"]*4 +

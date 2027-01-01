@@ -671,12 +671,15 @@ def check_operating_points(blob):
     print("PASS native J72t template, two Twister cores, seven CPU and four GPU operating points")
 
 
-def diagnostic_export(startup):
+def diagnostic_export(startup, preopt=False):
+    if preopt:
+        require(not startup, "Cannot mix startup profiles")
+        return runpy.run_path(str(HERE / "export-h4-preopt.py"))
     return runpy.run_path(str(HERE / ("export-h4-startup.py" if startup else "export-h4-search.py")))
 
 
-def audit_search(archive, prebuilts, *, startup=False):
-    variant = diagnostic_export(startup)
+def audit_search(archive, prebuilts, *, startup=False, preopt=False):
+    variant = diagnostic_export(startup, preopt)
     require(shutil.disk_usage("/dev/shm").free > 4 << 30, "Insufficient memory for full archive audit")
     with tempfile.TemporaryDirectory(dir="/dev/shm", prefix="j72t-search-audit-") as tmp:
         root = Path(tmp)
@@ -692,19 +695,19 @@ def audit_search(archive, prebuilts, *, startup=False):
                     with source.open(info) as src, target.open("xb") as dest:
                         shutil.copyfileobj(src, dest, 4 << 20)
                     require(variant["images"]["digest"](target) == pin, "Changed archive member")
-        audit(root, prebuilts, search=not startup, startup=startup)
+        audit(root, prebuilts, search=not (startup or preopt), startup=startup, preopt=preopt)
 
 
 def audit(package, prebuilts, *, tablet=False, codec=False, yuv_source=None, yuv_allocator=None,
-          search=False, startup=False):
+          search=False, startup=False, preopt=False):
     require((yuv_source is None) == (yuv_allocator is None),
             "YUV audit requires both tablet321 source and allocator")
     diagnostic = None
-    if search or startup:
-        require(yuv_source is None and not (search and startup), "Cannot mix diagnostic images")
-        updated = diagnostic_export(startup)
+    if search or startup or preopt:
+        require(yuv_source is None and sum((search, startup, preopt)) == 1, "Cannot mix diagnostic images")
+        updated = diagnostic_export(startup, preopt)
         diagnostic = {name: updated[name] for name in ("INITRD", "PREINIT", "STAGE", "SYSTEM")}
-        diagnostic["VENDOR"] = updated["package"]["VENDOR"]
+        diagnostic["VENDOR"] = updated["VENDOR"] if preopt else updated["package"]["VENDOR"]
         diagnostic["LIST"] = updated["inventory"]()["trial/SHA256SUMS"][1]
         codec = True
     elif yuv_source is not None:
@@ -761,10 +764,11 @@ def audit(package, prebuilts, *, tablet=False, codec=False, yuv_source=None, yuv
 
 if __name__ == "__main__":
     os.umask(0o077)
-    if sys.argv[1:2] in (["--search-diagnostic"], ["--startup-diagnostic"]):
+    if sys.argv[1:2] in (["--search-diagnostic"], ["--startup-diagnostic"], ["--preopt-diagnostic"]):
         if len(sys.argv) != 4:
             raise SystemExit("Expected " + sys.argv[1] + " ARCHIVE AOSP_PREBUILTS")
-        audit_search(Path(sys.argv[2]), Path(sys.argv[3]), startup=sys.argv[1] == "--startup-diagnostic")
+        audit_search(Path(sys.argv[2]), Path(sys.argv[3]), startup=sys.argv[1] == "--startup-diagnostic",
+                     preopt=sys.argv[1] == "--preopt-diagnostic")
         sys.exit(0)
     if sys.argv[1:2] == ["--yuv-diagnostic"]:
         if len(sys.argv) != 6:

@@ -133,6 +133,33 @@ def ime_shown(rows):
     return shown
 
 
+def repeated_finish(rows, seen, server, after):
+    """Identify a contradictory second show. This is never a clean acknowledgment."""
+    if len(seen) != 1:
+        return None
+    uid, pid, first = next(iter(seen))
+    history = {}
+    for writer, proc, seq, level, msg in sorted(set(rows), key=lambda row: row[2]):
+        match = re.fullmatch(rb"com\.android\.launcher3:([a-f0-9]+): (.+)", msg.rstrip())
+        if match and seq > after and match[1] != first and level == 4:
+            history.setdefault(match[1], []).append((seq, writer, proc, match[2]))
+    if len(history) != 1:
+        return None
+    token, events = next(iter(history.items()))
+    if len(events) != 4 or len({row[0] for row in events}) != 4:
+        return None
+    request, cancel, shown, success = (row[1:] for row in events)
+    if (request == (uid, pid, b"onRequestShow at ORIGIN_CLIENT reason SHOW_SOFT_INPUT fromUser true")
+            and cancel[:2] == (uid, pid)
+            and cancel[2] in (b"onCancelled at PHASE_CLIENT_ON_CONTROLS_CHANGED",
+                              b"onCancelled at PHASE_CLIENT_ANIMATION_CANCEL")
+            and shown == (uid, pid, b"onShown")
+            and success == (1000, server, b"setFinished on previously finished token at "
+                                          b"PHASE_NOT_SET with STATUS_SUCCESS")):
+        return token, cancel[2], tuple(row[0] for row in events)
+    return None
+
+
 def ime_hidden(rows, seen, server, ime):
     """Require a new hide after the confirmed Launcher show, before refocusing."""
     shown = set()
@@ -288,19 +315,28 @@ def exercise(stream, window, origin, mem, recording=None, *, prefix=False):
         return verify_ime(decoder["text_entries"](mem, b"ActivityManager"), record[0],
                           decoder["process_events"](mem, record[0], b"com.android.inputmethod.latin"))
 
-    def open_keyboard():
+    conflict = None
+
+    def open_keyboard(after=None):
+        nonlocal conflict
         touch(176, 38, label="Focus")
         expect("Keyboard visible", lambda f, r: keyboard(f, r, ""))
         # The first fully drawn keyboard can still be in its opening transition.
         # Only send keys after a new acknowledgment for this show request.
         deadline = time.monotonic() + 4
         while time.monotonic() < deadline:
-            shown = ime_shown(ui["decoder"]["text_entries"](mem, b"ImeTracker"))
+            rows = list(ui["decoder"]["text_entries"](mem, b"ImeTracker"))
+            shown = ime_shown(rows)
             if shown - seen:
                 seen.update(shown)
                 elapsed = time.monotonic() - origin
                 print(f"IME show confirmed at {elapsed:.4f} s", flush=True)
                 return elapsed
+            if after is not None and os.getenv("J72T_VM_IME_DIAGNOSTIC") == "1":
+                conflict = repeated_finish(rows, seen, record[0], after)
+                if conflict:
+                    print("DIAGNOSTIC conflicting keyboard completion", conflict, flush=True)
+                    return None
             time.sleep(.05)
         raise TimeoutError("Android did not acknowledge the keyboard request")
 
@@ -316,12 +352,15 @@ def exercise(stream, window, origin, mem, recording=None, *, prefix=False):
             expect("Empty drawer after clear", dismissed)
             ime = keyboard_pid()
             deadline = time.monotonic() + 4
-            while not ime_hidden(ui["decoder"]["text_entries"](mem, b"ImeTracker"), seen, record[0], ime):
+            while True:
+                history = list(ui["decoder"]["text_entries"](mem, b"ImeTracker"))
+                if ime_hidden(history, seen, record[0], ime):
+                    break
                 if time.monotonic() >= deadline:
                     raise TimeoutError("No confirmed keyboard dismissal")
                 time.sleep(.05)
             print(f"IME hide confirmed at {time.monotonic() - origin:.4f} s", flush=True)
-            open_keyboard()
+            open_keyboard(max(row[2] for row in history))
         elif name == "Retype":
             expect("Prefix" if prefix else name, lambda f, r: clock_result(f, r, prefix))
         else:
@@ -346,7 +385,7 @@ def exercise(stream, window, origin, mem, recording=None, *, prefix=False):
     clock = verify_clock(ui["decoder"]["text_entries"](mem, b"ActivityTaskManager"),
                          ui["focus_events"](mem, *record[:2]), *record[:2])
     print("Clock launch, display and input focus sequences", *clock)
-    return pid, drawer, ready
+    return pid, drawer, ready, conflict
 
 
 def main():
@@ -378,7 +417,7 @@ def main():
                 raise ValueError("Keyboard recording requires the complete query")
             recording = Recording(window) if output else None
             try:
-                pid, drawer, ready = exercise(stream, window, origin, mem, recording, prefix=prefix)
+                pid, drawer, ready, conflict = exercise(stream, window, origin, mem, recording, prefix=prefix)
             finally:
                 if recording:
                     recording.finish()
@@ -388,6 +427,9 @@ def main():
             # Keep the complete interaction for diagnosis even on a slow boot.
             if drawer >= 30 or ready >= 30:
                 raise ValueError("Drawer or keyboard took 30 seconds or longer")
+            if conflict:
+                print("DIAGNOSTIC retyped text, launched Clock and returned to focused Home")
+                raise ValueError("Conflicting second IME completion despite functional input")
             print(f"PASS keyboard pid={pid}, search, deletion, retyping, app launch and return")
 
 

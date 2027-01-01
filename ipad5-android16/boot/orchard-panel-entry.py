@@ -218,6 +218,7 @@ LAUNCH_PROFILES = {
     'yuv-diagnostic': ('ace95cc644b2bfe8d3372366b9488ae6172eab3fdc575b6f38f0c33b274c2bcb', 14934848),
     'search-diagnostic': ('0eca65f4d6223be0ab2bf1be0678bd1279384d556275f71f881c69fa500d3bd4', 14934883),
     'startup-diagnostic': ('f31b584057482c7884b764172ca71ee9ef1be3020869242526af34171b2084f2', 14934891),
+    'preopt-diagnostic': ('fdc56e1f3e78b10b2663687224aa9741e62c51ee46a27b890e49721d7b9eb585', 14934868),
 }
 LAUNCH_NAMES = ('linux', 'initrd', 's8003-j72t.dtb', 'images.sha256', 'required-args.txt', 'HOST-ONLY.txt')
 TRIAL_TITLES = {
@@ -228,6 +229,7 @@ TRIAL_TITLES = {
     'yuv-diagnostic': 'YUV diagnostic',
     'search-diagnostic': 'search diagnostic',
     'startup-diagnostic': 'startup diagnostic',
+    'preopt-diagnostic': 'preopt diagnostic',
 }
 
 

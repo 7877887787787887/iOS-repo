@@ -3,6 +3,7 @@ import argparse
 import mmap
 import os
 from pathlib import Path
+import re
 import runpy
 
 
@@ -92,10 +93,21 @@ def split_bind_records(ram, header):
 
 def records(ram):
     decoder = runpy.run_path(str(Path(__file__).with_name("read-vm-logd.py")))
+
+    def followed_by_mesa(mem, start, fields):
+        # A successful bind can precede another import. The log tail must
+        # have an exact timestamped successor from the same app thread.
+        after = b"\x05MESA\0Gralloc doesn't support lock_ycbcr (video buffers won't be supported)\0"
+        return decoder["tagged_continuation"](mem, start, fields, b"\x04J72PvrBind\0", (after,))
+
     for tag in TAGS:
-        for uid, pid, seq, level, msg in decoder["text_entries"](ram, tag.encode()):
+        continuation = followed_by_mesa if tag == "J72PvrBind" else None
+        for uid, pid, seq, level, msg in decoder["text_entries"](ram, tag.encode(), continuation=continuation):
             yield uid, pid, seq, level, tag, msg.decode("ascii")
     yield from split_bind_records(ram, decoder["HEADER"])
+    for entry, body in decoder["split_bridge_headers"](ram):
+        msg = body.split(b"\0", 1)[1][:-1].decode("ascii")
+        yield entry[0], entry[1], entry[3], body[0], "J72AppPvrBridge", msg
 
 
 def check(rows, control=False, *, bind=False, bind_control=False):
@@ -107,6 +119,14 @@ def check(rows, control=False, *, bind=False, bind_control=False):
     uid, pid = rows[0][:2]
     if not 10000 <= uid < 100000 or pid <= 0 or any(r[:2] != (uid, pid) for r in rows):
         raise ValueError("Expected a single ordinary app process")
+    # Failed allocation skips the bind pair. Report the driver's actual
+    # failure before the resulting count mismatch hides it.
+    if bind:
+        for _, _, seq, level, tag, message in rows:
+            if level == 4 and tag == "J72PvrPitch" and re.fullmatch(
+                    r"format=\d+ width=\d+ height=\d+ ahb=\d+ image=\d+ "
+                    r"result=-?\d+ stage=[1-9]\d*", message):
+                raise ValueError(f"Image probe failed at logd sequence {seq}, {message}")
     expected = [(4, "J72AppBuffer", f"PASS real RGBA and RGBX hardware buffers uid={uid}")]
     for width, height in [(1536, 48), (1233, 48), (1536, 2048)]:
         for fmt in (1, 5):

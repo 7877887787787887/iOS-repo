@@ -5,16 +5,17 @@ full boot under 30 seconds. The overall goal remains incomplete.
 
 | Requirement | Current evidence | Completion |
 | --- | --- | --- |
-| VM reaches interactive Android within 30 seconds | Trial 619 navigation reached Home at 22.90 s, launcher focus at 23.96 s and the drawer at 25.07 s. Two separate boots confirmed the keyboard at 28.1894 and 29.9974 s | Demonstrated in the VM, little margin on the slower run |
-| VM navigation remains functional | Trial 619 reached all 22 targets. Two additional boots passed short and full Clock searches | Demonstrated for those actions |
-| Interactive performance | The median target time was 1.54 s. Cold Clock launches from search took 3.01 and 3.99 s | Further work needed |
+| VM reaches interactive Android within 30 seconds | Six trial 620 boots reached Home at 19.05–19.84 s and launcher focus at 20.08–20.91 s. Three successful search boots confirmed the keyboard at 24.43, 24.54 and 25.01 s | Demonstrated in the VM |
+| VM navigation remains functional | Trial 620 reached all 22 targets. Three runs passed Clock searches. A previous run rejected a conflicting second keyboard result | Demonstrated with an intermittent issue |
+| Interactive performance | Median target time was 1.57 s. Clock launches from search took 3.15–3.46 s. Both Settings swipes produced about 20 sampled changes per second | Further work needed |
+| Simulated PowerVR image imports | Five of six cases passed on the repeat search. The padded 1233 × 48 RGBA allocation failed with stage 13. Both full-size formats passed | Intermittent failure |
 | No outstanding runtime faults | The navigation run confirmed the controller froze normally and ExtServices completed cleanup. Intermittent keyboard cancellation, unrelated Binder callback throttling, notification delivery and a previous native fatal signal still need investigation | Incomplete |
 | Physical J72t Home and input | Earlier native Android startup reached framework completion but failed display/focus | Incomplete |
 | Physical boot under 30 seconds | No successful current-candidate physical timing | Unverified |
 | Physical graphics acceleration | Isolated PowerVR tests and simulated import tests passed, full Android presentation remains unverified | Incomplete |
 | Working hardware drivers under Android | Physical Wi-Fi connectivity, audio, charging, sleep and combined touch/display remain unverified | Incomplete |
-| Matching complete physical candidate | Trial 619 includes updated ExtServices, Health Connect and Clock with the original physical YUV vendor, kernel and device tree | Prepared offline |
-| Reliable recovery on this candidate | Trial 619 disposable FAT publication and rollback passed. Early hardware hangs and timed recovery on the iPad remain unverified | Incomplete |
+| Matching complete physical candidate | Trial 620 adds 18 ARM64 preopt pairs and earlier sensor discovery to trial 619 with matching kernel and device tree | Prepared offline |
+| Reliable recovery on this candidate | Trial 620 disposable FAT publication and rollback passed. Early hardware hangs and timed recovery on the iPad remain unverified | Incomplete |
 
 ## Evidence and next diagnostic
 
@@ -30,6 +31,11 @@ the same boot. Keep captured logs and identify any fatal process before
 releasing the test data. Evaluate visible Home and working input separately
 from sys.boot_completed.
 
+The sensor service now begins discovery after module loading during
+early-fs. Check which Apple IIO devices it actually exposes on the J72t.
+Moving the five-second window earlier could miss a late device. Keep the
+trial 619 archive available for comparison.
+
 The user's instruction that the iPad is unavailable for a while remains in
 effect. No device restart, image staging or hardware test was performed
 during these offline preparation and audit steps. Device availability is
@@ -37,6 +43,7 @@ required to resolve the physical display fault and prove the hardware goals.
 
 ## Saved results
 
+- [Trial 620 startup, sensor discovery, graphics and J72t archive](boot/h4-preopt620.md)
 - [Trial 619 timing, Health Connect, graphics and J72t archive](boot/h4-startup619.md)
 - [Cold boot, scrolling, keyboard and ExtServices](boot/h4-vm-618.md)
 - [Immediate app selection and the new device archive](boot/h4-search617.md)
