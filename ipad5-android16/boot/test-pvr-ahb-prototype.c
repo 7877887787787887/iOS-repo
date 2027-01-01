@@ -145,7 +145,8 @@ static int fake_close(int fd) { close_count++; return close(fd); }
 #define pvr_device_memory_to_handle(p) ((VkDeviceMemory)(p))
 static int provider_available, provider_accept, provider_calls, provider_closes;
 static int fake_query(const native_handle_t *h, uint32_t fourcc, uint32_t w, uint32_t hgt, uint64_t pitch) {
-    assert(h == &handle && fourcc == DRM_FORMAT_ABGR8888 && w == 128 && hgt == 64 && pitch == 512);
+    assert(h == &handle && fourcc == DRM_FORMAT_ABGR8888 && w == 128 &&
+           (hgt == 32 || hgt == 64) && pitch == 512);
     provider_calls++; return provider_accept;
 }
 static void *fake_dlopen(const char *name, int flags) {
@@ -220,8 +221,8 @@ int main(void) {
     assert(pvr_AllocateMemory(&d,&info,NULL,&out)==VK_ERROR_INVALID_EXTERNAL_HANDLE);
     assert(import_count==before && ahb.refs==0 && close_count==0);
     ahb.usage=AHARDWAREBUFFER_USAGE_GPU_DATA_BUFFER;
-    struct pvr_image image={.vk={.extent={128,64},.array_layers=1,.format=VK_FORMAT_RGBA,.mip_levels=1,.samples=1},
-                            .memlayout=PVR_MEMLAYOUT_LINEAR,.mip_levels={{.pitch=512}}};
+    struct pvr_image image={.vk={.extent={128,32},.array_layers=1,.format=VK_FORMAT_RGBA,.mip_levels=1,.samples=1},
+                            .size=16384,.memlayout=PVR_MEMLAYOUT_LINEAR,.mip_levels={{.pitch=512}}};
     VkMemoryDedicatedAllocateInfo dedicated={6,NULL,&image,NULL};
     VkMemoryDedicatedAllocateInfo duplicate={6,NULL,&image,NULL};
     ai.pNext=&dedicated; dedicated.pNext=&duplicate;
@@ -230,9 +231,9 @@ int main(void) {
     assert(pvr_AllocateMemory(&d,&info,NULL,&out)==VK_ERROR_INVALID_EXTERNAL_HANDLE);
     ahb.usage=AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE;
     ahb.width=129; assert(pvr_AllocateMemory(&d,&info,NULL,&out)==VK_ERROR_INVALID_EXTERNAL_HANDLE);
-    ahb.width=128; ahb.height=65;
+    ahb.width=128; ahb.height=33;
     assert(pvr_AllocateMemory(&d,&info,NULL,&out)==VK_ERROR_INVALID_EXTERNAL_HANDLE);
-    ahb.height=64; ahb.layers=2;
+    ahb.height=32; ahb.layers=2;
     assert(pvr_AllocateMemory(&d,&info,NULL,&out)==VK_ERROR_INVALID_EXTERNAL_HANDLE);
     ahb.layers=1; image.vk.format=VK_FORMAT_BGRA;
     assert(pvr_AllocateMemory(&d,&info,NULL,&out)==VK_ERROR_INVALID_EXTERNAL_HANDLE);
@@ -277,6 +278,20 @@ int main(void) {
     image.vk.format=VK_FORMAT_BGRA; ahb.format=5;
     assert(pvr_AllocateMemory(&d,&info,NULL,&out)==VK_SUCCESS && out && ahb.refs==1);
     free_memory(&d,out,NULL); out=NULL; assert(ahb.refs==0);
+    /* The former fixture accepted a 128x64 32-bit image backed by 16 KiB.
+     * Check row bounds separately from the driver's own image size. */
+    image.vk.extent.height=64; ahb.height=64; image.size=16384;
+    before=import_count;
+    assert(pvr_AllocateMemory(&d,&info,NULL,&out)==VK_ERROR_INVALID_EXTERNAL_HANDLE);
+    assert(import_count==before && ahb.refs==0 && close_count==0);
+    image.vk.extent.height=32; ahb.height=32; image.size=32768;
+    assert(pvr_AllocateMemory(&d,&info,NULL,&out)==VK_ERROR_INVALID_EXTERNAL_HANDLE);
+    image.size=16384; image.vk.extent.width=129; ahb.width=129;
+    assert(pvr_AllocateMemory(&d,&info,NULL,&out)==VK_ERROR_INVALID_EXTERNAL_HANDLE);
+    image.vk.extent.width=128; ahb.width=128; image.vk.extent.height=0; ahb.height=0;
+    assert(pvr_AllocateMemory(&d,&info,NULL,&out)==VK_ERROR_INVALID_EXTERNAL_HANDLE);
+    assert(import_count==before && ahb.refs==0 && close_count==0);
+    image.vk.extent.height=32; ahb.height=32;
     image.vk.format=VK_FORMAT_RGBA;
     assert(pvr_AllocateMemory(&d,&info,NULL,&out)==VK_ERROR_INVALID_EXTERNAL_HANDLE);
     ahb.format=1; image.vk.format=VK_FORMAT_UNDEFINED;
@@ -294,12 +309,18 @@ int main(void) {
     assert(pvr_AllocateMemory(&d,&info,NULL,&out)==VK_SUCCESS && out && ahb.refs==1);
     assert(provider_calls==1 && provider_closes==1);
     free_memory(&d,out,NULL); out=NULL;
+    /* A provider accepting layout metadata cannot waive backing bounds. */
+    image.vk.extent.height=64; ahb.height=64;
+    before=import_count;
+    assert(pvr_AllocateMemory(&d,&info,NULL,&out)==VK_ERROR_INVALID_EXTERNAL_HANDLE);
+    assert(provider_calls==2 && provider_closes==2 && import_count==before && ahb.refs==0);
+    image.vk.extent.height=32; ahb.height=32;
     layout_case=4;
     assert(pvr_AllocateMemory(&d,&info,NULL,&out)==VK_ERROR_INVALID_EXTERNAL_HANDLE);
-    assert(provider_calls==1 && provider_closes==1);
+    assert(provider_calls==2 && provider_closes==2);
     layout_case=8; provider_accept=0;
     assert(pvr_AllocateMemory(&d,&info,NULL,&out)==VK_ERROR_INVALID_EXTERNAL_HANDLE);
-    assert(provider_calls==2 && provider_closes==2 && ahb.refs==0);
+    assert(provider_calls==3 && provider_closes==3 && ahb.refs==0);
     provider_available=0; provider_accept=0;
     layout_case=0; image.memlayout=2;
     assert(pvr_AllocateMemory(&d,&info,NULL,&out)==VK_ERROR_FORMAT_NOT_SUPPORTED);
@@ -370,7 +391,7 @@ int main(void) {
     info.allocationSize=0; image.size=16384; image.alignment=4096;
     image.vk.format=VK_FORMAT_BGRA; created.format=5;
     created.usage=AHARDWAREBUFFER_USAGE_GPU_FRAMEBUFFER;
-    created.width=128; created.height=64; created.layers=1; created.stride=128; out=NULL;
+    created.width=128; created.height=32; created.layers=1; created.stride=128; out=NULL;
     assert(pvr_AllocateMemory(&d,&info,NULL,&out)==VK_SUCCESS && out && created.refs==1);
     get.memory=out; returned=&created;
     assert(pvr_GetMemoryAndroidHardwareBufferANDROID(&d,&get,&returned)==VK_ERROR_INVALID_EXTERNAL_HANDLE);

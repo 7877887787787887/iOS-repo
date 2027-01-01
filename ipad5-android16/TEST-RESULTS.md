@@ -1,5 +1,35 @@
 # J72t iPad Android 16 build and runtime audit
 
+## Experimental PowerVR AHB backing-bounds fix
+
+Review found a real gap in the experimental PowerVR hardware-buffer import
+path and its simulated-winsys fixture. The fixture's prior positive image was
+128×64 pixels at 4 bytes per pixel with a 512-byte pitch, but its backing was
+only 16 KiB. The import accepted it because the requested allocation size
+matched the fd size; matching those values did not establish that the image
+fit. With an explicit undersized-image regression, the old code failed the
+test before the fix.
+
+The experimental patch now rejects zero dimensions, zero or too-short pitch,
+an incomplete last row, a zero image requirement and an image requirement
+larger than the actual backing. The arithmetic uses division against the
+remaining backing to avoid overflow. The check runs before importing the fd
+or acquiring an AHB reference, including when the fallback mapper provider
+accepts the layout. Valid positive fixtures now use a 128×32 image with a
+16 KiB backing. Simulated tests separately cover an incomplete last row, an
+oversized image requirement, too-short pitch, zero height and the fallback
+provider path, plus the previous ownership and rollback cases.
+[Host test](boot/pvr-ahb-bounds-host581.txt). The changed device source also
+cross-compiled for Android ARM64 using the pinned Mesa build inputs;
+[compile check](boot/pvr-ahb-bounds-android581.txt). The separate Mesa
+format-and-usage mapping regression passed.
+
+The earlier simulated-winsys positive image tests therefore did not prove
+valid backing geometry; the corrected fixture and new checks supersede that
+part of their evidence. This change is in the experimental, unadvertised
+PowerVR AHB prototype only. It has not been linked into a new complete driver,
+installed on the iPad, or tested with a physical GPU or display.
+
 ## GPU-usage-only HardwareBuffer VM checks
 
 The ordinary-app test now repeats each panel-size RGBA and BGRA case with

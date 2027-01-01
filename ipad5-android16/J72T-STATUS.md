@@ -92,6 +92,10 @@ restart and paused-service tests, as well as concurrent metadata queries.
 Vendor mapper calls, Android property startup and enforcing policy have since
 passed a full VM boot probe; physical GPU behavior remains unverified. The AHB
 extension remains unadvertised.
+The prototype now also rejects image dimensions, pitch or image requirements
+that exceed the actual backing. This fixes a gap found in its old simulated
+fixture; the changed source passed host regressions and an Android ARM64
+object compile, but no new linked driver or physical test has been completed.
 [Diagnostic and evidence](TEST-RESULTS.md#bounded-binder-resolver-and-real-hung-allocator-vm-diagnostic-552).
 
 ## Performance and next acceptance test

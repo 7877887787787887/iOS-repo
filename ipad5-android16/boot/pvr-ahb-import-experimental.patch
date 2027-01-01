@@ -40,7 +40,7 @@
  #include "pvr_robustness.h"
  #include "pvr_tex_state.h"
  #include "pvr_types.h"
-@@ -2137,16 +2148,69 @@
+@@ -2137,9 +2148,52 @@
     p_atomic_add(&device->pdevice->heap_used, -mem->bo->size);
  
     device->ws->ops->buffer_destroy(mem->bo);
@@ -51,7 +51,7 @@
 +#endif
     vk_object_free(&device->vk, pAllocator, mem);
  }
- 
++
 +#ifdef __ANDROID__
 +/* Prototype: return the original AHB for memory imported from one.
 + * Exporting other allocations is not implemented and the extension
@@ -91,10 +91,10 @@
 +   return valid;
 +}
 +#endif
-+
+ 
  VkResult pvr_AllocateMemory(VkDevice _device,
                              const VkMemoryAllocateInfo *pAllocateInfo,
-                             const VkAllocationCallbacks *pAllocator,
+@@ -2147,6 +2201,16 @@
                              VkDeviceMemory *pMem)
  {
     const VkImportMemoryFdInfoKHR *fd_info = NULL;
@@ -163,7 +163,7 @@
           break;
        default:
           vk_debug_ignored_stype(ext->sType);
-@@ -2180,9 +2269,150 @@
+@@ -2180,9 +2269,166 @@
        }
     }
  
@@ -292,6 +292,22 @@
 +         result = VK_ERROR_INVALID_EXTERNAL_HANDLE;
 +         goto err_vk_object_free_mem;
 +      }
++      /* A matching reported allocationSize does not prove a linear image
++       * fits the backing. Check both the last row and the driver's image
++       * requirement before importing the fd or acquiring the AHB. */
++      if (dedicated_info && dedicated_info->image != VK_NULL_HANDLE) {
++         PVR_FROM_HANDLE(pvr_image, image, dedicated_info->image);
++         uint64_t available = (uint64_t)ahb_size;
++         uint64_t pitch = image->mip_levels[0].pitch;
++         uint64_t row_bytes = (uint64_t)desc.width * 4;
++         if (!desc.width || !desc.height || !pitch || row_bytes > pitch ||
++             row_bytes > available ||
++             (uint64_t)(desc.height - 1) > (available - row_bytes) / pitch ||
++             !image->size || image->size > available) {
++            result = VK_ERROR_INVALID_EXTERNAL_HANDLE;
++            goto err_vk_object_free_mem;
++         }
++      }
 +      ahb_fd.sType = VK_STRUCTURE_TYPE_IMPORT_MEMORY_FD_INFO_KHR;
 +      ahb_fd.handleType = VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT;
 +      ahb_fd.fd = handle->data[0];
@@ -315,7 +331,7 @@
  
        assert(
           fd_info->handleType == VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT ||
-@@ -2207,7 +2437,7 @@
+@@ -2207,7 +2453,7 @@
                              VK_ERROR_INVALID_EXTERNAL_HANDLE,
                              "Aligned requested size too large for the given fd "
                              "%" PRIu64 "B > %" PRIu64 "B",
@@ -324,7 +340,7 @@
                              mem->bo->size);
           device->ws->ops->buffer_destroy(mem->bo);
           goto err_vk_object_free_mem;
-@@ -2222,7 +2452,10 @@
+@@ -2222,7 +2468,10 @@
         *
         * If the import fails, we leave the file descriptor open.
         */
@@ -336,7 +352,7 @@
     } else {
        /* Align physical allocations to the page size of the heap that will be
         * used when binding device memory (see pvr_bind_memory()) to ensure the
-@@ -2247,6 +2480,22 @@
+@@ -2247,6 +2496,22 @@
           goto err_vk_object_free_mem;
     }
  
@@ -359,7 +375,7 @@
     heap_used = p_atomic_add_return(&device->pdevice->heap_used, mem->bo->size);
     if (heap_used > device->pdevice->memory.memoryHeaps[0].size) {
        free_memory(device, mem, pAllocator);
-@@ -2258,6 +2507,10 @@
+@@ -2258,6 +2523,10 @@
     return VK_SUCCESS;
  
  err_vk_object_free_mem:

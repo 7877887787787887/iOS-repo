@@ -38,3 +38,4 @@ cc -std=gnu11 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-frame
     -I"$tmp" -I"$src/../vulkan-headers/include" "$here/test-pvr-ahb-properties.c" -o "$tmp/properties"
 "$tmp/properties"
 echo 'PASS AHB ownership, properties and failure paths with a simulated winsys'
+echo 'PASS image backing bounds, row pitch and provider fallback reject undersized buffers'

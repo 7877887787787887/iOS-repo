@@ -1,0 +1,2 @@
+PASS pinned experimental PowerVR device source cross-compiles for Android ARM64
+LIMIT object-only compile; no physical GPU execution or extension advertisement
