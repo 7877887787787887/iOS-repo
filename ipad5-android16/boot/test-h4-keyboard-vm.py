@@ -228,13 +228,17 @@ def ime_hidden(rows, seen, server, ime):
 def dismissed(fmt, rgb):
     # Launcher3 returns to the app grid on an empty query. Wait for the
     # placeholder and unobstructed lower drawer before starting a new search.
+    # Select the settled raster for direct Home composition. The original
+    # client compositor uses a slightly different wallpaper interpolation.
+    lower = ("f04d6316af1337838fabf8344a039b76fbf9b7e583bfe26c7ba6012ff4c61baf"
+             if os.getenv("J72T_VM_HOME_COMPOSER") == "1" else
+             "2347a6f98813bdccf68d6e1bf22e2f79029b301be70244b8f9c5bacc2116545a")
     return (fmt == "AR24" and len(rgb) == 384*512*3 and not vk["striped_frame"](rgb)
             and region(rgb, 171, 30, 199, 44) ==
             "22fe318ddc08bca4334485453bf4afa81685bf0195dd71485527509cf41ecfc5"
             and region(rgb, 51, 71, 88, 123) ==
             "3eaf8933995c1db9d673ab8a0b60cbf408614cb80b03929484a5115ee88431e1"
-            and region(rgb, 2, 345, 344, 457) ==
-            "2347a6f98813bdccf68d6e1bf22e2f79029b301be70244b8f9c5bacc2116545a")
+            and region(rgb, 2, 345, 344, 457) == lower)
 
 
 class Recording:

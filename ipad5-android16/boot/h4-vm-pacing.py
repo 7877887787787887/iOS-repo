@@ -20,6 +20,8 @@ require, digest = tools["require"], tools["digest"]
 BASE_GUEST = "9e3a1301be80199c5ef2f5c829469433914145d6d7bb3e99899e54fe89a0d4da"
 TIMED = "50aa5d355c0f6958a848f976bc283aa9a41af69b43403ba0426cbcf23315cf47"
 SYSTEM = "6432d7bb62bdaa78a1957f66f82d1f8eb705e22af05c95729455163849498083"
+DOCK_SYSTEM = "79c61830ab6c9886c16eb14ffc728a9cd2b6a95ef1bd7e916780afee2949a2ee"
+DOCK_GUEST = "ef022ee41bcadd4bc847f0d5ace779a7fa3006a3ad22733660b410aaef553891"
 # Each map trial uses the shift vendor/guest pair, varying just gralloc.
 # Pin the library, resulting ext4 partition and rebound guest in that order.
 MAPS = {
@@ -31,6 +33,9 @@ MAPS = {
              "6a3fcc9963a71bdd8817cbb9f02e950087e2ca45a8ad820abe0cb7cc3ddb76f7"),
 }
 TASKBAR = {
+    "keyboard": ("ea40a4478583363fcf92c93d90ebc78926c8f94b1f74611d049cfe222e2767dc",
+                 "4c7e3e6490cb66b533b50bcf3017aeba4e390a4c953dc2081832455e75b57542",
+                 "e6eef51e8acdf2a1b64b5921dbdc3512ea518ce600bc2ee0538ad89dde2f9fda"),
     "transitions": ("88ba12789e264a44f1780a4ae3656fea65b7130075a469a2d1697c20f50c06a3",
                     "989127aa63c2578b19be86188f738562251940df858e05343826a0e29ded9233",
                     "47b63a5bde93f96a5219827092b0a1047c7dcf460d72e031ca13446ccdde217d"),
@@ -110,8 +115,8 @@ def instrument(guest, module, output):
     print("PASS timed VM guest", TIMED)
 
 
-def manifest(vendor):
-    return f"{SYSTEM}  system.img\n{vendor}  vendor.img\n".encode()
+def manifest(vendor, system=SYSTEM):
+    return f"{system}  system.img\n{vendor}  vendor.img\n".encode()
 
 
 def properties(data, profile):
@@ -126,13 +131,13 @@ def ramdisk(blob, profile):
     return rebind(blob, tools["VENDOR"], *PINS[profile])
 
 
-def rebind(blob, original, new, expected):
+def rebind(blob, original, new, expected, system=SYSTEM):
     stream = zlib.decompressobj(31)
     stream.decompress(blob)
     require(stream.eof and stream.unused_data, "Missing guest ramdisk overlay")
     raw = gzip.decompress(stream.unused_data)
     old = original.encode()
-    require(raw.count(old) == 1 and raw.count(SYSTEM.encode()) == 1, "Wrong image bindings")
+    require(raw.count(old) == 1 and raw.count(system.encode()) == 1, "Wrong image bindings")
     result = blob
     if original != new:
         result = blob[:-len(stream.unused_data)] + gzip.compress(raw.replace(old, new.encode()), 6, mtime=0)
@@ -148,14 +153,20 @@ def build_map(profile, vendor, guest, library, output):
 
 
 def build_taskbar(profile, vendor, guest, composer, output):
-    sizes = {"bars": 302856, "home": 319240, "transitions": 319240}
-    replace_driver(vendor, guest, composer, output, MAPS["hold"][1:], TASKBAR[profile], sizes[profile],
+    sizes = {"bars": 302856, "home": 319240, "transitions": 319240, "keyboard": 319240}
+    source, prior, system = MAPS["hold"][1:], COMPOSERS["cached"][1], SYSTEM
+    if profile == "keyboard":
+        # The dock launcher was built on top of the transitions vendor.
+        prior, source_vendor, _ = TASKBAR["transitions"]
+        source, system = (source_vendor, DOCK_GUEST), DOCK_SYSTEM
+    replace_driver(vendor, guest, composer, output, source, TASKBAR[profile], sizes[profile],
                    "/bin/hw/android.hardware.composer.hwc3-service.drm",
-                   "hal_graphics_composer_default_exec", "0755", COMPOSERS["cached"][1])
+                   "hal_graphics_composer_default_exec", "0755", prior, system)
     print("PASS VM taskbar", profile, "vendor", TASKBAR[profile][1])
 
 
-def replace_driver(vendor, guest, driver, output, source, pins, length, path, label, mode, prior):
+def replace_driver(vendor, guest, driver, output, source, pins, length, path, label, mode, prior,
+                   system=SYSTEM):
     require(not os.path.lexists(output), "Use a new VM output directory")
     lib_pin, image_pin, guest_pin = pins
     original, source_pin = source
@@ -163,7 +174,7 @@ def replace_driver(vendor, guest, driver, output, source, pins, length, path, la
             "Expected a regular private VM guest image")
     blob = guest.read_bytes()
     require(digest(blob) == source_pin, "Wrong input ramdisk for driver update")
-    init = rebind(blob, original, image_pin, guest_pin)
+    init = rebind(blob, original, image_pin, guest_pin, system)
     binary = tools["verified"](driver, length, lib_pin)
     with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
         stage = Path(tmp) / "guest"
@@ -174,7 +185,7 @@ def replace_driver(vendor, guest, driver, output, source, pins, length, path, la
         edit["update"](image, path, label, prior, lambda _: binary, mode=mode)
         subprocess.run(["e2fsck", "-fn", image], check=True, capture_output=True)
         require(edit["digest"](image) == image_pin, "Unexpected VM vendor readback")
-        (stage / "images.sha256").write_bytes(manifest(image_pin))
+        (stage / "images.sha256").write_bytes(manifest(image_pin, system))
         (stage / "guest.gz").write_bytes(init)
         stage.rename(output)
 

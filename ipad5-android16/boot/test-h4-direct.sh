@@ -23,6 +23,9 @@ if grep -q '^#include "h4-wallpaper.inc"' "$inc"; then
     if grep -q 'h4::OverlayPanel(' "$inc"; then
         echo '#define H4_TEST_TRANSITIONS' >>"$tmp/check.cpp"
     fi
+    if grep -q 'overlay_top, taskbar_top);' "$inc"; then
+        echo '#define H4_TEST_KEYBOARD' >>"$tmp/check.cpp"
+    fi
     cat "$src/test-h4-home.cpp" >>"$tmp/check.cpp"
     echo >>"$tmp/check.cpp"
 fi

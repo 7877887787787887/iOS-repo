@@ -101,5 +101,38 @@ static void check_home() {
         for (unsigned i=0;i<64;i++) assert(out[i]==0xcd && out[out.size()-1-i]==0xcd);
     }
     puts("PASS six full panels, overlay order, both taskbar heights, wallpaper with and without taskbar");
+#ifdef H4_TEST_KEYBOARD
+    // A row-varying pattern catches reading from display y instead of layer y.
+    for (unsigned y=0;y<2000;y++) {
+        for (unsigned x=0;x<kW;x++) {
+            auto *p=fg.data()+y*kStride+x*4;
+            unsigned a=(x+y*13)%256;
+            p[3]=a;
+            for (unsigned c=0;c<3;c++) p[c]=(y*47+c*83+x)%(a+1);
+        }
+    }
+    for (unsigned top : {48u,79u,804u,2047u,kH}) {
+        const unsigned bar=top==kH ? 1814 : 1780;
+        std::fill(out.begin(),out.end(),0xcd);
+        paint.Draw(out.data()+64,wall.data(),app.data(),status.data(),taskbar.data(),
+                   top==kH ? nullptr : fg.data(),top,bar);
+        for (unsigned y=0;y<kH;y++) for(unsigned x=0;x<kW;x++) {
+            unsigned off=y*kStride+4*x;
+            for (unsigned c=0;c<3;c++) {
+                auto over=[c](const uint8_t *p,unsigned bg) {
+                    return p[c]+(bg*(255-p[3])+127)/255;
+                };
+                unsigned value=over(app.data()+off,wall[y*kWallStride+4*x+c]);
+                if (y>=top) value=over(fg.data()+(off-top*kStride),value);
+                if (y<48) value=over(status.data()+off,value);
+                if (y>=bar) value=over(taskbar.data()+(off-bar*kStride),value);
+                assert(out[64+off+2-c]==value);
+            }
+            assert(out[64+off+3]==255);
+        }
+        for (unsigned i=0;i<64;i++) assert(out[i]==0xcd && out[out.size()-1-i]==0xcd);
+    }
+    puts("PASS keyboard, clipped slide, last row and compact return to Home");
+#endif
 #endif
 }

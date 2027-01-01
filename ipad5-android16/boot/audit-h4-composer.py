@@ -107,6 +107,14 @@ def screen_layout(rows):
         return "expanded"
     if order == [plane(0, 2400, wall=True), plane(1, 2048), plane(2, 48), plane(3, 268, 1780)]:
         return "home"
+    if order == [plane(0, 2400, wall=True), plane(1, 2048), plane(2, 48), plane(3, 234, 1814)]:
+        return "home_compact"
+    if len(order) == 5 and len(order[2]) == 12 and 48 <= order[2][9] < 2048:
+        top = order[2][9]
+        ime = (*plane(2, 2000, top)[:-1], 2048)
+        if order == [plane(0, 2400, wall=True), plane(1, 2048), ime, plane(3, 48),
+                     plane(4, 268, 1780)]:
+            return "keyboard" if top == 48 else "keyboard_slide"
     if order == [plane(0, 2400, wall=True), plane(1, 2048), plane(2, 48)]:
         return "wallpaper_status"
     if order == [plane(0, 2400, wall=True), plane(1, 2048), plane(2, 2048), plane(3, 48),
@@ -133,6 +141,7 @@ def routes(records, commits, layers, profile):
     known["transitions"] = known["home"] | {"premult_expanded", "premult_compact",
         "wallpaper_status", "wallpaper_overlay", "above_status_compact",
         "below_status_compact", "above_status_expanded", "below_status_expanded"}
+    known["keyboard"] = known["transitions"] | {"home_compact", "keyboard", "keyboard_slide"}
     if (profile not in known or not commits or len(commits) > 1024 or
             set(records) != set(range(1, len(commits)+1)) or set(records) != set(layers)):
         raise ValueError("Incomplete composer history")
@@ -155,10 +164,11 @@ def routes(records, commits, layers, profile):
             direct.add(name)
         label = name + ("_client" if target else "_direct")
         durations.setdefault(label, []).append(present-start)
-    required = known[profile] if profile != "transitions" else known["home"] | {"premult_expanded"}
+    transition_tour = profile in ("transitions", "keyboard")
+    required = known["home"] | {"premult_expanded"} if transition_tour else known[profile]
     if not required.issubset(direct):
         raise ValueError("One or more expected direct paths were never exercised")
-    if profile == "transitions" and not any(k.startswith(("above_status_", "below_status_")) for k in direct):
+    if transition_tour and not any(k.startswith(("above_status_", "below_status_")) for k in direct):
         raise ValueError("No full-panel app overlay presented")
     return {key: dict(frames=len(ns), median_ms=round(statistics.median(ns)/1e6, 3))
             for key, ns in sorted(durations.items())}
@@ -282,7 +292,7 @@ if __name__ == "__main__":
     args = argparse.ArgumentParser(description=__doc__)
     args.add_argument("ram", type=Path)
     args.add_argument("tour", type=Path)
-    args.add_argument("--routes", choices=("cached", "bars", "home", "transitions"))
+    args.add_argument("--routes", choices=("cached", "bars", "home", "transitions", "keyboard"))
     mode = args.add_mutually_exclusive_group()
     mode.add_argument("--driver", action="store_true", help="Require SwiftShader timings on an unsuspended guest")
     mode.add_argument("--direct", action="store_true", help="Require direct composition of every swipe frame")
@@ -292,7 +302,7 @@ if __name__ == "__main__":
             del os.environ[var]
     for name in ("TABLET_STYLE", "LAUNCHER_CANVAS", "APP_CANVAS", "PANEL_TIMING", "CLOCK_CANVAS"):
         os.environ["J72T_VM_"+name] = "1"
-    if parsed.routes in ("home", "transitions"):
+    if parsed.routes in ("home", "transitions", "keyboard"):
         os.environ["J72T_VM_HOME_COMPOSER"] = "1"
     print(json.dumps(audit(parsed.ram.absolute(), parsed.tour, parsed.driver, parsed.direct,
                            profile=parsed.routes), indent=2))

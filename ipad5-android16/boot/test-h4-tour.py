@@ -467,6 +467,25 @@ class TourAudit(unittest.TestCase):
             check(history, timeline, images, "home")
         with self.assertRaisesRegex(ValueError, "No full-panel"):
             check(history, timeline, {**images, 8: images[5]}, "transitions")
+
+        images[9] = profile([wall, app, status, (b"AB24", 234, 1814, 2)])
+        for i, y in enumerate((48, 79, 804, 2047), 10):
+            images[i] = profile([wall, app, (b"AB24", 2000, y, 2), status, bar])
+        timeline = [[i*2, 0x31544b56, *(i*10000000+j for j in range(5))] for i in images]
+        history = {i: (t-4000000, t-2, 0, t-1, t+1, t+5)
+                   for i, (_, _, t, *_) in enumerate(timeline, 1)}
+        stats = check(history, timeline, images, "keyboard")
+        self.assertEqual(stats["keyboard_direct"]["frames"], 1)
+        self.assertEqual(stats["keyboard_slide_direct"]["frames"], 3)
+        self.assertEqual(stats["home_compact_direct"]["frames"], 1)
+        with self.assertRaisesRegex(ValueError, "Unexpected direct"):
+            check(history, timeline, images, "transitions")
+        for field, value in ((0, 3), (3, 1999), (5, 6152), (6, 1), (9, 47), (9, 2048), (11, 2047)):
+            malformed = images[11].copy()
+            ime = list(malformed[2])
+            ime[field] = value
+            malformed[2] = tuple(ime)
+            self.assertEqual(api["screen_layout"](malformed), "other")
         records[4] = (*records[4][:2], 39999998, *records[4][3:])
         self.assertEqual(check(records, commits, layers, "bars")["home_client"]["frames"], 1)
         with self.assertRaises(ValueError):
