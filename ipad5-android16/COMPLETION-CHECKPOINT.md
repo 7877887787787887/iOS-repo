@@ -5,16 +5,16 @@ full boot under 30 seconds. The overall goal remains incomplete.
 
 | Requirement | Current evidence | Completion |
 | --- | --- | --- |
-| VM reaches interactive Android within 30 seconds | The recorded trial 616 boot reached Home at 23.06 s, launcher focus at 24.14 s and confirmed keyboard display at 28.03 s | Demonstrated on virtual hardware, times vary |
-| VM navigation remains functional | All 22 actions reached their targets on the patched trial 616 guest. Two separate boots passed typing, editing, opening Clock and returning Home | Demonstrated for those actions |
-| Interactive performance | The optional inline compositor reduced median time to the target screen by 23% in one comparison but slowed Settings scrolling | Keep the default while investigating frame times |
-| No outstanding runtime faults | A reproduced LatinIME self-termination on boot was addressed in the VM. An earlier native fatal signal, notification service restarts and a premature launcher tap remain unresolved | Incomplete |
+| VM reaches interactive Android within 30 seconds | The recorded trial 617 boot reached Home at 23.00 s, launcher focus at 24.10 s and confirmed keyboard display at 28.20 s | Demonstrated on virtual hardware, times vary |
+| VM navigation remains functional | Trial 617 reached all 22 targets. Two separate boots passed first-frame Clock selection after editing with short and full queries | Demonstrated for those actions |
+| Interactive performance | The median target time was 1.52 s. Cold Clock launches from search took 2.13 and 3.19 s | Further work needed |
+| No outstanding runtime faults | The VM handled the previously failing Calendar tap. Notification service restarts, Binder freeze warnings and an earlier unidentified native signal still require investigation | Incomplete |
 | Physical J72t Home and input | Earlier native Android startup reached framework completion but failed display/focus | Incomplete |
 | Physical boot under 30 seconds | No successful current-candidate physical timing | Unverified |
 | Physical graphics acceleration | Isolated PowerVR tests and simulated import tests passed, full Android presentation remains unverified | Incomplete |
 | Working hardware drivers under Android | Physical Wi-Fi connectivity, audio, charging, sleep and combined touch/display remain unverified | Incomplete |
-| Matching complete physical candidate | Private archive and image audit passed, including firmware, modules, graphics symbols and dependencies | Offline preparation complete |
-| Reliable recovery on this candidate | Disposable FAT rollback passed, early hardware hangs and current-candidate timed recovery remain unverified | Incomplete |
+| Matching complete physical candidate | A separate trial 617 diagnostic archive includes the tested keyboard and launcher with the original physical YUV vendor, kernel and device tree | Prepared offline |
+| Reliable recovery on this candidate | Trial 617 disposable FAT publication and rollback passed. Early hardware hangs and timed recovery on the iPad remain unverified | Incomplete |
 
 ## Evidence and next diagnostic
 
@@ -37,6 +37,7 @@ required to resolve the physical display fault and prove the hardware goals.
 
 ## Saved results
 
+- [Immediate app selection and the new device archive](boot/h4-search617.md)
 - [On-screen keyboard and mapper startup](boot/h4-vm-keyboard616.md)
 - [Recorded boot, PowerVR image binding and rollback](boot/h4-vm-bind615.md)
 - [OpenGL comparison and Vulkan startup failure](boot/h4-renderengine614.md)

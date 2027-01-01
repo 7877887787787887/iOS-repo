@@ -31,7 +31,8 @@ def mount_field(field):
 
 
 def main(trial, profile="tablet321"):
-    check(profile in ("tablet321", "prime-diagnostic", "display-diagnostic", "layers-diagnostic", "yuv-diagnostic"), "Unknown test profile")
+    check(profile in ("tablet321", "prime-diagnostic", "display-diagnostic", "layers-diagnostic",
+                      "yuv-diagnostic", "search-diagnostic"), "Unknown test profile")
     check(os.geteuid() != 0 and WORK.parent == Path("/dev/shm")
           and WORK.name.startswith("j72t-bootcopy-") and WORK.resolve() == WORK,
           "Expected an unprivileged disposable workspace")
@@ -76,7 +77,8 @@ def main(trial, profile="tablet321"):
         expected = {"prime-diagnostic": ("dev-j72t-android-e0e202e8", "PRIME diagnostic trial"),
                     "display-diagnostic": ("dev-j72t-android-f11dd516", "display diagnostic trial"),
                     "layers-diagnostic": ("dev-j72t-android-45d20036", "layers diagnostic trial"),
-                    "yuv-diagnostic": ("dev-j72t-android-642b5692", "YUV diagnostic trial")}[profile]
+                    "yuv-diagnostic": ("dev-j72t-android-642b5692", "YUV diagnostic trial"),
+                    "search-diagnostic": ("dev-j72t-android-53f868ed", "search diagnostic trial")}[profile]
         check(tag == expected[0] and expected[1] in entry_text, "Wrong diagnostic entry")
     changed = dict(files)
     changed["initrd"] = changed["initrd"][:-1] + bytes([changed["initrd"][-1] ^ 1])
@@ -165,9 +167,10 @@ if __name__ == "__main__":
     profile = ("prime-diagnostic" if args[:1] == ["--prime-diagnostic"] else
                "display-diagnostic" if args[:1] == ["--display-diagnostic"] else
                "layers-diagnostic" if args[:1] == ["--layers-diagnostic"] else
-               "yuv-diagnostic" if args[:1] == ["--yuv-diagnostic"] else "tablet321")
+               "yuv-diagnostic" if args[:1] == ["--yuv-diagnostic"] else
+               "search-diagnostic" if args[:1] == ["--search-diagnostic"] else "tablet321")
     if profile != "tablet321":
         args = args[1:]
     if len(args) != 1:
-        raise SystemExit("Expected [--prime-diagnostic|--display-diagnostic|--layers-diagnostic|--yuv-diagnostic] TRIAL")
+        raise SystemExit("Expected [--prime-diagnostic|--display-diagnostic|--layers-diagnostic|--yuv-diagnostic|--search-diagnostic] TRIAL")
     main(Path(args[0]).resolve(strict=True), profile)

@@ -1,0 +1,25 @@
+--- a/src/com/android/launcher3/allapps/ActivityAllAppsContainerView.java
++++ b/src/com/android/launcher3/allapps/ActivityAllAppsContainerView.java
+@@ -120,7 +120,9 @@
+     public static final float PULL_MULTIPLIER = .02f;
+     public static final float FLING_VELOCITY_MULTIPLIER = 1200f;
+     protected static final String BUNDLE_KEY_CURRENT_PAGE = "launcher.allapps.current_page";
+-    private static final long DEFAULT_SEARCH_TRANSITION_DURATION_MS = 300;
++    // Avoid keeping two overlapping grids during search on the J72t
++    // software-rendered launcher. Keep the normal transition callbacks.
++    private static final long DEFAULT_SEARCH_TRANSITION_DURATION_MS = 0;
+     // Render the header protection at all times to debug clipping issues.
+     private static final boolean DEBUG_HEADER_PROTECTION = false;
+     /** Context of an activity or window that is inflating this container. */
+--- a/src/com/android/launcher3/allapps/search/AppsSearchContainerLayout.java
++++ b/src/com/android/launcher3/allapps/search/AppsSearchContainerLayout.java
+@@ -167,6 +167,8 @@
+     @Override
+     public void onSearchResult(String query, ArrayList<AdapterItem> items) {
+-        if (items != null) {
++        // A model task can post after cancel() has drained the result handler.
++        // Ignore late results after a clear or a more recent keystroke.
++        if (items != null && android.text.TextUtils.equals(query, getText())) {
+             mAppsView.setSearchResults(items);
+         }
+     }

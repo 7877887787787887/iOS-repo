@@ -18,6 +18,8 @@ inputs = runpy.run_path(str(HERE / "h4-input-check.py"))
 vk = tour["vk"]
 CLOCK = ((125, 433), (311, 395), (294, 357), (125, 433), (277, 395))
 DELETE = (365, 357)
+CLOCK_ICON = "3687b134d255084ecf214cf0564e9cf0783e11ab26aab931bbf478072275419e"
+CLOCK_LABEL = "8a3978790493781a6c443502c1c5107699a3f8b92860643ac061f5d77321f4fa"
 
 
 def region(rgb, x1, y1, x2, y2):
@@ -42,8 +44,45 @@ def keyboard(fmt, rgb, text):
     }
     return (keys == "fd61d20a53b55e16fb4a72ffd88d2dcca8316dd07bfc1762a8ea5c14e5335d84"
             and region(rgb, 171, 30, 199, 44) == query[text]
-            and region(rgb, 44, 106, 340, 129) ==
-            "8a3978790493781a6c443502c1c5107699a3f8b92860643ac061f5d77321f4fa")
+            and region(rgb, 44, 106, 340, 129) == CLOCK_LABEL)
+
+
+def clock_result(fmt, rgb, prefix):
+    """Match the query, icon and label in one frame, even during key-up."""
+    if fmt != "AR24" or len(rgb) != 384*512*3 or vk["striped_frame"](rgb):
+        return False
+    if prefix:
+        # Exclude the blinking caret and the still-highlighted L key.
+        query = region(rgb, 176, 30, 196, 44) == (
+            "8c7b967f2728a22e7f48669a1ea9cdbeac0b6fe7e4fbf630ffbc49125b19c14e")
+    else:
+        query = keyboard(fmt, rgb, "Clock")
+    return (query and region(rgb, 51, 71, 88, 123) == CLOCK_ICON
+            and region(rgb, 44, 106, 340, 129) == CLOCK_LABEL)
+
+
+def verify_clock(rows, focus, server, after):
+    """Require one launcher choice, the clock's first display, and delivered focus."""
+    requests, displayed = set(), set()
+    for uid, pid, seq, _, msg in rows:
+        if (uid, pid) != (1000, server) or seq <= after:
+            continue
+        if msg.startswith(b"START u0 ") and b"cat=[android.intent.category.LAUNCHER]" in msg:
+            if not re.search(rb" cmp=com\.android\.deskclock/\.DeskClock[ }]", msg):
+                raise ValueError(f"Unexpected launcher target at sequence {seq}")
+            requests.add(seq)
+        if msg.startswith(b"Displayed com.android.deskclock/.DeskClock for user 0: +"):
+            displayed.add(seq)
+    if len(requests) != 1 or len(displayed) != 1:
+        raise ValueError("Missing or ambiguous Clock launch")
+    start, shown = requests.pop(), displayed.pop()
+    entered = {seq for seq, action, channel in focus
+               if action == b"Focus entering " and seq > start
+               and re.fullmatch(rb"[0-9a-f]+ com\.android\.deskclock/com\.android\.deskclock\.DeskClock",
+                                channel)}
+    if shown <= start or not entered:
+        raise ValueError("Clock display or focus unconfirmed")
+    return start, shown, min(entered)
 
 
 def verify_ime(rows, server):
@@ -139,7 +178,7 @@ class Recording:
         tour["save_capture"](output, data, self.pixels)
 
 
-def exercise(stream, window, origin, mem, recording=None):
+def exercise(stream, window, origin, mem, recording=None, *, prefix=False):
     def cmd(action, **kwargs):
         return tour["command"](stream, action, **kwargs)
 
@@ -192,26 +231,6 @@ def exercise(stream, window, origin, mem, recording=None):
         if recording:
             recording.events.append((label, points, time.monotonic() - recording.origin))
 
-    def settled_result():
-        # A freshly painted result can still overlay a clickable Calendar
-        # cell during Launcher3's app-grid transition. Check both the icon
-        # and query over time before tapping. Never retry a wrong launch.
-        since = None
-        deadline = time.monotonic() + 3
-        while time.monotonic() < deadline:
-            sample = vk["sample"](window)
-            if (sample and keyboard(sample[2], sample[-1], "Clock")
-                    and region(sample[-1], 51, 71, 88, 123) ==
-                    "3687b134d255084ecf214cf0564e9cf0783e11ab26aab931bbf478072275419e"):
-                if since is None:
-                    since = time.monotonic()
-                if time.monotonic() - since >= .5:
-                    return
-            else:
-                since = None
-            time.sleep(.025)
-        raise TimeoutError("Clock result did not settle")
-
     _, home = expect("Home", vk["launcher_sample"], 55)
     if recording:
         recording.start(home, last)
@@ -241,19 +260,26 @@ def exercise(stream, window, origin, mem, recording=None):
         raise TimeoutError("Android did not acknowledge the keyboard request")
 
     ready = open_keyboard()
+    final_keys = CLOCK[:2] if prefix else CLOCK
     for name, keys, target in (("Search", CLOCK, "Clock"), ("Delete", [DELETE], "Cloc"),
-                               ("Clear", [DELETE]*4, ""), ("Retype", CLOCK, "Clock")):
-        for key in keys:
+                               ("Clear", [DELETE]*4, ""), ("Retype", final_keys, None)):
+        for i, key in enumerate(keys):
             touch(*key, label=name)
-            time.sleep(.14)
+            if name != "Retype" or i + 1 < len(keys):
+                time.sleep(.14)
         if name == "Clear":
             expect("Empty drawer after clear", dismissed)
             open_keyboard()
+        elif name == "Retype":
+            expect("Prefix" if prefix else name, lambda f, r: clock_result(f, r, prefix))
         else:
             expect(name, lambda f, r: keyboard(f, r, target))
-    settled_result()
+    # Tap once on the first matching frame. A fixed delay can mask a stale
+    # clickable app grid under an already rendered result.
+    tapped = time.monotonic()
     touch(68, 91, label="Clock")
-    expect("Clock", inputs["clock"], 10)
+    opened, _ = expect("Clock", inputs["clock"], 10)
+    print(f"Tap to Clock {(opened - (tapped - origin))*1000:.1f} ms", flush=True)
     # The first taskbar tip may animate in after the app bar.
     time.sleep(1.1)
     sample = vk["sample"](window)
@@ -265,6 +291,9 @@ def exercise(stream, window, origin, mem, recording=None):
     if ui["service_record"](mem) != record or not ui["launcher_focused"](mem, *record[:2]):
         raise ValueError("SystemUI changed or final focus lost")
     pid = verify_ime(ui["decoder"]["text_entries"](mem, b"ActivityManager"), record[0])
+    clock = verify_clock(ui["decoder"]["text_entries"](mem, b"ActivityTaskManager"),
+                         ui["focus_events"](mem, *record[:2]), *record[:2])
+    print("Clock launch, display and input focus sequences", *clock)
     if drawer >= 30 or ready >= 30:
         raise ValueError("Drawer or keyboard took 30 seconds or longer")
     print(f"PASS keyboard pid={pid}, search, deletion, retyping, app launch and return")
@@ -294,9 +323,12 @@ def main():
         with sock.makefile("rwb", buffering=0) as stream, \
                 memoryview(mem)[vk["OFFSET"]:vk["OFFSET"] + vk["SIZE"]] as window:
             output = os.getenv("J72T_VM_KEYBOARD_CAPTURE")
+            prefix = os.getenv("J72T_VM_SEARCH_PREFIX") == "1"
+            if output and prefix:
+                raise ValueError("Keyboard recording requires the complete query")
             recording = Recording(window) if output else None
             try:
-                exercise(stream, window, origin, mem, recording)
+                exercise(stream, window, origin, mem, recording, prefix=prefix)
             finally:
                 if recording:
                     recording.finish()

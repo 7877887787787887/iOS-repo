@@ -1,0 +1,19 @@
+--- a/java/src/android/ext/services/common/AdServicesFilesCleanupBootCompleteReceiver.java
++++ b/java/src/android/ext/services/common/AdServicesFilesCleanupBootCompleteReceiver.java
+@@ -84,5 +84,7 @@
+                 new ComponentName(context, this.getClass()),
+                 PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+-                /* flags= */ 0);
++                // Only this one-shot receiver is finished. The notification
++                // assistant shares the process and must remain bound.
++                PackageManager.DONT_KILL_APP);
+         Log.d(TAG, "Disabled AdServices files cleanup receiver");
+     }
+--- a/java/tests/src/android/ext/services/common/AdServicesFilesCleanupBootCompleteReceiverTest.java
++++ b/java/tests/src/android/ext/services/common/AdServicesFilesCleanupBootCompleteReceiverTest.java
+@@ -256,3 +256,4 @@
+         verify(mPackageManager).setComponentEnabledSetting(any(),
+-                eq(PackageManager.COMPONENT_ENABLED_STATE_DISABLED), eq(0));
++                eq(PackageManager.COMPONENT_ENABLED_STATE_DISABLED),
++                eq(PackageManager.DONT_KILL_APP));
+     }

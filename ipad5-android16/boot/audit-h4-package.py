@@ -671,11 +671,39 @@ def check_operating_points(blob):
     print("PASS native J72t template, two Twister cores, seven CPU and four GPU operating points")
 
 
-def audit(package, prebuilts, *, tablet=False, codec=False, yuv_source=None, yuv_allocator=None):
+def audit_search(archive, prebuilts):
+    variant = runpy.run_path(str(HERE / "export-h4-search.py"))
+    require(shutil.disk_usage("/dev/shm").free > 4 << 30, "Insufficient memory for full archive audit")
+    with tempfile.TemporaryDirectory(dir="/dev/shm", prefix="j72t-search-audit-") as tmp:
+        root = Path(tmp)
+        with archive.open("rb") as stream:
+            variant["verify"](stream)
+            with zipfile.ZipFile(stream) as source:
+                # Never use archive-supplied names as filesystem paths.
+                for name, (size, pin) in variant["inventory"]().items():
+                    target = root / name
+                    target.parent.mkdir(exist_ok=True)
+                    info = source.getinfo(variant["PREFIX"] + name)
+                    require(info.file_size == size, "Changed archive size")
+                    with source.open(info) as src, target.open("xb") as dest:
+                        shutil.copyfileobj(src, dest, 4 << 20)
+                    require(variant["images"]["digest"](target) == pin, "Changed archive member")
+        audit(root, prebuilts, search=True)
+
+
+def audit(package, prebuilts, *, tablet=False, codec=False, yuv_source=None, yuv_allocator=None,
+          search=False):
     require((yuv_source is None) == (yuv_allocator is None),
             "YUV audit requires both tablet321 source and allocator")
     diagnostic = None
-    if yuv_source is not None:
+    if search:
+        require(yuv_source is None, "Cannot mix search and external YUV images")
+        updated = runpy.run_path(str(HERE / "export-h4-search.py"))
+        diagnostic = {name: updated[name] for name in ("INITRD", "PREINIT", "STAGE", "SYSTEM")}
+        diagnostic["VENDOR"] = updated["package"]["VENDOR"]
+        diagnostic["LIST"] = updated["inventory"]()["trial/SHA256SUMS"][1]
+        codec = True
+    elif yuv_source is not None:
         diagnostic = runpy.run_path(str(HERE / "h4-yuv-diagnostic-package.py"))["config"]
         diagnostic["verify"](yuv_source, yuv_allocator, package)
         codec = True
@@ -705,7 +733,7 @@ def audit(package, prebuilts, *, tablet=False, codec=False, yuv_source=None, yuv
     if diagnostic:
         require(d["sha"](initrd["j72t-preinit"]) == diagnostic["PREINIT"]
                 and initrd["j72t-preinit"].count(diagnostic["STAGE"].encode()) == 4,
-                "Wrong YUV preinit staging paths")
+                "Wrong diagnostic preinit staging paths")
     elif tablet:
         variant["image_root"](initrd["j72t-preinit"], hashes)
     runpy.run_path(str(HERE / "test-orchard-android.py"))["check_kernel_config"](kernel, require)
@@ -713,7 +741,7 @@ def audit(package, prebuilts, *, tablet=False, codec=False, yuv_source=None, yuv
     with tempfile.TemporaryDirectory(dir="/dev/shm", prefix="j72t-audit-") as work:
         for name, pin in hashes.items():
             image = package / "pair" / name
-            if diagnostic:
+            if yuv_source is not None:
                 image = yuv_source / "pair/system.img" if name == "system.img" else package / "vendor.img"
             require(image.is_file() and not image.is_symlink(), "Invalid image")
             with image.open("rb") as f:
@@ -729,6 +757,11 @@ def audit(package, prebuilts, *, tablet=False, codec=False, yuv_source=None, yuv
 
 if __name__ == "__main__":
     os.umask(0o077)
+    if sys.argv[1:2] == ["--search-diagnostic"]:
+        if len(sys.argv) != 4:
+            raise SystemExit("Expected --search-diagnostic ARCHIVE AOSP_PREBUILTS")
+        audit_search(Path(sys.argv[2]), Path(sys.argv[3]))
+        sys.exit(0)
     if sys.argv[1:2] == ["--yuv-diagnostic"]:
         if len(sys.argv) != 6:
             raise SystemExit("Expected --yuv-diagnostic CANDIDATE TABLET321 ALLOCATOR AOSP_PREBUILTS")

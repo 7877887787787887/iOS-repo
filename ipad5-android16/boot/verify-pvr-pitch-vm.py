@@ -9,11 +9,64 @@ import runpy
 TAGS = ("J72AppBuffer", "J72PvrPitch", "J72AppPvrBridge", "J72AppPvrImport", "J72PvrBind")
 
 
+def split_bind_records(ram, header):
+    """Handle a torn Bind tag only when an adjacent Pitch record anchors its tail.
+
+    logd serializes records consecutively in guest virtual memory. Adjacent
+    16 KiB pages can be far apart in the stopped VM's physical RAM file.
+    No payload bytes come from the expected test results.
+    """
+    page = 16384
+    bind, pitch = b"\x04J72PvrBind\0", b"\x04J72PvrPitch\0"
+    heads, tails = {}, {}
+    for edge in range(0, len(ram), page):
+        # Limit this repair to a recognizable prefix split inside the tag.
+        if edge:
+            pos = ram.rfind(bind[:5], edge - len(bind) + 1, edge)
+            if pos >= 0 and bind.startswith(ram[pos:edge]):
+                start = pos - header.size
+                fields = header.unpack_from(ram, start)
+                uid, pid, tid, seq, sec, ns, length = fields
+                if (10000 <= uid < 100000 and 0 < pid < 4194304 and 0 < tid < 4194304
+                        and 0 < seq < 1 << 48 and ns < 10**9 and len(bind) < length <= 160):
+                    key = uid, pid, tid, seq
+                    heads.setdefault(key, []).append((start, ram[start:edge], fields))
+        # The next complete log entry must start exactly after the remaining
+        # bytes. Index it independently by writer and consecutive sequence.
+        limit = min(edge + 160 + header.size + len(pitch), len(ram))
+        pos = ram.find(pitch, edge + header.size + 1, limit)
+        if pos < 0:
+            continue
+        start = pos - header.size
+        fields = header.unpack_from(ram, start)
+        uid, pid, tid, seq, sec, ns, length = fields
+        if (ns < 10**9 and len(pitch) < length <= 160 and pos + length <= len(ram)
+                and ram[pos + length - 1] == 0):
+            key = uid, pid, tid, seq - 1
+            tails.setdefault(key, []).append((edge, ram[edge:pos + length], fields))
+    for key in heads.keys() & tails.keys():
+        if len(heads[key]) != 1 or len(tails[key]) != 1:
+            raise ValueError("Ambiguous split PowerVR evidence")
+        start, first, prior = heads[key][0]
+        edge, second, following = tails[key][0]
+        elapsed = (following[4] - prior[4]) * 10**9 + following[5] - prior[5]
+        if not 0 <= elapsed <= 250_000_000 or start // page == edge // page:
+            continue
+        tail_size = len(second) - header.size - following[6]
+        payload = first[header.size:] + second[:tail_size]
+        if (len(payload) != prior[6] or not payload.startswith(bind)
+                or not payload.endswith(b"\0") or b"\0" in payload[len(bind):-1]
+                or ram[start:start+len(first)] != first or ram[edge:edge+len(second)] != second):
+            continue
+        yield key[0], key[1], key[3], payload[0], "J72PvrBind", payload[len(bind):-1].decode("ascii")
+
+
 def records(ram):
-    entries = runpy.run_path(str(Path(__file__).with_name("read-vm-logd.py")))["text_entries"]
+    decoder = runpy.run_path(str(Path(__file__).with_name("read-vm-logd.py")))
     for tag in TAGS:
-        for uid, pid, seq, level, msg in entries(ram, tag.encode()):
+        for uid, pid, seq, level, msg in decoder["text_entries"](ram, tag.encode()):
             yield uid, pid, seq, level, tag, msg.decode("ascii")
+    yield from split_bind_records(ram, decoder["HEADER"])
 
 
 def check(rows, control=False, *, bind=False, bind_control=False):

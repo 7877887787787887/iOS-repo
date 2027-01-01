@@ -50,7 +50,42 @@ class Keyboard(unittest.TestCase):
         blank = bytes(384*512*3)
         for query in ("", "Clock", "Cloc"):
             self.assertFalse(keyboard["keyboard"]("AR24", blank, query))
+        for prefix in (True, False):
+            self.assertFalse(keyboard["clock_result"]("AR24", blank, prefix))
         self.assertFalse(keyboard["dismissed"]("AR24", blank))
+
+    def test_clock_needs_one_launch_display_and_delivered_focus(self):
+        check = keyboard["verify_clock"]
+        start = (1000, 835, 15152, 4,
+                 b"START u0 {act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] "
+                 b"flg=0x10200000 xflg=0x4 cmp=com.android.deskclock/.DeskClock bnds=[178,222][375,537]}")
+        displayed = (1000, 835, 15510, 4,
+                     b"Displayed com.android.deskclock/.DeskClock for user 0: +2s545ms")
+        channel = b"1c6a190 com.android.deskclock/com.android.deskclock.DeskClock"
+        focus = (15662, b"Focus entering ", channel)
+        rows = [start, displayed]
+        self.assertEqual(check([displayed, start, start], [focus], 835, 7777),
+                         (15152, 15510, 15662))
+        for events in ([], [(15151, *focus[1:])], [(15662, b"Focus request ", channel)],
+                       [(15662, focus[1], channel + b"Other")]):
+            with self.assertRaises(ValueError):
+                check(rows, events, 835, 7777)
+        wrong = start[-1].replace(b"deskclock/.DeskClock", b"calendar/.AllInOneActivity")
+        for invalid in ([start], [displayed], [start, (1000, 836, *displayed[2:])],
+                        [start, (10042, *displayed[1:])], [start, (1000, 835, 9911, *displayed[3:])],
+                        [*rows, (1000, 835, 15002, 4, wrong)],
+                        [*rows, (1000, 835, 15002, 4, start[-1])]):
+            with self.assertRaises(ValueError):
+                check(invalid, [focus], 835, 7777)
+        with self.assertRaises(ValueError):
+            check(rows, [focus], 835, 15152)
+
+    def test_experimental_search_rejects_unmatched_launcher(self):
+        press = runpy.run_path(str(here / "h4-press.py"))
+        with self.assertRaises(ValueError):
+            press["instant_search"](b"unknown")
+        with self.assertRaises(ValueError):
+            press["inventory"](here, immediate=True, search=True)
 
 
 class MapperTiming(unittest.TestCase):

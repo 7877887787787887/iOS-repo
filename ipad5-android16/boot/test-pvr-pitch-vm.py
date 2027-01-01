@@ -4,7 +4,9 @@ import runpy
 import unittest
 
 
-check = runpy.run_path(str(Path(__file__).with_name("verify-pvr-pitch-vm.py")))["check"]
+probe = runpy.run_path(str(Path(__file__).with_name("verify-pvr-pitch-vm.py")))
+check = probe["check"]
+header = runpy.run_path(str(Path(__file__).with_name("read-vm-logd.py")))["HEADER"]
 
 
 def fixture(mode):
@@ -38,6 +40,43 @@ def fixture(mode):
 
 
 class PitchVerifier(unittest.TestCase):
+    def torn_record(self, split=7, *, tail_extra=0, seq=15047, tid=2028,
+                    nsec=18553784, frees=2):
+        page = 16384
+        buf = bytearray(4*page)
+        bind = (b"\x04J72PvrBind\0format=5 width=1536 height=2048 rollback=1 maps=2 unmaps=1 "
+                + f"frees={frees} stage=0".encode() + b"\0")
+        pitch = (b"\x04J72PvrPitch\0format=5 width=1536 height=2048 ahb=6144 image=6144 "
+                 b"result=0 stage=0\0")
+        begin = header.pack(10041, 2028, 2028, 15046, 1798142410, 18491229, len(bind))
+        end = header.pack(10041, 2028, tid, seq, 1798142410, nsec, len(pitch))
+        buf[page - split - header.size:page] = begin + bind[:split]
+        body = bind[split:] + bytes(tail_extra) + end + pitch
+        buf[2*page:2*page+len(body)] = body
+        return buf
+
+    def test_bind_tag_split_only_with_unique_contiguous_pitch(self):
+        for split in range(5, 12):
+            rows = list(probe["split_bind_records"](self.torn_record(split), header))
+            self.assertEqual(rows, [(10041, 2028, 15046, 4, "J72PvrBind",
+                                     "format=5 width=1536 height=2048 rollback=1 maps=2 "
+                                     "unmaps=1 frees=2 stage=0")])
+        for kw in (dict(tail_extra=1), dict(tid=2029), dict(seq=15048),
+                   dict(nsec=18491228), dict(nsec=300000000)):
+            self.assertFalse(list(probe["split_bind_records"](self.torn_record(**kw), header)))
+        dup = self.torn_record()
+        dup[3*16384:] = dup[2*16384:3*16384]
+        with self.assertRaises(ValueError):
+            list(probe["split_bind_records"](dup, header))
+
+    def test_torn_rollback_preserves_the_actual_error(self):
+        broken = list(probe["split_bind_records"](self.torn_record(frees=3), header))
+        self.assertIn("frees=3", broken[0][-1])
+        rows = fixture("bind")
+        rows[-4] = (*rows[-4][:-1], broken[0][-1])
+        with self.assertRaises(ValueError):
+            check(rows, bind=True)
+
     def test_modes_require_their_own_evidence(self):
         modes = ("", "control", "bind", "bind_control")
         for mode in modes:
