@@ -1,0 +1,61 @@
+--- a/hwc3/ComposerClient.cpp
++++ b/hwc3/ComposerClient.cpp
+@@ -679,4 +679,21 @@
+
+ void ComposerClient::ExecuteDisplayCommand(const DisplayCommand& command) {
++  // Diagnostic H4 guest only. executeCommands holds the main HWC lock.
++  // Leave one 64-byte record per successful primary display present.
++  // The host reads the ring after the guest has stopped.
++  struct alignas(64) FrameTimes {
++    uint64_t magic, order;
++    int64_t validate_start, validate_end, target, present, done, expected;
++  };
++  static_assert(sizeof(FrameTimes) == 64);
++  static volatile FrameTimes frames[1024]{};
++  static uint64_t count = 0;
++  static int64_t validate_start = 0, validate_end = 0, target = 0;
++  const auto now = ::android::ResourceManager::GetTimeMonotonicNs;
++  const bool primary = command.display == 0;
++  if (primary && (command.validateDisplay || command.presentOrValidateDisplay)) {
++    validate_start = now();
++    validate_end = target = 0;
++  }
+   const int64_t display_id = command.display;
+   HwcDisplay* display = hwc_->GetDisplay(display_id);
+@@ -709,4 +726,5 @@
+
+   if (command.clientTarget) {
++    if (primary) target = now();
+     ExecuteSetDisplayClientTarget(command.display, *command.clientTarget);
+   }
+@@ -744,4 +762,5 @@
+         command.expectedPresentTime);
+
++    if (primary) validate_end = now();
+     // TODO: DisplayRequests are not implemented.
+   }
+@@ -770,7 +789,24 @@
+     ::android::SharedFd present_fence;
+     std::vector<HwcDisplay::ReleaseFence> release_fences;
++    const int64_t before_present = primary ? now() : 0;
+     bool ret = display->PresentStagedComposition(hwc3_display
+                                                      ->desired_present_time,
+                                                  present_fence, release_fences);
++    if (primary) {
++      if (ret) {
++        const int64_t done = now();
++        auto& row = frames[count % 1024];
++        row.magic = 0;
++        row.order = ++count;
++        row.validate_start = validate_start;
++        row.validate_end = validate_end;
++        row.target = target;
++        row.present = before_present;
++        row.done = done;
++        row.expected = hwc3_display->desired_present_time.value_or(0);
++        row.magic = 0x31454d4152463448ULL;  // H4FRAME1
++      }
++      validate_start = validate_end = target = 0;
++    }
+
+     if (!ret) {

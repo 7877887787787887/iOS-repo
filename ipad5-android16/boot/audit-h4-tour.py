@@ -27,9 +27,9 @@ DARK = bytes(int(i < 16) for i in range(256))
 
 def timings(data):
     frames, events, duration = data["frames"], data["events"], data["duration"]
-    route = tour
-    if len(events) == len(tour) + 1:
-        route = tour[:2] + [recorder["TIP_TAP"]] + tour[2:]
+    route = recorder["scroll_route"](data.get("scroll_pairs", 1))
+    if len(events) == len(route) + 1:
+        route = route[:2] + [recorder["TIP_TAP"]] + route[2:]
     if (not 2 <= len(frames) <= 1600 or not 0 < duration < 59 or len(events) != len(route)
             or not all(0 <= t < duration and type(k) is int and k > 0 and not k % 2 for t, k in frames)
             or not all(a < b and u < v for (a, u), (b, v) in zip(frames, frames[1:]))):
@@ -88,7 +88,7 @@ def commit_profile(rows, frames, stamps, first, last, switches=None):
     result["submit_to_flip"] = summary([row[4]-row[0] for row in actual])
     # A negative value indicates overlap with the previous flip wait.
     result["after_flip_to_submit"] = summary([b[0]-a[4] for a, b in zip(actual, actual[1:])])
-    report = dict(commits=len(actual), ms=result)
+    report = dict(commits=len(actual), ms=result, first_sequence=start, last_sequence=end)
     if switches is None:
         return report
     if not isinstance(switches, list) or not 1 <= len(switches) <= 2048:
@@ -145,12 +145,18 @@ def audit(folder):
     tests = [home, checks["drawer"], settings, None, settings, home,
              checks["downloads"], home, checks["clock"], home]
     names = ["start", "drawer", "settings", "down", "up", "home1", "files", "home2", "clock", "home3"]
-    if len(data["events"]) == len(tour) + 1:
+    pairs = data.get("scroll_pairs", 1)
+    for index in range(2, pairs + 1):
+        offset = 2 * index + 1
+        names[offset:offset] = [f"down{index}", f"up{index}"]
+        tests[offset:offset] = [None, settings]
+    if len(data["events"]) == len(names):
         names.insert(2, "tutorial")
         tests.insert(2, lambda fmt, rgb: checks["settings"](fmt, rgb) and recorder["taskbar_tip"](rgb))
     cursor = 0
     summary = {}
-    for name, test, start, stop in zip(names, tests, times, times[1:]):
+    for label, test, start, stop in zip(names, tests, times[:-1], times[1:], strict=True):
+        name = label.rstrip("23") if label.startswith(("down", "up")) else label
         first = None
         last = False
         content = set()
@@ -214,7 +220,7 @@ def audit(folder):
                 gaps = [(stamps[j] - stamps[i]) / 1e6 for i, j in zip(indices, indices[1:])
                         if frames[j][1] - frames[i][1] == 2 * (j - i)]
                 row["max_gap_without_capture_loss_ms"] = round(max(gaps), 2) if gaps else None
-        summary[name] = row
+        summary[label] = row
     return summary
 
 

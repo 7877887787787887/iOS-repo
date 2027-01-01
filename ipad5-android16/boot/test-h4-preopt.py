@@ -12,6 +12,37 @@ pre = vm["pre"]
 
 
 class Preopt(unittest.TestCase):
+    def test_split_result_header_needs_the_exact_daemon_neighbors(self):
+        header = vm["ui"]["decoder"]["HEADER"].pack
+        path = next(iter(pre["locations"]()))
+        odex = (pre["OAT"] + pre["encoded"](path) + ".odex").encode()
+        info = (b"\x04artd\0GetBestInfo: odex next to the dex file (" + odex +
+                b") is kOatUpToDate with filter 'verify' executable 'false'\0")
+        skip = b"\x04artd\0Should not recompile\0"
+        result = (b"\x04ArtService\0Dexopt result: DexContainerFileDexoptResult{dexContainerFile="
+                  + path.encode() + b", primaryAbi=true, abi=arm64-v8a, actualCompilerFilter=verify, "
+                  b"status=SKIPPED, dex2oatWallTimeMillis=0, dex2oatCpuTimeMillis=0, other=0}\0")
+        prev = (header(1082, 962, 967, 4488, 100, 100, len(info)) + info
+                + header(1082, 962, 967, 4489, 100, 200, len(skip)) + skip)
+        head = header(1000, 841, 957, 4490, 100, 300, len(result))
+        after = header(1082, 962, 984, 4491, 100, 400, len(info)) + info
+        parse = vm["split_result_headers"]
+        for cut in (12, 13, 20):
+            mem = bytearray(65536)
+            left, right = prev + head[:cut], head[cut:] + result + after
+            start = 16384-len(left)
+            mem[start:16384] = left
+            mem[32768:32768+len(right)] = right
+            self.assertEqual(list(parse(mem, 841)), [(1000, 841, 4490, 4, result[12:-1])])
+            self.assertFalse(list(parse(mem, 842)))
+            for p in (start+4, start+30+len(info)+8, start+90, 16384-cut+4,
+                      32768, 32768+len(head)-cut+len(result)+12):
+                bad = bytearray(mem)
+                bad[p] ^= 128
+                self.assertFalse(list(parse(bad, 841)), p)
+            mem[-len(left):] = left
+            self.assertFalse(list(parse(mem, 841)))
+
     def test_split_daemon_tag_and_payload_need_one_same_thread_followup(self):
         header = vm["ui"]["decoder"]["HEADER"]
         msg = (b"GetBestInfo: odex next to the dex file (/system/framework/oat/arm64/app.odex) "
@@ -20,6 +51,18 @@ class Preopt(unittest.TestCase):
         second = b"\x04artd\0Should not recompile\0"
         head = header.pack(1082, 966, 975, 5042, 12, 428291703, len(first))
         follow = header.pack(1082, 966, 975, 5043, 12, 428492777, len(second))
+        for cut in (20, 25, 29):
+            buf = bytearray(65536)
+            buf[16384-cut:16384] = head[:cut]
+            fragment = head[cut:] + first + follow + second
+            buf[32768:32768+len(fragment)] = fragment
+            self.assertEqual(list(vm["split_artd"](buf)), [(1082, 966, 5042, 4, msg)])
+            for pos in (16384-cut+4, 16384-cut+12, 32768+len(fragment)-3):
+                bad = bytearray(buf)
+                bad[pos] ^= 1
+                self.assertFalse(list(vm["split_artd"](bad)))
+            buf[-cut:] = head[:cut]
+            self.assertFalse(list(vm["split_artd"](buf)))
         for cut in (1, 4, 6, 23, len(first)-13, len(first)-1):
             buf = bytearray(65536)
             buf[16384-cut-len(head):16384] = head + first[:cut]
@@ -63,6 +106,25 @@ class Preopt(unittest.TestCase):
         buf[32778] ^= 1
         buf[49162+12] ^= 1
         self.assertIsNone(vm["art_continuation"](buf, offset, fields))
+
+    def test_result_split_between_consecutive_system_server_workers(self):
+        header = vm["ui"]["decoder"]["HEADER"]
+        first = b"\x04ArtService\0Dexopt result: [packageName = com.android.photopicker] test\0"
+        after = (b"\x04ArtService\0Dexopt result: [packageName = com.android.dreams.basic] "
+                 b"DexContainerFileDexoptResult{dexContainerFile=/system/app/Dreams.apk, "
+                 b"primaryAbi=true, abi=arm64-v8a, status=SKIPPED}\0")
+        fields = (1000, 835, 955, 4831, 1798142391, 456949573, len(first))
+        buf = bytearray(65536)
+        offset = 16384-51
+        buf[offset:16384] = first[:51]
+        for user, process, order, data, valid in (
+                (1000, 835, 4832, after, True), (1000, 836, 4832, after, False),
+                (1000, 835, 4833, after, False), (1082, 835, 4832, after, False),
+                (1000, 835, 4832, after.replace(b"arm64", b"other"), False)):
+            suffix = first[51:] + header.pack(user, process, 953, order, 1798142391,
+                                              457077647, len(data)) + data
+            buf[32768:32768+len(suffix)] = suffix
+            self.assertEqual(vm["art_continuation"](buf, offset, fields), first if valid else None)
 
     def test_resource_only_neighbor_is_not_an_accepted_artifact(self):
         header = vm["ui"]["decoder"]["HEADER"]

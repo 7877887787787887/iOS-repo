@@ -18,6 +18,14 @@ def frame(tag=30009, seq=1, name=probe["LAUNCHER"][0], duration=5000):
 
 
 class Test(unittest.TestCase):
+    def test_driver_spans_keep_launcher_and_compositor_identities_separate(self):
+        decoder = probe["driver_events"]
+        entries = [(1000, 706, 70, 4, b"fence 100 20100 12"),
+                   (10100, 706, 71, 4, b"draw 200 16200 15500"),
+                   (1000, 804, 72, 4, b"sync 100 30100 9")]
+        self.assertEqual(decoder(entries, 706), [(200, 16200, 15500, "draw")])
+        self.assertEqual(decoder(entries, 706, surfaceflinger=True), [(100, 20100, 12, "fence")])
+
     def test_slow_driver_calls(self):
         def record(seq, msg, pid=321, uid=10100):
             data = b"\x04J72GpuTime\0" + msg + b"\0"

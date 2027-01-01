@@ -79,7 +79,8 @@ def art_continuation(mem, start, fields):
             continue
         following = header.unpack_from(mem, page+tail)
         u, pid, tid, n, s, nanos, size = following
-        if (u != 1082 or not 0 < pid < 4194304 or not 0 < tid < 4194304 or n != seq + 1 or
+        sibling = u == 1000 and pid == fields[1]
+        if ((u != 1082 and not sibling) or not 0 < pid < 4194304 or not 0 < tid < 4194304 or n != seq + 1 or
                 nanos >= 10**9 or not 0 <= (s-sec)*10**9+nanos-ns <= 200000000 or not 80 < size <= 512):
             continue
         body = page + tail + header.size
@@ -93,7 +94,14 @@ def art_continuation(mem, start, fields):
         end = body+size
         # A concurrent compilation can interleave with the verification
         # results. Require BOTH its timing record and artd's exit status.
-        if (pid == tid and data.startswith(b"\x04dex2oat64\0dex2oat took ") and
+        if sibling:
+            # Parallel system_server workers may post consecutive dexopt
+            # results. The second record must be complete in this page.
+            adjacent = (data.startswith(b"\x04ArtService\0Dexopt result: [packageName = ")
+                        and b"] DexContainerFileDexoptResult{dexContainerFile=/" in data
+                        and b"primaryAbi=true, abi=arm64-v8a," in data
+                        and mem[page+tail-1:page+tail] == b"\0")
+        elif (pid == tid and data.startswith(b"\x04dex2oat64\0dex2oat took ") and
                 end+header.size <= len(mem)):
             user, proc, thread, order, sec2, ns2, length2 = header.unpack_from(mem, end)
             result = b"\x04artd\0dex2oat returned code 0\0"
@@ -132,6 +140,28 @@ def split_artd(mem):
                 1 < seq < 1 << 48 and ns < 10**9 and length == len(after)):
             frag = mem[start-tail:pos+length]
             followers.setdefault((pid, tid, seq-1), []).append((start-tail, tail, sec, ns, frag))
+            # A page break inside the preceding header can leave the whole
+            # ODEX message in this page. Match its exact size and both IDs.
+            offset = frag.find(prefix, 0, tail)
+            if not 0 < offset <= 10:
+                continue
+            payload = frag[offset:tail]
+            if not (payload.endswith(b"\0") and b"\0" not in payload[6:-1] and len(payload) <= 512):
+                continue
+            cut = header.size-offset
+            hits = []
+            for edge in range(size, len(mem)+1, size):
+                if edge-size == start-tail:
+                    continue
+                part = mem[edge-cut:edge]
+                record = header.unpack(part + frag[:offset])
+                if (record[:4] == (1082, pid, tid, seq-1) and record[6] == len(payload)
+                        and record[5] < 10**9 and 0 <= (sec-record[4])*10**9+ns-record[5] <= 200000000):
+                    hits.append((edge, part))
+            if len(hits) == 1 and mem[start-tail:pos+length] == frag:
+                edge, part = hits[0]
+                if mem[edge-cut:edge] == part:
+                    yield uid, pid, seq-1, 4, payload[6:-1]
     if not followers:
         return
     for boundary in range(size, len(mem), size):
@@ -174,6 +204,66 @@ def artd_entries(mem):
     yield from split
 
 
+def split_result_headers(mem, server):
+    """Join a split logd header only between two matching ART daemon entries."""
+    decoder = ui["decoder"]
+    header = decoder["HEADER"]
+    tag = b"\x04ArtService\0"
+    skipped = b"\x04artd\0Should not recompile\0"
+    prefix = b"\x04artd\0GetBestInfo: odex next to the dex file ("
+    expected = {path.encode(): (pre["OAT"] + pre["encoded"](path) + ".odex").encode()
+                for path in pre["locations"]()}
+    for pos in decoder["literal_offsets"](mem, tag + b"Dexopt result: ", 0):
+        # UID, PID and TID must precede the split. The complete timestamp
+        # and length must follow it, along with the entire result payload.
+        tail = pos % 16384
+        cut = header.size - tail
+        if not 12 <= cut <= 20:
+            continue
+        length = int.from_bytes(mem[pos-2:pos], "little")
+        end = pos + length
+        if not 80 < length <= 640 or end+header.size > len(mem):
+            continue
+        payload = mem[pos:end]
+        path = re.search(rb"\{dexContainerFile=(/apex/[^,]+), ", payload)
+        if (not path or path[1] not in expected or not payload.endswith(b"\0")
+                or b"\0" in payload[len(tag):-1]):
+            continue
+        u, daemon, tid, seq, s, ns, size = header.unpack_from(mem, end)
+        limit = end + header.size + size
+        following = mem[end+header.size:limit]
+        if not (u == 1082 and 0 < daemon < 4194304 and 0 < tid < 4194304
+                and 3 < seq < 1 << 48 and ns < 10**9 and 80 < size <= 512
+                and len(following) == size and following.startswith(prefix)
+                and following.endswith(b"\0") and b"\0" not in following[6:-1]):
+            continue
+        after = mem[pos-tail:limit]
+        odex = prefix + expected[path[1]] + b") is kOatUpToDate with filter 'verify' executable 'false'\0"
+        hits = []
+        for edge in range(16384, len(mem)+1, 16384):
+            start = edge-cut-header.size*2-len(skipped)-len(odex)
+            if edge-16384 == pos-tail or mem[edge-cut-len(skipped):edge-cut] != skipped:
+                continue
+            before = mem[start:edge]
+            if before[header.size:header.size+len(odex)] != odex:
+                continue
+            first = header.unpack_from(before)
+            second = header.unpack_from(before, header.size+len(odex))
+            result = header.unpack(before[-cut:] + after[:tail])
+            stamps = [sec*10**9+nano for _, _, _, _, sec, nano, _ in (first, second, result)] + [s*10**9+ns]
+            if (first[:2] == (1082, daemon) and 0 < first[2] < 4194304 and first[:3] == second[:3]
+                    and first[-1] == len(odex) and second[-1] == len(skipped)
+                    and result[:2] == (1000, server) and 0 < result[2] < 4194304
+                    and (first[3], second[3], result[3]) == (seq-3, seq-2, seq-1)
+                    and all(row[5] < 10**9 for row in (first, second, result))
+                    and stamps == sorted(stamps) and stamps[-1]-stamps[0] <= 200000000):
+                hits.append((start, before))
+        if len(hits) == 1:
+            start, before = hits[0]
+            if mem[start:start+len(before)] == before and mem[pos-tail:limit] == after:
+                yield 1000, server, seq-1, 4, payload[len(tag):-1]
+
+
 def verify(mem):
     decoder = ui["decoder"]
     nav["require_boot"](mem, decoder)
@@ -181,8 +271,9 @@ def verify(mem):
     anchor = next(decoder["literal_offsets"](mem, b"Run /j72t-preinit as init process", 0))
     sensor_pid = registration(mem[max(0, anchor - 200000):anchor + 1000000], server)
     entries = decoder["text_entries"]
-    count = accepted(server, artd_entries(mem),
-                     entries(mem, b"ArtService", continuation=art_continuation))
+    results = set(entries(mem, b"ArtService", continuation=art_continuation))
+    results.update(split_result_headers(mem, server))
+    count = accepted(server, artd_entries(mem), results)
     print(f"PASS sensor HAL pid={sensor_pid} registered before system server lookup")
     print(f"PASS {count} up-to-date APEX APK pairs, Android skipped recompilation for all {count}")
     print("LIMIT no physical sensors or panel in this VM")

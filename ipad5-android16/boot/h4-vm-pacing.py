@@ -20,8 +20,21 @@ require, digest = tools["require"], tools["digest"]
 BASE_GUEST = "9e3a1301be80199c5ef2f5c829469433914145d6d7bb3e99899e54fe89a0d4da"
 TIMED = "50aa5d355c0f6958a848f976bc283aa9a41af69b43403ba0426cbcf23315cf47"
 SYSTEM = "6432d7bb62bdaa78a1957f66f82d1f8eb705e22af05c95729455163849498083"
+RENDERERS = {
+    "color": "c4f54e61f9872e75077c55c58b8604dff581ddf1b55aec8e2032f15888f850fe",
+    "gputime": "2124f3875043654de46dbf7c9092aa4837ec724a720d510f927409346acea79d",
+    "lanes": "ddd712a709777cc4d22088aba5cbdeae86f2d1af4d93fa34e72dd1ff100781f0",
+}
+COMPOSERS = {
+    "trace": (302672, "100f0d031a063c80287a5f99133589b6695823fed476568ecd953a3d57b9e1c2"),
+    "layers": (302672, "e4098b73a75ab020d40bddf99f54e6a590b67a356653b2b883da9fc151a9a032"),
+    "direct": (302800, "653294b22818084e18a0913ef6bcde499e53d1c0876ec460c5ed8c16ca550f95"),
+    "cached": (302856, "557adfb99c7cfe478db31f0b7025ed2fb233d7c34822a70194d5ade86e7788f5"),
+}
 SETTINGS = {
     "control": {},
+    **{key: {} for key in COMPOSERS},
+    **{key: {} for key in RENDERERS},
     "duration": {"debug.sf.use_phase_offsets_as_durations": "true", "debug.sf.late.sf.duration": "30000000"},
     "pace": {"debug.sf.enable_gl_backpressure": "false"},
     "phase": {"ro.surface_flinger.vsync_sf_event_phase_offset_ns": "8000000"},
@@ -29,6 +42,20 @@ SETTINGS = {
 # SHA-256 of the standalone vendor image and matching timed guest ramdisk.
 PINS = {
     "control": (tools["VENDOR"], TIMED),
+    "trace": ("7f367d09f0889ff6764c952f7a2d1f21178e2cfc84478154b124f0bea28a4e42",
+              "3214a9f9888c51707728a2bbd58ac8d5f340c5a6bbb00404b54db4902cf27834"),
+    "layers": ("7cc1c7954791e5be91b441ca16ef5efc84bfe57d684d41e6c4b194f370c60dd6",
+               "0c8f43f42e6226109e7fe4e4c216d0dfb9e3d82f163671d59fef79d8a9a12039"),
+    "direct": ("b7d8a1269a618271778175f0d00216d351f3456de94dd27e3aa1622f7dfcce07",
+               "ae5ee6c3b5a02609a67295c8ee1ea81c35024f2bda2e3a36824e9f12b8ad1f7f"),
+    "cached": ("7536c663520b7108f0f53b289548e612ab111a7784dbc27e406e183104988b97",
+               "04a93026396034cd133dc9af9870ce8e522f5f37cc3d43d82829e47c597608ce"),
+    "color": ("0f285496b94aba32fabad8d988b978574b1f0f9cbc2db917a728d47da2b446c7",
+              "ca5a7404602fe248cda2b50fc5789be9b1d7dd0ad93f8ebda7165e7cdc90626d"),
+    "gputime": ("652d84b0eb75b045359a07161f68f8e202272dc26ea69b4bb57bec2c5038a50f",
+                "20c6a307d13dbccb9a6f0df72eab8e9b4c8d7217d8f4fe60bb28fcde432eeeb6"),
+    "lanes": ("e0b66e9eb1d074d32d4d2cdebbc61238146042c318bfb269de593fa52fe8b782",
+              "1c2b65733862ef97ab7d8ee7466796c58845fb6c38d18a700bd1a9c656c9ab17"),
     "duration": ("5c2688718a169e31c768561c1d5303d8efa27a6ec5cc876a814de0cf1cbf5195",
                  "87acde6310c1fbd44495d8565fef84f1e923e910a407ca248c693e60184d675f"),
     "pace": ("86e2d9bbc5117dea91a3388f3ecffd77edffae311b4aafc21cc10b7e47307482",
@@ -79,7 +106,11 @@ def ramdisk(blob, profile):
     return result
 
 
-def build(vendor, guest, profile, output):
+def build(vendor, guest, profile, output, composer=None, renderer=None):
+    require((composer is not None) == (profile in COMPOSERS or profile in RENDERERS),
+            "Expected --composer only for driver profiles")
+    require((renderer is not None) == (profile in RENDERERS),
+            "Expected --renderer for color, gputime or lanes")
     require(not os.path.lexists(output), "Use a new VM output directory")
     require(guest.is_file() and not guest.is_symlink() and guest.stat().st_size <= 32 << 20,
             "Expected a regular timed guest image")
@@ -94,6 +125,18 @@ def build(vendor, guest, profile, output):
         if original != data:
             tools["replace"](image, "/build.prop", tools["PROP"], data, b"object_r:vendor_file:s0",
                              same_blocks=True)
+        if composer is not None:
+            driver = tools["verified"](composer, *COMPOSERS.get(profile, COMPOSERS["trace"]))
+            edit = runpy.run_path(str(HERE / "responsive-images.py"))
+            edit["update"](image, "/bin/hw/android.hardware.composer.hwc3-service.drm",
+                           "hal_graphics_composer_default_exec",
+                           "fddd5330d3deec37c995763a817a72cf88ef152635600c4a88273549e40884a8",
+                           lambda _: driver, mode="0755")
+            if renderer is not None:
+                swift = tools["verified"](renderer, 27109216, RENDERERS[profile])
+                edit["update"](image, "/lib64/hw/vulkan.pastel.so", "same_process_hal_file",
+                               "6a29cffd058ebfdf16245a0d73d66eba12cafe0652b70f64ed70d88420e4f580",
+                               lambda _: swift)
         subprocess.run(["e2fsck", "-fn", image], check=True, capture_output=True)
         with image.open("rb") as f:
             result = hashlib.file_digest(f, "sha256").hexdigest()
@@ -120,6 +163,8 @@ def confirm(mem, key, value):
 
 
 def verify(mem, profile):
+    require(profile not in COMPOSERS and profile not in RENDERERS,
+            "Use audit-h4-composer.py with the captured frames for driver profiles")
     for key, value in SETTINGS[profile].items():
         confirm(mem, key.encode(), value.encode())
     for name in (b"surfaceflinger", b"vendor.hwcomposer-3"):
@@ -139,13 +184,16 @@ if __name__ == "__main__":
     for method, inputs in (("build", ("vendor", "guest", "output")), ("check", ("ram",))):
         sub = commands.add_parser(method)
         sub.add_argument("profile", choices=SETTINGS)
+        if method == "build":
+            sub.add_argument("--composer", type=Path)
+            sub.add_argument("--renderer", type=Path)
         for key in inputs:
             sub.add_argument(key, type=Path)
     args = parser.parse_args()
     if args.mode == "instrument":
         instrument(args.guest, args.module, args.output)
     elif args.mode == "build":
-        build(args.vendor, args.guest, args.profile, args.output)
+        build(args.vendor, args.guest, args.profile, args.output, args.composer, args.renderer)
     else:
         path = args.ram.absolute()
         require(path.name == "ram" and path.resolve(strict=True) == path

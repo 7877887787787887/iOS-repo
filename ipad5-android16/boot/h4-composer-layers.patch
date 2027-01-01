@@ -1,0 +1,64 @@
+--- a/hwc2_device/HwcLayer.h
++++ b/hwc2_device/HwcLayer.h
+@@ -142,4 +142,13 @@
+
+  public:
++  // Read the existing buffer metadata only. Do not import, map or signal anything.
++  const BufferInfo *TraceBuffer() const {
++    if (!active_slot_id_) return nullptr;
++    const auto it = slots_.find(*active_slot_id_);
++    return it == slots_.end() ? nullptr : &it->second.bi;
++  }
++
++  BufferBlendMode TraceBlend() const { return blend_mode_; }
++
+   void PopulateLayerData();
+   void ClearSlots();
+--- a/hwc3/ComposerClient.cpp
++++ b/hwc3/ComposerClient.cpp
+@@ -744,4 +744,45 @@
+   DisplayChanges changes{};
+   if (command.validateDisplay || command.presentOrValidateDisplay) {
++    // Inspect only anonymous layout metadata for the primary H4 VM display.
++    struct alignas(64) LayerInfo {
++      uint64_t magic, order;
++      uint32_t z, count_and_type, width, height, format, stride, blend, flags;
++      int32_t left, top, right, bottom;
++    };
++    static_assert(sizeof(LayerInfo) == 64);
++    static volatile LayerInfo layout[4096]{};
++    static uint64_t slot = 0;
++    auto* screen = display;
++    if (primary && screen->layers().size() < 256) {
++      for (auto& entry : screen->layers()) {
++        const auto& layer = entry.second;
++        const auto* bi = layer.TraceBuffer();
++        const auto& pi = entry.second.GetLayerData().pi;
++        auto& line = layout[slot++ % 4096];
++        line.magic = 0;
++        line.order = count + 1;
++        line.z = layer.GetZOrder();
++        line.count_and_type = (uint32_t(screen->layers().size()) << 16) |
++                              (uint32_t(layer.GetSfType()) & 65535);
++        line.width = bi ? bi->width : 0;
++        line.height = bi ? bi->height : 0;
++        line.format = bi ? bi->format : 0;
++        line.stride = bi ? bi->pitches[0] : 0;
++        line.blend = uint32_t(layer.TraceBlend());
++        line.flags = (pi.alpha == 1.f ? 1U : 0U) |
++                     (pi.RequireScalingOrPhasing() ? 2U : 0U) |
++                     (pi.transform.hflip || pi.transform.vflip || pi.transform.rotate90 ? 4U : 0U) |
++                     (pi.display_frame.i_rect ? 8U : 0U) |
++                     (bi && bi->modifiers[0] == 0 ? 16U : 0U) |
++                     (pi.source_crop.f_rect && (pi.source_crop.f_rect->left != 0.f ||
++                       pi.source_crop.f_rect->top != 0.f) ? 32U : 0U);
++        auto dst = pi.display_frame.i_rect.value_or(::android::DstRectInfo::IRect{});
++        line.left = dst.left;
++        line.top = dst.top;
++        line.right = dst.right;
++        line.bottom = dst.bottom;
++        line.magic = 0x31524559414c3448ULL;  // H4LAYER1
++      }
++    }
+     std::vector<HwcDisplay::ChangedLayer>
+         changed_layers = display->ValidateStagedComposition();

@@ -220,12 +220,13 @@ def wake_report(mem, marks, samples):
             f"duration {(b-a)/1e6:.1f} ms {label}" for a, b, label in events]
 
 
-def driver_events(records, pid):
-    """Retained slow calls from just this launcher's diagnostic driver."""
+def driver_events(records, pid, *, surfaceflinger=False):
+    """Retained slow calls from one launcher or SurfaceFlinger process."""
     rows = {}
     owner = None
     for uid, proc, seq, level, line in records:
-        if proc != pid or level != 4 or not 10000 <= uid < 20000:
+        valid_uid = uid == 1000 if surfaceflinger else 10000 <= uid < 20000
+        if proc != pid or level != 4 or not valid_uid:
             continue
         if owner is None:
             owner = uid

@@ -1,0 +1,84 @@
+--- a/hwc2_device/HwcLayer.h
++++ b/hwc2_device/HwcLayer.h
+@@ -35,4 +35,5 @@
+ };
+
++namespace h4 { struct Mapping; }
+ class HwcLayer {
+  public:
+@@ -135,4 +136,5 @@
+     BufferInfo bi;
+     std::shared_ptr<DrmFbIdHandle> fb;
++    std::shared_ptr<h4::Mapping> cached;
+   };
+   std::map<int32_t /*slot*/, BufferSlot> slots_;
+@@ -151,4 +153,8 @@
+   BufferBlendMode TraceBlend() const { return blend_mode_; }
+
++  // Only after TraceBuffer verified a live slot. Replacement of a
++  // slot drops its old mapping with the corresponding BufferInfo.
++  auto& DirectMapping() { return slots_.find(*active_slot_id_)->second.cached; }
++
+   void PopulateLayerData();
+   void ClearSlots();
+--- a/hwc2_device/h4-direct.inc
++++ b/hwc2_device/h4-direct.inc
+@@ -103,4 +103,17 @@
+
+ inline void Paint(uint8_t *out, const uint8_t *app, const uint8_t *bar, unsigned rows) {
++  if (!bar) {
++    const uint8x16_t permutation = {2,1,0,3, 6,5,4,7, 10,9,8,11, 14,13,12,15};
++    const auto alpha = vreinterpretq_u8_u32(vdupq_n_u32(0xff000000));
++    for (unsigned i = 0; i < rows*kStride; i += 64) {
++      const auto data = vld1q_u8_x4(app+i);
++      uint8x16x4_t dest;
++      for (int part=0; part<4; ++part) {
++        dest.val[part] = vorrq_u8(vqtbl1q_u8(data.val[part], permutation), alpha);
++      }
++      vst1q_u8_x4(out+i, dest);
++    }
++    return;
++  }
+   for (unsigned i = 0; i < rows * kStride; i += 64) {
+     auto pixel = vld4q_u8(app + i);
+@@ -160,11 +173,22 @@
+     }
+     if (!target) return {};
+-    h4::Mapping input[3];
++    std::array<std::shared_ptr<h4::Mapping>, 3> input;
++    // Cached slots outlive a presentation. End all started CPU access
++    // sessions on errors as well as on the successful path.
++    struct Access {
++      decltype(input)& mappings;
++      ~Access() { for (auto& m : mappings) if (m) m->End(); }
++    } access{input};
+     for (unsigned i = 0; i < 3; ++i) {
+       const auto& fence = layers[i]->GetLayerData().acquire_fence;
+       if (fence && sync_wait(*fence, 0) != 0) return {};
+       const auto *b = layers[i]->TraceBuffer();
+-      if (!input[i].Map(b->prime_fds[0], b->height * h4::kStride, false) ||
+-          !input[i].Begin(DMA_BUF_SYNC_READ)) {
++      auto& cached = layers[i]->DirectMapping();
++      if (!cached) cached = std::make_shared<h4::Mapping>();
++      input[i] = cached;
++      auto& m = *input[i];
++      if ((!m.ptr && !m.Map(b->prime_fds[0], b->height * h4::kStride, false)) ||
++          m.fd != b->prime_fds[0] || m.bytes != b->height * h4::kStride ||
++          !m.Begin(DMA_BUF_SYNC_READ)) {
+         ALOGW("H4 direct input unavailable");
+         disabled = true;
+@@ -177,10 +201,10 @@
+     }
+     auto *out = target->output.ptr;
+-    const auto *base = input[0].ptr;
+-    h4::Paint(out, base, input[1].ptr, 48);
++    const auto *base = input[0]->ptr;
++    h4::Paint(out, base, input[1]->ptr, 48);
+     h4::Paint(out + 48*h4::kStride, base + 48*h4::kStride, nullptr, 1766);
+-    h4::Paint(out + 1814*h4::kStride, base + 1814*h4::kStride, input[2].ptr, 234);
++    h4::Paint(out + 1814*h4::kStride, base + 1814*h4::kStride, input[2]->ptr, 234);
+     bool ok = target->output.End();
+-    for (auto& item : input) ok &= item.End();
++    for (auto& item : input) ok &= item->End();
+     if (!ok) {
+       disabled = true;

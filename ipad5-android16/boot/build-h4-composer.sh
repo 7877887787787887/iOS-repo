@@ -3,7 +3,10 @@
 set -euo pipefail
 umask 077
 export LC_ALL=C
-[[ $# == 4 ]] || { echo "Usage: $0 AOSP FIXED_PAIR ALLOCATOR_BUILD NEW_OUTPUT" >&2; exit 2; }
+[[ $# == 4 || ($# == 5 && ($5 == --frame-timing || $5 == --layer-timing || $5 == --direct || $5 == --cached)) ]] || {
+    echo "Usage: $0 AOSP FIXED_PAIR ALLOCATOR_BUILD NEW_OUTPUT [--frame-timing|--layer-timing|--direct|--cached]" >&2
+    exit 2
+}
 b=$(dirname "$(realpath -e "$0")")
 a=$(realpath -e "$1")
 pair=$(realpath -e "$2")
@@ -33,7 +36,21 @@ test "$(git -C external/libdisplay-info rev-parse HEAD)" = 448cdcc9101f219db23dc
 git -C external/libdisplay-info diff --quiet HEAD --
 git -C external/drm_hwcomposer archive 002126e4cbf3e57c5375bf4106cde90a6977eeb0|tar -xC "$src"
 for p in "$PWD"/device/apple/j72t-port/android-stage/drm-hwc-adbe-client-{backend,target}.patch "$b"/../j72t-ui-product/android-stage/drm-hwc-headless-edid.patch;do (cd "$src";git apply --no-index "$p");done
-(cd "$src"; git apply --no-index "$b/h4-composer-queries.patch")
+if [[ $# == 5 ]]; then
+    (cd "$src"; git apply --no-index "$b/h4-composer-timing.patch")
+    if [[ $5 != --frame-timing ]]; then
+        (cd "$src"; git apply --no-index "$b/h4-composer-layers.patch")
+    fi
+    if [[ $5 == --direct || $5 == --cached ]]; then
+        (cd "$src"; git apply --no-index "$b/h4-composer-direct.patch")
+        cp "$b/h4-direct.inc" "$src/hwc2_device/"
+        if [[ $5 == --cached ]]; then
+            (cd "$src"; git apply --no-index "$b/h4-composer-cache.patch")
+        fi
+    fi
+else
+    (cd "$src"; git apply --no-index "$b/h4-composer-queries.patch")
+fi
 common=hardware/interfaces/common/aidl/aidl_api/android.hardware.common/2
 gfx=hardware/interfaces/graphics/common/aidl/aidl_api/android.hardware.graphics.common/6
 hwc=hardware/interfaces/graphics/composer/aidl/aidl_api/android.hardware.graphics.composer3/4
@@ -118,4 +135,14 @@ for f in orig composer; do
     readelf -Wl "$f" | awk '$1=="LOAD" {n++;if ($NF!="0x4000") exit 1} END{if(n<3)exit 1}'
 done
 cmp orig.needed composer.needed
-echo 'ce79a2c19b9588dfc0b8341dfdcc6f3453ec133746d6ab576972d35a388a5221  composer' | sha256sum -c -
+if [[ ${5-} == --cached ]]; then
+    echo '557adfb99c7cfe478db31f0b7025ed2fb233d7c34822a70194d5ade86e7788f5  composer' | sha256sum -c -
+elif [[ ${5-} == --direct ]]; then
+    echo '653294b22818084e18a0913ef6bcde499e53d1c0876ec460c5ed8c16ca550f95  composer' | sha256sum -c -
+elif [[ ${5-} == --layer-timing ]]; then
+    echo 'e4098b73a75ab020d40bddf99f54e6a590b67a356653b2b883da9fc151a9a032  composer' | sha256sum -c -
+elif [[ ${5-} == --frame-timing ]]; then
+    echo '100f0d031a063c80287a5f99133589b6695823fed476568ecd953a3d57b9e1c2  composer' | sha256sum -c -
+else
+    echo 'ce79a2c19b9588dfc0b8341dfdcc6f3453ec133746d6ab576972d35a388a5221  composer' | sha256sum -c -
+fi

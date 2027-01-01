@@ -1,0 +1,179 @@
+"""Match stopped VM Composer3 records against the timed VKMS swipe history."""
+import argparse
+import json
+from pathlib import Path
+import re
+import runpy
+import statistics
+import struct
+
+HERE = Path(__file__).resolve().parent
+MAGIC = b"H4FRAME1"
+ENTRY = struct.Struct("<8sQ6q")
+
+
+def entries(mem):
+    """Each 64-byte slot stays in one 16 KiB guest page."""
+    records = {}
+    for match in re.finditer(MAGIC, mem):
+        pos = match.start()
+        if pos % ENTRY.size or pos + ENTRY.size > len(mem):
+            continue
+        magic, seq, start, end, target, present, done, desired = ENTRY.unpack_from(mem, pos)
+        if not (magic == MAGIC and 0 < seq < 2**32 and 0 < present <= done):
+            continue
+        if seq in records or len(records) >= 1024:
+            raise ValueError("Ambiguous HWC history")
+        records[seq] = (start, end, target, present, done, desired)
+    if not records:
+        raise ValueError("Missing VM composer history")
+    return records
+
+
+def renderer_calls(mem):
+    """Select SurfaceFlinger using its UID, log tag and independently checked PID property."""
+    profile = runpy.run_path(str(HERE / "profile-h4-launch.py"))
+    reader = profile["logd"]["text_entries"]
+    pids = {pid for uid, pid, *_ in reader(mem, b"SurfaceFlinger") if uid == 1000}
+    if len(pids) != 1:
+        raise ValueError("Expected one SurfaceFlinger process")
+    pid = pids.pop()
+    confirm = runpy.run_path(str(HERE / "h4-vm-pacing.py"))["confirm"]
+    confirm(mem, b"init.svc_debug_pid.surfaceflinger", str(pid).encode())
+    confirm(mem, b"init.svc.surfaceflinger", b"running")
+    calls = {}
+    incomplete = 0
+    for row in reader(mem, b"J72GpuTime"):
+        if row[:2] != (1000, pid):
+            continue
+        parsed = profile["driver_events"]([row], pid, surfaceflinger=True)
+        if not parsed:
+            incomplete += 1
+        elif calls.setdefault(row[2], parsed[0]) != parsed[0]:
+            raise ValueError("Conflicting SwiftShader entries")
+    if not calls:
+        raise ValueError("Missing renderer timing records")
+    return sorted(calls.values()), incomplete
+
+
+def layouts(mem):
+    rows = {}
+    for m in re.finditer(b"H4LAYER1", mem):
+        pos = m.start()
+        if pos % 64 == 0 and pos + 64 <= len(mem):
+            order, *fields = struct.unpack_from("<Q8I4i", mem, pos+8)
+            rows.setdefault(order, []).append(tuple(fields))
+    return rows
+
+
+def direct_layout(rows):
+    """Three untransformed DRM layers, full app and two premultiplied bars."""
+    return sorted(rows) == [
+        (z, (3 << 16) | 2, 1536, h, int.from_bytes(fmt, "little"), 6144, blend, 25, 0, y, 1536, y+h)
+        for z, h, fmt, blend, y in ((0, 2048, b"XB24", 1, 0), (1, 48, b"AB24", 2, 0),
+                                    (2, 234, b"AB24", 2, 1814))]
+
+
+def match_swipe(records, commits, window, calls=None, layers=None):
+    first, last = window["first_sequence"], window["last_sequence"]
+    if (not 0 < first < last <= first + 4094 or first % 2 or last % 2
+            or (last-first)//2+1 != window["commits"]):
+        raise ValueError("Invalid swipe sequence")
+    by_key = {row[0]: row for row in commits}
+    if len(by_key) != len(commits):
+        raise ValueError("Duplicate DRM commits")
+    samples = []
+    previous = None
+    for key in range(first, last+1, 2):
+        row = by_key.get(key)
+        if (not row or len(row) != 7 or row[1] != 0x31544b56
+                or any(type(t) is not int or t <= 0 for t in row) or row[2:] != sorted(row[2:])):
+            raise ValueError("Missing or malformed DRM commit")
+        submit = row[2]
+        matches = [(k, values) for k, values in records.items() if values[3] <= submit <= values[4]]
+        if len(matches) != 1:
+            raise ValueError(f"Expected one HWC present around DRM sequence {key}")
+        order, (start, end, target, present, done, _) = matches[0]
+        if not 0 < start <= end <= present <= submit <= done:
+            raise ValueError("Incomplete presentation timeline")
+        sample = dict(validation=end-start, present_to_submit=submit-present, submit_to_return=done-submit)
+        if layers is not None:
+            if target or not direct_layout(layers.get(order, [])):
+                raise ValueError(f"Missing direct three-layer presentation at {key}")
+            sample["validate_to_present"] = present-end
+        else:
+            if not end <= target <= present:
+                raise ValueError("Incomplete client target timeline")
+            sample.update(wait_for_target=target-end, target_to_present=present-target)
+        if calls is not None:
+            # CLOCK_BOOTTIME matches CLOCK_MONOTONIC only for a guest that
+            # has never suspended. The timed tour starts with a cold guest.
+            spans = [(a*1000, b*1000, cpu*1000, label) for a, b, cpu, label in calls
+                     if a*1000 < target and b*1000 > end]
+            for name in ("execute", "sync", "fence"):
+                selected = [row for row in spans if row[3] == name]
+                if (len(selected) != 1 or selected[0][0] < end or selected[0][1] > target):
+                    raise ValueError("Expected one complete " + name + " call inside every target wait")
+                a, b, cpu, _ = selected[0]
+                sample[name] = b-a
+                sample[name+"_thread_cpu"] = cpu
+            cursor = end
+            covered = 0
+            for a, b, _, _ in sorted(spans):
+                covered += max(0, min(b, target)-max(cursor, a))
+                cursor = max(cursor, b)
+            sample["all_calls_union"] = covered
+        if previous:
+            seq, prev_submit, prev_flip, prev_done = previous
+            if order != seq+1 or prev_done > start or submit <= prev_submit:
+                raise ValueError("Mismatched HWC and DRM sequence")
+            sample.update(flip_to_validate=start-prev_flip, interval=submit-prev_submit)
+        samples.append(sample)
+        previous = order, submit, row[6], done
+    intervals = [s["interval"] for s in samples[1:]]
+    if round(statistics.median(intervals)/1e6, 3) != window["ms"]["submit_interval"]["median"]:
+        raise ValueError("Submission interval disagrees with tour")
+    return dict(commits=len(samples), median_ms={
+        k: round(statistics.median(s[k] for s in samples if k in s)/1e6, 3) for k in samples[-1]})
+
+
+def audit(path, folder, driver=False, direct=False):
+    if (path.name != "ram" or path.resolve(strict=True) != path or path.parent.parent != Path("/dev/shm")
+            or not re.fullmatch(r"j72t-staged-[a-zA-Z0-9]{8}", path.parent.name)
+            or (path.parent / "state.sock").exists()):
+        raise ValueError("Expected stopped private H4 VM memory")
+    nav = runpy.run_path(str(HERE / "test-h4-prime-navigation.py"))
+    with nav["guest_memory"](path.parent) as mem:
+        data = entries(mem)
+        calls, incomplete = renderer_calls(mem) if driver else (None, 0)
+        layers = layouts(mem) if direct else None
+    tour = runpy.run_path(str(HERE / "audit-h4-tour.py"))
+    # Recheck raw pixels, guest sample times and uncaptured commits.
+    result = tour["audit"](folder)
+    commits = json.loads((folder / "commits.json").read_text())
+    if any(row["black_frames"] for row in result.values()):
+        raise ValueError("Black preview during navigation")
+    report = {key: match_swipe(data, commits, row["drm"], calls, layers)
+              for key, row in result.items() if key.startswith(("down", "up"))}
+    if direct:
+        report["direct"] = True
+    if driver:
+        report.update(retained_slow_calls=len(calls), incomplete_records=incomplete)
+    return report
+
+
+if __name__ == "__main__":
+    import os
+    args = argparse.ArgumentParser(description=__doc__)
+    args.add_argument("ram", type=Path)
+    args.add_argument("tour", type=Path)
+    mode = args.add_mutually_exclusive_group()
+    mode.add_argument("--driver", action="store_true", help="Require SwiftShader timings on an unsuspended guest")
+    mode.add_argument("--direct", action="store_true", help="Require direct composition of every swipe frame")
+    parsed = args.parse_args()
+    for var in list(os.environ):
+        if var.startswith("J72T_VM_"):
+            del os.environ[var]
+    for name in ("TABLET_STYLE", "LAUNCHER_CANVAS", "APP_CANVAS", "PANEL_TIMING", "CLOCK_CANVAS"):
+        os.environ["J72T_VM_"+name] = "1"
+    print(json.dumps(audit(parsed.ram.absolute(), parsed.tour, parsed.driver, parsed.direct), indent=2))

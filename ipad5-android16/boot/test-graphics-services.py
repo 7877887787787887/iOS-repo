@@ -96,6 +96,18 @@ class ServiceCheck(unittest.TestCase):
             with self.assertRaises(ValueError):
                 check(page, key, value)
 
+    def test_driver_profiles_require_paired_artifacts_and_captures(self):
+        self.assertEqual(set(pacing["SETTINGS"]), set(pacing["PINS"]))
+        dummy = Path("unused")
+        for mode in (*pacing["COMPOSERS"], *pacing["RENDERERS"]):
+            with self.assertRaisesRegex(ValueError, "audit-h4-composer"):
+                pacing["verify"](bytes(), mode)
+            with self.assertRaisesRegex(ValueError, "composer"):
+                pacing["build"](dummy, dummy, mode, dummy)
+            with self.assertRaisesRegex(ValueError, "renderer"):
+                extra = dummy if mode in pacing["COMPOSERS"] else None
+                pacing["build"](dummy, dummy, mode, dummy, dummy, extra)
+
     def test_pacing_rejects_invalid_inputs_and_existing_destinations(self):
         with tempfile.TemporaryDirectory() as tmp:
             source = Path(tmp) / "wrong"

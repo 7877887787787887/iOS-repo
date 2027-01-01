@@ -71,16 +71,20 @@ def timeline(events, duration):
         if not all(0 <= a < b < 59 for a, b in zip(starts, starts[1:])):
             raise ValueError("Unexpected keyboard timeline")
         return starts, captions
-    actions = ["Apps", "Settings", "Scroll down", "Scroll up", "Home", "Files", "Home", "Clock", "Home"]
+    pairs = 3 if len(events) in (13, 14) else 1
+    actions = (["Apps", "Settings"] + ["Scroll down", "Scroll up"] * pairs
+               + ["Home", "Files", "Home", "Clock", "Home"])
     if len(events) == len(actions) + 1:
         actions.insert(2, "Done")
     if [e[0] for e in events] != actions:
-        raise ValueError("Expected the nine recorded H4 gestures")
+        raise ValueError("Unexpected H4 gestures")
     starts = [0.0] + [e[1][0][0] - .35 for e in events] + [duration]
     if not all(0 <= a < b < 59 for a, b in zip(starts, starts[1:])):
         raise ValueError("Unexpected gesture timing")
     captions = ["Tablet home screen", "Swipe up for apps", "Open Settings", "Scroll down",
                 "Scroll back up", "Return home", "Open Files", "Return home", "Open Clock", "Return home"]
+    if pairs == 3:
+        captions[5:5] = ["Scroll down again", "Back to the top", "Final scroll down", "Final scroll up"]
     if "Done" in actions:
         captions.insert(3, "Dismiss the taskbar tip")
     return starts, captions

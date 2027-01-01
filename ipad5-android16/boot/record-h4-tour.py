@@ -28,6 +28,12 @@ TOUR = [
 TIP_TAP = ("Done", 261, 448, 448, .07, 2.5)
 
 
+def scroll_route(pairs):
+    if type(pairs) is not int or pairs not in (1, 3):
+        raise ValueError("Expected one or three scroll pairs")
+    return TOUR[:2] + TOUR[2:4] * pairs + TOUR[4:]
+
+
 def taskbar_tip(rgb):
     # Exact Done button and margin from the Canvas first-run tutorial.
     if len(rgb) != 384 * 512 * 3:
@@ -129,7 +135,8 @@ def record(window, stream, dest, *, first_launch=False):
             time.sleep(.003)
 
     until(start + 1.7)
-    route = list(TOUR)
+    pairs = 3 if os.getenv("J72T_VM_REPEAT_SCROLL") == "1" else 1
+    route = scroll_route(pairs)
     while route:
         label, x, y, end, hold, duration = route.pop(0)
         stamp = time.monotonic()
@@ -151,6 +158,8 @@ def record(window, stream, dest, *, first_launch=False):
         if first_launch and label == "Settings" and pixels and taskbar_tip(pixels[-1]):
             route.insert(0, TIP_TAP)
     data = dict(duration=time.monotonic() - start, frames=frames, events=events, guest_ns=guest_times)
+    if pairs != 1:
+        data["scroll_pairs"] = pairs
     save_capture(dest, data, pixels)
     skipped = sum((b-a)//2 - 1 for (_, a), (_, b) in zip(frames, frames[1:]))
     print(f"VM buffered tour frames={len(frames)} skipped={skipped}", flush=True)

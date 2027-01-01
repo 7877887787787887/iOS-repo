@@ -14,6 +14,38 @@ events = [(action, [(t, 100, 150)], t + .08) for t, action in enumerate(actions,
 
 
 class GuidedTour(unittest.TestCase):
+    def test_swipe_clips_never_hide_a_missed_capture_or_truncate_motion(self):
+        short = runpy.run_path(str(Path(__file__).with_name("render-h4-swipes.py")))
+        data = dict(duration=24., frames=[], events=[], scroll_pairs=3)
+        rows = {}
+        for i, key in enumerate(short["KEYS"]):
+            t, seq = 4*i + 1, 6*i + 2
+            data["events"].append(("Scroll up" if i % 2 else "Scroll down", [(t, 0, 0)], t+.5))
+            data["frames"].extend([(t+.1, seq), (t+.4, seq+2), (t+.7, seq+4)])
+            rows[key] = dict(black_frames=0, missed_captures=0, changes=3,
+                             drm=dict(first_sequence=seq, last_sequence=seq+4),
+                             guest_changes_per_s=10/3, max_gap_without_capture_loss_ms=300.)
+        clips = short["segments"](data, rows)
+        self.assertEqual(len(clips), 6)
+        self.assertEqual(short["captions"](clips).count("3.33 FPS"), 6)
+        rows["down"]["missed_captures"] = 1
+        with self.assertRaises(ValueError):
+            short["segments"](data, rows)
+        rows["down"]["missed_captures"] = 0
+        data["frames"][2] = (2.5, 6)
+        with self.assertRaises(ValueError):
+            short["segments"](data, rows)
+
+    def test_three_scroll_pairs_use_the_recorded_chapter_times(self):
+        repeated = actions[:2] + actions[2:4] * 3 + actions[4:]
+        rows = [(a, [(t, 100, 150)], t + .08) for t, a in enumerate(repeated, 1)]
+        self.assertIn("13  /  13", render["guide"](rows, 15))
+        chapters = render["chapters"](rows, 15, 20)
+        self.assertIn("START=2765\nEND=2865\ntitle=Final scroll up", chapters)
+        self.assertEqual(chapters.count("[CHAPTER]"), 15)
+        with self.assertRaises(ValueError):
+            render["guide"](rows[:5] + rows[6:], 15)
+
     def test_first_launch_tip_and_boot_offset(self):
         cold = [*events[:2], ("Done", [(2.5, 261, 448)], 2.57), *events[2:]]
         boot = dict(duration=24.125, frames=[[7.8, 2], [23.1, 4]], home=23.1, focus=24.12)
@@ -119,6 +151,7 @@ class TourAudit(unittest.TestCase):
         args = ([(1., 2), (1.1, 6)], [52000000, 152000000], 0, 1)
         result = profile(rows, *args)
         self.assertEqual(result["commits"], 3)
+        self.assertEqual((result["first_sequence"], result["last_sequence"]), (2, 6))
         self.assertEqual(result["ms"]["submit_interval"]["median"], 50)
         self.assertEqual(result["ms"]["after_flip_to_submit"]["median"], 46)
         self.assertEqual(result["ms"]["preview_copy"]["maximum"], 1)
@@ -130,6 +163,67 @@ class TourAudit(unittest.TestCase):
             altered[0][column] = value
             with self.assertRaises(ValueError):
                 profile(altered, *args)
+
+    def test_composer_matching_requires_one_present_per_commit(self):
+        api = runpy.run_path(str(Path(__file__).with_name("audit-h4-composer.py")))
+        records = [api["ENTRY"].pack(api["MAGIC"], i, t-18, t-17, t-3, t-1, t+1, t+2)
+                   for i, t in enumerate((1000000, 2000000, 3000000), 1)]
+        raw = b"".join(reversed(records))
+        found = api["entries"](raw)
+        rows = [[i*2, 0x31544b56, *(i*1000000+j for j in range(5))] for i in range(1, 4)]
+        window = self.audit["commit_profile"](rows, [(1., 2), (1.1, 6)], [1000002, 3000002], 0, 1)
+        match = api["match_swipe"]
+        self.assertEqual(match(found, rows, window)["median_ms"]["interval"], 1)
+        for bad in (raw[1:], raw[:30], raw + records[1]):
+            with self.assertRaises(ValueError):
+                api["entries"](bad)
+        for bad in ({1: found[1], 3: found[3]}, {**found, 9: found[2]},
+                    {**found, 2: (0, *found[2][1:])}, {**found, 2: (*found[2][:2], 0, *found[2][3:])}):
+            with self.assertRaises(ValueError):
+                match(bad, rows, window)
+        for bad in (rows + rows[:1], rows[1:], rows[::2]):
+            with self.assertRaises(ValueError):
+                match(found, bad, window)
+
+    def test_overlapping_renderer_calls_are_counted_once(self):
+        api = runpy.run_path(str(Path(__file__).with_name("audit-h4-composer.py")))
+        commits, records, calls = [], {}, []
+        for i in range(1, 4):
+            t = i*50000000
+            commits.append([2*i, 0x31544b56, *(t+j for j in range(5))])
+            records[i] = (t-35000000, t-34000000, t-100000, t-50000, t+100, 0)
+            base = t//1000
+            for start, end, label in [(33000, 500, "fence"), (32000, 1000, "execute"), (30000, 1500, "sync")]:
+                calls.append((base-start, base-end, 36, label))
+        window = self.audit["commit_profile"](commits, [(1., 2), (1.1, 6)], [50000002, 150000002], 0, 1)
+        match = api["match_swipe"]
+        result = match(records, commits, window, calls)["median_ms"]
+        self.assertEqual(result["all_calls_union"], 32.5)
+        self.assertEqual(result["sync"], 28.5)
+        self.assertEqual(result["sync_thread_cpu"], 0.036)
+        for bad in (calls[1:], calls + calls[:1], []):
+            with self.assertRaises(ValueError):
+                match(records, commits, window, bad)
+
+    def test_direct_path_needs_all_three_matching_layers_and_no_target(self):
+        api = runpy.run_path(str(Path(__file__).with_name("audit-h4-composer.py")))
+        commits = [[2*i, 0x31544b56, *(i*1000000+j for j in range(5))] for i in range(1, 4)]
+        window = self.audit["commit_profile"](commits, [(1., 2), (1.1, 6)], [1000002, 3000002], 0, 1)
+        records = {i: (t-19, t-10, 0, t-2, t+1, 0) for i, t in enumerate((1000000, 2000000, 3000000), 1)}
+        data = bytearray()
+        for seq in records:
+            for z, (height, y) in enumerate(((2048, 0), (48, 0), (234, 1814))):
+                data += struct.pack("<8sQ4I4s3I4i", b"H4LAYER1", seq, z, 0x30002, 1536, height,
+                                    b"AB24" if z else b"XB24", 6144, 2 if z else 1, 25, 0, y, 1536, y+height)
+        match = api["match_swipe"]
+        layers = api["layouts"]
+        self.assertEqual(match(records, commits, window, layers=layers(data))["commits"], 3)
+        for raw in (data[1:], data[:-64], data+data[:64], data.replace(b"XB24", b"AB24")):
+            with self.assertRaises(ValueError):
+                match(records, commits, window, layers=layers(raw))
+        records[1] = (999981, 999990, 999997, 999998, 1000001, 0)
+        with self.assertRaises(ValueError):
+            match(records, commits, window, layers=layers(data))
 
     def test_scheduler_overlap(self):
         profile = self.audit["commit_profile"]
@@ -161,6 +255,19 @@ class TourAudit(unittest.TestCase):
             rows.append((name, path, k + hold))
         data = dict(duration=10, frames=[[0., 2], [9.9, 4]], events=rows)
         self.assertEqual(self.audit["timings"](data), list(range(11)))
+        route = self.audit["recorder"]["scroll_route"]
+        self.assertEqual(route(1), self.audit["tour"])
+        self.assertEqual(route(3)[2:8], self.audit["tour"][2:4] * 3)
+        for invalid in (True, 2, "3", 4):
+            with self.assertRaises(ValueError):
+                route(invalid)
+        expanded = rows[:2] + rows[2:4] * 3 + rows[4:]
+        repeated = [(label, [(k+(t % 1), x, y) for t, x, y in points], k+(up % 1))
+                    for k, (label, points, up) in enumerate(expanded, 1)]
+        long_data = dict(duration=14, frames=[[0., 2], [13.9, 4]], events=repeated)
+        self.assertEqual(self.audit["timings"](dict(long_data, scroll_pairs=3)), list(range(15)))
+        with self.assertRaises(ValueError):
+            self.audit["timings"](long_data)
         comparison = runpy.run_path(str(Path(__file__).with_name("render-h4-comparison.py")))
         self.assertEqual(comparison["compare"](data, dict(data, duration=10.03)), 10.03)
         with self.assertRaisesRegex(ValueError, "50 ms"):
