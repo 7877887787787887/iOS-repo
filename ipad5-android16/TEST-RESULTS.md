@@ -1,5 +1,27 @@
 # J72t iPad Android 16 build and runtime audit
 
+## Ordinary app hardware-buffer check, December 31
+
+In an isolated Pi KVM guest, the VM-only `J72AppHardwareBufferProbe` was
+preinstalled as an ordinary app. With SELinux enforcing, it allocated and
+checked 128×128 RGBA and RGBX `HardwareBuffer` objects with GPU sampling and
+color-output usage. Its logd record and the allocator and mapper service
+lookups matched the same UID and PID in the `untrusted_app` domain. The
+system-path SPHAL probe also passed and Launcher3 displayed during this boot.
+The VM recorded `sys.boot_completed` around 22.5 seconds; this is not an iPad
+boot-time measurement. `verify-app-buffer-vm.py` checks the captured VM RAM.
+
+The first test app directory was inaccessible because the test workspace's
+umask made it mode 0700. Android reported `No packages found in split`.
+Setting the VM-only app directory to 0755 resolved that packaging error.
+The final VM-only system and vendor image SHA-256 values were respectively
+`b4712d02d1b1950a2cf4ed956ad887f9ec63b36f784e556295fa57d6e3615185`
+and `dc08d9081ef0bf845c334c6ae76dc1df500ba26c0436a70df7da4575196d0493`;
+the signed test APK was
+`68b6d8c99b8d126688a018e309e32685931865a579a91509c5d4861ae7272885`.
+These are VM adaptations, not images ready to install on the iPad. This test
+does not establish app-side SPHAL loading, PowerVR import or actual display.
+
 ## Physical cold trials on 2026-12-27
 
 All times below came from the iPad or the Pi's USB observer. The board was

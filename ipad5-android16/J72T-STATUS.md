@@ -7,6 +7,10 @@ Launcher3 had no input focus and SystemUI crashed. The current tablet321 pair
 has passed offline checks and a VM test. A working Android Home screen on
 this iPad remains unconfirmed.
 
+The latest isolated VM test also verified that a normal `untrusted_app`
+process could allocate RGBA and RGBX hardware buffers with SELinux enforcing.
+The physical PowerVR buffer-import and display path remains the key blocker.
+
 ## Build and startup
 
 | Component | Strongest evidence | Remaining work |
