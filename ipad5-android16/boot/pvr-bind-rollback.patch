@@ -1,0 +1,9 @@
+--- a/src/imagination/vulkan/pvr_image.c
++++ b/src/imagination/vulkan/pvr_image.c
+@@ -264,2 +264,6 @@
+             pvr_unbind_memory(device, image->vma);
++            /* DestroyImage may follow a failed batch. This mapping has
++             * already been released by the rollback above. */
++            image->vma = NULL;
++            image->dev_addr = PVR_DEV_ADDR_INVALID;
+          }

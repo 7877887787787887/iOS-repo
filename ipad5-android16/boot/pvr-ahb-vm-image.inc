@@ -1,6 +1,11 @@
 /* Disposable VM only. Use Mesa's real image layout code and Android's real
  * allocator. Only GPU memory registration and destruction use the test winsys. */
 #include <android/log.h>
+#ifdef J72_VM_BIND
+#include "pvr-ahb-vm-bind.inc"
+#endif
+/* Preserve trial 613's compiled source locations in Mesa diagnostics. */
+#line 4
 static int
 j72_vm_image_case(struct pvr_device *device, uint32_t width, uint32_t height,
                   uint32_t format, VkFormat vk_format)
@@ -73,6 +78,11 @@ j72_vm_image_case(struct pvr_device *device, uint32_t width, uint32_t height,
               ws->imports == before + 1 && ws->destroys == ws->imports &&
               !device->pdevice->heap_used && fcntl(native->data[0], F_GETFD) >= 0 ? 0 : 14;
    }
+#ifdef J72_VM_BIND
+   if (!stage)
+      stage = j72_vm_bind_cases(device, &create, &desc, buffer);
+#endif
+#line 76
    __android_log_print(ANDROID_LOG_INFO, "J72PvrPitch",
                        "format=%u width=%u height=%u ahb=%u image=%u result=%d stage=%d",
                        format, width, height, desc.stride * 4, pitch, (int)result, stage);

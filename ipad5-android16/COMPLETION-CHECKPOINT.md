@@ -5,10 +5,10 @@ full boot under 30 seconds. The overall goal remains incomplete.
 
 | Requirement | Current evidence | Completion |
 | --- | --- | --- |
-| VM reaches interactive Android within 30 seconds | In trial 614 the default compositor reached Home at 23.23 s, launcher focus at 24.28 s and the drawer at 25.37 s | Demonstrated on virtual hardware |
+| VM reaches interactive Android within 30 seconds | In trial 615 the default compositor reached Home at 24.13 s, launcher focus at 25.15 s and the drawer at 28.05 s | Demonstrated on virtual hardware |
 | VM navigation remains functional | Both OpenGL configurations passed all 22 actions and returned to a focused launcher with the same SystemUI | Demonstrated for those actions |
 | Interactive performance | The optional inline compositor reduced median time to the target screen by 23% in one comparison but slowed Settings scrolling | Keep the default while investigating frame times |
-| No outstanding runtime faults | One earlier instrumented VM run recorded an unidentified native fatal signal | Unresolved, subsequent passing runs do not identify its cause |
+| No outstanding runtime faults | LatinIME restarted after SIGKILL in trial 615. An earlier VM run recorded an unidentified native fatal signal | Both causes remain open |
 | Physical J72t Home and input | Earlier native Android startup reached framework completion but failed display/focus | Incomplete |
 | Physical boot under 30 seconds | No successful current-candidate physical timing | Unverified |
 | Physical graphics acceleration | Isolated PowerVR tests and simulated import tests passed, full Android presentation remains unverified | Incomplete |
@@ -37,6 +37,7 @@ required to resolve the physical display fault and prove the hardware goals.
 
 ## Saved results
 
+- [Recorded boot, PowerVR image binding and rollback](boot/h4-vm-bind615.md)
 - [OpenGL comparison and Vulkan startup failure](boot/h4-renderengine614.md)
 - [Cold boot recording and PowerVR row alignment experiment](boot/h4-vm-pitch613.md)
 - [VM startup and navigation](boot/h4-yuv-navigation608.txt)
