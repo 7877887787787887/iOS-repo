@@ -9877,3 +9877,42 @@ The VM-only APK hash was
 `f6b613c33e059915001fd2fe395a7bdac17c5496bfbe8972a1b37e005d267934`.
 These are software-rendered virtual-display results, not evidence of a
 physical iPad display or PowerVR GPU rendering.
+
+## Experimental Mesa app-property guard
+
+The VM denial was traced to Mesa's Android option lookup: it probes
+`vendor.mesa.*` even when called in an untrusted app. The J72t SELinux policy
+intentionally allows the restricted property type to SurfaceFlinger, not
+ordinary apps. A targeted experimental Mesa patch skips only the vendor
+prefix for Android application and isolated UIDs, including secondary
+users, while retaining debug and unprefixed options and service-UID lookup.
+It makes no SELinux policy change. The UID classification is a heuristic:
+an app UID that is otherwise authorized to read a vendor Mesa setting also
+loses that setting under this patch; integration requires review.
+
+A focused compiled source test checked app, isolated and multi-user UIDs,
+debug and unprefixed options and service-UID vendor options.
+[Host test](boot/pvr-app-property-host601.txt).
+A guarded **VM-only** experimental ICD passed the full app graphics and
+four-corner buffer tests. Its retained app log had no vendor Mesa property
+denial. [App results](boot/pvr-app-property-vm601.txt),
+[audit](boot/pvr-app-property-audit-vm601.txt). An otherwise matching
+unguarded VM control produced the denial and the audit rejected it.
+[Control](boot/pvr-app-property-control601.txt). The audit was also checked
+against a synthetic same-app denial and ignores a different app's record.
+It examines retained records and cannot prove there were no discarded or
+other-domain denials.
+
+The guarded VM-only ICD was independently reproduced at SHA-256
+`d0713ad9734fc96207e8a17345ae5635a5feb9bf2822d46ee21e0ab5a5d84817`.
+An experimental non-hook guarded ICD was also linked twice with matching
+bytes and unchanged exports, dependencies and 16 KiB alignment, at
+`3d37e81d7b278cce59c462adef023f4841344c94065147f3cd76b222aacb5e36`.
+[Build result](boot/pvr-app-property-build602.txt). The default unguarded
+ICD was rebuilt byte-for-byte unchanged. Neither guarded ICD is installed
+on the iPad; the non-hook variant has not run in Android or on the iPad.
+The VM has no physical PowerVR GPU and uses an explicit test-only hook.
+
+The guarded app run also logged a Mesa warning that gralloc does not support
+`lock_ycbcr`. This run did not validate YUV pixel access; that warning and
+the device's YUV behavior remain separate open items.

@@ -237,7 +237,14 @@ rollback tests passed. It remains unstaged and untested on the iPad.
 [Results](TEST-RESULTS.md#combined-diagnostic-entry-and-preflight).
 
 The combined allocator's FP16 and RGB10 buffers have now passed four-corner
-EGL pixel checks in the software-rendered Android VM. Two app SELinux
-denials for a vendor Mesa property were observed and remain under
-investigation; physical rendering is unverified.
+EGL pixel checks in the software-rendered Android VM. An unguarded VM run had app SELinux denials for a vendor Mesa property; an
+experimental guarded run is described below. Physical rendering remains unverified.
 [Results](TEST-RESULTS.md#fp16-and-rgb10-android-buffer-pixel-readback).
+
+An experimental Mesa patch avoids the VM app's restricted vendor-property
+lookup without changing SELinux. The guarded VM-only driver passed the app
+graphics checks with no retained matching denial; an unguarded control
+reproduced it. A non-hook guarded ICD was built but has not run on the iPad.
+Its UID-based behavior and possible effect on authorized app settings need
+review before integration.
+[Results](TEST-RESULTS.md#experimental-mesa-app-property-guard).

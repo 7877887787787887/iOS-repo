@@ -1,0 +1,14 @@
+--- a/src/util/os_misc.c
++++ b/src/util/os_misc.c
+@@ -183,6 +183,11 @@
+    char full_key[PROPERTY_KEY_MAX];
+    int len = 0;
+    for (int i = 0; i < ARRAY_SIZE(prefices); i++) {
++      /* J72t restricts vendor.mesa.* to graphics services. Android application
++       * UIDs (including isolated UIDs) must not probe that property namespace.
++       * Preserve debug and unprefixed options, and keep service behavior. */
++      if (i == 1 && (getuid() % 100000) >= 10000)
++         continue;
+       strlcpy(full_key, prefices[i], PROPERTY_KEY_MAX);
+       strlcat(full_key, key, PROPERTY_KEY_MAX);
+       len = property_get(full_key, os_android_option_value, NULL);

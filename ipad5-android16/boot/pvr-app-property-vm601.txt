@@ -1,0 +1,12 @@
+PASS untrusted app allocated RGBA and RGBX HardwareBuffers with SELinux enforcing
+PASS app PID and UID match allocator and mapper service lookups
+PASS same app reported ANGLE/SwiftShader BGRA support and read back RGBA and BGRA texture pixels
+PASS same app CPU-wrote an RGBA HardwareBuffer, imported it to EGL and read back its pixel
+PASS same app imported a BGRA HardwareBuffer and verified its RGBA channel order
+PASS RGBA and BGRA HardwareBuffers at 1536x48, 1233x48 and 1536x2048 passed four-corner EGL readback
+PASS same sizes and formats passed four-corner rendering with GPU-only buffer usage
+PASS same untrusted app reached the VM-only ICD mapper hook and rejected wrong pitch
+PASS same untrusted app used real AHB ICD import with a simulated winsys
+PASS virtual ADBE DRM driver initialized and same untrusted app allocated FP16 and RGB10 Android hardware buffers
+PASS same app imported FP16 and RGB10 buffers to EGL and checked four corners
+LIMIT explicit VM-only SPHAL test hook; no production Vulkan selection or physical GPU presentation

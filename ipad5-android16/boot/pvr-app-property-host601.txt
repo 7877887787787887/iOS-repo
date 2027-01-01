@@ -1,0 +1,3 @@
+PASS app and isolated UIDs skip restricted vendor.mesa lookup
+PASS app debug and unprefixed options and graphics service vendor option preserved
+LIMIT property stub and UID classification; no SELinux runtime or physical GPU tested

@@ -15,9 +15,11 @@ import subprocess
 import sys
 import tempfile
 
-if len(sys.argv) not in (5, 6) or (len(sys.argv) == 6 and sys.argv[5] != '--vm-hook'):
-    raise SystemExit('Usage: build-pvr-ahb-bounds-icd.py AOSP PREPARED_MESA MESA_BUILD NEW_OUTPUT [--vm-hook]')
-vm_hook = len(sys.argv) == 6
+if len(sys.argv) not in (5, 6) or (len(sys.argv) == 6 and sys.argv[5] not in ('--vm-hook', '--vm-app-property', '--app-property')):
+    raise SystemExit('Usage: build-pvr-ahb-bounds-icd.py AOSP PREPARED_MESA MESA_BUILD NEW_OUTPUT [--vm-hook|--vm-app-property|--app-property]')
+option = sys.argv[5] if len(sys.argv) == 6 else ''
+vm_hook = option in ('--vm-hook', '--vm-app-property')
+app_property = option in ('--vm-app-property', '--app-property')
 aosp, prepared, build = (Path(arg).resolve(strict=True) for arg in sys.argv[1:4])
 output = Path(sys.argv[4]).absolute()
 if os.path.lexists(output) or not output.parent.is_dir():
@@ -98,6 +100,36 @@ with tempfile.TemporaryDirectory(prefix='.j72t-pvr-icd-', dir=output.parent) as 
     new_object = root / 'bounds.o'
     compile_to(compile_args, new_object)
     link = command(lib)
+    if app_property:
+        util_obj = 'src/util/libmesa_util.a.p/os_misc.c.o'
+        util_archive = 'src/util/libmesa_util.a'
+        original_util = root / 'original-os-misc.o'
+        util_args = command(util_obj)
+        compile_to(util_args, original_util)
+        if sha(original_util) != sha(build / util_obj):
+            raise SystemExit('Existing Mesa option object does not match prepared source')
+        util_source = root / 'src/util/os_misc.c'
+        util_source.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(prepared / 'src/util/os_misc.c', util_source)
+        if util_source.read_bytes() != (mesa / 'src/util/os_misc.c').read_bytes():
+            raise SystemExit('Unexpected Mesa option source')
+        with (here / 'pvr-mesa-app-property.patch').open('rb') as patch:
+            subprocess.run(['patch', '-s', '-d', str(root), '-p1'], stdin=patch, check=True)
+        util_args[util_args.index('-c') + 1] = str(util_source)
+        util_args.append('-ffile-prefix-map=' + str(root) + '=/j72t-source')
+        patched_util = root / 'os_misc.c.o'
+        compile_to(util_args, patched_util)
+        ar = tc / 'llvm-ar'
+        members = subprocess.check_output([str(ar), 't', str(build / util_archive)], text=True).splitlines()
+        original_path = (build / util_obj).resolve()
+        if sum(Path(member).resolve() == original_path for member in members) != 1:
+            raise SystemExit('Unexpected Mesa utility archive members')
+        members = [str(patched_util) if Path(member).resolve() == original_path else member for member in members]
+        replacement_archive = root / 'libmesa_util.a'
+        subprocess.run([str(ar), 'crsT', str(replacement_archive), *members], check=True)
+        if link.count(util_archive) != 1:
+            raise SystemExit('Unexpected Mesa utility archive in linker command')
+        link[link.index(util_archive)] = str(replacement_archive)
     if link.count(obj) != 1:
         raise SystemExit('Unexpected PowerVR link inputs')
     link[link.index(obj)] = str(new_object)
@@ -131,6 +163,8 @@ with tempfile.TemporaryDirectory(prefix='.j72t-pvr-icd-', dir=output.parent) as 
     manifest = {'mesa_revision': head, 'patch_sha256': sha(here / 'pvr-ahb-import-experimental.patch'),
                 'prior_object_sha256': sha(old_object), 'new_object_sha256': sha(new_object),
                 'icd_sha256': sha(built), 'vm_only_hook': vm_hook,
+                'app_property_guard': app_property,
+                'property_patch_sha256': sha(here / 'pvr-mesa-app-property.patch') if app_property else None,
                 'hook_sha256': sha(here / 'pvr-ahb-vm-mapper-hook.inc') if vm_hook else None,
                 'note': 'Experimental; reused private build objects; no iPad install.'}
     (candidate / 'manifest.json').write_text(json.dumps(manifest, indent=2, sort_keys=True) + '\n')
@@ -140,6 +174,8 @@ with tempfile.TemporaryDirectory(prefix='.j72t-pvr-icd-', dir=output.parent) as 
     print('PASS previous object reproduced; patched ARM64 ICD linked with matching dependencies and expected exports')
     if vm_hook:
         print('PASS VM-only mapper probe hook exported; never use this ICD on the iPad')
+    if app_property:
+        print('PASS experimental app property guard linked; not installed or hardware verified')
     print('PASS 16 KiB ELF alignment; host build RUNPATH and private source paths removed')
     print('ICD SHA256', manifest['icd_sha256'])
     print('LIMIT experimental linked ICD; reused existing build objects; no physical GPU test')

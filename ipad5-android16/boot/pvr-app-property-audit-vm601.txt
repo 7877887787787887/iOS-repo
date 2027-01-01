@@ -1,0 +1,2 @@
+PASS no retained vendor Mesa property denial from the tested app
+LIMIT retained app log records only; not proof of zero denials elsewhere or on the iPad
