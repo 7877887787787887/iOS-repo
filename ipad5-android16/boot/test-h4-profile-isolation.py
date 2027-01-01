@@ -4,13 +4,14 @@ import io
 from pathlib import Path
 import runpy
 import sys
+import uuid
 
 if len(sys.argv) != 5:
     raise SystemExit('Expected LAUNCH104 TABLET321 PRIME DISPLAY package directories')
 profiles = ('launch104', 'tablet321', 'prime-diagnostic', 'display-diagnostic')
 app = runpy.run_path(str(Path(__file__).resolve().parent / 'orchard-panel-entry.py'))
 names = app['LAUNCH_NAMES']
-root = '00000000-0000-0000-0000-000000000001'
+root = str(uuid.UUID(int=1))
 tags = set()
 for profile, name in zip(profiles, sys.argv[1:]):
     trial = Path(name).resolve(strict=True) / 'trial'
