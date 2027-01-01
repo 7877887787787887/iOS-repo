@@ -438,13 +438,44 @@ def check_wifi(root, blob):
     print("PASS J72t BCM4355 PCI path, primary HAL, supplicant, hostapd and Wi-Fi framework")
 
 
+def check_graphics_properties(root):
+    # This H4 pair uses SwiftShader via ANGLE. Direct Skia Vulkan aborts
+    # during RenderEngine startup on this driver (missing SYNC_FD support).
+    system = "system/system/build.prop"
+    vendor = "vendor/build.prop"
+    expected = {
+        "debug.renderengine.backend": (system, "skiaglthreaded"),
+        "debug.hwui.renderer": (system, "skiagl"),
+        "service.sf.prime_shader_cache": (system, "0"),
+        "ro.hardware.vulkan": (vendor, "pastel"),
+        "ro.hardware.egl": (vendor, "angle"),
+    }
+    found = collections.defaultdict(list)
+    for name in (system, vendor, "system/system/etc/prop.default", "system/system/etc/build.prop",
+                 "system/system/product/etc/build.prop", "system/system/system_ext/etc/build.prop",
+                 "vendor/etc/build.prop", "vendor/odm/etc/build.prop", "vendor/default.prop"):
+        path = root / name
+        if not path.exists() and name not in (system, vendor):
+            continue
+        require(not path.is_symlink() and path.is_file() and path.resolve().is_relative_to(root.resolve()),
+                "Invalid graphics property source " + name)
+        for line in path.read_text().splitlines():
+            key, eq, value = line.partition("=")
+            if eq and key.strip() in expected:
+                found[key.strip()].append((name, value.strip()))
+    for key, assignment in expected.items():
+        require(found[key] == [assignment], "Missing, duplicate or incompatible H4 property " + key)
+    print("PASS H4 threaded SkiaGL, HWUI GL, shader startup and ANGLE with SwiftShader")
+
+
 def inspect(root, initrd, prebuilts):
     system, vendor = root / "system/system", root / "vendor"
     props = (vendor / "build.prop").read_text().splitlines()
     for prop in ("ro.product.vendor.device=j72t-port", "ro.board.platform=s8003",
                  "ro.zygote=zygote64", "ro.vendor.product.cpu.abilist=arm64-v8a",
-                 "ro.vendor.build.version.sdk=36", "ro.hardware.vulkan=pastel", "ro.hardware.egl=angle"):
+                 "ro.vendor.build.version.sdk=36"):
         require([s for s in props if s.startswith(prop.split("=")[0] + "=")] == [prop], "Wrong " + prop)
+    check_graphics_properties(root)
     require((vendor / "etc/fstab.j72t").read_bytes().splitlines() == initrd["fstab.j72t"].splitlines(),
             "First-stage fstab mismatch")
     for rel in ("bin/init", "bin/servicemanager", "bin/app_process64", "bin/surfaceflinger",

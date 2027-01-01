@@ -65,6 +65,7 @@ def boot(work, dest, origin):
             data = dict(frames=frames, duration=start - origin, guest_ns=stamps,
                         home=home, focus=focus)
             tour["save_capture"](dest, data, pixels)
+            tour["save_timing"](output, lambda offset, size: ram[offset:offset + size])
             if check["service_record"](ram) != record or not check["launcher_focused"](ram, *record[:2]):
                 raise ValueError("SystemUI changed or Launcher lost focus")
             if check["decoder"]["check_exit"](ram):

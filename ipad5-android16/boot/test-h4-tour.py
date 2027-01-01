@@ -1,9 +1,12 @@
 """Check the timing and order of captions independently of FFmpeg."""
 from pathlib import Path
 import json
+import os
 import runpy
+import struct
 import tempfile
 import unittest
+from unittest.mock import patch
 
 render = runpy.run_path(str(Path(__file__).with_name("render-h4-tour.py")))
 actions = ("Apps", "Settings", "Scroll down", "Scroll up", "Home", "Files", "Home", "Clock", "Home")
@@ -86,6 +89,29 @@ class TourAudit(unittest.TestCase):
         self.assertTrue(black(header + bytes(420 * 1152) + footer))
         self.assertFalse(black(b"\x1a\x23\x7e" * 384 * 512))
 
+    def test_timing_capture_reads_only_stable_records(self):
+        api = self.audit["recorder"]
+        base = api["vk"]["OFFSET"]
+        row = struct.pack("<II5Q", 2, 0x31544b56, 1, 2, 3, 4, 5)
+        switch = struct.pack("<4IQ", 2, 1, 0, 0x31574b56, 500)
+        samples = iter([row * 2, row, switch, switch])
+        def read(offset, size):
+            self.assertIn((offset - base, size), ((0xd0000, 2048 * 48), (0xf0000, 2048 * 24)))
+            return next(samples).ljust(size, b"\0")
+        with tempfile.TemporaryDirectory() as d, patch.dict(os.environ, J72T_VM_PANEL_TIMING="1",
+                                                            J72T_VM_PREFETCH="1"):
+            api["save_timing"](Path(d), read)
+            self.assertEqual(json.loads((Path(d) / "commits.json").read_text()),
+                             [[2, 0x31544b56, 1, 2, 3, 4, 5]])
+            self.assertEqual(json.loads((Path(d) / "switches.json").read_text()),
+                             [[2, 1, 0, 0x31574b56, 500]])
+            with self.assertRaisesRegex(ValueError, "Short VKMS"):
+                api["save_timing"](Path(d), lambda off, size: b"")
+            with self.assertRaisesRegex(ValueError, "Missing VKMS"):
+                api["save_timing"](Path(d), lambda off, size: bytes(size))
+            os.environ["J72T_VM_PANEL_TIMING"] = "0"
+            api["save_timing"](Path(d), lambda *_: self.fail("Unexpected RAM read"))
+
     def test_drm_timing_includes_uncaptured_commit(self):
         profile = self.audit["commit_profile"]
         rows = [[i * 2, 0x31544b56, *(i * 50000000 + j * 1000000 for j in range(5))]
@@ -135,6 +161,11 @@ class TourAudit(unittest.TestCase):
             rows.append((name, path, k + hold))
         data = dict(duration=10, frames=[[0., 2], [9.9, 4]], events=rows)
         self.assertEqual(self.audit["timings"](data), list(range(11)))
+        comparison = runpy.run_path(str(Path(__file__).with_name("render-h4-comparison.py")))
+        self.assertEqual(comparison["compare"](data, dict(data, duration=10.03)), 10.03)
+        with self.assertRaisesRegex(ValueError, "50 ms"):
+            comparison["compare"](data, dict(data, duration=10.1))
+        self.assertIn("Inline OpenGL", comparison["labels"](rows, 10))
         steps = [*rows[:2], ("Done", [(2.5, 261, 448)], 2.57), *rows[2:]]
         self.assertEqual(self.audit["timings"](dict(data, events=steps)),
                          [0., 1, 2, 2.5, *range(3, 11)])

@@ -442,10 +442,38 @@ def app_display_times(mem):
             yield seq, name, ms
 
 
+SYNC_FD_ERROR = re.compile(
+    rb"init: Vulkan device does not support sufficient external semaphore sync fd features\. "
+    rb"exportFromImportedHandleTypes 0x[0-9a-f]+ \(needed 0x10\) "
+    rb"compatibleHandleTypes 0x[0-9a-f]+ \(needed 0x10\) "
+    rb"externalSemaphoreFeatures 0x[0-9a-f]+ \(needed 0x3\) ?(?:, bailing)?")
+RE_ABORT = b"Could not initialize Vulkan RenderEngine!"
+
+
+def renderer_faults(mem):
+    # A capability check can legitimately fail during backend selection.
+    # Only associate it with an abort in the same system process, in order.
+    errors = {}
+    aborts = set()
+    for uid, pid, seq, priority, msg in text_entries(mem, b"RenderEngine"):
+        if uid != 1000:
+            continue
+        if priority == 6 and SYNC_FD_ERROR.fullmatch(msg):
+            errors[pid] = min(seq, errors.get(pid, seq))
+        if priority == 7 and msg == RE_ABORT:
+            aborts.add((pid, seq))
+    for pid, seq in aborts:
+        if errors.get(pid, seq) < seq:
+            yield "Vulkan RenderEngine initialization aborted after missing SYNC_FD support"
+        else:
+            yield "Vulkan RenderEngine initialization aborted"
+
+
 def check_exit(mem):
     # The earlier observer stops when Home appears. Check the retained guest
     # records again after input tests, before the temporary RAM file is removed.
     faults = set(native_faults(mem))
+    faults.update(renderer_faults(mem))
     for uid, pid, name in sorted(set(native_crash_processes(mem))):
         print(f"VM native crash process uid={uid} pid={pid} name={ascii(name.decode(errors='replace'))}")
     faults.update(java_faults(mem))
@@ -485,8 +513,9 @@ def records(mem, tags=None):
                 else:
                     continue
             elif tag == b"RenderEngine":
-                if msg not in (b"init: Could not find any physical devices, bailing",
-                               b"Could not initialize Vulkan RenderEngine!"):
+                if SYNC_FD_ERROR.fullmatch(msg):
+                    msg = b"Vulkan external semaphore SYNC_FD support insufficient"
+                elif msg not in (b"init: Could not find any physical devices, bailing", RE_ABORT):
                     continue
             elif tag == b"ArtService" and b"Dexopt result" in msg:
                 msg = b" ".join(re.findall(rb"(?:packageName|actualCompilerFilter|status|dex2oatWallTimeMillis)\s*=\s*[\w.]+", msg))

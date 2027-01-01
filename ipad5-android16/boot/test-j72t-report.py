@@ -295,6 +295,22 @@ class ExitScan(unittest.TestCase):
         self.check(self.uptime[:-1], 2)
         self.check(entry(b"Boot completed", tag=b"ActivityManager", uid=10999), 2)
 
+    def test_vulkan_sync_failure_requires_matching_fatal(self):
+        msg = (b"init: Vulkan device does not support sufficient external semaphore sync fd features. "
+               b"exportFromImportedHandleTypes 0x0 (needed 0x10) compatibleHandleTypes 0x0 (needed 0x10) "
+               b"externalSemaphoreFeatures 0x0 (needed 0x3) , bailing")
+        error = entry(msg, b"RenderEngine", seq=737)
+        fatal = entry(decoder["RE_ABORT"], b"RenderEngine", 7, seq=738)
+        self.check(self.uptime + error, 0)
+        self.check(self.uptime + fatal[:-1], 0)
+        self.check(self.uptime + entry(decoder["RE_ABORT"], b"RenderEngine", 7, 10044), 0)
+        self.assertIn("missing SYNC_FD", self.check(self.uptime + fatal + error, 1))
+        self.assertIn("SYNC_FD", list(decoder["records"](error))[0][-1])
+        for unrelated in (entry(msg, b"RenderEngine", seq=739), entry(msg, b"RenderEngine", uid=10044),
+                          entry(msg + b" private", b"RenderEngine"), entry(msg, b"Other"),
+                          error[:4] + (226).to_bytes(4, "little") + error[8:]):
+            self.assertNotIn("SYNC_FD", self.check(self.uptime + fatal + unrelated, 1))
+
     def test_adbe_requires_visible_frame(self):
         log = header + "VM only: J72t ADBE userspace, simulated XR24+AR24 plane at 1536x2048\n" + events + home
         self.assertEqual(evaluate(log)[1], 2)

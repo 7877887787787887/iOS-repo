@@ -3491,6 +3491,9 @@ Omit --require-clear to inspect timings even if a dark frame is present.
 For a cold start, see the [J72t VM recording and PowerVR import checks](h4-vm-pitch613.md).
 The cold recorder runs in place of the normal navigation observer.
 It owns the disposable guest's input and exits QEMU after recording.
+With the timed VKMS driver, set J72T_VM_PANEL_TIMING=1 to collect the
+display commit history during a cold recording. The [compositor comparison](h4-renderengine614.md)
+describes the optional inline SkiaGL overlay and simultaneous video playback.
 
 ### Check the optional audio picture-profile source patch
 

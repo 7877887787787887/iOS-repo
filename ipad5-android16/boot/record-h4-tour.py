@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import runpy
 import stat
+import struct
 import time
 
 here = Path(__file__).parent
@@ -53,31 +54,35 @@ def capture(work, output, stream):
             raise ValueError("Unexpected test VM")
         with mmap.mmap(f.fileno(), vk["SIZE"], access=mmap.ACCESS_READ, offset=vk["OFFSET"]) as window:
             record(window, stream, output)
-        if os.getenv("J72T_VM_PANEL_TIMING") == "1":
-            # The recorder is finished. Scan twice to reject rows being published.
-            import struct
-            layout = struct.Struct("<II5Q")
-            def history(offset=0xd0000):
-                raw = os.pread(f.fileno(), 2048 * layout.size, vk["OFFSET"] + offset)
-                if len(raw) != 2048 * layout.size:
-                    raise ValueError("Short VKMS timing window")
-                return list(layout.iter_unpack(raw))
-            rows = sorted(a for a, b in zip(history(), history()) if a == b and a[0])
-            if not rows or any(row[1] != 0x31544b56 for row in rows):
-                raise ValueError("Missing VKMS commit history")
-            with (output / "commits.json").open("x") as out:
-                json.dump(rows, out)
-            if os.getenv("J72T_VM_PREFETCH") == "1":
-                layout = struct.Struct("<4IQ")
-                switches = sorted(a for a, b in zip(history(0xf0000), history(0xf0000))
-                                  if a == b and a[0])
-                if not switches or any(row[3] != 0x31574b56 for row in switches):
-                    raise ValueError("Missing VKMS scheduler history")
-                with (output / "switches.json").open("x") as out:
-                    json.dump(switches, out)
+        save_timing(output, lambda offset, size: os.pread(f.fileno(), size, offset))
     _, _, fmt, _, rgb = vk["snapshot"](work)
     if not vk["launcher_sample"](fmt, rgb):
         raise ValueError("Tour did not return Home")
+
+
+def save_timing(output, read):
+    """Read only the display histories, using either pread or the cold recorder's mapping."""
+    if os.getenv("J72T_VM_PANEL_TIMING") != "1":
+        return
+
+    def history(name, offset, fmt, column, magic):
+        layout = struct.Struct(fmt)
+        size = 2048 * layout.size
+        # A live guest may still be publishing a row. Require two matching copies.
+        def sample():
+            raw = read(vk["OFFSET"] + offset, size)
+            if len(raw) != size:
+                raise ValueError("Short VKMS timing window")
+            return layout.iter_unpack(raw)
+        rows = sorted(a for a, b in zip(sample(), sample()) if a == b and a[0])
+        if not rows or any(row[column] != magic for row in rows):
+            raise ValueError("Missing VKMS " + name + " history")
+        with (output / (name + ".json")).open("x") as out:
+            json.dump(rows, out)
+
+    history("commits", 0xd0000, "<II5Q", 1, 0x31544b56)
+    if os.getenv("J72T_VM_PREFETCH") == "1":
+        history("switches", 0xf0000, "<4IQ", 3, 0x31574b56)
 
 
 def save_capture(dest, data, pixels):

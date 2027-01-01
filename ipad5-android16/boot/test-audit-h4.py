@@ -75,6 +75,33 @@ class Package(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
 
+    def test_software_composer_profile(self):
+        verify = audit["check_graphics_properties"]
+        system = self.root / "system/system/build.prop"
+        vendor = self.root / "vendor/build.prop"
+        system.parent.mkdir(parents=True)
+        vendor.parent.mkdir()
+        gl = ("debug.renderengine.backend=skiaglthreaded\ndebug.hwui.renderer=skiagl\n"
+              "service.sf.prime_shader_cache=0\n")
+        driver = "ro.hardware.egl=angle\nro.hardware.vulkan=pastel\n"
+        system.write_text(gl)
+        vendor.write_text(driver)
+        with redirect_stdout(io.StringIO()):
+            verify(self.root)
+        for prop, value in ((system, gl.replace("skiaglthreaded", "skiavkthreaded")),
+                            (system, gl.replace("debug.hwui.renderer", "#debug.hwui.renderer")),
+                            (system, gl + " service.sf.prime_shader_cache = 1\n"),
+                            (vendor, driver.replace("pastel", "j72s")),
+                            (vendor, driver.replace("angle", "other")),
+                            (system.parent / "product/etc/build.prop",
+                             " debug.renderengine.backend = skiavkthreaded\n")):
+            prop.parent.mkdir(parents=True, exist_ok=True)
+            prop.write_text(value)
+            with self.assertRaisesRegex(ValueError, "H4 property"):
+                verify(self.root)
+            system.write_text(gl)
+            vendor.write_text(driver)
+
     def test_dual_boot_args_reject_cpu_and_timer_changes(self):
         check = audit["check_dual_boot_arguments"]
         good = b"rdinit=/j72t-preinit nr_cpus=2 j72t_return=420-dual console=null\n"
