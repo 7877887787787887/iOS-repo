@@ -15,11 +15,12 @@ import subprocess
 import sys
 import tempfile
 
-if len(sys.argv) not in (5, 6) or (len(sys.argv) == 6 and sys.argv[5] not in ('--vm-hook', '--vm-app-property', '--app-property')):
-    raise SystemExit('Usage: build-pvr-ahb-bounds-icd.py AOSP PREPARED_MESA MESA_BUILD NEW_OUTPUT [--vm-hook|--vm-app-property|--app-property]')
+if len(sys.argv) not in (5, 6) or (len(sys.argv) == 6 and sys.argv[5] not in ('--vm-hook', '--vm-app-property', '--app-property', '--vm-fallback-fd-guard', '--fallback-fd-guard')):
+    raise SystemExit('Usage: build-pvr-ahb-bounds-icd.py AOSP PREPARED_MESA MESA_BUILD NEW_OUTPUT [--vm-hook|--vm-app-property|--app-property|--vm-fallback-fd-guard|--fallback-fd-guard]')
 option = sys.argv[5] if len(sys.argv) == 6 else ''
-vm_hook = option in ('--vm-hook', '--vm-app-property')
-app_property = option in ('--vm-app-property', '--app-property')
+vm_hook = option in ('--vm-hook', '--vm-app-property', '--vm-fallback-fd-guard')
+app_property = option in ('--vm-app-property', '--app-property', '--vm-fallback-fd-guard', '--fallback-fd-guard')
+fallback_guard = option in ('--vm-fallback-fd-guard', '--fallback-fd-guard')
 aosp, prepared, build = (Path(arg).resolve(strict=True) for arg in sys.argv[1:4])
 output = Path(sys.argv[4]).absolute()
 if os.path.lexists(output) or not output.parent.is_dir():
@@ -130,6 +131,36 @@ with tempfile.TemporaryDirectory(prefix='.j72t-pvr-icd-', dir=output.parent) as 
         if link.count(util_archive) != 1:
             raise SystemExit('Unexpected Mesa utility archive in linker command')
         link[link.index(util_archive)] = str(replacement_archive)
+    if fallback_guard:
+        fallback_obj = 'src/util/u_gralloc/lib_mesa_u_gralloc.a.p/u_gralloc_fallback.c.o'
+        fallback_archive = 'src/util/u_gralloc/lib_mesa_u_gralloc.a'
+        old_fallback = root / 'original-fallback.o'
+        fallback_args = command(fallback_obj)
+        compile_to(fallback_args, old_fallback)
+        if sha(old_fallback) != sha(build / fallback_obj):
+            raise SystemExit('Existing fallback object does not match prepared source')
+        fallback_source = root / 'src/util/u_gralloc/u_gralloc_fallback.c'
+        fallback_source.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(prepared / 'src/util/u_gralloc/u_gralloc_fallback.c', fallback_source)
+        if fallback_source.read_bytes() != (mesa / 'src/util/u_gralloc/u_gralloc_fallback.c').read_bytes():
+            raise SystemExit('Unexpected Mesa fallback source')
+        with (here / 'pvr-fallback-fd-bounds.patch').open('rb') as patch:
+            subprocess.run(['patch', '-s', '-d', str(root), '-p1'], stdin=patch, check=True)
+        fallback_args[fallback_args.index('-c') + 1] = str(fallback_source)
+        fallback_args.append('-ffile-prefix-map=' + str(root) + '=/j72t-source')
+        patched_fallback = root / 'u_gralloc_fallback.c.o'
+        compile_to(fallback_args, patched_fallback)
+        ar = tc / 'llvm-ar'
+        members = subprocess.check_output([str(ar), 't', str(build / fallback_archive)], text=True).splitlines()
+        original_path = (build / fallback_obj).resolve()
+        if sum(Path(member).resolve() == original_path for member in members) != 1:
+            raise SystemExit('Unexpected gralloc fallback archive members')
+        members = [str(patched_fallback) if Path(member).resolve() == original_path else member for member in members]
+        replacement_archive = root / 'lib_mesa_u_gralloc.a'
+        subprocess.run([str(ar), 'crsT', str(replacement_archive), *members], check=True)
+        if link.count(fallback_archive) != 1:
+            raise SystemExit('Unexpected gralloc fallback archive in linker command')
+        link[link.index(fallback_archive)] = str(replacement_archive)
     if link.count(obj) != 1:
         raise SystemExit('Unexpected PowerVR link inputs')
     link[link.index(obj)] = str(new_object)
@@ -164,6 +195,8 @@ with tempfile.TemporaryDirectory(prefix='.j72t-pvr-icd-', dir=output.parent) as 
                 'prior_object_sha256': sha(old_object), 'new_object_sha256': sha(new_object),
                 'icd_sha256': sha(built), 'vm_only_hook': vm_hook,
                 'app_property_guard': app_property,
+                'fallback_fd_guard': fallback_guard,
+                'fallback_patch_sha256': sha(here / 'pvr-fallback-fd-bounds.patch') if fallback_guard else None,
                 'property_patch_sha256': sha(here / 'pvr-mesa-app-property.patch') if app_property else None,
                 'hook_sha256': sha(here / 'pvr-ahb-vm-mapper-hook.inc') if vm_hook else None,
                 'note': 'Experimental; reused private build objects; no iPad install.'}
@@ -176,6 +209,8 @@ with tempfile.TemporaryDirectory(prefix='.j72t-pvr-icd-', dir=output.parent) as 
         print('PASS VM-only mapper probe hook exported; never use this ICD on the iPad')
     if app_property:
         print('PASS experimental app property guard linked; not installed or hardware verified')
+    if fallback_guard:
+        print('PASS experimental fallback FD bounds guard linked')
     print('PASS 16 KiB ELF alignment; host build RUNPATH and private source paths removed')
     print('ICD SHA256', manifest['icd_sha256'])
     print('LIMIT experimental linked ICD; reused existing build objects; no physical GPU test')

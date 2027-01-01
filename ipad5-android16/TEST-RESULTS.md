@@ -9961,3 +9961,39 @@ allocator rebuilt byte-for-byte unchanged.
 These are CPU plane tests using a virtual ADBE device, not GPU YUV import,
 camera, video playback or a physical iPad result. The host-only candidate
 has no prepared entry and is not installed.
+
+## Mesa legacy buffer descriptor bounds
+
+The legacy YUV fallback now accepts one shared descriptor or one per plane,
+with a maximum of three. It checks the count before copying, rejects invalid
+plane counts and missing callbacks, and writes only the reported planes.
+The compiled host test uses the actual fallback functions and simulated
+gralloc callbacks. AddressSanitizer caught an out-of-bounds write in the
+original four-descriptor control. The patched code passed the valid and
+invalid cases with address and undefined-behavior sanitizers.
+[Host results](boot/pvr-fallback-fd-host605.txt).
+
+Both opt-in builds include the existing experimental app property guard.
+Two builds each produced matching SHA-256 values. The VM test library
+(`--vm-fallback-fd-guard`) was
+`c7ad9c73c1d78e7233b2f07394e6e81e1eaae850c8dfeadc21d62efbe1ebb684`.
+The build without the test hook (`--fallback-fd-guard`) was
+`cdc8e849de103fd43db07bde764da6765f4279936dd6f4eb76e9d2e9b239a3ab`.
+The default build still matched revision 584 byte for byte.
+[Build checks](boot/pvr-fallback-fd-build606.txt).
+
+Read-only disk inspection confirmed the VM test library and both adapted
+images. The system digest was
+`0650cc77e6f1903edae6e28bb2897c0a520ec9d7029544ebe606cfd6f1c88cca`
+and the vendor digest was
+`fe1ef04aba3968fd8824189da69a9cfb3503b24aa1d42d2a57b6d2de78c84899`.
+The two-vCPU Android VM reported boot complete at about 23.7 seconds.
+Launcher3 displayed with SELinux enforcing. The service and app graphics
+probes passed, including RGBA/BGRA, FP16, RGB10 and CPU flexible YUV.
+[System](boot/pvr-fallback-fd-system605.txt), [graphics](boot/pvr-fallback-fd-vm605.txt),
+[YUV](boot/pvr-fallback-fd-yuv605.txt), [retained app policy check](boot/pvr-fallback-fd-policy605.txt).
+
+The VM used ANGLE/SwiftShader and a simulated PowerVR winsys for the import
+probe. The descriptor edge cases were exercised only in the host test.
+Physical reachability, native display, GPU YUV import and the iPad boot
+time remain unverified. The non-hook build has not run on the iPad.

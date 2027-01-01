@@ -1,0 +1,65 @@
+--- a/src/util/u_gralloc/u_gralloc_fallback.c
++++ b/src/util/u_gralloc/u_gralloc_fallback.c
+@@ -27,7 +27,7 @@
+ static unsigned
+ get_native_buffer_fds(const native_handle_t *handle, int fds[3])
+ {
+-   if (!handle)
++   if (!handle || handle->numFds <= 0 || handle->numFds > 3)
+       return 0;
+ 
+    /*
+@@ -47,17 +47,19 @@
+                               struct u_gralloc_buffer_basic_info *out)
+ {
+    struct fallback_gralloc *gr = (struct fallback_gralloc *)gralloc;
+-   gralloc_module_t *gr_mod = gr->gralloc_module;
++   gralloc_module_t *gr_mod = gr ? gr->gralloc_module : NULL;
+    struct android_ycbcr ycbcr;
+    int num_fds = 0;
+    int fds[3];
+    int ret;
+ 
++   if (!hnd || !hnd->handle || !out)
++      return -EINVAL;
+    num_fds = get_native_buffer_fds(hnd->handle, fds);
+    if (num_fds == 0)
+       return -EINVAL;
+ 
+-   if (!gr_mod || !gr_mod->lock_ycbcr) {
++   if (!gr_mod || !gr_mod->lock_ycbcr || !gr_mod->unlock) {
+       return -EINVAL;
+    }
+ 
+@@ -83,16 +85,12 @@
+     * the single-fd case cannot happen.  So handle eithe single
+     * fd or fd-per-plane case:
+     */
+-   if (num_fds == 1) {
+-      out->fds[1] = out->fds[0] = fds[0];
+-      if (out->num_planes == 3)
+-         out->fds[2] = fds[0];
+-   } else {
+-      assert(num_fds == out->num_planes);
+-      out->fds[0] = fds[0];
+-      out->fds[1] = fds[1];
+-      out->fds[2] = fds[2];
+-   }
++   if (out->num_planes < 1 || out->num_planes > 3)
++      return -EINVAL;
++   if (num_fds != 1 && num_fds != out->num_planes)
++      return -EINVAL;
++   for (int i = 0; i < out->num_planes; i++)
++      out->fds[i] = fds[num_fds == 1 ? 0 : i];
+ 
+    return 0;
+ }
+@@ -106,7 +104,7 @@
+    int drm_fourcc = 0;
+    int stride = 0;
+ 
+-   if (hnd->handle->numFds == 0)
++   if (!hnd || !hnd->handle || !out || hnd->handle->numFds <= 0)
+       return -EINVAL;
+ 
+    if (is_hal_format_yuv(hnd->hal_format)) {

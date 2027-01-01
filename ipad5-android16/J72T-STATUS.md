@@ -256,3 +256,9 @@ GPU, camera and protected requests were not broadened. The new host-only
 candidate is not staged or tested on the iPad, and GPU YUV import remains
 unimplemented.
 [Results](TEST-RESULTS.md#cpu-only-flexible-yuv-allocator-candidate).
+
+The experimental Mesa legacy YUV fallback now bounds descriptor copies and
+checks plane counts. Host sanitizer tests and the enforcing VM graphics
+regression passed. The VM reported boot complete at about 23.7 seconds.
+Physical Android rendering and GPU YUV import remain open.
+[Results](TEST-RESULTS.md#mesa-legacy-buffer-descriptor-bounds).

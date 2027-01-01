@@ -1,0 +1,4 @@
+PASS malformed handle counts, plane counts and mismatched descriptors rejected
+PASS single-FD, two-plane, three-plane and RGB fallback paths
+PASS unpatched four-FD control detected a stack buffer overflow
+LIMIT mocked gralloc functions; no YUV GPU import or physical iPad tested

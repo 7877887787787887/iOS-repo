@@ -1,0 +1,6 @@
+PASS previous object reproduced; patched ARM64 ICD linked with matching dependencies and expected exports
+PASS experimental app property guard linked; not installed or hardware verified
+PASS experimental fallback FD bounds guard linked
+PASS 16 KiB ELF alignment; host build RUNPATH and private source paths removed
+ICD SHA256 cdc8e849de103fd43db07bde764da6765f4279936dd6f4eb76e9d2e9b239a3ab
+LIMIT experimental linked ICD; reused existing build objects; no physical GPU test
