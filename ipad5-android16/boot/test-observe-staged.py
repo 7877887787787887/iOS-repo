@@ -384,8 +384,10 @@ class StartupTests(unittest.TestCase):
         fatal = raw[:decoder["HEADER"].size] + b"\x07" + raw[decoder["HEADER"].size+1:]
         faults = decoder["native_faults"]
         self.assertEqual(list(faults(fatal)), ["system_server fatal signal"])
+        self.assertEqual(list(decoder["native_crash_processes"](fatal)), [(1000, 551, b"system_server")])
         for bad in (raw, fatal[:-1], fatal.replace(b"pid 551", b"pid 552"), fatal[1:]):
             self.assertFalse(list(faults(bad)))
+            self.assertFalse(list(decoder["native_crash_processes"](bad)))
         radio = event(b"libc", b"Fatal signal 6 (SIGABRT) in tid 555 (bt), pid 551 (droid.bluetooth)")
         self.assertEqual(list(faults(radio.replace(b"\x04libc", b"\x07libc"))), ["Bluetooth fatal signal"])
 

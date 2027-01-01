@@ -136,7 +136,7 @@ def displayed_windows(mem, begin=0, end=None):
         yield component
 
 
-def native_faults(mem):
+def native_crash_processes(mem):
     # Bionic's fatal signal report identifies the crashed process. Match
     # complete logd entries only, never libc's format strings in guest RAM.
     key = b"libc\0Fatal signal "
@@ -155,12 +155,17 @@ def native_faults(mem):
             continue
         match = re.search(rb", pid (\d+) \(([^()\0]+)\)\0$", line)
         if match and match[1] == str(pid).encode():
-            if uid == 1000 and match[2] == b"system_server":
-                yield "system_server fatal signal"
-            elif match[2] in (b"droid.bluetooth", b"com.android.bluetooth"):
-                yield "Bluetooth fatal signal"
-            else:
-                yield "native process fatal signal"
+            yield uid, pid, match[2]
+
+
+def native_faults(mem):
+    for uid, pid, name in native_crash_processes(mem):
+        if uid == 1000 and name == b"system_server":
+            yield "system_server fatal signal"
+        elif name in (b"droid.bluetooth", b"com.android.bluetooth"):
+            yield "Bluetooth fatal signal"
+        else:
+            yield "native process fatal signal"
 
 
 def codec_continuation(mem, start, fields):
@@ -441,6 +446,8 @@ def check_exit(mem):
     # The earlier observer stops when Home appears. Check the retained guest
     # records again after input tests, before the temporary RAM file is removed.
     faults = set(native_faults(mem))
+    for uid, pid, name in sorted(set(native_crash_processes(mem))):
+        print(f"VM native crash process uid={uid} pid={pid} name={ascii(name.decode(errors='replace'))}")
     faults.update(java_faults(mem))
     for seq, name, ms in app_display_times(mem):
         print(f"VM retained activity display {name} {ms}ms sequence {seq}")
