@@ -58,8 +58,24 @@ def renderer_calls(mem):
 
 def layouts(mem):
     rows = {}
+    # Page migration may leave a full, byte-identical copy of a layout
+    # page in stopped guest RAM. Keep every conflicting or partial page
+    # and all repeated validations within a page for the strict check.
+    full_pages = set()
+    skip_to = 0
     for m in re.finditer(b"H4LAYER1", mem):
         pos = m.start()
+        if pos < skip_to:
+            continue
+        if pos % 16384 == 0:
+            page = mem[pos:pos+16384]
+            if len(page) == 16384 and all(page[i:i+8] == b"H4LAYER1" for i in range(0, 16384, 64)):
+                if page in full_pages:
+                    skip_to = pos + 16384
+                    continue
+                if len(full_pages) >= 16:
+                    raise ValueError("Excess HWC layout pages")
+                full_pages.add(page)
         if pos % 64 == 0 and pos + 64 <= len(mem):
             order, *fields = struct.unpack_from("<Q8I4i", mem, pos+8)
             rows.setdefault(order, []).append(tuple(fields))

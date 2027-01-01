@@ -14,6 +14,31 @@ native = decoder["native_find"]
 
 
 class MarkerSearch(unittest.TestCase):
+    def test_split_panel_requires_identical_gpu_dimensions_and_order(self):
+        page = 16384
+        header = decoder["HEADER"]
+        payload = b"format=1 size=1536x2048 four-corner readback uid=10042\0"
+        first = b"\x04J72AppGles\0PASS HardwareBuffer EGL " + payload
+        other = b"\x04J72AppGles\0PASS GPU-only EGL " + payload
+        a = (10042, 1925, 1925, 15308, 101, 3, len(first))
+        b = (10042, 1925, 1925, 15309, 101, 5000000, len(other))
+        def read(next_msg=other, following=b, repeat=False, cut=28):
+            mem = bytearray(page * 4)
+            head = header.pack(*a) + first[:cut]
+            tail = first[cut:] + header.pack(*following) + next_msg
+            mem[page-len(head):page] = head
+            mem[2*page:2*page+len(tail)] = tail
+            if repeat:
+                mem[3*page:3*page+len(tail)] = tail
+            return list(decoder["split_panel_readbacks"](mem, 10042, 1925))
+        for cut in (28, 59, len(first)-1):
+            self.assertEqual(read(cut=cut), [((b"1", b"1536x2048"), a)])
+        self.assertFalse(read(repeat=True))
+        for src, dst in ((b"1536", b"1233"), (b"=1 ", b"=5 "), (b"10042", b"10043")):
+            self.assertFalse(read(next_msg=other.replace(src, dst)))
+        for i in range(5):
+            self.assertFalse(read(following=b[:i] + (b[i]+1,) + b[i+1:]))
+
     def test_gpu_page_continuation_requires_matching_successor(self):
         mem = bytearray(65536)
         first = b"\x04J72AppGles\0PASS GPU-only EGL format=5 size=1536x2048 four-corner readback uid=10044\0"

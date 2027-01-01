@@ -123,6 +123,11 @@ with path.open('rb') as stream, mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS
                             found[(item.group(1), item.group(2))] = entry
                     expected = [(fmt, dims) for dims in (b'1536x48', b'1233x48', b'1536x2048')
                                 for fmt in (b'1', b'5')]
+                    if ahb_gpu and not all(key in found for key in expected):
+                        for key, entry in reader["split_panel_readbacks"](ram, uid, pid):
+                            if found.setdefault(key, entry) != entry:
+                                raise SystemExit("Conflicting split panel readbacks")
+                            print("LOG validated split panel readback at sequence", entry[3])
                     if not all(key in found for key in expected):
                         raise SystemExit('Missing panel-size HardwareBuffer EGL records')
                     ordered = [found[key] for key in expected]

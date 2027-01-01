@@ -174,6 +174,26 @@ class PitchVerifier(unittest.TestCase):
             mem[32768+7+12] ^= 1
             self.assertNotIn(rows[0], list(probe["records"](mem)))
 
+    def test_split_pitch_ignores_plausible_adjacent_page(self):
+        suffix = b"\x05MESA\0Gralloc doesn't support lock_ycbcr (video buffers won't be supported)\0"
+        for stage in (0, 5):
+            payload = (b"\x04J72PvrPitch\0format=1 width=1233 height=48 ahb=5120 image=5120 "
+                       + f"result=0 stage={stage}".encode() + b"\0")
+            head = header.pack(10042, 1928, 1928, 15738, 65, 8100, len(payload)) + payload[:-6]
+            tail = payload[-6:] + header.pack(10042, 1928, 1928, 15739, 65, 8300, len(suffix)) + suffix
+            mem = bytearray(65536)
+            mem[16384-len(head):16384] = head
+            mem[16384:16390] = b"age=0\0"
+            mem[32768:32768+len(tail)] = tail
+            row, = probe["records"](mem)
+            self.assertEqual(row[2:5], (15738, 4, "J72PvrPitch"))
+            self.assertTrue(row[5].endswith(f"stage={stage}"))
+            mem[32768+6+12] ^= 1
+            self.assertFalse(list(probe["records"](mem)))
+            mem[32768+6+12] ^= 1
+            mem[49152:49152+len(tail)] = tail
+            self.assertFalse(list(probe["records"](mem)))
+
     def test_split_mapper_header_needs_both_neighbours(self):
         rows = fixture("bind")[-3:]
         def record(row):

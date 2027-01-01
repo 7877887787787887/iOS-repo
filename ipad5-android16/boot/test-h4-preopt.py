@@ -51,6 +51,23 @@ class Preopt(unittest.TestCase):
         second = b"\x04artd\0Should not recompile\0"
         head = header.pack(1082, 966, 975, 5042, 12, 428291703, len(first))
         follow = header.pack(1082, 966, 975, 5043, 12, 428492777, len(second))
+        previous = (vm["RESULT_PREFIX"] + b"[packageName = com.android.keychain] "
+                    b"DexContainerFileDexoptResult{dexContainerFile=/system/app/keychain.apk}\0")
+        prior = header.pack(1000, 839, 958, 5041, 12, 425291703, len(previous)) + previous
+        for cut in (4, 7, 13, 19):
+            buf = bytearray(65536)
+            buf[16384-cut-len(prior):16384] = prior + head[:cut]
+            fragment = head[cut:] + first + follow + second
+            buf[32768:32768+len(fragment)] = fragment
+            self.assertEqual(list(vm["split_artd"](buf, 839)), [(1082, 966, 5042, 4, msg)])
+            self.assertFalse(list(vm["split_artd"](buf, 840)))
+            self.assertFalse(list(vm["split_artd"](buf)))
+            for index in (0, 4, 12, 20, 28, 30, len(prior)-1, len(prior)):
+                bad = bytearray(buf)
+                bad[16384-cut-len(prior)+index] ^= 1
+                self.assertFalse(list(vm["split_artd"](bad, 839)))
+            buf[-cut-len(prior):] = prior + head[:cut]
+            self.assertFalse(list(vm["split_artd"](buf, 839)))
         for cut in (20, 25, 29):
             buf = bytearray(65536)
             buf[16384-cut:16384] = head[:cut]
@@ -77,6 +94,50 @@ class Preopt(unittest.TestCase):
                 buf[pos] ^= 1
             buf[49152:49152+len(fragment)] = fragment
             self.assertEqual(list(vm["split_artd"](buf)), [])
+
+    def test_two_daemon_threads_need_both_skip_records(self):
+        header = vm["ui"]["decoder"]["HEADER"]
+        body = (b"\x04artd\0GetBestInfo: odex next to the dex file (/system/app/app.odex) "
+                b"is kOatUpToDate with filter 'verify' executable 'false'\0")
+        skip = b"\x04artd\0Should not recompile\0"
+        def log(tid, seq, msg):
+            return header.pack(1082, 957, tid, seq, 100, seq*5000, len(msg)) + msg
+        head = log(963, 5354, body) + log(975, 5355, body)[:14]
+        tail = log(975, 5355, body)[14:] + log(975, 5356, skip) + log(963, 5357, skip)
+        mem = bytearray(65536)
+        mem[16384-len(head):16384] = head
+        mem[32768:32768+len(tail)] = tail
+        self.assertEqual(list(vm["split_artd"](mem)), [(1082, 957, 5355, 4, body[6:-1])])
+        for i in (16384-len(head)+8, 16384-len(head)+12, 16384-2, 32768+len(tail)-3,
+                  32768+len(tail)-len(skip)-header.size+12):
+            changed = bytearray(mem)
+            changed[i] ^= 1
+            self.assertFalse(list(vm["split_artd"](changed)))
+
+    def test_interleaved_artd_threads_require_a_unique_complete_chain(self):
+        header = vm["ui"]["decoder"]["HEADER"]
+
+        def entry(tid, seq, msg, uid=1082, pid=959):
+            return header.pack(uid, pid, tid, seq, 34, seq*1000, len(msg)) + msg
+
+        prior = entry(980, 5597, vm["DEX_TIME"] + b"7.2ms " + b"x"*68 + b"\0", pid=980)
+        body = (b"\x04artd\0GetBestInfo: odex next to the dex file (/system/framework/oat/arm64/app.odex) "
+                b"is kOatUpToDate with filter 'verify' executable 'false'\0")
+        head = prior + entry(967, 5598, body)[:-35]
+        skip = b"\x04artd\0Should not recompile\0"
+        other = entry(963, 5599, vm["DEX_EXIT"]) + entry(964, 5600, body) + entry(964, 5601, skip)
+        tail = body[-35:] + other + entry(967, 5602, skip)
+        data = bytearray(65536)
+        data[16384-len(head):16384] = head
+        data[32768:32768+len(tail)] = tail
+        self.assertIn((1082, 959, 5598, 4, body[6:-1]), list(vm["split_artd"](data, 838)))
+        for i in (16384-len(head), 32768+35+4, 32768+35+12, 32768+35+len(other)+8,
+                  32768+35+len(other)+12, 32768+len(tail)-3):
+            bad = bytearray(data)
+            bad[i] ^= 1
+            self.assertFalse(list(vm["split_artd"](bad, 838)))
+        data[49152:49152+len(tail)] = tail
+        self.assertFalse(list(vm["split_artd"](data, 838)))
 
     def test_preopt_bundle_rejects_missing_extra_and_corrupt_files(self):
         names = [pre["encoded"](p) + ext for p in pre["locations"]() for ext in (".odex", ".vdex")]

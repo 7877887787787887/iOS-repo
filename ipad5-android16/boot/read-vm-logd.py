@@ -183,7 +183,7 @@ def presentation_continuation(mem, start, fields):
     return tagged_continuation(mem, start, fields, backup, (b"\x04J72TrackClock\0", b"\x04J72Repeat\0"))
 
 
-def tagged_continuation(mem, start, fields, tag, successors):
+def tagged_continuation(mem, start, fields, tag, successors, *, paired=False):
     # Consecutive records can span nonadjacent guest pages.
     # Match the next complete entry before reading any continuation bytes.
     uid, pid, tid, seq, seconds, ns, length = fields
@@ -215,7 +215,7 @@ def tagged_continuation(mem, start, fields, tag, successors):
             or HEADER.unpack_from(mem, pos) != following
             or mem[pos+HEADER.size:pos+HEADER.size+len(other)] != other):
         return None
-    return prefix + tail
+    return (prefix + tail, other) if paired else prefix + tail
 
 
 def split_bridge_headers(mem):
@@ -354,6 +354,26 @@ def app_entries(mem, name):
         if len(candidates) != 1 or suffix != mem[edge:last] or HEADER.unpack_from(mem, end) != following:
             raise ValueError("Unconfirmed split import header")
         yield candidates[0], suffix[length:end-edge]
+
+
+def split_panel_readbacks(mem, uid, pid):
+    """Require the matching GPU-only probe immediately after a split panel readback."""
+    if not (10000 <= uid < 100000 and 0 < pid < 4194304):
+        return
+    prefix = b"\x04J72AppGles\0PASS Hardware"
+    gpu = b"\x04J72AppGles\0PASS GPU-only EGL format="
+    expected = re.compile(re.escape(prefix) + rb"Buffer EGL format=((1|5) size=(1536x48|1233x48|1536x2048)"
+                          + rb" four-corner readback uid=" + str(uid).encode() + rb"\x00)")
+    for start in literal_offsets(mem, prefix, HEADER.size):
+        offset = start - HEADER.size
+        fields = HEADER.unpack_from(mem, offset)
+        if (fields[:3] != (uid, pid, pid) or not 0 < fields[3] < 1 << 48
+                or not fields[4] or fields[5] >= 10**9 or offset // 16384 != start // 16384):
+            continue
+        pair = tagged_continuation(mem, start, fields, prefix, (gpu,), paired=True)
+        if (pair and (match := expected.fullmatch(pair[0])) and pair[1] == gpu + match[1]
+                and HEADER.unpack_from(mem, offset) == fields):
+            yield (match[2], match[3]), fields
 
 
 def split_gpu_readbacks(mem, uid, pid):

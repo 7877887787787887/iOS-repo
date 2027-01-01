@@ -95,10 +95,14 @@ def records(ram):
     decoder = runpy.run_path(str(Path(__file__).with_name("read-vm-logd.py")))
 
     def followed_by_mesa(mem, start, fields):
-        # A successful bind can precede another import. The log tail must
-        # have an exact timestamped successor from the same app thread.
+        # Bind and Pitch may both precede the next import. Reject an
+        # unrelated tail even if physical RAM has a NUL at the right byte.
         after = b"\x05MESA\0Gralloc doesn't support lock_ycbcr (video buffers won't be supported)\0"
-        return decoder["tagged_continuation"](mem, start, fields, b"\x04J72PvrBind\0", (after,))
+        if ((start - decoder["HEADER"].size) // 16384 != start // 16384
+                or fields[1] != fields[2] or not fields[4]):
+            return b""
+        prefix = b"\x04" + tag.encode() + b"\0"
+        return decoder["tagged_continuation"](mem, start, fields, prefix, (after,)) or b""
 
     for tag in TAGS:
         if tag in ("J72AppBuffer", "J72AppPvrImport"):
@@ -106,7 +110,7 @@ def records(ram):
                 msg = body.split(b"\0", 1)[1][:-1].decode("ascii")
                 yield fields[0], fields[1], fields[3], body[0], tag, msg
             continue
-        continuation = followed_by_mesa if tag == "J72PvrBind" else None
+        continuation = followed_by_mesa if tag in ("J72PvrBind", "J72PvrPitch") else None
         for uid, pid, seq, level, msg in decoder["text_entries"](ram, tag.encode(), continuation=continuation):
             yield uid, pid, seq, level, tag, msg.decode("ascii")
     yield from split_bind_records(ram, decoder["HEADER"])

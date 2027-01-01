@@ -103,6 +103,9 @@ def audit(path, folder, profile=None):
         raise ValueError("Home pixels missing from timed boot")
     rows, composer = comp["audit"](path, sub, direct=True, include_tour=True)
     result = summarize(boot, data, rows, composer)
+    if "timeline" in data:
+        timeline = runpy.run_path(str(HERE / "audit-h4-timeline.py"))
+        result["timeline"] = timeline["audit"](path.parent, data, rows, history, SWIPES, comp)
     if profile is not None:
         pacing = runpy.run_path(str(HERE / "h4-vm-pacing.py"))
         if profile not in pacing["OFFSETS"]:

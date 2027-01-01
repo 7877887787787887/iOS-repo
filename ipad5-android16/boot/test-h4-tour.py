@@ -13,6 +13,90 @@ actions = ("Apps", "Settings", "Scroll down", "Scroll up", "Home", "Files", "Hom
 events = [(action, [(t, 100, 150)], t + .08) for t, action in enumerate(actions, 1)]
 
 
+class FrameTimeline(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.audit = runpy.run_path(str(Path(__file__).with_name("audit-h4-timeline.py")))
+        cls.sample = runpy.run_path(str(Path(__file__).with_name("sample-h4-timeline.py")))
+
+    def test_arm64_frame_offsets_and_limits(self):
+        mem = bytearray(32768)
+        pos = 512
+        tag = self.sample["THRESHOLDS"]
+        mem[pos:pos+len(tag)] = tag
+        decode = self.sample["decode"]
+        struct.pack_into("<9q", mem, pos-88, 194, 101, 107, 107, 0, 102, 105, 108, 0)
+        self.assertEqual(decode(mem, pos, 99, 110), ("display", (194, 101, 107, 107, 102, 105, 108)))
+        self.assertIsNone(decode(mem, pos, 106, 110))
+        self.assertIsNone(decode(mem, pos, 99, 107))
+        base = pos - 168
+        struct.pack_into("<qiii", mem, base, -1, 0, 1259, 1000)
+        struct.pack_into("<iii", mem, base+72, 112, 0, 2)
+        struct.pack_into("<8q", mem, base+88, 0, 0, 0, 0, 0, 101, 108, 100)
+        struct.pack_into("<q", mem, base+200, 101)
+        struct.pack_into("<q", mem, base+320, 87)
+        mem[base+336] = 1
+        row = (1259, 1000, 112, -1, 0, 0, 0, 0, 101, 101, 108, 100, 87)
+        self.assertEqual(decode(mem, pos, 99, 110), ("surface", row))
+        for index in (76, 168, 201, 208, 336):
+            mem[base+index] ^= 1
+            self.assertIsNone(decode(mem, pos, 99, 110))
+            mem[base+index] ^= 1
+        for boundary in (16384-160, 16384+152):
+            other = bytearray(len(mem))
+            other[boundary-168:boundary+169] = mem[base:base+337]
+            self.assertIsNone(decode(other, boundary, 99, 110))
+
+    def example(self):
+        p = self.audit["PERIOD"]
+        d, s, frames = [], [], []
+        latch = 0
+        for i, target in enumerate((p*12, p*13, p*15)):
+            pred = target - p + 1000000
+            wake = pred + 100000
+            post = pred - (p-2000000 if i == 2 else 3000000)
+            d.append([300+i, pred, target, target, wake, wake+5200000, target+100])
+            s.append([1259, 1000, 112, -1, 0, 0, 0, 0, post, post, target+100, post-100000, latch])
+            frames.append([40+2*i, wake+450000, wake+5000000, target, target+90000])
+            latch = wake + 150000
+        return dict(display=d, surface=s), frames
+
+    def test_linked_gap_uses_predicted_wake_and_prior_latch(self):
+        sample, frames = self.example()
+        report = self.audit["analyze"](sample, frames, 1259)
+        self.assertEqual(report["matched_posts"], 3)
+        self.assertEqual(report["median_wake_to_latch_ms"], .15)
+        self.assertEqual(report["gaps"][0]["post_minus_nominal_ms"], 2.)
+        self.assertEqual(report["gaps"][0]["seq"], 44)
+
+    def test_only_complete_identical_layout_pages_coalesce(self):
+        layouts = runpy.run_path(str(Path(__file__).with_name("audit-h4-composer.py")))["layouts"]
+        page = b"".join(struct.pack("<8sQ8I4i", b"H4LAYER1", i//3+1, i%3, *([1]*11))
+                        for i in range(256))
+        single = layouts(page)
+        self.assertEqual(len(single[1]), 3)
+        self.assertEqual(layouts(page + bytes(16384) + page), single)
+        for index in (0, 16, 16383):
+            conflict = bytearray(page)
+            conflict[index] ^= 1
+            self.assertGreater(len(layouts(page + conflict)[1]), 3)
+        self.assertEqual(len(layouts(page + page[:-64])[1]), 6)
+        self.assertEqual(len(layouts(page[:192] + page[:192])[1]), 6)
+
+    def test_invalid_process_layer_clock_or_cross_run_history(self):
+        for kind, col in (("surface", 0), ("surface", 2), ("surface", 10), ("surface", 12),
+                          ("display", 3), ("display", 4), ("display", 6)):
+            sample, frames = self.example()
+            sample[kind][1][col] = 0
+            with self.assertRaises(ValueError):
+                self.audit["analyze"](sample, frames, 1259)
+        for kind in ("surface", "display"):
+            sample, frames = self.example()
+            sample[kind].append(sample[kind][0])
+            with self.assertRaises(ValueError):
+                self.audit["analyze"](sample, frames, 1259)
+
+
 class ColdTour(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

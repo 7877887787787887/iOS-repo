@@ -108,6 +108,12 @@ def record(window, stream, dest, *, first_launch=False):
     # SD storage can pause for seconds. Keep the original 1600-frame cap
     # (900 MiB of RGB at most), and write only after the last input.
     frames, events, pixels, guest_times = [], [], [], []
+    sample_timing = None
+    timeline = []
+    if os.getenv("J72T_VM_FRAME_TIMELINE") == "1":
+        if not first_launch or os.getenv("J72T_VM_PANEL_TIMING") != "1":
+            raise ValueError("FrameTimeline requires a timed cold boot")
+        sample_timing = runpy.run_path(str(here / "sample-h4-timeline.py"))["sampler"]()
     start = time.monotonic()
 
     def send(items):
@@ -154,12 +160,19 @@ def record(window, stream, dest, *, first_launch=False):
         finally:
             send([button(False)])
         events.append((label, points, time.monotonic() - start))
+        if sample_timing and label.startswith("Scroll "):
+            until(stamp + 1.4)
+            timeline.append(sample_timing(window.obj, guest_times[-1], stamp))
+            if time.monotonic() >= stamp + duration - .5:
+                raise ValueError("FrameTimeline sampling too close to next input")
         until(stamp + duration)
         if first_launch and label == "Settings" and pixels and taskbar_tip(pixels[-1]):
             route.insert(0, TIP_TAP)
     data = dict(duration=time.monotonic() - start, frames=frames, events=events, guest_ns=guest_times)
     if pairs != 1:
         data["scroll_pairs"] = pairs
+    if timeline:
+        data["timeline"] = timeline
     save_capture(dest, data, pixels)
     skipped = sum((b-a)//2 - 1 for (_, a), (_, b) in zip(frames, frames[1:]))
     print(f"VM buffered tour frames={len(frames)} skipped={skipped}", flush=True)

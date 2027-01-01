@@ -162,7 +162,90 @@ def split_result_prefixes(mem, server):
             yield uid, pid, seq, data[0], data[len(b"\x04ArtService\0"):-1]
 
 
-def split_artd(mem):
+def previous_art_result(mem, stop, server, record):
+    """Anchor short daemon header fragments to the system server's preceding record."""
+    header = ui["decoder"]["HEADER"]
+    begin = mem.rfind(RESULT_PREFIX, stop-640, stop)
+    if server is None or begin < header.size:
+        return False
+    fields = header.unpack_from(mem, begin-header.size)
+    uid, pid, tid, seq, sec, ns, length = fields
+    return ((uid, pid) == (1000, server) and 0 < tid < 4194304 and 0 < seq == record[3]-1
+            and ns < 10**9 and 0 <= (record[4]-sec)*10**9 + record[5]-ns <= 200000000
+            and 80 < length == stop-begin <= 640 and mem[stop-1] == 0
+            and b"\0" not in mem[begin+len(RESULT_PREFIX):stop-1]
+            and b"] DexContainerFileDexoptResult{dexContainerFile=/" in mem[begin:stop]
+            and header.unpack_from(mem, begin-header.size) == fields)
+
+
+def paired_daemon_results(mem, stop, fields, following):
+    """Two threads can report two ODEX states then both skip decisions in reverse order."""
+    header = ui["decoder"]["HEADER"]
+    prefix = b"\x04artd\0GetBestInfo: odex next to the dex file ("
+    end = b"\x04artd\0Should not recompile\0"
+    begin = mem.rfind(prefix, stop-512, stop)
+    limit = following + header.size + len(end)
+    if (begin < header.size or limit > len(mem) or (limit-1)//16384 != following//16384
+            or mem[following+header.size:limit] != end):
+        return False
+    first = header.unpack_from(mem, begin-header.size)
+    last = header.unpack_from(mem, following)
+    def ns(f):
+        return f[4]*10**9 + f[5]
+
+    return (first[:2] == fields[:2] and 0 < first[2] < 4194304 and first[2] != fields[2]
+            and first[3]+1 == fields[3] and first[5] < 10**9 and first[6] == stop-begin
+            and mem[stop-1] == 0 and b"\0" not in mem[begin+len(prefix):stop-1]
+            and last[:3] == first[:3] and last[3] == fields[3]+2 and last[5] < 10**9
+            and last[6] == len(end) and ns(first) <= ns(fields) <= ns(last) <= ns(first)+200000000)
+
+
+def interleaved_artd(mem, start, fields, server):
+    """Require both neighbors and an unbroken daemon sequence up to the original thread."""
+    header = ui["decoder"]["HEADER"]
+    uid, daemon, thread, seq, sec, ns, length = fields
+    edge = (start // 16384 + 1) * 16384
+    first = mem[start:edge]
+    tail = length-len(first)
+    if (not 0 < tail < 512 or uid != 1082 or not 0 < seq < 1 << 48
+            or not 0 < daemon < 4194304 or not 0 < thread < 4194304
+            or not sec or ns >= 10**9 or not first.startswith(b"\x04artd\0GetBestInfo: odex next to ")
+            or not (previous_art_result(mem, start-header.size, server, fields)
+                    or preceding_dex_time(mem, start, fields, daemon))):
+        return
+    hits = []
+    for page in range(0, len(mem)-16383, 16384):
+        pos = page + tail
+        if page == edge-16384 or mem[pos-1] != 0:
+            continue
+        for delta in range(1, 5):
+            if pos + header.size > page + 16384:
+                break
+            u, pid, tid, order, s, n, size = header.unpack_from(mem, pos)
+            pos += header.size
+            if ((u, pid, order) != (1082, daemon, seq+delta) or not 0 < tid < 4194304
+                    or n >= 10**9 or not 0 <= (s-sec)*10**9+n-ns <= 200000000
+                    or not 7 <= size <= 4068 or pos+size > page+16384):
+                break
+            body = mem[pos:pos+size]
+            pos += size
+            if tid == thread:
+                if delta > 1 and body == b"\x04artd\0Should not recompile\0":
+                    hits.append((page, mem[page:pos]))
+                break
+            if (not body.startswith((b"\x04artd\0Running dex2oat: ", b"\x04artd\0GetBestInfo: ",
+                                     DEX_EXIT, b"\x04artd\0Should not recompile\0"))
+                    or not body.endswith(b"\0") or body.count(b"\0") != 2):
+                break
+    if len(hits) == 1:
+        page, fragment = hits[0]
+        data = first + fragment[:tail]
+        if (mem[start:edge] == first and header.unpack_from(mem, start-header.size) == fields
+                and mem[page:page+len(fragment)] == fragment and b"\0" not in data[6:-1]):
+            return data
+
+
+def split_artd(mem, server=None):
     """Rejoin a page-split GetBestInfo only with its adjacent same-thread follow-up."""
     header = ui["decoder"]["HEADER"]
     prefix = b"\x04artd\0GetBestInfo: odex next to the dex file ("
@@ -184,7 +267,7 @@ def split_artd(mem):
             # A page break inside the preceding header can leave the whole
             # ODEX message in this page. Match its exact size and both IDs.
             offset = frag.find(prefix, 0, tail)
-            if not 0 < offset <= 10:
+            if not 0 < offset <= header.size-4:
                 continue
             payload = frag[offset:tail]
             if not (payload.endswith(b"\0") and b"\0" not in payload[6:-1] and len(payload) <= 512):
@@ -197,15 +280,16 @@ def split_artd(mem):
                 part = mem[edge-cut:edge]
                 record = header.unpack(part + frag[:offset])
                 if (record[:4] == (1082, pid, tid, seq-1) and record[6] == len(payload)
-                        and record[5] < 10**9 and 0 <= (sec-record[4])*10**9+ns-record[5] <= 200000000):
+                        and record[5] < 10**9 and 0 <= (sec-record[4])*10**9+ns-record[5] <= 200000000
+                        and (offset <= 10 or previous_art_result(mem, edge-cut, server, record)
+                             or (cut >= 12 and paired_daemon_results(
+                                 mem, edge-cut, record, pos+length)))):
                     hits.append((edge, part))
             if len(hits) == 1 and mem[start-tail:pos+length] == frag:
                 edge, part = hits[0]
                 if mem[edge-cut:edge] == part:
                     yield uid, pid, seq-1, 4, payload[6:-1]
-    if not followers:
-        return
-    for boundary in range(size, len(mem), size):
+    for boundary in range(size, len(mem)+1, size):
         # Match even a one-byte prefix at the end of the first page.
         window = mem[boundary-512:boundary]
         idx = window.rfind(b"\x04")
@@ -221,6 +305,11 @@ def split_artd(mem):
         if not (uid == 1082 and cut < length <= 512 and ns < 10**9):
             continue
         hits = followers.get((pid, tid, seq), ())
+        if not hits:
+            data = interleaved_artd(mem, start, fields, server)
+            if data:
+                yield uid, pid, seq, data[0], data[6:-1]
+            continue
         if len(hits) != 1:
             continue
         page, tail, seconds, nanos, fragment = hits[0]
@@ -234,9 +323,9 @@ def split_artd(mem):
             yield uid, pid, seq, data[0], data[6:-1]
 
 
-def artd_entries(mem):
+def artd_entries(mem, server=None):
     entries = ui["decoder"]["text_entries"](mem, b"artd")
-    split = list(split_artd(mem))
+    split = list(split_artd(mem, server))
     # Ignore a contiguous misread of the same header only when the page
     # boundary and the complete following record were independently checked.
     recovered = {row[:3] for row in split}
@@ -315,7 +404,7 @@ def verify(mem):
     results = set(entries(mem, b"ArtService", continuation=art_continuation))
     results.update(split_result_headers(mem, server))
     results.update(split_result_prefixes(mem, server))
-    count = accepted(server, artd_entries(mem), results)
+    count = accepted(server, artd_entries(mem, server), results)
     print(f"PASS sensor HAL pid={sensor_pid} registered before system server lookup")
     print(f"PASS {count} up-to-date APEX APK pairs, Android skipped recompilation for all {count}")
     print("LIMIT no physical sensors or panel in this VM")
