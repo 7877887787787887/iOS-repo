@@ -15,12 +15,17 @@ import subprocess
 import sys
 import tempfile
 
-if len(sys.argv) not in (5, 6) or (len(sys.argv) == 6 and sys.argv[5] not in ('--vm-hook', '--vm-app-property', '--app-property', '--vm-fallback-fd-guard', '--fallback-fd-guard')):
-    raise SystemExit('Usage: build-pvr-ahb-bounds-icd.py AOSP PREPARED_MESA MESA_BUILD NEW_OUTPUT [--vm-hook|--vm-app-property|--app-property|--vm-fallback-fd-guard|--fallback-fd-guard]')
+options = ('--vm-hook', '--vm-app-property', '--app-property', '--vm-fallback-fd-guard',
+           '--fallback-fd-guard', '--vm-image-control', '--vm-adbe-pitch', '--adbe-pitch')
+if len(sys.argv) not in (5, 6) or (len(sys.argv) == 6 and sys.argv[5] not in options):
+    raise SystemExit('Usage: build-pvr-ahb-bounds-icd.py AOSP PREPARED_MESA MESA_BUILD NEW_OUTPUT [' +
+                     '|'.join(options) + ']')
 option = sys.argv[5] if len(sys.argv) == 6 else ''
-vm_hook = option in ('--vm-hook', '--vm-app-property', '--vm-fallback-fd-guard')
-app_property = option in ('--vm-app-property', '--app-property', '--vm-fallback-fd-guard', '--fallback-fd-guard')
-fallback_guard = option in ('--vm-fallback-fd-guard', '--fallback-fd-guard')
+real_images = option in ('--vm-image-control', '--vm-adbe-pitch')
+adbe_pitch = option in ('--vm-adbe-pitch', '--adbe-pitch')
+vm_hook = option.startswith('--vm-')
+fallback_guard = real_images or adbe_pitch or option in ('--vm-fallback-fd-guard', '--fallback-fd-guard')
+app_property = fallback_guard or option in ('--vm-app-property', '--app-property')
 aosp, prepared, build = (Path(arg).resolve(strict=True) for arg in sys.argv[1:4])
 output = Path(sys.argv[4]).absolute()
 if os.path.lexists(output) or not output.parent.is_dir():
@@ -93,6 +98,27 @@ with tempfile.TemporaryDirectory(prefix='.j72t-pvr-icd-', dir=output.parent) as 
         text = device_source.read_text()
         anchor = '   dlclose(lib);\n   return valid;\n}\n#endif\n'
         hook = (here / 'pvr-ahb-vm-mapper-hook.inc').read_text()
+        if real_images:
+            # Keep the legacy hook byte-for-byte reproducible, including the
+            # source line numbers used in the ICD's error messages.
+            compile_args.extend(['-DJ72_VM_REAL_IMAGES', '-I' + str(here)])
+            declaration = ('__attribute__((visibility("default")))\n'
+                           'int j72_pvr_vm_probe_import(struct AHardwareBuffer *buffer);')
+            tail = '   return 0;\n}\n'
+            if hook.count(declaration) != 1 or not hook.endswith(tail):
+                raise SystemExit('Unexpected VM buffer import probe')
+            hook = hook.replace(declaration, '''#ifdef J72_VM_REAL_IMAGES
+#include "pvr-ahb-vm-image.inc"
+#endif
+
+''' + declaration)
+            hook = hook[:-len(tail)] + '''#ifdef J72_VM_REAL_IMAGES
+   return j72_vm_images(&device);
+#else
+   return 0;
+#endif
+}
+'''
         if text.count(anchor) != 1:
             raise SystemExit('Unexpected PowerVR mapper bridge')
         device_source.write_text(text.replace(anchor, anchor[:-len('#endif\n')] + hook + '#endif\n'))
@@ -101,6 +127,21 @@ with tempfile.TemporaryDirectory(prefix='.j72t-pvr-icd-', dir=output.parent) as 
     new_object = root / 'bounds.o'
     compile_to(compile_args, new_object)
     link = command(lib)
+    if adbe_pitch or real_images:
+        image_obj = obj.replace('pvr_device.c.o', 'pvr_image.c.o')
+        image_args = command(image_obj)
+        old_image = root / 'previous-image.o'
+        compile_to(image_args, old_image)
+        if sha(old_image) != sha(build / image_obj) or link.count(image_obj) != 1:
+            raise SystemExit('Unexpected prior PowerVR image object or link inputs')
+        if adbe_pitch:
+            with (here / 'pvr-adbe-pitch.patch').open('rb') as patch:
+                subprocess.run(['patch', '-s', '--fuzz=0', '-d', str(root), '-p1'], stdin=patch, check=True)
+        image_args[image_args.index('-c') + 1] = str(root / 'src/imagination/vulkan/pvr_image.c')
+        image_args.append('-ffile-prefix-map=' + str(root) + '=/j72t-source')
+        new_image = root / 'image.o'
+        compile_to(image_args, new_image)
+        link[link.index(image_obj)] = str(new_image)
     if app_property:
         util_obj = 'src/util/libmesa_util.a.p/os_misc.c.o'
         util_archive = 'src/util/libmesa_util.a'
@@ -196,6 +237,9 @@ with tempfile.TemporaryDirectory(prefix='.j72t-pvr-icd-', dir=output.parent) as 
                 'icd_sha256': sha(built), 'vm_only_hook': vm_hook,
                 'app_property_guard': app_property,
                 'fallback_fd_guard': fallback_guard,
+                'image_test_sha256': sha(here / 'pvr-ahb-vm-image.inc') if real_images else None,
+                'adbe_pitch_sha256': sha(here / 'pvr-adbe-pitch.patch') if adbe_pitch else None,
+                'image_object_sha256': sha(new_image) if real_images or adbe_pitch else None,
                 'fallback_patch_sha256': sha(here / 'pvr-fallback-fd-bounds.patch') if fallback_guard else None,
                 'property_patch_sha256': sha(here / 'pvr-mesa-app-property.patch') if app_property else None,
                 'hook_sha256': sha(here / 'pvr-ahb-vm-mapper-hook.inc') if vm_hook else None,

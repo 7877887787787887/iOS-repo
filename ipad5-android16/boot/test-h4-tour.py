@@ -11,6 +11,23 @@ events = [(action, [(t, 100, 150)], t + .08) for t, action in enumerate(actions,
 
 
 class GuidedTour(unittest.TestCase):
+    def test_first_launch_tip_and_boot_offset(self):
+        cold = [*events[:2], ("Done", [(2.5, 261, 448)], 2.57), *events[2:]]
+        boot = dict(duration=24.125, frames=[[7.8, 2], [23.1, 4]], home=23.1, focus=24.12)
+        self.assertEqual(render["boot_timeline"](boot), 24.125)
+        guide = render["guide"](cold, 11, boot)
+        self.assertIn("Dismiss the taskbar tip", guide)
+        self.assertIn("Home visible at 23.10 s", guide)
+        self.assertIn("10  /  10", guide)
+        self.assertIn("0:00:26.62", render["markers"](cold, offset=24.125))
+        self.assertIn("title=Cold boot", render["chapters"](cold, 11, 24.125))
+        self.assertIn("Scrolling", render["wide_guide"](cold, 11))
+        self.assertEqual(render["stamp"](63.25), "0:01:03.25")
+        for bad in (dict(boot, focus=22), dict(boot, duration=21),
+                    dict(boot, home=22), dict(boot, frames=[[7.8, 4], [23.1, 2]])):
+            with self.assertRaises(ValueError):
+                render["boot_timeline"](bad)
+
     def test_scroll_labels_follow_input(self):
         captions = render["guide"](events, 11)
         self.assertIn("PlayResY: 1200", captions)
@@ -118,6 +135,14 @@ class TourAudit(unittest.TestCase):
             rows.append((name, path, k + hold))
         data = dict(duration=10, frames=[[0., 2], [9.9, 4]], events=rows)
         self.assertEqual(self.audit["timings"](data), list(range(11)))
+        steps = [*rows[:2], ("Done", [(2.5, 261, 448)], 2.57), *rows[2:]]
+        self.assertEqual(self.audit["timings"](dict(data, events=steps)),
+                         [0., 1, 2, 2.5, *range(3, 11)])
+        steps[2] = ("Done", [(2.5, 230, 448)], 2.57)
+        with self.assertRaises(ValueError):
+            self.audit["timings"](dict(data, events=steps))
+        self.assertFalse(self.audit["recorder"]["taskbar_tip"](bytes(384 * 512 * 3)))
+        self.assertFalse(self.audit["recorder"]["taskbar_tip"](b""))
         rows[2][1].pop(4)
         with self.assertRaises(ValueError):
             self.audit["timings"](data)

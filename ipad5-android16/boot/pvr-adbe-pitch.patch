@@ -1,0 +1,26 @@
+--- a/src/imagination/vulkan/pvr_image.c
++++ b/src/imagination/vulkan/pvr_image.c
+@@ -78,6 +78,23 @@
+       assert(image->memlayout == PVR_MEMLAYOUT_LINEAR);
+       image->physical_extent = image->vk.extent;
++#ifdef __ANDROID__
++      /* J72t minigbm drv_dumb_bo_create_ex with BO_QUIRK_NONE rounds
++       * width to MESA_LLVMPIPE_TILE_SIZE (64 pixels). Keep vk.extent
++       * logical. The importer still requires the actual layout to match
++       * this pitch and verifies the dma-buf bounds before every import. */
++      const struct vk_image *vk = &image->vk;
++      if (vk->external_handle_types ==
++             VK_EXTERNAL_MEMORY_HANDLE_TYPE_ANDROID_HARDWARE_BUFFER_BIT_ANDROID &&
++          vk->image_type == VK_IMAGE_TYPE_2D && vk->tiling == VK_IMAGE_TILING_LINEAR &&
++          !vk->create_flags && vk->array_layers == 1 && vk->mip_levels == 1 &&
++          vk->samples == VK_SAMPLE_COUNT_1_BIT && vk->extent.depth == 1 &&
++          (vk->format == VK_FORMAT_R8G8B8A8_UNORM ||
++           vk->format == VK_FORMAT_B8G8R8A8_UNORM) &&
++          vk->extent.width && vk->extent.width <= 16384 &&
++          vk->extent.height && vk->extent.height <= 16384)
++         image->physical_extent.width = ALIGN_POT(vk->extent.width, 64U);
++#endif
+    }
+ }
+ 
+ static void pvr_image_setup_mip_levels(struct pvr_image *image)

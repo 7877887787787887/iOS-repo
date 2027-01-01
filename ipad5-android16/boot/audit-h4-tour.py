@@ -27,7 +27,10 @@ DARK = bytes(int(i < 16) for i in range(256))
 
 def timings(data):
     frames, events, duration = data["frames"], data["events"], data["duration"]
-    if (not 2 <= len(frames) <= 1600 or not 0 < duration < 59 or len(events) != len(tour)
+    route = tour
+    if len(events) == len(tour) + 1:
+        route = tour[:2] + [recorder["TIP_TAP"]] + tour[2:]
+    if (not 2 <= len(frames) <= 1600 or not 0 < duration < 59 or len(events) != len(route)
             or not all(0 <= t < duration and type(k) is int and k > 0 and not k % 2 for t, k in frames)
             or not all(a < b and u < v for (a, u), (b, v) in zip(frames, frames[1:]))):
         raise ValueError("Incomplete preview timeline")
@@ -39,7 +42,7 @@ def timings(data):
             raise ValueError("Invalid guest commit timestamps")
     times = [frames[0][0]]
     prev = times[0]
-    for (label, points, up), (name, x, y, end, hold, _) in zip(events, tour):
+    for (label, points, up), (name, x, y, end, hold, _) in zip(events, route):
         count = len(points) - 1
         if (label != name or count not in ((0,) if y == end else (12, recorder["moves"](y, end, hold)))
                 or not prev < points[0][0] <= points[-1][0] < up < duration):
@@ -142,6 +145,9 @@ def audit(folder):
     tests = [home, checks["drawer"], settings, None, settings, home,
              checks["downloads"], home, checks["clock"], home]
     names = ["start", "drawer", "settings", "down", "up", "home1", "files", "home2", "clock", "home3"]
+    if len(data["events"]) == len(tour) + 1:
+        names.insert(2, "tutorial")
+        tests.insert(2, lambda fmt, rgb: checks["settings"](fmt, rgb) and recorder["taskbar_tip"](rgb))
     cursor = 0
     summary = {}
     for name, test, start, stop in zip(names, tests, times, times[1:]):

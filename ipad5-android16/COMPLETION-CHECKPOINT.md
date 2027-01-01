@@ -5,8 +5,8 @@ full boot under 30 seconds. The overall goal remains incomplete.
 
 | Requirement | Current evidence | Completion |
 | --- | --- | --- |
-| VM reaches interactive Android within 30 seconds | Trial 608 rendered Home at 23.8497 s, received focus at 24.8985 s and opened the drawer at 25.6764 s | Demonstrated for this adapted VM run |
-| VM navigation remains functional | Trial 608 passed 22 actions, kept SystemUI running and regained launcher focus | Demonstrated for the recorded sequence |
+| VM reaches interactive Android within 30 seconds | Trial 613 rendered Home at 23.45 s, received focus at 24.48 s and displayed the app drawer at about 27.25 s | Demonstrated on virtual hardware |
+| VM navigation remains functional | Trial 612 repeated the 22 actions. Trial 613 recorded a fresh boot, first-run tip, scrolling, Files, Clock and the return to Home with the same SystemUI | Demonstrated for those actions |
 | No outstanding runtime faults | One earlier instrumented VM run recorded an unidentified native fatal signal | Unresolved, subsequent passing runs do not identify its cause |
 | Physical J72t Home and input | Earlier native Android startup reached framework completion but failed display/focus | Incomplete |
 | Physical boot under 30 seconds | No successful current-candidate physical timing | Unverified |
@@ -36,6 +36,7 @@ required to resolve the physical display fault and prove the hardware goals.
 
 ## Saved results
 
+- [Cold boot recording and PowerVR row alignment experiment](boot/h4-vm-pitch613.md)
 - [VM startup and navigation](boot/h4-yuv-navigation608.txt)
 - [Earlier instrumented VM failure and repeats](boot/h4-full605-navigation.md)
 - [Complete image audit](boot/h4-yuv-audit610.txt)

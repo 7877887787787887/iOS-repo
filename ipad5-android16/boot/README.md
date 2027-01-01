@@ -3488,6 +3488,10 @@ Omit --require-clear to inspect timings even if a dark frame is present.
 
     python3 -IB "$BOOT/audit-h4-tour.py" --clock-canvas --require-clear "$TOUR"
 
+For a cold start, see the [J72t VM recording and PowerVR import checks](h4-vm-pitch613.md).
+The cold recorder runs in place of the normal navigation observer.
+It owns the disposable guest's input and exits QEMU after recording.
+
 ### Check the optional audio picture-profile source patch
 
 The AOSP tree starts MediaQualityService on TV devices. The pinned

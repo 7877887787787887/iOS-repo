@@ -1,4 +1,5 @@
 """Capture the styled H4 gesture tour from the private VKMS preview."""
+import hashlib
 import json
 import mmap
 import os
@@ -23,6 +24,16 @@ TOUR = [
     ("Clock", 57, 44, 44, .07, 4.6),
     ("Home", 302, 498, 498, .07, 4.0),
 ]
+TIP_TAP = ("Done", 261, 448, 448, .07, 2.5)
+
+
+def taskbar_tip(rgb):
+    # Exact Done button and margin from the Canvas first-run tutorial.
+    if len(rgb) != 384 * 512 * 3:
+        return False
+    region = b"".join(rgb[(384*y+200)*3:(384*y+290)*3] for y in range(422, 465))
+    return hashlib.sha256(region).hexdigest() == (
+        "ab1d1d6bfe982ed3f37389f82312406442aef9e87d882ca3c49cc0bfda3a83a3")
 
 
 def moves(y, end, hold):
@@ -82,7 +93,7 @@ def save_capture(dest, data, pixels):
         json.dump(data, file)
 
 
-def record(window, stream, dest):
+def record(window, stream, dest, *, first_launch=False):
     # SD storage can pause for seconds. Keep the original 1600-frame cap
     # (900 MiB of RGB at most), and write only after the last input.
     frames, events, pixels, guest_times = [], [], [], []
@@ -113,7 +124,9 @@ def record(window, stream, dest):
             time.sleep(.003)
 
     until(start + 1.7)
-    for label, x, y, end, hold, duration in TOUR:
+    route = list(TOUR)
+    while route:
+        label, x, y, end, hold, duration = route.pop(0)
         stamp = time.monotonic()
         send([axis("x", x, 383), axis("y", y, 511), button(True)])
         points = [(stamp - start, x, y)]
@@ -130,7 +143,10 @@ def record(window, stream, dest):
             send([button(False)])
         events.append((label, points, time.monotonic() - start))
         until(stamp + duration)
+        if first_launch and label == "Settings" and pixels and taskbar_tip(pixels[-1]):
+            route.insert(0, TIP_TAP)
     data = dict(duration=time.monotonic() - start, frames=frames, events=events, guest_ns=guest_times)
     save_capture(dest, data, pixels)
     skipped = sum((b-a)//2 - 1 for (_, a), (_, b) in zip(frames, frames[1:]))
     print(f"VM buffered tour frames={len(frames)} skipped={skipped}", flush=True)
+    return start
