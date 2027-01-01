@@ -1,0 +1,136 @@
+--- a/hwc2_device/HwcDisplay.cpp
++++ b/hwc2_device/HwcDisplay.cpp
+@@ -358,5 +358,5 @@
+       screen->mode.GetRawMode().hdisplay == 1536 && screen->mode.GetRawMode().vdisplay == 2048 &&
+       color_transform_hint_ == HAL_COLOR_TRANSFORM_IDENTITY &&
+-      (layers_.size() == 1 || layers_.size() == 3 || layers_.size() == 4)) {
++      (layers_.size() == 1 || (layers_.size() >= 3 && layers_.size() <= 5))) {
+     if (!direct_) direct_ = std::make_shared<H4Direct>();
+     prepared_ = direct_->Compose(*GetPipe().device, GetOrderLayersByZPos());
+--- a/hwc2_device/h4-wallpaper.inc
++++ b/hwc2_device/h4-wallpaper.inc
+@@ -74,5 +74,6 @@
+ 
+   void Draw(uint8_t *out, const uint8_t *wall, const uint8_t *app,
+-            const uint8_t *status, const uint8_t *taskbar) const {
++            const uint8_t *status, const uint8_t *taskbar,
++            const uint8_t *overlay = nullptr) const {
+     const uint8x16_t order = {2,1,0,3,6,5,4,7,10,9,8,11,14,13,12,15};
+     const auto solid = vreinterpretq_u8_u32(vdupq_n_u32(0xff000000));
+@@ -82,5 +83,5 @@
+       const auto weight = vdupq_n_u8(tap.weight);
+       const uint8_t *bar = y < 48 ? status + y*kStride :
+-                           y >= 1780 ? taskbar + (y-1780)*kStride : nullptr;
++                           taskbar && y >= 1780 ? taskbar + (y-1780)*kStride : nullptr;
+       for (unsigned i = 0; i < kW/4; ++i) {
+         const unsigned offset = y*kStride + i*16;
+@@ -88,4 +89,5 @@
+                               Horizontal(row + kWallStride, columns[i]), weight);
+         auto pixel = BlendHome(vld1q_u8(app + offset), bg);
++        if (overlay) pixel = BlendHome(vld1q_u8(overlay + offset), pixel);
+         if (bar) pixel = BlendHome(vld1q_u8(bar + i*16), pixel);
+         vst1q_u8(out + offset, vorrq_u8(vqtbl1q_u8(pixel, order), solid));
+@@ -94,2 +96,20 @@
+   }
+ };
++
++// A full-panel temporary foreground may sit on either side of the
++// status bar. The bottom taskbar remains above both surfaces.
++inline void OverlayPanel(uint8_t *out, const uint8_t *base, const uint8_t *overlay,
++                         const uint8_t *status, const uint8_t *bar, unsigned height,
++                         bool status_first) {
++  const uint8x16_t order = {2,1,0,3,6,5,4,7,10,9,8,11,14,13,12,15};
++  const auto solid = vreinterpretq_u8_u32(vdupq_n_u32(0xff000000));
++  const unsigned bottom = (kH-height) * kStride;
++  for (unsigned i = 0; i < kH*kStride; i += 16) {
++    auto pixel = vld1q_u8(base + i);
++    if (status_first && i < 48*kStride) pixel = BlendHome(vld1q_u8(status + i), pixel);
++    pixel = BlendHome(vld1q_u8(overlay + i), pixel);
++    if (!status_first && i < 48*kStride) pixel = BlendHome(vld1q_u8(status + i), pixel);
++    if (i >= bottom) pixel = BlendHome(vld1q_u8(bar + (i-bottom)), pixel);
++    vst1q_u8(out + i, vorrq_u8(vqtbl1q_u8(pixel, order), solid));
++  }
++}
+--- a/hwc2_device/h4-direct.inc
++++ b/hwc2_device/h4-direct.inc
+@@ -148,5 +148,5 @@
+ 
+ inline bool Layout(HwcLayer& layer, unsigned z, unsigned y, unsigned height,
+-                   bool opaque_rgba = false) {
++                   bool opaque_rgba = false, bool black_base = false) {
+   const auto *b = layer.TraceBuffer();
+   const auto& pi = layer.GetLayerData().pi;
+@@ -154,6 +154,6 @@
+       !b || b->width != kW || b->height != height || b->pitches[0] != kStride ||
+       b->modifiers[0] || b->offsets[0] || b->prime_fds[0] < 0 ||
+-      b->format != (z || opaque_rgba ? DRM_FORMAT_ABGR8888 : DRM_FORMAT_XBGR8888) ||
+-      layer.TraceBlend() != (z ? BufferBlendMode::kPreMult : BufferBlendMode::kNone) ||
++      b->format != (z || opaque_rgba || black_base ? DRM_FORMAT_ABGR8888 : DRM_FORMAT_XBGR8888) ||
++      layer.TraceBlend() != (z || black_base ? BufferBlendMode::kPreMult : BufferBlendMode::kNone) ||
+       pi.alpha != 1.f || pi.transform.hflip || pi.transform.vflip || pi.transform.rotate90 ||
+       !pi.display_frame.i_rect) return false;
+@@ -173,20 +173,30 @@
+ 
+   std::shared_ptr<LayerData> Compose(DrmDevice& drm, const std::vector<HwcLayer*>& layers) {
+-    if (disabled) return {};
+-    const bool single = layers.size() == 1;
++    if (disabled || layers.empty() || layers.size() > 5) return {};
++    const size_t count = layers.size();
++    const bool single = count == 1;
++    const bool wall = count >= 3 && h4::Wallpaper(*layers[0], painter);
++    const bool overlay = !wall && count == 4;
+     unsigned bottom = 0;
+-    const bool home = layers.size() == 4;
+-    if (home) {
+-      if (!h4::Wallpaper(*layers[0], painter) ||
+-          !h4::Layout(*layers[1], 1, 0, h4::kH) ||
+-          !h4::Layout(*layers[2], 2, 0, 48) ||
+-          !h4::Layout(*layers[3], 3, 1780, 268)) return {};
+-    } else if (single) {
++    unsigned status = 1;
++    if (single) {
+       if (!h4::Layout(*layers[0], 0, 0, h4::kH, true)) return {};
++    } else if (wall) {
++      status = count == 5 ? 3 : 2;
++      if (!h4::Layout(*layers[1], 1, 0, h4::kH) ||
++          (count == 5 && !h4::Layout(*layers[2], 2, 0, h4::kH)) ||
++          !h4::Layout(*layers[status], status, 0, 48) ||
++          (count != 3 && !h4::Layout(*layers[count-1], count-1, 1780, 268))) return {};
+     } else {
+-      if (layers.size() != 3 || !h4::Layout(*layers[0], 0, 0, h4::kH) ||
+-          !h4::Layout(*layers[1], 1, 0, 48)) return {};
+-      if (h4::Layout(*layers[2], 2, 1814, 234)) bottom = 234;
+-      else if (h4::Layout(*layers[2], 2, 1780, 268)) bottom = 268;
++      if (count != 3 && count != 4) return {};
++      // A premultiplied bottom surface over opaque black already contains
++      // the correct RGB. Paint forces the composed output alpha to 255.
++      if (!h4::Layout(*layers[0], 0, 0, h4::kH) &&
++          !(count == 3 && h4::Layout(*layers[0], 0, 0, h4::kH, false, true))) return {};
++      if (overlay && h4::Layout(*layers[1], 1, 0, h4::kH)) status = 2;
++      if (!h4::Layout(*layers[status], status, 0, 48) ||
++          (overlay && !h4::Layout(*layers[3-status], 3-status, 0, h4::kH))) return {};
++      if (h4::Layout(*layers.back(), count-1, 1814, 234)) bottom = 234;
++      else if (h4::Layout(*layers.back(), count-1, 1780, 268)) bottom = 268;
+       else return {};
+     }
+@@ -207,5 +217,5 @@
+     }
+     if (!target) return {};
+-    std::array<std::shared_ptr<h4::Mapping>, 4> input;
++    std::array<std::shared_ptr<h4::Mapping>, 5> input;
+     // Cached slots outlive a presentation. End all started CPU access
+     // sessions on errors as well as on the successful path.
+@@ -236,6 +246,11 @@
+     auto *out = target->output.ptr;
+     const auto *base = input[0]->ptr;
+-    if (home) {
+-      painter.Draw(out, base, input[1]->ptr, input[2]->ptr, input[3]->ptr);
++    if (wall) {
++      painter.Draw(out, base, input[1]->ptr, input[status]->ptr,
++                   count == 3 ? nullptr : input[count-1]->ptr,
++                   count == 5 ? input[2]->ptr : nullptr);
++    } else if (overlay) {
++      h4::OverlayPanel(out, base, input[3-status]->ptr, input[status]->ptr,
++                       input[3]->ptr, bottom, status == 1);
+     } else if (single) {
+       h4::Paint(out, base, nullptr, h4::kH);

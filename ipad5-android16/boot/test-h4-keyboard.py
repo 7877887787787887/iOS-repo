@@ -1,6 +1,7 @@
 """Offline checks for the H4 keyboard, process history and mapper timing observers."""
 from pathlib import Path
 import runpy
+import struct
 import unittest
 
 here = Path(__file__).resolve().parent
@@ -9,6 +10,36 @@ mapper = runpy.run_path(str(here / "verify-pvr-cold-vm.py"))
 
 
 class Keyboard(unittest.TestCase):
+    def test_keyboard_start_split_inside_event_tag(self):
+        history = keyboard["keyboard_history"]
+        pack = keyboard["ui"]["decoder"]["HEADER"].pack
+        name = b"com.android.inputmethod.latin"
+        component = b"{" + name + b"/" + name + b".LatinIME}"
+        body = struct.pack("<IBBBiBiBi", 30014, 3, 6, 0, 0, 0, 1424, 0, 10064)
+        for part in (name, b"service", component):
+            body += struct.pack("<BI", 2, len(part)) + part
+        text = (b"\x04ActivityManager\0Start proc 1424:" + name + b"/u0a64 for service " + component + b"\0")
+        bound = struct.pack("<IBBBiBiBI", 30010, 3, 3, 0, 0, 0, 1424, 2, len(name)) + name
+        def entry(seq, data):
+            return pack(1000, 833, 867, seq, 600, seq*100, len(data)) + data
+        end = (12175, 1424, None, None, None)
+        for cut in (1, 2, 3):
+            mem = bytearray(65536)
+            for offset, item in ((256, entry(12150, text)), (768, entry(12175, bound))):
+                mem[offset:offset+len(item)] = item
+            start = 16384-30-cut
+            mem[start:16384] = entry(12148, body)[:30+cut]
+            tail = body[cut:] + entry(12154, b"next")
+            mem[32768:32768+len(tail)] = tail
+            self.assertEqual(history(mem, 833), [(12148, 1424, 10064, b"service", component), end])
+            for i in (256+8, 256+30+len(text)-4, start, start+12, 16383, 32768,
+                      32768+17-cut, 32768+len(body)-cut+12):
+                bad = bytearray(mem)
+                bad[i] ^= 128
+                self.assertEqual(history(bad, 833), [end], (cut, i))
+            mem[49152:49152+len(tail)] = tail
+            self.assertEqual(history(mem, 833), [end])
+
     def test_second_show_diagnostic_requires_both_writers_and_both_outcomes(self):
         seen = {(10072, 1329, b"first")}
         tag = b"com.android.launcher3:3d09dd9e: "
@@ -49,6 +80,38 @@ class Keyboard(unittest.TestCase):
         self.assertFalse(shown([start, (*start[:2], 41, 4, token + b"onCancelled at PHASE_CLIENT"), end]))
         for k, v in enumerate((10072, 1404, 38, 5, b"com.android.launcher3:def: onShown")):
             self.assertFalse(shown([start, (*end[:k], v, *end[k+1:])]))
+
+    def test_server_reissued_show_requires_both_tokens_and_matching_processes(self):
+        rows = [
+            (10072, 1333, 13269, 4, b"com.android.launcher3:62cb9f92: onRequestShow at "
+                                   b"ORIGIN_CLIENT reason SHOW_SOFT_INPUT fromUser true\n"),
+            (1000, 842, 13664, 4, b"com.android.launcher3:62cb9f92: onCancelled at "
+                                 b"PHASE_WM_POST_LAYOUT_NOTIFY_CONTROLS_CHANGED"),
+            (1000, 842, 13668, 4, b"system_server:e757a751: onRequestShow at ORIGIN_SERVER "
+                                 b"reason CONTROLS_CHANGED fromUser false\n"),
+            (10072, 1333, 13815, 4, b"system_server:e757a751: onShown"),
+        ]
+        match = keyboard["reissued_ime_shows"]
+        token = 10072, 1333, b"62cb9f92"
+        self.assertFalse(keyboard["ime_shown"](rows))
+        self.assertEqual(match(reversed(rows), 842), {13815: token})
+        self.assertFalse(match(rows, 843))
+        for i, row in enumerate(rows):
+            self.assertFalse(match(rows[:i]+rows[i+1:], 842))
+            for j, field in enumerate(row):
+                damaged = list(row)
+                damaged[j] = field+b"!" if j == 4 else 0
+                self.assertFalse(match(rows[:i]+[tuple(damaged)]+rows[i+1:], 842))
+        self.assertFalse(match(rows+[(1000, 842, 13666, 4, b"other:abc: onFailed")], 842))
+        for i in (1, 3):
+            changed = list(rows)
+            changed[i] = (*rows[i][:4], rows[i][4].replace(b"7a751", b"7a752").replace(b"9f92", b"9f93"))
+            self.assertFalse(match(changed, 842))
+        hidden = [(10072, 1333, 14100, 4, b"com.android.launcher3:abc: onRequestHide at ORIGIN_CLIENT "
+                                         b"reason HIDE_SOFT_INPUT_BY_INSETS_API fromUser false\n"),
+                  (10072, 1333, 14102, 4, b"com.android.launcher3:abc: onHidden")]
+        self.assertTrue(keyboard["ime_hidden"](rows+hidden, {token}, 842, 1512))
+        self.assertFalse(keyboard["ime_hidden"](rows[:-1]+hidden, {token}, 842, 1512))
 
     def test_hide_requires_confirmed_show_and_matching_writer(self):
         shown = {(10071, 1403, b"abc")}

@@ -452,6 +452,26 @@ class StartupTests(unittest.TestCase):
             mem[-cut:] = text[:cut]
             self.assertIsNone(check(mem, pos, msg))
 
+        payload = runpy.run_path(str(HERE / "verify-pvr-full-vm.py"))["split_launcher_payload"]
+        for cut in (msg.index(name), msg.index(b"oid.launcher3"), msg.index(b" for user")):
+            mem = bytearray(65536)
+            mem[500:500+len(event)] = event
+            start = 16384 - len(text) - cut
+            mem[start:16384] = text + msg[:cut]
+            tail = msg[cut:] + following
+            mem[32768:32768+len(tail)] = tail
+            self.assertEqual(payload(mem), ((838, 12490, 300, 10000000), msg))
+            for i in (500, 504, 508, 500+len(event)-4, start, start+4, start+8, start+12,
+                      start+28, 16383, 32768, 32768+len(msg)-cut+12):
+                bad = bytearray(mem)
+                bad[i] ^= 128
+                self.assertIsNone(payload(bad), (cut, i))
+            mem[49152:49152+len(tail)] = tail
+            self.assertIsNone(payload(mem))
+            mem[49152:49152+len(tail)] = bytes(len(tail))
+            mem[65536-len(text)-cut:65536] = text + msg[:cut]
+            self.assertIsNone(payload(mem))
+
     def test_codec_page_tail_requires_unique_next_entry(self):
         tag = b"J72Codec"
         first = b"[c2.android.vorbis.decoder#12] absent index=0x60010821 descriptors=30"

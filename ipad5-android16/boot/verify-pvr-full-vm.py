@@ -15,6 +15,7 @@ HEADER = struct.Struct("<IIIQIIH")
 PROBES = (b"\x04J72Mapper\0BOOT PASS real allocator and declared mapper\0",
           b"\x04J72Mapper\0BOOT PASS RGBA RGBX BGRA allocator and declared mapper\0")
 SPHAL_PROBE = b"\x04J72Sphal\0PASS real AHB and declared mapper via SPHAL namespace\0"
+QUICKSTEP = b"com.android.launcher3/.uioverrides.QuickstepLauncher"
 LAUNCHER = re.compile(
     rb"\x04ActivityTaskManager\0Displayed com\.android\.launcher3/"
     rb"[^\x00\r\n]{1,250} for user 0: \+[^\x00\r\n]{1,40}\0"
@@ -61,10 +62,46 @@ def split_launcher_record(ram, offset, msg):
     # timestamp and length after it. The text itself must be intact.
     if not 12 <= cut <= 20 or not LAUNCHER.fullmatch(msg):
         return None
-    start, end = offset - tail, offset + len(msg)
-    if end + HEADER.size > len(ram) or ram[offset:end] != msg:
+    return verify_launcher_join(ram, offset - tail, cut, msg)
+
+
+def split_launcher_payload(ram):
+    """Recover a displayed message split after the tag and before the duration."""
+    page = 16384
+    marker = b"\x04ActivityTaskManager\0Displayed "
+    matches = []
+    for match in re.finditer(re.escape(marker), ram):
+        offset = match.start()
+        edge = (offset // page + 1) * page
+        size = edge - offset
+        if not len(marker) <= size <= len(marker) + len(QUICKSTEP) or edge > len(ram):
+            continue
+        length = HEADER.unpack_from(ram, offset-HEADER.size)[-1]
+        if not size + 12 <= length <= 160 or not log_record(ram, offset, length):
+            continue
+        head = ram[offset:edge]
+        if not (marker + QUICKSTEP).startswith(head):
+            continue
+        for start in range(0, len(ram)-length+size+1, page):
+            if start == edge-page:
+                continue
+            msg = head + ram[start:start+length-size]
+            if not LAUNCHER.fullmatch(msg):
+                continue
+            result = verify_launcher_join(ram, start, HEADER.size+size, msg)
+            if result:
+                matches.append((result, msg))
+                if len(matches) > 1:
+                    return None
+    return matches[0] if matches else None
+
+
+def verify_launcher_join(ram, start, cut, msg):
+    page = 16384
+    end = start + HEADER.size + len(msg) - cut
+    if end + HEADER.size > len(ram):
         return None
-    suffix = ram[start:offset]
+    suffix = ram[start:end]
     following = HEADER.unpack_from(ram, end)
     _, pid, tid, seq, sec, ns, length = following
     if not (0 < pid < 4194304 and 0 < tid < 4194304 and 0 < seq < 1 << 48
@@ -73,7 +110,7 @@ def split_launcher_record(ram, offset, msg):
 
     # Android writes event 30009 before the text. Require user 0, the exact
     # component, the same duration and thread, and ordered nearby timestamps.
-    name = b"com.android.launcher3/.uioverrides.QuickstepLauncher"
+    name = QUICKSTEP
     event = struct.pack("<IBBBiB", 30009, 3, 4, 0, 0, 0)
     component = struct.pack("<BI", 2, len(name)) + name
     found = []
@@ -104,6 +141,8 @@ def split_launcher_record(ram, offset, msg):
         if edge-page == start or ram[edge-cut:edge-cut+12] != prefix:
             continue
         head = ram[edge-cut:edge]
+        if (head + suffix)[HEADER.size:] != msg:
+            continue
         record = log_record(head + suffix, HEADER.size, len(msg))
         if not record:
             continue
@@ -115,7 +154,7 @@ def split_launcher_record(ram, offset, msg):
     if len(matches) != 1:
         return None
     edge, head, record = matches[0]
-    if (ram[edge-cut:edge] == head and ram[start:end] == suffix + msg
+    if (ram[edge-cut:edge] == head and ram[start:end] == suffix
             and ram[base:base+len(binary)] == binary and HEADER.unpack_from(ram, end) == following):
         return record
 
@@ -264,6 +303,10 @@ def main():
             if record and abs(record[2] - probe_records[0][0][2]) < 120:
                 homes.append((record, match.group()[1:].replace(b"\0", b" ").decode().strip()))
                 break
+        if not homes:
+            split = split_launcher_payload(ram)
+            if split and abs(split[0][2] - probe_records[0][0][2]) < 120:
+                homes.append((split[0], split[1][1:].replace(b"\0", b" ").decode().strip()))
         if not homes:
             raise SystemExit("Missing Launcher3 displayed event")
         print("PASS Android init reached boot-complete with SELinux enforcing")

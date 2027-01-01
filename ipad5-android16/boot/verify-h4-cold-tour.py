@@ -83,7 +83,9 @@ def summarize(boot, data, rows, composer):
                 frames=len(data["frames"]), swipes=results)
 
 
-def audit(path, folder, profile=None, map_mode=None, *, home_composer=False):
+def audit(path, folder, profile=None, map_mode=None, *, home_composer=False, transitions=False):
+    if transitions and not home_composer:
+        raise ValueError("Transitions require Home compositor verification")
     stopped(path)
     tour = runpy.run_path(str(HERE / "audit-h4-tour.py"))
     video = runpy.run_path(str(HERE / "render-h4-tour.py"))
@@ -101,8 +103,8 @@ def audit(path, folder, profile=None, map_mode=None, *, home_composer=False):
     if (pixel.is_symlink() or not pixel.is_file() or pixel.stat().st_size != tour["size"]
             or not tour["checks"]["vk"]["launcher_sample"]("AR24", pixel.read_bytes())):
         raise ValueError("Home pixels missing from timed boot")
-    rows, composer = comp["audit"](path, sub, direct=True, include_tour=True,
-                                   profile="home" if home_composer else None)
+    layout = "transitions" if transitions else "home" if home_composer else None
+    rows, composer = comp["audit"](path, sub, direct=True, include_tour=True, profile=layout)
     result = summarize(boot, data, rows, composer)
     if home_composer:
         if profile != "shift" or map_mode != "hold":
@@ -137,6 +139,7 @@ if __name__ == "__main__":
     parser.add_argument("--profile", help="Require the named cached scheduling profile in guest properties")
     parser.add_argument("--canvas-map", choices=("trace", "hold"))
     parser.add_argument("--home-composer", action="store_true")
+    parser.add_argument("--transitions", action="store_true")
     args = parser.parse_args()
     for key in list(os.environ):
         if key.startswith("J72T_VM_") and key != "J72T_VM_NATIVE_SCAN":
@@ -146,4 +149,4 @@ if __name__ == "__main__":
     if args.home_composer:
         os.environ["J72T_VM_HOME_COMPOSER"] = "1"
     print(json.dumps(audit(args.ram.absolute(), args.capture, args.profile, args.canvas_map,
-                           home_composer=args.home_composer), indent=2))
+                           home_composer=args.home_composer, transitions=args.transitions), indent=2))

@@ -95,9 +95,18 @@ def reduced_home_sample(data):
     if hashlib.sha256(field).hexdigest() != "6e93edc1f6878e49fd0a5503516fb878756c114333491f8439957416d53da6a4":
         return False
     row = b"".join(data[y*96+22:y*96+74] for y in range(345, 387))
+    dock = b"".join(data[y*96+20:y*96+62] for y in range(413, 428))
+    if os.getenv("J72T_VM_HOME_COMPOSER") == "1":
+        # The two settled dock rasterizations were both captured in separate
+        # 629 tours with the independently checked full Home app row.
+        return (hashlib.sha256(row).hexdigest() ==
+                "39ae0dda7f87b32b3c867756d6d193b8da141f2968c6798ae2c006783834f67f"
+                and hashlib.sha256(dock).hexdigest() in {
+                    "70ec7a0c2b530100f47199b13643199f1810b8a3bbd952740c16bb16157f57ad",
+                    "e70f9e85549d2e3f5df197d8ecf8fc58790800d299894a0d1112258dbc68741f",
+                })
     if hashlib.sha256(row).hexdigest() != "829550fd84b29bb6753fa33461851851f361cdeb3646d5eb1de21178a55205a6":
         return False
-    dock = b"".join(data[y*96+20:y*96+62] for y in range(413, 428))
     return hashlib.sha256(dock).hexdigest() in {
         "3b0639f1d68f2c899a531cf4625bebcf85fa112b4b1ed986aab5baf4872bf114",
         "589de31cbb5830e189f4992d0f7b707fa074bda9448aa9892fbce2697f263620",
@@ -186,7 +195,7 @@ def spread_header(fmt, rgb):
         return min(rgb[i:i+3]) > 210
     icons = b"".join(rgb[(384*y+89)*3:(384*y+296)*3] for y in range(377, 419))
     return (hashlib.sha256(icons).hexdigest() ==
-            vk["CANVAS_APP_ROW"]
+            vk["canvas_app_row"]()
             and sum(bright(x, 44) for x in range(128, 154)) >= 15
             and sum(bright(260, y) for y in range(16, 74)) in range(31, 35)
             and sum(bright(x, y) for x in range(32, 110) for y in range(24, 64)) > 100

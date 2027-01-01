@@ -107,6 +107,20 @@ def screen_layout(rows):
         return "expanded"
     if order == [plane(0, 2400, wall=True), plane(1, 2048), plane(2, 48), plane(3, 268, 1780)]:
         return "home"
+    if order == [plane(0, 2400, wall=True), plane(1, 2048), plane(2, 48)]:
+        return "wallpaper_status"
+    if order == [plane(0, 2400, wall=True), plane(1, 2048), plane(2, 2048), plane(3, 48),
+                 plane(4, 268, 1780)]:
+        return "wallpaper_overlay"
+    for height, suffix in ((234, "compact"), (268, "expanded")):
+        y = 2048-height
+        if order == [plane(0, 2048), plane(1, 48), plane(2, height, y)]:
+            return "premult_" + suffix
+        bottom = plane(0, 2048, opaque=True, rgbx=True)
+        if order == [bottom, plane(1, 48), plane(2, 2048), plane(3, height, y)]:
+            return "above_status_" + suffix
+        if order == [bottom, plane(1, 2048), plane(2, 48), plane(3, height, y)]:
+            return "below_status_" + suffix
     return "other"
 
 
@@ -114,6 +128,11 @@ def routes(records, commits, layers, profile):
     """Join every frame of one complete timing ring to its DRM submission."""
     known = {"cached": {"compact"}, "bars": {"compact", "expanded", "fullscreen"},
              "home": {"compact", "expanded", "fullscreen", "home"}}
+    # Intermediate layer order and the presence of a second foreground depend
+    # on when the app submits its first frame. Check every order that appears.
+    known["transitions"] = known["home"] | {"premult_expanded", "premult_compact",
+        "wallpaper_status", "wallpaper_overlay", "above_status_compact",
+        "below_status_compact", "above_status_expanded", "below_status_expanded"}
     if (profile not in known or not commits or len(commits) > 1024 or
             set(records) != set(range(1, len(commits)+1)) or set(records) != set(layers)):
         raise ValueError("Incomplete composer history")
@@ -136,8 +155,11 @@ def routes(records, commits, layers, profile):
             direct.add(name)
         label = name + ("_client" if target else "_direct")
         durations.setdefault(label, []).append(present-start)
-    if direct != known[profile]:
+    required = known[profile] if profile != "transitions" else known["home"] | {"premult_expanded"}
+    if not required.issubset(direct):
         raise ValueError("One or more expected direct paths were never exercised")
+    if profile == "transitions" and not any(k.startswith(("above_status_", "below_status_")) for k in direct):
+        raise ValueError("No full-panel app overlay presented")
     return {key: dict(frames=len(ns), median_ms=round(statistics.median(ns)/1e6, 3))
             for key, ns in sorted(durations.items())}
 
@@ -260,7 +282,7 @@ if __name__ == "__main__":
     args = argparse.ArgumentParser(description=__doc__)
     args.add_argument("ram", type=Path)
     args.add_argument("tour", type=Path)
-    args.add_argument("--routes", choices=("cached", "bars", "home"))
+    args.add_argument("--routes", choices=("cached", "bars", "home", "transitions"))
     mode = args.add_mutually_exclusive_group()
     mode.add_argument("--driver", action="store_true", help="Require SwiftShader timings on an unsuspended guest")
     mode.add_argument("--direct", action="store_true", help="Require direct composition of every swipe frame")
@@ -270,7 +292,7 @@ if __name__ == "__main__":
             del os.environ[var]
     for name in ("TABLET_STYLE", "LAUNCHER_CANVAS", "APP_CANVAS", "PANEL_TIMING", "CLOCK_CANVAS"):
         os.environ["J72T_VM_"+name] = "1"
-    if parsed.routes == "home":
+    if parsed.routes in ("home", "transitions"):
         os.environ["J72T_VM_HOME_COMPOSER"] = "1"
     print(json.dumps(audit(parsed.ram.absolute(), parsed.tour, parsed.driver, parsed.direct,
                            profile=parsed.routes), indent=2))

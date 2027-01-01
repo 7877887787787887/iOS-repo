@@ -443,6 +443,30 @@ class TourAudit(unittest.TestCase):
             bad[field] += 1
             with self.assertRaises(ValueError):
                 check(records, commits, {**layers, 4: [tuple(bad)] + layers[4][1:]}, "home")
+        wall = (b"AB24", 2400, 0, 2)
+        app = (b"AB24", 2048, 0, 2)
+        for taskbar, suffix in (((b"AB24", 234, 1814, 2), "compact"), (bar, "expanded")):
+            candidates = [(app, status, taskbar), (main, status, app, taskbar),
+                          (main, app, status, taskbar)]
+            for layout, prefix in zip(candidates, ("premult_", "above_status_", "below_status_")):
+                stack = profile(layout)
+                self.assertEqual(api["screen_layout"](stack), prefix + suffix)
+                for index in (0, 9):
+                    broken = list(stack[-1])
+                    broken[index] += 1
+                    self.assertEqual(api["screen_layout"](stack[:-1]+[tuple(broken)]), "other")
+        images = {**layers, 5: profile([app, status, bar]), 6: profile([wall, app, status]),
+                  7: profile([wall, app, app, status, bar]), 8: profile([main, app, status, bar])}
+        timeline = [[i*2, 0x31544b56, *(i*10000000+j for j in range(5))] for i in images]
+        history = {i: (t-4000000, t-2, 0, t-1, t+1, t+5)
+                   for i, (_, _, t, *_) in enumerate(timeline, 1)}
+        stats = check(history, timeline, images, "transitions")
+        for key in ("premult_expanded", "wallpaper_status", "wallpaper_overlay", "below_status_expanded"):
+            self.assertEqual(stats[key+"_direct"]["frames"], 1)
+        with self.assertRaises(ValueError):
+            check(history, timeline, images, "home")
+        with self.assertRaisesRegex(ValueError, "No full-panel"):
+            check(history, timeline, {**images, 8: images[5]}, "transitions")
         records[4] = (*records[4][:2], 39999998, *records[4][3:])
         self.assertEqual(check(records, commits, layers, "bars")["home_client"]["frames"], 1)
         with self.assertRaises(ValueError):

@@ -379,6 +379,19 @@ class TestFrame(unittest.TestCase):
                 damaged = bytearray(sample)
                 damaged[i] = 1
                 self.assertFalse(probe(damaged))
+            with patch.dict("os.environ", J72T_VM_HOME_COMPOSER="1"):
+                self.assertFalse(probe(sample))
+                pins[42 * 52] = "39ae0dda7f87b32b3c867756d6d193b8da141f2968c6798ae2c006783834f67f"
+                self.assertFalse(probe(sample))
+                for dock in ("70ec7a0c2b530100f47199b13643199f1810b8a3bbd952740c16bb16157f57ad",
+                             "e70f9e85549d2e3f5df197d8ecf8fc58790800d299894a0d1112258dbc68741f"):
+                    pins[15 * 42] = dock
+                    self.assertTrue(probe(sample))
+                    for i in (3*96+45, 345*96+22, 413*96+20):
+                        damaged = bytearray(sample)
+                        damaged[i] = 1
+                        self.assertFalse(probe(damaged))
+            self.assertFalse(probe(sample))
 
     def test_pinch_finishes_above_tablet_minimum_span(self):
         from unittest.mock import patch

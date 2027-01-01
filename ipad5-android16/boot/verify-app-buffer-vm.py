@@ -171,6 +171,13 @@ with path.open('rb') as stream, mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS
                                         bridges.append(entry)
                                 offset += len(marker)
                             if not bridges:
+                                for offset in reader["literal_offsets"](ram, b"\x04J72AppPvrBridge\0", HEADER.size):
+                                    entry = HEADER.unpack_from(ram, offset - HEADER.size)
+                                    if (entry[:2] == (uid, pid)
+                                            and reader["bridge_continuation"](ram, offset, entry) == marker):
+                                        bridges.append(entry)
+                                        print("LOG validated split mapper message at sequence", entry[3])
+                            if not bridges:
                                 for entry, payload in reader["split_bridge_headers"](ram):
                                     if entry[:2] == (uid, pid) and payload == marker:
                                         bridges.append(entry)

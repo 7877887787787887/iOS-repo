@@ -218,6 +218,25 @@ def tagged_continuation(mem, start, fields, tag, successors, *, paired=False):
     return (prefix + tail, other) if paired else prefix + tail
 
 
+def bridge_continuation(mem, start, fields):
+    """Require the immediately following import from the same app thread."""
+    uid, pid, tid, seq, sec, ns, _ = fields
+    if (not 10000 <= uid < 100000 or not 0 < pid == tid < 4194304
+            or not 0 < seq < 1 << 48 or not sec or ns >= 10**9
+            or start % 16384 < HEADER.size):
+        return b""
+    marker = b"\x04J72AppPvrBridge\0"
+    result = tagged_continuation(mem, start, fields, marker, (b"\x04J72AppPvrImport\0",), paired=True)
+    if not result:
+        return b""
+    body, following = result
+    suffix = b" uid=" + str(uid).encode() + b"\0"
+    if (body.count(b"\0") != 2 or not body.endswith(suffix) or not following.endswith(suffix)
+            or HEADER.unpack_from(mem, start-HEADER.size) != fields):
+        return b""
+    return body
+
+
 def split_bridge_headers(mem):
     """Join a split header only between consecutive Pitch and Import records."""
     page = 16384
@@ -487,6 +506,8 @@ def text_entries(mem, tag, *, continuation=None):
             continue
         payload = mem[start:start + length]
         repair = codec_continuation if tag == b"J72Codec" else continuation
+        if tag == b"J72AppPvrBridge" and payload[:1] == b"\x04" and continuation is None:
+            repair = bridge_continuation
         if tag in (b"J72Present", b"J72Backup") and continuation is None:
             repair = presentation_continuation
         if repair is not None and start // 16384 != (start+length-1) // 16384:

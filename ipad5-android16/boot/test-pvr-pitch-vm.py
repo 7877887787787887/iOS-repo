@@ -217,6 +217,31 @@ class PitchVerifier(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Ambiguous"):
             list(read(mem))
 
+    def test_mapper_payload_split_requires_immediate_import(self):
+        rows = fixture("bind")[-2:]
+        def record(row):
+            uid, pid, seq, level, tag, msg = row
+            body = bytes([level]) + tag.encode() + b"\0" + msg.encode() + b"\0"
+            return header.pack(uid, pid, pid, seq, 79, 10000*seq, len(body)) + body
+        bridge, imported = map(record, rows)
+        for cut in (header.size+17, header.size+27, len(bridge)-2):
+            mem = bytearray(65536)
+            start = 16384-cut
+            mem[start:16384] = bridge[:cut]
+            tail = bridge[cut:] + imported
+            mem[32768:32768+len(tail)] = tail
+            # Unrelated bytes at the next physical address may look complete.
+            mem[16384:16384+len(bridge)-cut] = b"x"*(len(bridge)-cut-1) + b"\0"
+            self.assertEqual(list(probe["records"](mem)), rows)
+            second = 32768+len(bridge)-cut
+            for i in (start, start+4, start+8, start+12, start+28, 32768, second-2,
+                      second, second+4, second+8, second+12, second+30, second+len(imported)-2):
+                bad = bytearray(mem)
+                bad[i] ^= 1
+                self.assertNotIn(rows[0], list(probe["records"](bad)), (cut, i))
+            mem[49152:49152+len(tail)] = tail
+            self.assertNotIn(rows[0], list(probe["records"](mem)))
+
     def torn_record(self, split=7, *, tail_extra=0, seq=15047, tid=2028,
                     nsec=18553784, frees=2):
         page = 16384

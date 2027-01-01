@@ -31,6 +31,9 @@ MAPS = {
              "6a3fcc9963a71bdd8817cbb9f02e950087e2ca45a8ad820abe0cb7cc3ddb76f7"),
 }
 TASKBAR = {
+    "transitions": ("88ba12789e264a44f1780a4ae3656fea65b7130075a469a2d1697c20f50c06a3",
+                    "989127aa63c2578b19be86188f738562251940df858e05343826a0e29ded9233",
+                    "47b63a5bde93f96a5219827092b0a1047c7dcf460d72e031ca13446ccdde217d"),
     "bars": ("4cf7f68d99bf9cc3600b915d0201512b81b510b49960c51c945fd61784a7f148",
              "b27920667da5344965568345202d6c7c777d79f3962008da18b01ea9f41fc37e",
              "16e9338e596e4528dcb37644045e29c05b5fb78b90198aced5c139cf8fc38789"),
@@ -145,7 +148,7 @@ def build_map(profile, vendor, guest, library, output):
 
 
 def build_taskbar(profile, vendor, guest, composer, output):
-    sizes = {"bars": 302856, "home": 319240}
+    sizes = {"bars": 302856, "home": 319240, "transitions": 319240}
     replace_driver(vendor, guest, composer, output, MAPS["hold"][1:], TASKBAR[profile], sizes[profile],
                    "/bin/hw/android.hardware.composer.hwc3-service.drm",
                    "hal_graphics_composer_default_exec", "0755", COMPOSERS["cached"][1])

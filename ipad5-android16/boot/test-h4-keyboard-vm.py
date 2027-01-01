@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 import runpy
 import socket
+import struct
 import sys
 import threading
 import time
@@ -85,6 +86,63 @@ def verify_clock(rows, focus, server, after):
     return start, shown, min(entered)
 
 
+def keyboard_history(mem, server):
+    """Check for am_proc_start split inside its tag on a 16 KiB boundary."""
+    decoder = ui["decoder"]
+    name = b"com.android.inputmethod.latin"
+    events = sorted(set(decoder["process_events"](mem, server, name)))
+    if len(events) != 1 or events[0][2:] != (None, None, None):
+        return events
+    bound, pid = events[0][:2]
+    header, page = decoder["HEADER"], 16384
+    service = b"{" + name + b"/" + name + b".LatinIME}"
+    tag = struct.pack("<I", 30014)
+    matches = []
+    # Require an independent, intact text start with the same thread, PID,
+    # service and app UID, followed by the previously validated bind.
+    prefix = b"\x04ActivityManager\0Start proc %d:" % pid + name + b"/u0a"
+    for pos in decoder["literal_offsets"](mem, prefix, header.size):
+        text = header.unpack_from(mem, pos-header.size)
+        uid, source, thread, seq, sec, ns, size = text
+        if ((uid, source) != (1000, server) or not 0 < thread < 4194304 or not 0 < seq < bound
+                or not sec or ns >= 10**9 or not len(prefix) < size <= 4068
+                or (pos-header.size)//page != (pos+size-1)//page):
+            continue
+        body = mem[pos:pos+size]
+        match = re.fullmatch(rb"([0-9]{1,5}) for service " + re.escape(service) + rb"\0",
+                             body[len(prefix):])
+        if not match or int(match[1]) >= 90000:
+            continue
+        app = 10000 + int(match[1])
+        binary = tag + struct.pack("<BBBiBiBi", 3, 6, 0, 0, 0, pid, 0, app)
+        for item in (name, b"service", service):
+            binary += struct.pack("<BI", 2, len(item)) + item
+        for edge in range(page, len(mem)+1, page):
+            for cut in (1, 2, 3):
+                if mem[edge-cut:edge] != tag[:cut]:
+                    continue
+                start = edge-cut-header.size
+                fields = header.unpack_from(mem, start)
+                u, p, tid, n, s, frac, width = fields
+                if ((u, p, tid) != text[:3] or width != len(binary) or not 0 < n < seq <= n+16
+                        or frac >= 10**9 or not 0 <= (sec-s)*10**9 + ns-frac <= 200000000):
+                    continue
+                tail = binary[cut:]
+                for base in range(0, len(mem)-len(tail)-header.size, page):
+                    if base == edge-page or mem[base:base+len(tail)] != tail:
+                        continue
+                    following = header.unpack_from(mem, base+len(tail))
+                    a, b, t, index, stamp, nanos, length = following
+                    if ((a, b) == (1000, server) and 0 < t < 4194304 and seq < index <= n+64
+                            and nanos < 10**9 and 0 <= (stamp-sec)*10**9+nanos-ns <= 200000000
+                            and 0 < length <= 4068 and base+len(tail)+header.size+length <= len(mem)
+                            and mem[start:edge] == header.pack(*fields)+tag[:cut]
+                            and mem[pos-header.size:pos+size] == header.pack(*text)+body
+                            and mem[base:base+len(tail)+header.size] == tail+header.pack(*following)):
+                        matches.append((n, pid, app, b"service", service))
+    return matches + events if len(matches) == 1 else events
+
+
 def verify_ime(rows, server, events=None):
     """Require a single keyboard service launch with no retained death or restart."""
     starts = set()
@@ -133,6 +191,32 @@ def ime_shown(rows):
     return shown
 
 
+def reissued_ime_shows(rows, server):
+    """Match the replacement token from ImeInsetsSourceProvider.getControl()."""
+    events = sorted(set(rows), key=lambda row: row[2])
+    confirmed = {}
+    for start, cancel, retry, finish in zip(events, events[1:], events[2:], events[3:]):
+        uid, pid, seq, level, msg = start
+        if not (10000 <= uid < 100000 and 0 < pid < 4194304 and level == 4
+                and 0 < seq < cancel[2] < retry[2] < finish[2] <= seq + 1024
+                and retry[2] - cancel[2] <= 16):
+            continue
+        client = re.fullmatch(rb"com\.android\.launcher3:([a-f0-9]{1,8}): onRequestShow at "
+                              rb"ORIGIN_CLIENT reason SHOW_SOFT_INPUT fromUser true\n?", msg)
+        if not client or cancel != (1000, server, cancel[2], 4, b"com.android.launcher3:" + client[1]
+                                    + b": onCancelled at PHASE_WM_POST_LAYOUT_NOTIFY_CONTROLS_CHANGED"):
+            continue
+        if retry[:4] != (1000, server, retry[2], 4):
+            continue
+        replacement = re.fullmatch(rb"system_server:([a-f0-9]{1,8}): onRequestShow at ORIGIN_SERVER "
+                                   rb"reason CONTROLS_CHANGED fromUser false\n?", retry[4])
+        if not replacement or replacement[1] == client[1]:
+            continue
+        if finish == (uid, pid, finish[2], 4, b"system_server:" + replacement[1] + b": onShown"):
+            confirmed[finish[2]] = uid, pid, client[1]
+    return confirmed
+
+
 def repeated_finish(rows, seen, server, after):
     """Identify a contradictory second show. This is never a clean acknowledgment."""
     if len(seen) != 1:
@@ -164,7 +248,11 @@ def ime_hidden(rows, seen, server, ime):
     """Require a new hide after the confirmed Launcher show, before refocusing."""
     shown = set()
     pending = set()
-    for uid, pid, _, level, msg in sorted(set(rows), key=lambda row: row[2]):
+    rows = sorted(set(rows), key=lambda row: row[2])
+    reissued = reissued_ime_shows(rows, server)
+    for uid, pid, seq, level, msg in rows:
+        if reissued.get(seq) in seen:
+            shown.add((uid, pid))
         if level != 4:
             continue
         match = re.fullmatch(rb"(com\.android\.launcher3|system_server):([a-f0-9]+): (.+)", msg.rstrip())
@@ -315,7 +403,7 @@ def exercise(stream, window, origin, mem, recording=None, *, prefix=False):
     def keyboard_pid():
         decoder = ui["decoder"]
         return verify_ime(decoder["text_entries"](mem, b"ActivityManager"), record[0],
-                          decoder["process_events"](mem, record[0], b"com.android.inputmethod.latin"))
+                          keyboard_history(mem, record[0]))
 
     conflict = None
 
@@ -328,8 +416,14 @@ def exercise(stream, window, origin, mem, recording=None, *, prefix=False):
         deadline = time.monotonic() + 4
         while time.monotonic() < deadline:
             rows = list(ui["decoder"]["text_entries"](mem, b"ImeTracker"))
+            if after is not None:
+                rows = [row for row in rows if row[2] > after]
             shown = ime_shown(rows)
+            reissued = reissued_ime_shows(rows, record[0])
+            shown.update(reissued.values())
             if shown - seen:
+                if set(reissued.values()) - seen:
+                    print("IME show confirmed on a replacement WindowManager token", flush=True)
                 seen.update(shown)
                 elapsed = time.monotonic() - origin
                 print(f"IME show confirmed at {elapsed:.4f} s", flush=True)

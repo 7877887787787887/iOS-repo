@@ -63,4 +63,43 @@ static void check_home() {
         printf("PASS full panel, maximum channel error %d, draw %.3f ms\n",worst,
                std::chrono::duration<double,std::milli>(elapsed).count());
     }
+#ifdef H4_TEST_TRANSITIONS
+    // Use distinct patterns so swapping the foreground and status bar is visible.
+    std::vector<uint8_t> fg(kH*kStride);
+    for (unsigned i=0;i<fg.size();i+=4) {
+        unsigned a = ((i/4)*59+33)%256;
+        fg[i+3] = a;
+        for (unsigned c=0;c<3;c++) fg[i+c]=(i*31+c*97)%(a+1);
+    }
+    assert(paint.Setup(0,0,kW,kH));
+    for (unsigned mode=0;mode<6;mode++) {
+        bool has_wall = mode>=4, status_first = mode==1 || mode==3;
+        unsigned height = mode==4 ? 0 : mode<2 ? 234 : 268;
+        if (has_wall) {
+            paint.Draw(out.data()+64,wall.data(),app.data(),status.data(),
+                       height ? taskbar.data() : nullptr, mode==5 ? fg.data() : nullptr);
+        } else {
+            OverlayPanel(out.data()+64,app.data(),fg.data(),status.data(),taskbar.data(),
+                         height,status_first);
+        }
+        for (unsigned y=0;y<kH;y++) for(unsigned x=0;x<kW;x++) {
+            unsigned off=y*kStride+4*x;
+            for (unsigned c=0;c<3;c++) {
+                auto over=[c](const uint8_t *p,unsigned bg) {
+                    return p[c]+(bg*(255-p[3])+127)/255;
+                };
+                unsigned value=app[off+c];
+                if (has_wall) value=over(app.data()+off, wall[y*kWallStride+4*x+c]);
+                if (y<48 && status_first) value=over(status.data()+off,value);
+                if (mode!=4) value=over(fg.data()+off,value);
+                if (y<48 && !status_first) value=over(status.data()+off,value);
+                if (y>=kH-height) value=over(taskbar.data()+(off-(kH-height)*kStride),value);
+                assert(out[64+off+2-c]==value);
+            }
+            assert(out[64+off+3]==255);
+        }
+        for (unsigned i=0;i<64;i++) assert(out[i]==0xcd && out[out.size()-1-i]==0xcd);
+    }
+    puts("PASS six full panels, overlay order, both taskbar heights, wallpaper with and without taskbar");
+#endif
 }
