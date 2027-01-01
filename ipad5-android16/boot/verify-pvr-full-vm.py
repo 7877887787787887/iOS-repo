@@ -14,6 +14,7 @@ import sys
 HEADER = struct.Struct("<IIIQIIH")
 PROBES = (b"\x04J72Mapper\0BOOT PASS real allocator and declared mapper\0",
           b"\x04J72Mapper\0BOOT PASS RGBA RGBX BGRA allocator and declared mapper\0")
+SPHAL_PROBE = b"\x04J72Sphal\0PASS real AHB and declared mapper via SPHAL namespace\0"
 LAUNCHER = re.compile(
     rb"\x04ActivityTaskManager\0Displayed com\.android\.launcher3/"
     rb"[^\x00\r\n]{1,250} for user 0: \+[^\x00\r\n]{1,40}\0"
@@ -36,9 +37,10 @@ def log_record(ram, offset, size):
 
 
 def main():
-    prime = len(sys.argv) == 3 and sys.argv[1] == '--prime'
-    if len(sys.argv) != 2 and not prime:
-        raise SystemExit("Usage: verify-pvr-full-vm.py [--prime] RAM")
+    option = sys.argv[1] if len(sys.argv) == 3 else ''
+    if len(sys.argv) != 2 and option not in ('--prime', '--sphal'):
+        raise SystemExit("Usage: verify-pvr-full-vm.py [--prime|--sphal] RAM")
+    prime, sphal = option == '--prime', option == '--sphal'
     path = Path(sys.argv[-1]).resolve(strict=True)
     if not path.is_relative_to(Path("/dev/shm")) or path.name != "ram" or not path.is_file():
         raise SystemExit("Expected a VM RAM file under /dev/shm")
@@ -72,10 +74,10 @@ def main():
         if caller + b"mapper/minigbm" not in service:
             raise SystemExit("Missing declared mapper evidence")
         denials = re.findall(rb"[^\x00\n]*avc:  denied[^\x00\n]*", service)
-        if any(b"j72t-mapper-pro" in denial for denial in denials):
+        if any(b"j72t-mapper-pro" in denial or b"j72t-sphal-pro" in denial for denial in denials):
             raise SystemExit("Probe received an SELinux denial")
         probe_records = []
-        for probe in PROBES:
+        for probe in ((SPHAL_PROBE,) if sphal else PROBES):
             offset = 0
             while (offset := ram.find(probe, offset)) >= 0:
                 record = log_record(ram, offset, len(probe))
@@ -115,6 +117,8 @@ def main():
         print("PASS VM-only probe used surfaceflinger domain and declared allocator/mapper")
         print(f"PASS probe pid={pid.decode()} exited 0 and emitted a matching logd record")
         print("LOG " + probe_records[0][1][1:].replace(b"\0", b" ").decode().strip())
+        if sphal:
+            print("PASS system-path probe opened declared provider through exported SPHAL namespace")
         if prime:
             print("PASS same process logged expected ENOTTY and numeric PRIME failure details")
         print("PASS Launcher3 displayed event was recorded in the same VM boot")

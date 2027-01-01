@@ -9231,3 +9231,37 @@ existing tablet321 FAT test was repeated successfully.
 These checks did not inspect the real iPad or its current boot volume. The
 diagnostic images and entry are not installed; physical recovery and Android
 display remain unverified.
+
+## System-path SP-HAL mapper probe and app policy audit
+
+A VM-only probe was installed in a disposable system image with the
+SurfaceFlinger executable label and started by Android init in the
+SurfaceFlinger domain. It used `AHardwareBuffer_allocate`, confirmed that the
+`sphal` linker namespace was exported, loaded the declared mapper provider
+through `android_load_sphal_library`, and accepted a real buffer while
+rejecting a deliberately wrong pitch. Android reached boot completion with
+SELinux enforcing and reported Launcher3 displayed. The probe PID, system
+path, executable label and init service were checked; the verifier rejected
+the wrong probe mode and a missing success marker.
+[VM result](boot/pvr-sphal-boot-vm567.txt).
+
+The optional system-path probe rebuilt to SHA-256
+`fd3cdf736acc234ad8131d8b44fe2b15b48c7bcdc2da78f2e7e22cf56a600d0f`
+and has no direct `libminigbm_gralloc.so` dependency. The VM-only system and
+vendor images used in this test were respectively
+`bcbbdfd552f847fa10562877d34bfeacfb1b9ff907cc2f2c1c7ad533bdb296cb` and
+`dc08d9081ef0bf845c334c6ae76dc1df500ba26c0436a70df7da4575196d0493`.
+This is stronger than the earlier vendor-path probe, but it is not an ordinary
+app process, a PowerVR Vulkan image import or an iPad display test. The
+experimental AHB extension remains unadvertised.
+
+An independent read-only audit of the pinned Android policy found the selected
+GPU-device, allocator-service, Binder, property and same-process HAL decisions
+allowed for synthetic `surfaceflinger`, `untrusted_app`, `system_app` and
+`priv_app` contexts. The app-domain decisions also passed with one synthetic
+pair of app categories. Selected direct GPU and allocator requests were denied for
+the synthetic `isolated_app` context; no policy was relaxed. A changed policy
+was rejected, and the full transition wrapper passed on the Pi.
+[Policy result](boot/app-graphics-policy-test.txt). These are synthetic policy
+decisions, not proof of every actual app MLS category, runtime device labels,
+ioctl filters, linker namespace access or physical GPU operation.

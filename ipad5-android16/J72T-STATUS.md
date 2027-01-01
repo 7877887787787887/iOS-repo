@@ -156,3 +156,8 @@ allocator. The physical display, touch response and boot time remain untested.
 [Results](TEST-RESULTS.md#diagnostic-allocator-vm-navigation-and-sampled-timing).
 The diagnostic package now has a separately tested entry profile and read-only
 preflight; neither has been run on the iPad. [Results](TEST-RESULTS.md#prime-diagnostic-entry-and-read-only-preflight).
+In a separate enforcing VM boot, a system-path process loaded the experimental
+mapper provider through the exported SP-HAL namespace using a real Android
+hardware buffer. App-domain policy decisions were also audited offline; actual
+app-process loading and physical GPU behavior remain unverified.
+[Results](TEST-RESULTS.md#system-path-sp-hal-mapper-probe-and-app-policy-audit).

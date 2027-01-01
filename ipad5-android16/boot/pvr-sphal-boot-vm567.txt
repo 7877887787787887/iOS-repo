@@ -1,0 +1,11 @@
+PASS Android init reached boot-complete with SELinux enforcing
+PASS VM-only probe used surfaceflinger domain and declared allocator/mapper
+PASS probe pid=1503 exited 0 and emitted a matching logd record
+LOG J72Sphal PASS real AHB and declared mapper via SPHAL namespace
+PASS system-path probe opened declared provider through exported SPHAL namespace
+PASS Launcher3 displayed event was recorded in the same VM boot
+LOG ActivityTaskManager Displayed com.android.launcher3/.uioverrides.QuickstepLauncher for user 0: +2s166ms
+LIMIT: virtual hardware; no physical GPU import or touch interaction tested
+PASS wrong probe mode and missing SPHAL success marker rejected
+PASS system-path probe, SELinux label and VM service readback verified
+PASS system probe reproducible and vendor allocator dependency absent

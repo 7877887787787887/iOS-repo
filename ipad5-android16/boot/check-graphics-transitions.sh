@@ -44,3 +44,4 @@ rc=0
 [[ $rc == 2 ]] && grep -q 'Unexpected init transition' negative.log || exit 1
 echo 'PASS rejected swapped allocator and composer labels'
 python3 -IB "$here/check-graphics-policy.py" policy
+python3 -IB "$here/audit-app-graphics-policy.py" policy

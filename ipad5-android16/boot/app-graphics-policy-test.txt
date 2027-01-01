@@ -1,0 +1,11 @@
+PASS selected graphics decisions for surfaceflinger
+PASS selected graphics decisions for untrusted_app
+PASS selected graphics decisions for system_app
+PASS selected graphics decisions for priv_app
+PASS selected graphics decisions for untrusted_app with synthetic app categories
+PASS selected graphics decisions for system_app with synthetic app categories
+PASS selected graphics decisions for priv_app with synthetic app categories
+PASS selected isolated-app graphics requests remain denied
+LIMIT: synthetic contexts only; actual app runtime, other MLS categories, ioctl filters and linker namespaces untested
+PASS changed policy rejected
+PASS full graphics transition and policy wrapper on ARM64 Pi

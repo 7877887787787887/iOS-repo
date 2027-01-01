@@ -311,6 +311,18 @@ the mapper checks. It must only be staged in a disposable VM image.
 The verifier requires both ordered logd records from the probe PID and a
 Launcher3 displayed event. This does not exercise a physical GPU failure.
 
+The separate VM-only system-path probe exercises Android's exported SP-HAL
+namespace using a real hardware buffer, without a direct link to the vendor
+allocator. It must be staged only in a disposable VM system image with the
+matching service and SELinux label:
+
+    bash build-pvr-android-boot-probe.sh "$AOSP" "$PREPARED_MINIGBM" "$NEW_PROBE_OUTPUT" --sphal
+    python3 -B verify-pvr-full-vm.py --sphal "$VM_RAM_FILE"
+
+`check-graphics-transitions.sh` also audits selected app-domain decisions in
+the pinned policy. These checks do not establish real app-process namespace
+access, PowerVR rendering or behavior on the physical iPad.
+
 The diagnostic allocator can also be bound into a separate host-only tablet321
 candidate. This writes a new vendor image and matching trial initrd; it checks
 but does not copy or modify the original tablet321 system image. Use a new
