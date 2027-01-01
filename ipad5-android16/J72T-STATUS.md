@@ -23,9 +23,10 @@ package has been verified. It has not been physically staged or tested.
 The current image's intended BGRA compositor binary is present and its source
 format-selection change passes host regression checks. Its physical EGL
 import and panel behavior remain unverified.
-An ordinary VM app also confirmed ANGLE/SwiftShader BGRA texture upload and
-pixel readback. This does not establish Android HardwareBuffer-to-EGL import
-or native iPad GPU rendering.
+An ordinary VM app confirmed ANGLE/SwiftShader BGRA texture upload and pixel
+readback, and separately imported an RGBA Android HardwareBuffer into EGL and
+read its pixel. BGRA HardwareBuffer import and native iPad GPU rendering remain
+unverified.
 
 ## Build and startup
 

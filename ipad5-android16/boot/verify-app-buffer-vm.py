@@ -13,9 +13,10 @@ import sys
 HEADER = struct.Struct('<IIIQIIH')
 MARKER = re.compile(rb'\x04J72AppBuffer\x00PASS real RGBA and RGBX hardware buffers uid=([0-9]+)\x00')
 
-gles = len(sys.argv) == 3 and sys.argv[1] == '--gles'
+gles = len(sys.argv) == 3 and sys.argv[1] in ('--gles', '--ahb-egl')
+ahb_egl = gles and sys.argv[1] == '--ahb-egl'
 if len(sys.argv) != 2 and not gles:
-    raise SystemExit('Usage: verify-app-buffer-vm.py [--gles] RAM')
+    raise SystemExit('Usage: verify-app-buffer-vm.py [--gles|--ahb-egl] RAM')
 path = Path(sys.argv[-1]).resolve(strict=True)
 if not path.is_relative_to(Path('/dev/shm')) or path.name != 'ram' or not path.is_file():
     raise SystemExit('Expected a VM RAM file under /dev/shm')
@@ -43,11 +44,13 @@ with path.open('rb') as stream, mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS
         if re.search(allocator, kernel) and re.search(mapper, kernel):
             if gles:
                 uid_bytes = str(uid).encode()
-                patterns = (
+                patterns = [
                     rb'\x04J72AppGles\x00PASS pbuffer RGBA pixel ext_bgra=true apple_bgra=(?:true|false) uid=' + uid_bytes + rb'\x00',
                     rb'\x04J72AppGles\x00renderer=ANGLE \([^\x00]{0,200}SwiftShader[^\x00]{0,200}\)\x00',
                     rb'\x04J72AppGles\x00PASS BGRA texture RGBA readback uid=' + uid_bytes + rb'\x00',
-                )
+                ]
+                if ahb_egl:
+                    patterns.append(rb'\x04J72AppGles\x00PASS HardwareBuffer EGL RGBA readback uid=' + uid_bytes + rb'\x00')
                 records = []
                 for pattern in patterns:
                     found = []
@@ -64,10 +67,17 @@ with path.open('rb') as stream, mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS
                     for pixel in records[0] for renderer in records[1] for bgra in records[2]
                 ):
                     raise SystemExit('Missing ordered app GLES renderer and BGRA readback records')
+                if ahb_egl and not any(
+                    bgra[3] < hardware[3] and abs(bgra[4] - hardware[4]) < 10
+                    for bgra in records[2] for hardware in records[3]
+                ):
+                    raise SystemExit('Missing ordered app HardwareBuffer EGL readback')
             print('PASS untrusted app allocated RGBA and RGBX HardwareBuffers with SELinux enforcing')
             print('PASS app PID and UID match allocator and mapper service lookups')
             if gles:
                 print('PASS same app reported ANGLE/SwiftShader BGRA support and read back RGBA and BGRA texture pixels')
+            if ahb_egl:
+                print('PASS same app CPU-wrote an RGBA HardwareBuffer, imported it to EGL and read back its pixel')
             print('LIMIT virtual hardware only; no physical PowerVR presentation or app-side SPHAL driver test')
             break
     else:

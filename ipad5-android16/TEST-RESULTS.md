@@ -1,5 +1,29 @@
 # J72t iPad Android 16 build and runtime audit
 
+## Android app HardwareBuffer-to-EGL VM check
+
+An ordinary Android app allocated a 1×1 RGBA HardwareBuffer with CPU-write,
+GPU-sampling and GPU-color-output usage. Its native test wrote bytes
+64,128,191,255, unlocked the buffer, waited for any returned fence, imported
+the buffer with `eglGetNativeClientBufferANDROID` and `eglCreateImageKHR`,
+attached the EGL image to a GLES texture and framebuffer, and read the same
+RGBA bytes back. SELinux was enforcing; the app's matching UID/PID and
+allocator/mapper lookups, ANGLE/SwiftShader renderer, BGRA texture test and
+ordered HardwareBuffer result were checked in the same VM boot. Android also
+reported Launcher3 displayed. The verifier rejected an altered success record.
+[VM record](boot/app-ahb-egl-vm577.txt).
+
+The first native test APK compressed its library and Android did not locate
+it in the preinstalled app. The successful APK stores the library
+uncompressed and 16 KiB aligned; its ELF LOAD segments are 16 KiB aligned.
+Its SHA-256 is
+`a0e55a5bd3b9f0850284197282a8b6a8977498d2df07697dd32098851d403c76`.
+The VM-only system image SHA-256 is
+`4edc87051fa597e28527acb5b6557b8b2797aebfb787754243ddbf1fef1c1ca8`.
+This verifies one RGBA buffer in a virtual SwiftShader app context. It does
+not verify BGRA HardwareBuffer import, the real PowerVR GPU, SurfaceFlinger
+presentation or the iPad display.
+
 ## Android app GLES BGRA VM check
 
 An ordinary `untrusted_app` in a fresh enforcing Android KVM guest allocated
@@ -17,9 +41,10 @@ The signed VM test APK SHA-256 is
 `5c3d83fd769d806603837ae18c53539c73e96effab526bcbfb25d7e41492cb1c`;
 the adapted VM system image is
 `16b27afc56c99ff06f6932c37ac974c939951aff56e34b662ac0fde43224208d`.
-The VM uses SwiftShader and virtual hardware. The texture test does not import
-an Android HardwareBuffer into EGL and does not demonstrate physical PowerVR,
-iPad panel presentation or the earlier physical Skia crash being fixed.
+The VM uses SwiftShader and virtual hardware. That texture test did not import
+an Android HardwareBuffer into EGL; the later separate RGBA test is described
+above. Neither demonstrates physical PowerVR, iPad panel presentation or the
+earlier physical Skia crash being fixed.
 
 ## Skia BGRA format mapping check
 
