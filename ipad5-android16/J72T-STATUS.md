@@ -200,3 +200,10 @@ mapper provider through the exported SP-HAL namespace using a real Android
 hardware buffer. App-domain policy decisions were also audited offline; actual
 app-process loading and physical GPU behavior remain unverified.
 [Results](TEST-RESULTS.md#system-path-sp-hal-mapper-probe-and-app-policy-audit).
+
+A disposable Android VM now exercises the actual experimental PowerVR ICD
+memory-import code with a real Android hardware buffer and mapper, using a
+simulated GPU winsys. Valid import and invalid-layout cases passed; the normal
+ICD remains unchanged. Physical GPU import and Android presentation on the
+iPad still require hardware testing.
+[Results](TEST-RESULTS.md#real-android-hardware-buffer-import-through-the-experimental-icd-in-a-vm).

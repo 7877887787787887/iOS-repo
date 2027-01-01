@@ -72,9 +72,17 @@ int main(void)
     uint64_t pitch = (uint64_t)desc.stride * 4;
     int valid = native && pitch && query(native, UINT32_C(0x34324241), desc.width, desc.height, pitch) == 1 &&
                 query(native, UINT32_C(0x34324241), desc.width, desc.height, pitch + 4) == 0;
-    AHardwareBuffer_release(buffer);
-    if (!valid) { __android_log_write(ANDROID_LOG_ERROR, "J72PvrBridge", "FAIL mapper bridge"); return 14; }
+    if (!valid) { AHardwareBuffer_release(buffer); __android_log_write(ANDROID_LOG_ERROR, "J72PvrBridge", "FAIL mapper bridge"); return 14; }
     __android_log_write(ANDROID_LOG_INFO, "J72PvrBridge", "PASS ICD mapper lookup real AHB valid and wrong-pitch rejected");
+    typedef int (*import_probe)(AHardwareBuffer *);
+    import_probe import = (import_probe)dlsym(library, "j72_pvr_vm_probe_import");
+    int import_status = import ? import(buffer) : -1;
+    AHardwareBuffer_release(buffer);
+    if (import_status) {
+        __android_log_print(ANDROID_LOG_ERROR, "J72PvrImport", "FAIL stage=%d", import_status);
+        return 15;
+    }
+    __android_log_write(ANDROID_LOG_INFO, "J72PvrImport", "PASS real AHB ICD memory import simulated winsys and invalid cases rejected");
 #endif
     if (status != VK_SUCCESS || physical != 0 || common->close(common) || unload(library)) return 8;
     dlclose(support);

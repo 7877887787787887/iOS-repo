@@ -9683,3 +9683,29 @@ was rejected, and the full transition wrapper passed on the Pi.
 [Policy result](boot/app-graphics-policy-test.txt). These are synthetic policy
 decisions, not proof of every actual app MLS category, runtime device labels,
 ioctl filters, linker namespace access or physical GPU operation.
+
+## Real Android hardware-buffer import through the experimental ICD in a VM
+
+A disposable Android VM boot exercised the experimental PowerVR ICD's actual
+`pvr_AllocateMemory` path with a real Android hardware buffer and real
+allocator/mapper service. A VM-only hook supplied a simulated winsys in place
+of GPU ioctls. The successful import released its test allocation, preserved the
+buffer FD, and rejected a wrong pitch and an undersized allocation. Android
+reached boot completion with SELinux enforcing and Launcher3 displayed.
+The verifier also rejected a removed import-success marker.
+[VM verification](boot/pvr-ahb-real-buffer-vm590.txt).
+
+The VM-only system image SHA-256 was
+`945134fb93ed06e4e0de1306e626ac4886cf420ac28e05003322b3783a6daefd`
+and vendor image was
+`eb20e6fa8dd32a9776e83a3a9522ecb9bcc6a22c9a793b29a69c1b5b3a2c2dc0`.
+The VM-only ICD SHA-256 was
+`5c52773a1d4b48f5a850ea27bb1eeaadd653adde39c7c95bbde04718686356d7`.
+The normal non-hook ICD was rebuilt byte-for-byte unchanged at
+`8b663ea818a5d9fb392ceb9616f6d20e8d0413c9c11ca69ee4e88ee7bc04df03`.
+An earlier VM attempt exposed an uninitialized Vulkan object type in the
+test harness; that harness issue was corrected before the passing run.
+
+This does not test a physical GPU, GPU memory import, rendering, touch, or the
+iPad. The test-only ICD must not be installed on the iPad; full Android PowerVR
+integration remains experimental and the AHB extension remains unadvertised.

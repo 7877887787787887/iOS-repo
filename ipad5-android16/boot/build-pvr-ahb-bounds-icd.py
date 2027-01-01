@@ -119,7 +119,8 @@ with tempfile.TemporaryDirectory(prefix='.j72t-pvr-icd-', dir=output.parent) as 
         raise SystemExit('Unexpected dynamic dependencies or host runtime path')
     expected_exports = exports(previous)
     if vm_hook:
-        expected_exports = sorted(expected_exports + [('j72_pvr_vm_probe_layout', 'T')])
+        expected_exports = sorted(expected_exports + [('j72_pvr_vm_probe_layout', 'T'),
+                                                       ('j72_pvr_vm_probe_import', 'T')])
     if expected_exports != exports(built):
         raise SystemExit('Exported ICD symbols changed unexpectedly')
     header = subprocess.check_output([str(tc / 'llvm-readelf'), '-h', str(built)], text=True)
