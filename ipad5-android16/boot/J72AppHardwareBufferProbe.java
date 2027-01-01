@@ -17,7 +17,7 @@ import java.nio.ByteBuffer;
 /** Disposable VM-only test; it never presents a frame or accesses the iPad. */
 public final class J72AppHardwareBufferProbe extends BroadcastReceiver {
     private static final String TAG = "J72AppBuffer";
-    private static native int testHardwareBufferEgl(int format);
+    private static native int testHardwareBufferEgl(int format, int width, int height);
 
     @Override public void onReceive(Context context, Intent intent) {
         if (intent == null || !Intent.ACTION_BOOT_COMPLETED.equals(intent.getAction())) return;
@@ -83,13 +83,23 @@ public final class J72AppHardwareBufferProbe extends BroadcastReceiver {
             else Log.w("J72AppGles", "SKIP BGRA texture: EXT_texture_format_BGRA8888 unavailable");
             try {
                 System.loadLibrary("j72tahb");
-                int status = testHardwareBufferEgl(HardwareBuffer.RGBA_8888);
+                int status = testHardwareBufferEgl(HardwareBuffer.RGBA_8888, 1, 1);
                 if (status != 0) throw new IllegalStateException("HardwareBuffer EGL stage " + status);
                 Log.i("J72AppGles", "PASS HardwareBuffer EGL RGBA readback uid=" + Process.myUid());
                 // Android's platform-private B8G8R8A8 format has value 5.
-                status = testHardwareBufferEgl(5);
+                status = testHardwareBufferEgl(5, 1, 1);
                 if (status != 0) throw new IllegalStateException("BGRA HardwareBuffer EGL stage " + status);
                 Log.i("J72AppGles", "PASS HardwareBuffer EGL BGRA readback uid=" + Process.myUid());
+                int[][] sizes = {{1536, 48}, {1233, 48}, {1536, 2048}};
+                for (int[] size : sizes) {
+                    for (int format : new int[]{HardwareBuffer.RGBA_8888, 5}) {
+                        status = testHardwareBufferEgl(format, size[0], size[1]);
+                        if (status != 0) throw new IllegalStateException("HardwareBuffer " + format + " "
+                                + size[0] + "x" + size[1] + " EGL stage " + status);
+                        Log.i("J72AppGles", "PASS HardwareBuffer EGL format=" + format + " size="
+                                + size[0] + "x" + size[1] + " four-corner readback uid=" + Process.myUid());
+                    }
+                }
             } catch (UnsatisfiedLinkError missing) {
                 Log.w("J72AppGles", "SKIP HardwareBuffer EGL probe: native library unavailable", missing);
             }

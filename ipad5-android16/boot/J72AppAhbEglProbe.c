@@ -13,7 +13,8 @@
 #include <unistd.h>
 
 JNIEXPORT jint JNICALL
-Java_org_j72t_vmhardwareprobe_J72AppHardwareBufferProbe_testHardwareBufferEgl(JNIEnv *env, jclass type, jint format)
+Java_org_j72t_vmhardwareprobe_J72AppHardwareBufferProbe_testHardwareBufferEgl(
+    JNIEnv *env, jclass type, jint format, jint width, jint height)
 {
     (void)env; (void)type;
     int result = 1, fence = -1, locked = 0;
@@ -23,6 +24,8 @@ Java_org_j72t_vmhardwareprobe_J72AppHardwareBufferProbe_testHardwareBufferEgl(JN
     EGLDisplay display = eglGetCurrentDisplay();
     if (format != AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM &&
         format != AHARDWAREBUFFER_FORMAT_B8G8R8A8_UNORM) return 9;
+    if (width < 1 || height < 1 || width > 4096 || height > 4096 ||
+        ((width == 1) != (height == 1))) return 9;
     PFNEGLGETNATIVECLIENTBUFFERANDROIDPROC get_client =
         (PFNEGLGETNATIVECLIENTBUFFERANDROIDPROC)eglGetProcAddress("eglGetNativeClientBufferANDROID");
     PFNEGLCREATEIMAGEKHRPROC create_image = (PFNEGLCREATEIMAGEKHRPROC)eglGetProcAddress("eglCreateImageKHR");
@@ -30,22 +33,34 @@ Java_org_j72t_vmhardwareprobe_J72AppHardwareBufferProbe_testHardwareBufferEgl(JN
     PFNGLEGLIMAGETARGETTEXTURE2DOESPROC image_target =
         (PFNGLEGLIMAGETARGETTEXTURE2DOESPROC)eglGetProcAddress("glEGLImageTargetTexture2DOES");
     if (display == EGL_NO_DISPLAY || !get_client || !create_image || !destroy_image || !image_target) goto done;
-    AHardwareBuffer_Desc desc = { .width = 1, .height = 1, .layers = 1,
+    AHardwareBuffer_Desc desc = { .width = (uint32_t)width, .height = (uint32_t)height, .layers = 1,
         .format = (uint32_t)format,
         .usage = AHARDWAREBUFFER_USAGE_CPU_WRITE_OFTEN | AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE |
                  AHARDWAREBUFFER_USAGE_GPU_COLOR_OUTPUT };
     result = 2;
     if (AHardwareBuffer_allocate(&desc, &buffer) || !buffer) goto done;
+    AHardwareBuffer_Desc actual = {0};
+    AHardwareBuffer_describe(buffer, &actual);
+    result = 10;
+    if (actual.width != (uint32_t)width || actual.height != (uint32_t)height ||
+        actual.layers != 1 || actual.format != (uint32_t)format || actual.stride < actual.width ||
+        (size_t)actual.stride > SIZE_MAX / 4 / actual.height) goto done;
     void *data = NULL;
     result = 3;
     if (AHardwareBuffer_lock(buffer, AHARDWAREBUFFER_USAGE_CPU_WRITE_OFTEN, -1, NULL, &data)) goto done;
     locked = 1;
     if (!data) goto done;
-    uint8_t *pixel = data;
-    pixel[0] = format == AHARDWAREBUFFER_FORMAT_B8G8R8A8_UNORM ? 191 : 64;
-    pixel[1] = 128;
-    pixel[2] = format == AHARDWAREBUFFER_FORMAT_B8G8R8A8_UNORM ? 64 : 191;
-    pixel[3] = 255;
+    const uint8_t colors[4][4] = {{64,128,191,255},{213,37,91,255},{17,203,71,255},{109,43,227,255}};
+    const uint32_t xs[4] = {0, (uint32_t)width - 1, 0, (uint32_t)width - 1};
+    const uint32_t ys[4] = {0, 0, (uint32_t)height - 1, (uint32_t)height - 1};
+    const int points = width == 1 ? 1 : 4;
+    for (int i = 0; i < points; ++i) {
+        uint8_t *pixel = (uint8_t *)data + ((size_t)ys[i] * actual.stride + xs[i]) * 4;
+        pixel[0] = colors[i][format == AHARDWAREBUFFER_FORMAT_B8G8R8A8_UNORM ? 2 : 0];
+        pixel[1] = colors[i][1];
+        pixel[2] = colors[i][format == AHARDWAREBUFFER_FORMAT_B8G8R8A8_UNORM ? 0 : 2];
+        pixel[3] = colors[i][3];
+    }
     result = 4;
     if (AHardwareBuffer_unlock(buffer, &fence)) goto done;
     locked = 0;
@@ -72,11 +87,13 @@ Java_org_j72t_vmhardwareprobe_J72AppHardwareBufferProbe_testHardwareBufferEgl(JN
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture, 0);
     result = 7;
     if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE || glGetError() != GL_NO_ERROR) goto done;
-    uint8_t readback[4] = {0};
-    glReadPixels(0, 0, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, readback);
     result = 8;
-    if (glGetError() != GL_NO_ERROR || readback[0] != 64 || readback[1] != 128 ||
-        readback[2] != 191 || readback[3] != 255) goto done;
+    for (int i = 0; i < points; ++i) {
+        uint8_t readback[4] = {0};
+        glReadPixels((GLint)xs[i], (GLint)ys[i], 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, readback);
+        if (glGetError() != GL_NO_ERROR || readback[0] != colors[i][0] || readback[1] != colors[i][1] ||
+            readback[2] != colors[i][2] || readback[3] != colors[i][3]) goto done;
+    }
     result = 0;
 done:
     glBindFramebuffer(GL_FRAMEBUFFER, 0);

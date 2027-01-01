@@ -13,11 +13,12 @@ import sys
 HEADER = struct.Struct('<IIIQIIH')
 MARKER = re.compile(rb'\x04J72AppBuffer\x00PASS real RGBA and RGBX hardware buffers uid=([0-9]+)\x00')
 
-gles = len(sys.argv) == 3 and sys.argv[1] in ('--gles', '--ahb-egl', '--ahb-bgra')
-ahb_egl = gles and sys.argv[1] in ('--ahb-egl', '--ahb-bgra')
-ahb_bgra = gles and sys.argv[1] == '--ahb-bgra'
+gles = len(sys.argv) == 3 and sys.argv[1] in ('--gles', '--ahb-egl', '--ahb-bgra', '--ahb-panel')
+ahb_egl = gles and sys.argv[1] in ('--ahb-egl', '--ahb-bgra', '--ahb-panel')
+ahb_bgra = gles and sys.argv[1] in ('--ahb-bgra', '--ahb-panel')
+ahb_panel = gles and sys.argv[1] == '--ahb-panel'
 if len(sys.argv) != 2 and not gles:
-    raise SystemExit('Usage: verify-app-buffer-vm.py [--gles|--ahb-egl|--ahb-bgra] RAM')
+    raise SystemExit('Usage: verify-app-buffer-vm.py [--gles|--ahb-egl|--ahb-bgra|--ahb-panel] RAM')
 path = Path(sys.argv[-1]).resolve(strict=True)
 if not path.is_relative_to(Path('/dev/shm')) or path.name != 'ram' or not path.is_file():
     raise SystemExit('Expected a VM RAM file under /dev/shm')
@@ -80,6 +81,26 @@ with path.open('rb') as stream, mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS
                     for rgba in records[3] for bgra in records[4]
                 ):
                     raise SystemExit('Missing ordered app BGRA HardwareBuffer EGL readback')
+                if ahb_panel:
+                    pattern = (rb'\x04J72AppGles\x00PASS HardwareBuffer EGL format=(1|5) '
+                               rb'size=(1536x48|1233x48|1536x2048) four-corner readback uid='
+                               + uid_bytes + rb'\x00')
+                    found = {}
+                    for item in re.finditer(pattern, ram):
+                        if item.start() < HEADER.size:
+                            continue
+                        entry = HEADER.unpack_from(ram, item.start() - HEADER.size)
+                        u, p, t, s, sec, ns, size = entry
+                        if u == uid and p == pid and t and s and sec and ns < 1_000_000_000 and size == len(item.group()):
+                            found[(item.group(1), item.group(2))] = entry
+                    expected = [(fmt, dims) for dims in (b'1536x48', b'1233x48', b'1536x2048')
+                                for fmt in (b'1', b'5')]
+                    if not all(key in found for key in expected):
+                        raise SystemExit('Missing panel-size HardwareBuffer EGL records')
+                    ordered = [found[key] for key in expected]
+                    if not any(base[3] < ordered[0][3] and abs(base[4] - ordered[-1][4]) < 30
+                               for base in records[4]) or any(a[3] >= b[3] for a, b in zip(ordered, ordered[1:])):
+                        raise SystemExit('Panel-size HardwareBuffer EGL records out of order')
             print('PASS untrusted app allocated RGBA and RGBX HardwareBuffers with SELinux enforcing')
             print('PASS app PID and UID match allocator and mapper service lookups')
             if gles:
@@ -88,6 +109,8 @@ with path.open('rb') as stream, mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS
                 print('PASS same app CPU-wrote an RGBA HardwareBuffer, imported it to EGL and read back its pixel')
             if ahb_bgra:
                 print('PASS same app imported a BGRA HardwareBuffer and verified its RGBA channel order')
+            if ahb_panel:
+                print('PASS RGBA and BGRA HardwareBuffers at 1536x48, 1233x48 and 1536x2048 passed four-corner EGL readback')
             print('LIMIT virtual hardware only; no physical PowerVR presentation or app-side SPHAL driver test')
             break
     else:

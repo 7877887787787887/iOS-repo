@@ -1,5 +1,26 @@
 # J72t iPad Android 16 build and runtime audit
 
+## Panel-size HardwareBuffer-to-EGL VM checks
+
+In a fresh enforcing Android KVM boot, an ordinary app allocated RGBA and
+platform BGRA HardwareBuffers at 1536×48, 1233×48 and 1536×2048. For each
+buffer it checked the returned descriptor and stride, wrote four different
+colors at the corners using that stride, unlocked and waited for any fence,
+imported the buffer as an EGL image, attached it to a GLES framebuffer and
+read all four corners in RGBA order. All six cases passed using ANGLE and
+SwiftShader. The verifier matched the ordered results to the same app PID and
+UID, checked the allocator/mapper lookups, and rejected a modified full-size
+BGRA result. The system-path SPHAL probe also passed, and Android reported
+Launcher3 displayed. [VM record](boot/app-ahb-panel-vm579.txt).
+
+VM APK SHA-256:
+`fb693853c2b2b42b2fdecbc122e556e37eba1f7c38fd90e8be9728d6240076bb`.
+Adapted VM system image SHA-256:
+`ff0ec4602a31af16bc8a2ff81a8d38992984c7c3cc168f3c22a9ee14ce25bb17`.
+Each case sampled four pixels, not the entire image. All allocations included
+CPU-write usage. This does not verify physical PowerVR, GPU-only allocations,
+compositor presentation, the iPad panel or touch.
+
 ## Android BGRA HardwareBuffer-to-EGL VM check
 
 The ordinary-app VM probe now tests Android's platform BGRA hardware-buffer
