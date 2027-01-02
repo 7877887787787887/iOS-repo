@@ -15,7 +15,7 @@ ENTRY = struct.Struct("<8sQ6q")
 def entries(mem):
     """Each 64-byte slot stays in one 16 KiB guest page."""
     records = {}
-    for pos in slots(mem, MAGIC):
+    for pos in history_slots(mem, MAGIC):
         magic, seq, start, end, target, present, done, desired = ENTRY.unpack_from(mem, pos)
         if not (magic == MAGIC and 0 < seq < 2**32 and 0 < present <= done):
             continue
@@ -76,9 +76,30 @@ def slots(mem, marker):
             yield pos
 
 
+def history_slots(mem, marker):
+    # RAM may also retain an earlier zero-filled snapshot of an actively
+    # growing page. Only a unique, complete page may supersede that exact
+    # aligned prefix. Never merge individual records or validate pages
+    # from different capture files together.
+    pages = {}
+    for pos in slots(mem, marker):
+        pages.setdefault(pos//16384*16384, []).append(pos)
+    complete = [mem[start:start+16384] for start, positions in pages.items()
+                if len(positions) == 16384//ENTRY.size]
+    for start, positions in pages.items():
+        size = len(positions) * ENTRY.size
+        if (size < 16384 and start+16384 <= len(mem)
+                and positions[0] == start and positions[-1]+ENTRY.size == start+size
+                and not any(mem[start+size:start+16384])):
+            prefix = mem[start:start+size]
+            if sum(page.startswith(prefix) for page in complete) == 1:
+                continue
+        yield from positions
+
+
 def layouts(mem):
     rows = {}
-    for pos in slots(mem, b"H4LAYER1"):
+    for pos in history_slots(mem, b"H4LAYER1"):
         order, *fields = struct.unpack_from("<Q8I4i", mem, pos+8)
         rows.setdefault(order, []).append(tuple(fields))
     return rows
@@ -150,6 +171,8 @@ def screen_layout(rows):
             if flags == 27 and order == [*base, (*plane(2, 2048, opaque=True, rgbx=True)[:7], *rect),
                                          (*plane(3, 2048)[:7], *rect), plane(4, 48), plane(5, 268, 1780)]:
                 return "paired_launch"
+    if order == [plane(0, 2048), plane(1, 48), plane(2, 234, 1780)]:
+        return "raised_premult"
     if len(order) == 4 and order[3] == plane(3, 234, 1780):
         for z in (1, 2):
             for flags in (24, 25):
@@ -228,7 +251,7 @@ def launch_frames(records, commits, layers, data, *, require_scale=False):
         start = points[0][0]
         duration = 1.45 if name == "Apps" else 2.8
         direct, client, costs, scaled = 0, 0, [], []
-        paired, raised, durations = [], [], []
+        paired, raised, durations, lifted = [], [], [], []
         for stamp, seq in data["frames"]:
             if not start <= stamp < start + duration:
                 continue
@@ -256,6 +279,8 @@ def launch_frames(records, commits, layers, data, *, require_scale=False):
                 paired.append(present-begin)
             if route == "raised_taskbar":
                 raised.append(present-begin)
+            if route == "raised_premult":
+                lifted.append(present-begin)
             if (route in ("home_initial", "home_clipped") if name == "Apps" else route.startswith("fade_")):
                 costs.append(present-begin)
         if not costs:
@@ -266,6 +291,8 @@ def launch_frames(records, commits, layers, data, *, require_scale=False):
             if not scaled:
                 raise ValueError("Missing direct scaled launch for " + name)
             report[name].update(paired_frames=len(paired), raised_frames=len(raised),
+                                lifted_frames=len(lifted),
+                                lifted_max_ms=round(max(lifted, default=0)/1e6, 2),
                                 over_budget=sum(t*60 > 10**9 for t in durations),
                                 worst_ms=round(max(durations)/1e6, 2))
             report[name].update(scale_frames=len(scaled),

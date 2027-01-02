@@ -24,6 +24,9 @@ CPP
 sed -n '/^inline uint8x16_t Over(/,/^inline bool Layout(/{ /^inline bool Layout(/!p; }' "$inc" |
     sed '/^inline bool Wallpaper(/,$d' >> "$tmp/check.cpp"
 if grep -q '^#include "h4-wallpaper.inc"' "$inc"; then
+    if grep -q '^inline void PaintBars(' "$inc"; then
+        echo '#define H4_TEST_LIFT' >>"$tmp/check.cpp"
+    fi
     if grep -q 'h4::OverlayPanel(' "$inc"; then
         echo '#define H4_TEST_TRANSITIONS' >>"$tmp/check.cpp"
     fi

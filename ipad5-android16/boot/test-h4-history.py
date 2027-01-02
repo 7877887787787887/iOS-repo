@@ -41,7 +41,7 @@ class History(unittest.TestCase):
                                  ("647", build["LAUNCH"]), ("648", build["DIRECT"]),
                                  ("649", build["SCALE"]), ("650", build["SOLID"]),
                                  ("651", build["GRID"]), ("652", build["BANDS"]),
-                                 ("654", build["SHADE"])):
+                                 ("654", build["SHADE"]), ("656", build["LIFT"])):
             self.assertEqual(history["keyguard"]["GUESTS"][profile.ramdisk], version)
             self.assertEqual(tuple(sorted(set(profile.changes))), profile.changes)
             with self.assertRaisesRegex(ValueError, "Unexpected VM input"):
@@ -54,6 +54,21 @@ class History(unittest.TestCase):
             self.assertEqual(profile.parent.vendor, build["HISTORY"].vendor)
             with self.assertRaises(ValueError):
                 build["ramdisk"](b"wrong", profile)
+
+    def test_raised_premultiplied_taskbar_geometry(self):
+        layout = history["load"]("audit-h4-composer")["screen_layout"]
+        def plane(z, h, y=0):
+            return (z, 196610, 1536, h, 875708993, 6144, 2, 25, 0, y, 1536, y+h)
+        base = [plane(0,2048), plane(1,48)]
+        self.assertEqual(layout(base+[plane(2,234,1780)]), "raised_premult")
+        self.assertEqual(layout(base+[plane(2,234,1814)]), "premult_compact")
+        for y in (1779,1781):
+            self.assertEqual(layout(base+[plane(2,234,y)]), "other")
+        for field in (4,5,6,7,8,10):
+            bad = list(base[0])
+            bad[field] ^= 1
+            self.assertNotEqual(layout([tuple(bad),base[1],plane(2,234,1780)]),
+                                "raised_premult")
 
     def test_lock_prompt_must_have_a_matching_direct_present(self):
         api = history["load"]("audit-h4-composer")

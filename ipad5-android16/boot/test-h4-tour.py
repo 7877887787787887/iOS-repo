@@ -183,7 +183,7 @@ class FrameTimeline(unittest.TestCase):
         self.assertEqual(report["gaps"][0]["post_minus_nominal_ms"], 2.)
         self.assertEqual(report["gaps"][0]["seq"], 44)
 
-    def test_only_complete_identical_presentation_pages_coalesce(self):
+    def test_only_unique_complete_or_zero_padded_presentation_copies_coalesce(self):
         comp = runpy.run_path(str(Path(__file__).with_name("audit-h4-composer.py")))
         entries = comp["entries"]
         page = b"".join(comp["ENTRY"].pack(comp["MAGIC"], i+1, 1, 2, 0, 3, 4, 5)
@@ -191,6 +191,16 @@ class FrameTimeline(unittest.TestCase):
         single = entries(page)
         self.assertEqual(len(single), 256)
         self.assertEqual(entries(page + bytes(16384) + page), single)
+        prefix = page[:212*64] + bytes(44*64)
+        self.assertEqual(entries(page + prefix), single)
+        self.assertEqual(entries(prefix + page), single)
+        for index in (16, 211*64+33, 212*64+9, 16383):
+            changed = bytearray(prefix)
+            changed[index] ^= 1
+            with self.assertRaisesRegex(ValueError, "Ambiguous HWC history"):
+                entries(page + changed)
+        with self.assertRaisesRegex(ValueError, "Ambiguous HWC history"):
+            entries(prefix + prefix)
         for second in (page[:-64], page[:64], bytes(64)+page, page[:-1]+b"\x01",
                        bytes(64)+page[64:]):
             with self.assertRaisesRegex(ValueError, "Ambiguous HWC history"):
@@ -198,7 +208,7 @@ class FrameTimeline(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Ambiguous HWC history"):
             entries(page[:64] + page[:64] + page[128:])
 
-    def test_only_complete_identical_layout_pages_coalesce(self):
+    def test_only_unique_complete_or_zero_padded_layout_copies_coalesce(self):
         layouts = runpy.run_path(str(Path(__file__).with_name("audit-h4-composer.py")))["layouts"]
         page = b"".join(struct.pack("<8sQ8I4i", b"H4LAYER1", i//3+1, i%3, *([1]*11))
                         for i in range(256))
@@ -211,6 +221,16 @@ class FrameTimeline(unittest.TestCase):
             self.assertGreater(len(layouts(page + conflict)[1]), 3)
         self.assertEqual(len(layouts(page + page[:-64])[1]), 6)
         self.assertEqual(len(layouts(page[:192] + page[:192])[1]), 6)
+        prefix = page[:232*64] + bytes(24*64)
+        self.assertEqual(layouts(prefix + page), single)
+        self.assertEqual(layouts(page + prefix), single)
+        self.assertEqual(len(layouts(prefix + prefix)[1]), 6)
+        second = page[:-1] + b"\x01"
+        self.assertEqual(len(layouts(page + prefix + second)[1]), 9)
+        for index in (16, 231*64+41, 232*64+7, 16383):
+            changed = bytearray(prefix)
+            changed[index] ^= 1
+            self.assertEqual(len(layouts(page + changed)[1]), 6)
 
     def test_invalid_process_layer_clock_or_cross_run_history(self):
         for kind, col in (("surface", 0), ("surface", 2), ("surface", 10), ("surface", 12),

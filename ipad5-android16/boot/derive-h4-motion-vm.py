@@ -109,7 +109,13 @@ SHADE = Profile(
     "27fb9ce00e6fec68ee61158f782bb128eb7faacd16abac700e79018abbc3384f",
     "45b1c78c0ce032afb2179109dc464fc1c69a060a4d39d20f7ca043cd2b835f6e",
     BANDS.changes, BANDS.parent)
+LIFT = Profile(
+    "b7ed4ce4f2f0477929d941772cc59aaf7c8aacbe653fc9e7c96d9381c9a573f0",
+    "6bb4b6619cff62c98739a48e6badf25b0cd389d2953e03346b06008f8071671d",
+    "e33465b7de941a89a74c1d1d18e28a133ef53a36ea5afb701e61d9e6c8990203",
+    BANDS.changes, BANDS.parent)
 DRIVERS = {
+    LIFT: "e0def58f344993978cbda96e6db97a4452ae93ceaa851f68067559cfc07068b9",
     SHADE: "7566c917454b84239afc31665fc524bb927ea273742dab5101349558aa6ba615",
     BANDS: "fd3ace71549c723324ca46cb55a215a50c15456476f209a06c73dc5b4afe4558",
     SOLID: "0f41c883f150534b7bebd3c9b0312bde02ccd9053a23910e1f1d1af95cacffb5",
@@ -286,12 +292,14 @@ if __name__ == "__main__":
         if mode in ("pack", "derive"):
             profiles = command.add_mutually_exclusive_group()
             for label, target in (("history", HISTORY), ("launch", LAUNCH), ("direct", DIRECT), ("scale", SCALE),
-                                  ("solid", SOLID), ("grid", GRID), ("bands", BANDS), ("shade", SHADE)):
+                                  ("solid", SOLID), ("grid", GRID), ("bands", BANDS), ("shade", SHADE),
+                                  ("lift", LIFT)):
                 profiles.add_argument("--"+label, action="store_const", const=target, dest="profile")
         if mode == "install-direct":
             profiles = command.add_mutually_exclusive_group()
             command.set_defaults(profile=DIRECT)
-            for label, target in (("scale", SCALE), ("solid", SOLID), ("bands", BANDS), ("shade", SHADE)):
+            for label, target in (("scale", SCALE), ("solid", SOLID), ("bands", BANDS), ("shade", SHADE),
+                                  ("lift", LIFT)):
                 profiles.add_argument("--"+label, action="store_const", const=target, dest="profile")
         for arg in args:
             command.add_argument(arg, type=Path)

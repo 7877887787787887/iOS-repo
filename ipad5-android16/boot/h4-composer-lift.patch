@@ -1,0 +1,39 @@
+--- a/hwc2_device/h4-direct.inc
++++ b/hwc2_device/h4-direct.inc
+@@ -131,4 +131,18 @@
+     pixel.val[3] = vdupq_n_u8(255);
+     vst4q_u8(out + i, pixel);
++  }
++}
++
++// Three layers during app launch. Only the compact taskbar moves.
++// Its raised position leaves 34 rows of the base visible underneath.
++inline void PaintBars(uint8_t *out, const uint8_t *base, const uint8_t *status,
++                      const uint8_t *task, unsigned bottom, bool raised) {
++  const unsigned y = raised ? 1780 : kH-bottom;
++  Paint(out, base, status, 48);
++  Paint(out + 48*kStride, base + 48*kStride, nullptr, y-48);
++  Paint(out + y*kStride, base + y*kStride, task, bottom);
++  if (raised) {
++    const unsigned end = y + bottom;
++    Paint(out + end*kStride, base + end*kStride, nullptr, kH-end);
+   }
+ }
+@@ -281,5 +295,6 @@
+       if (h4::Layout(*layers.back(), count-1, 1814, 234)) bottom = 234;
+       else if (h4::Layout(*layers.back(), count-1, 1780, 268)) bottom = 268;
+-      else if (overlay && h4::Layout(*layers[3], 3, 1780, 234)) {
++      else if ((overlay || (count == 3 && h4::Layout(*layers[0], 0, 0, h4::kH, false, true))) &&
++               h4::Layout(*layers.back(), count-1, 1780, 234)) {
+         raised = true;
+         bottom = 234;
+@@ -348,8 +363,5 @@
+       h4::Paint(out, base, nullptr, h4::kH);
+     } else {
+-      const unsigned y = h4::kH - bottom;
+-      h4::Paint(out, base, input[1]->ptr, 48);
+-      h4::Paint(out + 48*h4::kStride, base + 48*h4::kStride, nullptr, y - 48);
+-      h4::Paint(out + y*h4::kStride, base + y*h4::kStride, input[2]->ptr, bottom);
++      h4::PaintBars(out, base, input[1]->ptr, input[2]->ptr, bottom, raised);
+     }
+     bool ok = target->output.End();

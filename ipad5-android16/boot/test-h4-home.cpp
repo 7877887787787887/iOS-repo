@@ -26,6 +26,32 @@ static void check_home() {
             for(unsigned c=0;c<3;c++) (*b)[i+c] = (i*29+c*67)%(a+1);
         }
     }
+#ifdef H4_TEST_LIFT
+    for (unsigned y0 : {1780u, 1814u}) for (unsigned rows : {234u, 268u}) {
+        if (y0+rows > kH) continue;
+        std::fill(out.begin(),out.end(),0xcd);
+        const bool raised = y0+rows < kH;
+        const auto start = std::chrono::steady_clock::now();
+        PaintBars(out.data()+64, app.data(), status.data(), taskbar.data(), rows, raised);
+        const auto elapsed = std::chrono::steady_clock::now()-start;
+        for (unsigned y=0; y<kH; ++y) {
+            const auto *fg = y < 48 ? status.data()+y*kStride :
+                y>=y0 && y<y0+rows ? taskbar.data()+(y-y0)*kStride : nullptr;
+            for (unsigned x=0; x<kStride; x+=4) {
+                unsigned offset = y*kStride+x;
+                for (unsigned c=0; c<3; ++c) {
+                    unsigned v = app[offset+c];
+                    if (fg) v = fg[x+c] + (v*(255-fg[x+3])+127)/255;
+                    assert(out[64+offset+2-c] == v);
+                }
+                assert(out[64+offset+3] == 255);
+            }
+        }
+        for (unsigned i=0; i<64; ++i) assert(out[i]==0xcd && out[out.size()-1-i]==0xcd);
+        printf("PASS taskbar y=%u rows=%u, panel and guards, draw %.3f ms\n",
+               y0, rows, std::chrono::duration<double,std::milli>(elapsed).count());
+    }
+#endif
     const float cases[][4] = {{0,0,2160,2400}, {91.25f, 1.5f, 1932.7f, 2396.2f},
                               {2159,2399,2160,2400}, {0,0,1,1}};
     for(auto& s : cases) {
