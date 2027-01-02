@@ -254,6 +254,49 @@ class ExitScan(unittest.TestCase):
             mem[3*page:3*page+len(split)] = split
             self.assertEqual(read(), adjacent)
 
+    def test_clock_launch_spans_are_server_scoped(self):
+        tag = b"ActivityTaskManager"
+        start = b"START u0 {act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] cmp=com.android.deskclock/.DeskClock} result code=0"
+        launched = b"Start proc 505:com.android.deskclock/u0a51 for next-top-activity {com.android.deskclock/com.android.deskclock.DeskClock}"
+        visible = b"Displayed com.android.deskclock/.DeskClock for user 0: +602ms"
+        def row(seq, msg, ns, label=tag, uid=1000):
+            data = b"\x04"+label+b"\0"+msg+b"\0"
+            return decoder["HEADER"].pack(uid, 225, 228, seq, 450, ns, len(data))+data
+        read = decoder["launch_spans"]
+        launch = row(100, start, 2000000)
+        draw = row(203, visible, 602200000)
+        report = read(draw + launch + launch + row(109, launched, 7800000, b"ActivityManager"), 225)
+        self.assertEqual(report, {"Clock": dict(start_seq=100, display_seq=203,
+                                              start_to_display_ms=600.2, start_to_proc_ms=5.8)})
+        self.assertEqual(list(decoder["app_display_times"](draw)), [(203, "Clock", 602)])
+        self.assertNotIn("start_to_proc_ms", read(launch+draw, 225)["Clock"])
+        self.assertEqual(read(launch+draw, 227), {})
+        for bad in (launch + draw[:-1], launch + row(99, visible, 602200000),
+                    row(100, start, 700000000) + draw, row(100, start, 1, uid=0) + draw,
+                    launch+row(101, start, 3000000)+draw, launch+row(203, visible, 1_000_000_000),
+                    b"\0"*(16384-4)+launch+draw, row(100,start[:-1]+b"1",2000000)+draw):
+            self.assertEqual(read(bad, 225), {})
+        with self.assertRaisesRegex(ValueError, "Conflicting launch"):
+            read(launch+row(100, start, 3000000)+draw, 225)
+
+    def test_files_redirect_is_not_a_second_launcher_start(self):
+        tag = b"ActivityTaskManager"
+        launch = entry(b"START u0 {cat=[android.intent.category.LAUNCHER] cmp=com.android.documentsui/.LauncherActivity} result code=0", tag, 4, seq=100)
+        redirect = entry(b"START u0 {cmp=com.android.documentsui/.files.FilesActivity (has extras)} result code=0", tag, 4, seq=200)
+        layout = entry(b"Displayed com.android.documentsui/.files.FilesActivity for user 0: +600ms", tag, 4, seq=300)
+
+        def stamp(buf, delta_ms):
+            h = decoder["HEADER"]
+            values = list(h.unpack_from(buf))
+            values[5] += delta_ms*1000000
+            return h.pack(*values) + buf[h.size:]
+
+        read = decoder["launch_spans"]
+        self.assertEqual(read(launch+stamp(redirect, 60)+stamp(layout, 650), 225),
+                         {"Files": dict(start_seq=100, display_seq=300,
+                                        start_to_display_ms=650, start_to_redirect_ms=60)})
+        self.assertEqual(read(redirect+stamp(layout, 650), 225), {})
+
     def test_activity_display_times(self):
         read = decoder["app_display_times"]
         tag = b"ActivityTaskManager"

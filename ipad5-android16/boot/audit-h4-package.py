@@ -671,7 +671,11 @@ def check_operating_points(blob):
     print("PASS native J72t template, two Twister cores, seven CPU and four GPU operating points")
 
 
-def diagnostic_export(startup, preopt=False, panel=False, revalidate=False, bands=False, shade=False, lift=False, fade=False, rows=False, workspace=False, opaque=False):
+def diagnostic_export(startup, preopt=False, panel=False, revalidate=False, bands=False, shade=False, lift=False, fade=False, rows=False, workspace=False, opaque=False, flat_fade=False):
+    if flat_fade:
+        require(not (startup or preopt or panel or revalidate or bands or shade or lift or fade or rows or workspace or opaque),
+                "Cannot mix flat fade profiles")
+        return runpy.run_path(str(HERE / "export-h4-flat-fade.py"))
     if opaque:
         require(not (startup or preopt or panel or revalidate or bands or shade or lift or fade or rows or workspace),
                 "Cannot mix opaque profiles")
@@ -708,8 +712,8 @@ def diagnostic_export(startup, preopt=False, panel=False, revalidate=False, band
     return runpy.run_path(str(HERE / ("export-h4-startup.py" if startup else "export-h4-search.py")))
 
 
-def audit_search(archive, prebuilts, *, startup=False, preopt=False, panel=False, revalidate=False, bands=False, shade=False, lift=False, fade=False, rows=False, workspace=False, opaque=False):
-    variant = diagnostic_export(startup, preopt, panel, revalidate, bands, shade, lift, fade, rows, workspace, opaque)
+def audit_search(archive, prebuilts, *, startup=False, preopt=False, panel=False, revalidate=False, bands=False, shade=False, lift=False, fade=False, rows=False, workspace=False, opaque=False, flat_fade=False):
+    variant = diagnostic_export(startup, preopt, panel, revalidate, bands, shade, lift, fade, rows, workspace, opaque, flat_fade)
     require(shutil.disk_usage("/dev/shm").free > 4 << 30, "Insufficient memory for full archive audit")
     with tempfile.TemporaryDirectory(dir="/dev/shm", prefix="j72t-search-audit-") as tmp:
         root = Path(tmp)
@@ -725,21 +729,21 @@ def audit_search(archive, prebuilts, *, startup=False, preopt=False, panel=False
                     with source.open(info) as src, target.open("xb") as dest:
                         shutil.copyfileobj(src, dest, 4 << 20)
                     require(variant["images"]["digest"](target) == pin, "Changed archive member")
-        audit(root, prebuilts, search=not (startup or preopt or panel or revalidate or bands or shade or lift or fade or rows or workspace or opaque), startup=startup,
-              preopt=preopt, panel=panel, revalidate=revalidate, bands=bands, shade=shade, lift=lift, fade=fade, rows=rows, workspace=workspace, opaque=opaque)
+        audit(root, prebuilts, search=not (startup or preopt or panel or revalidate or bands or shade or lift or fade or rows or workspace or opaque or flat_fade), startup=startup,
+              preopt=preopt, panel=panel, revalidate=revalidate, bands=bands, shade=shade, lift=lift, fade=fade, rows=rows, workspace=workspace, opaque=opaque, flat_fade=flat_fade)
 
 
 def audit(package, prebuilts, *, tablet=False, codec=False, yuv_source=None, yuv_allocator=None,
-          search=False, startup=False, preopt=False, panel=False, revalidate=False, bands=False, shade=False, lift=False, fade=False, rows=False, workspace=False, opaque=False):
+          search=False, startup=False, preopt=False, panel=False, revalidate=False, bands=False, shade=False, lift=False, fade=False, rows=False, workspace=False, opaque=False, flat_fade=False):
     require((yuv_source is None) == (yuv_allocator is None),
             "YUV audit requires both tablet321 source and allocator")
     diagnostic = None
-    if search or startup or preopt or panel or revalidate or bands or shade or lift or fade or rows or workspace or opaque:
-        require(yuv_source is None and not tablet and sum((search, startup, preopt, panel, revalidate, bands, shade, lift, fade, rows, workspace, opaque)) == 1,
+    if search or startup or preopt or panel or revalidate or bands or shade or lift or fade or rows or workspace or opaque or flat_fade:
+        require(yuv_source is None and not tablet and sum((search, startup, preopt, panel, revalidate, bands, shade, lift, fade, rows, workspace, opaque, flat_fade)) == 1,
                 "Cannot mix diagnostic images")
-        updated = diagnostic_export(startup, preopt, panel, revalidate, bands, shade, lift, fade, rows, workspace, opaque)
+        updated = diagnostic_export(startup, preopt, panel, revalidate, bands, shade, lift, fade, rows, workspace, opaque, flat_fade)
         diagnostic = {name: updated[name] for name in ("INITRD", "PREINIT", "STAGE", "SYSTEM")}
-        diagnostic["VENDOR"] = updated["VENDOR"] if preopt or panel or revalidate or bands or shade or lift or fade or rows or workspace or opaque else updated["package"]["VENDOR"]
+        diagnostic["VENDOR"] = updated["VENDOR"] if preopt or panel or revalidate or bands or shade or lift or fade or rows or workspace or opaque or flat_fade else updated["package"]["VENDOR"]
         diagnostic["LIST"] = updated["inventory"]()["trial/SHA256SUMS"][1]
         codec = True
     elif yuv_source is not None:
@@ -789,8 +793,8 @@ def audit(package, prebuilts, *, tablet=False, codec=False, yuv_source=None, yuv
             extract(image, Path(work) / Path(name).stem)
         check_firmware_pair(kernel, Path(work) / "vendor/firmware")
         check_wifi(Path(work), trial / "s8003-j72t.dtb")
-        inspect(Path(work), initrd, prebuilts, extra_overlays=len(updated["OVERLAYS"]) if bands or shade or lift or fade or rows or workspace or opaque else 0)
-        if panel or revalidate or bands or shade or lift or fade or rows or workspace or opaque:
+        inspect(Path(work), initrd, prebuilts, extra_overlays=len(updated["OVERLAYS"]) if bands or shade or lift or fade or rows or workspace or opaque or flat_fade else 0)
+        if panel or revalidate or bands or shade or lift or fade or rows or workspace or opaque or flat_fade:
             updated["check_extracted"](Path(work))
         if codec:
             check_packaged_audio(Path(work), trial / "s8003-j72t.dtb", prebuilts.parent)
@@ -800,7 +804,7 @@ if __name__ == "__main__":
     os.umask(0o077)
     if sys.argv[1:2] in (["--search-diagnostic"], ["--startup-diagnostic"], ["--preopt-diagnostic"],
                          ["--panel-diagnostic"], ["--revalidate-diagnostic"], ["--bands-diagnostic"], ["--shade-diagnostic"],
-                         ["--lift-diagnostic"], ["--fade-diagnostic"], ["--rows-diagnostic"], ["--workspace-diagnostic"], ["--opaque-diagnostic"]):
+                         ["--lift-diagnostic"], ["--fade-diagnostic"], ["--rows-diagnostic"], ["--workspace-diagnostic"], ["--opaque-diagnostic"], ["--flat-fade-diagnostic"]):
         if len(sys.argv) != 4:
             raise SystemExit("Expected " + sys.argv[1] + " ARCHIVE AOSP_PREBUILTS")
         audit_search(Path(sys.argv[2]), Path(sys.argv[3]), startup=sys.argv[1] == "--startup-diagnostic",
@@ -809,7 +813,7 @@ if __name__ == "__main__":
                      shade=sys.argv[1] == "--shade-diagnostic", lift=sys.argv[1] == "--lift-diagnostic",
                      fade=sys.argv[1] == "--fade-diagnostic", rows=sys.argv[1] == "--rows-diagnostic",
                      workspace=sys.argv[1] == "--workspace-diagnostic",
-                     opaque=sys.argv[1] == "--opaque-diagnostic")
+                     opaque=sys.argv[1] == "--opaque-diagnostic", flat_fade=sys.argv[1] == "--flat-fade-diagnostic")
         sys.exit(0)
     if sys.argv[1:2] == ["--yuv-diagnostic"]:
         if len(sys.argv) != 6:

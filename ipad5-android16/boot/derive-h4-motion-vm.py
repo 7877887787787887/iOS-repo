@@ -281,7 +281,31 @@ HEAP = Profile(
     "6671af41bfaf35466d109a4ae82e6e0e8d40d54c179503e7ba1d54245a58942a",
     "6e07bb357e4b13c306efbc3d9ffe463969d5091d4324584e94aa0fc090e9195f",
     SHIFT.changes, PHASE.parent)
+# Use Android's existing Zygote pool, with the minimum left at one.
+POOL_PROPS = {**HEAP_PROPS, "dalvik.vm.usap_pool_enabled": "true",
+              "dalvik.vm.usap_pool_size_max": "2"}
+POOL = Profile(
+    "2f23d3cb9a6f2f41565ea5abfa13b8ef3e8d0953ce0cd28d7ddca4b28a3c8cdb",
+    "b7901f522a64cf208b8027cc7e4a9d19f092bde8d19f57a51e5432f916bcc03c",
+    "8e1ff64dd6f8c7e1624b6182cb40bcb557453003838b675f9fb50e3ba3aee65f",
+    SHIFT.changes, PHASE.parent)
+# Compare the split overlay against the original 673 composer on the 677 heap image.
+PARALLEL_FADE = Profile(
+    "c56eb226f9908b08066c403b2c3403128be3138e2cd3a3cfb884fe1f3b5ef3e4",
+    "56134325c73e9c70bdb6ec62ea43cc1df6aaa3491a7fc1a57e5d9e412def2a1c",
+    "2e8b8aac1e3b7ff6e95bcb675df608837931e5ef658f636e7e3e8b3090d62dde",
+    (0, 1, 2, 9, 8935, 8936, 8939, 8940, *range(8943, 8998), *range(28865, 28877), 28887, 28888, 28889),
+    Parent("1a57bab67c6afdc7a1c390078da8da9248ba09a5cd80337f6d4e007968eb5d02", 458752,
+           HEAP.ramdisk, HEAP.target_system, HEAP.vendor))
+FLAT_FADE = Profile(
+    "ebe13de32bac3933068be3e8a1d8a7585c97ab39c4fbc2e36e8cc2d052f59d0b",
+    "5b748cf44e80d1e90af619a202078fb4d0ac5605d039a09f518d263ad4ffc1c8",
+    "ab0ac43889534664339565667718c52612002800ab1c4afe9b36407de13850c8",
+    (0, 9, 8935, 8936, 8939, 8940, *range(8946, 8998), *range(28865, 28877), 28887, 28888),
+    PARALLEL_FADE.parent)
 DRIVERS = {
+    FLAT_FADE: "75e0dcea331a474e3b13ac9b9fefd80ef51eba5aca784e0bde5ba7b034af7164",
+    PARALLEL_FADE: "d5ec9da3e59c2b1cb68338c96c822360e9148933d9ec7863c1df05b6507ba82c",
     OPAQUE: "8d2837eae047c972f9121e87f8f0a39fce3a0d4d4ab1bf90df92d5fd03f10874",
     ROWS: "372a55e059c8ec2c6feed181c439358d30511b1775e396ad3dcd0db64cd056f1",
     TILES: "ca3111eb8d58cc7854f138d91247de3463688004262c449628bf5f9810c82ebb",
@@ -439,14 +463,14 @@ def install_shift(source, output, profile=SHIFT):
 
 
 def property_bytes(props, profile, offsets):
-    if profile == HEAP:
-        changes = HEAP_PROPS
+    if profile in (HEAP, POOL):
+        changes = HEAP_PROPS if profile == HEAP else POOL_PROPS
     elif profile in (SHIFT, PHASE, LEAD):
         changes = offsets["lead" if profile == LEAD else "shift"]
     else:
         raise ValueError("Unexpected property profile")
     if not props.endswith(b"\n") or any(name.encode() in props
-            for values in (*offsets.values(), HEAP_PROPS) for name in values):
+            for values in (*offsets.values(), POOL_PROPS) for name in values):
         raise ValueError("Unexpected base settings")
     return props + b"".join(f"{k}={v}\n".encode() for k, v in changes.items())
 
@@ -494,6 +518,8 @@ def install_direct(source, composer, output, profile=DIRECT):
         "4a41211024d820647985171d1207c889027570268017aa205a201e952f0ab6be")
     if profile == OPAQUE:
         base, prior = ROWS.vendor, DRIVERS[ROWS]
+    if profile in (PARALLEL_FADE, FLAT_FADE):
+        base, prior = HEAP.vendor, DRIVERS[OPAQUE]
     check(original, base)
     data = composer.read_bytes()
     check(data, DRIVERS[profile])
@@ -520,6 +546,7 @@ if __name__ == "__main__":
                        ("install-direct", ("source", "composer", "output")),
                        ("install-reuse", ("source", "mapper", "output")),
                        ("install-heap", ("source", "output")),
+                       ("install-pool", ("source", "output")),
                        ("install-shift", ("source", "output"))):
         command = commands.add_parser(mode)
         if mode in ("pack", "derive"):
@@ -531,7 +558,8 @@ if __name__ == "__main__":
                                   ("tiles", TILES), ("rows", ROWS), ("press-trace", PRESS_TRACE),
                                   ("home-map", HOME_MAP), ("home-hold", HOME_HOLD),
                                   ("wall", WALL), ("plain", PLAIN), ("opaque", OPAQUE),
-                                  ("phase", PHASE), ("lead", LEAD), ("heap", HEAP)):
+                                  ("phase", PHASE), ("lead", LEAD), ("heap", HEAP), ("pool", POOL),
+                                  ("parallel-fade", PARALLEL_FADE), ("flat-fade", FLAT_FADE)):
                 profiles.add_argument("--"+label, action="store_const", const=target, dest="profile")
         if mode == "install-shift":
             profiles = command.add_mutually_exclusive_group()
@@ -547,15 +575,16 @@ if __name__ == "__main__":
             profiles = command.add_mutually_exclusive_group()
             command.set_defaults(profile=DIRECT)
             for label, target in (("scale", SCALE), ("solid", SOLID), ("bands", BANDS), ("shade", SHADE),
-                                  ("lift", LIFT), ("tiles", TILES), ("rows", ROWS), ("opaque", OPAQUE)):
+                                  ("lift", LIFT), ("tiles", TILES), ("rows", ROWS), ("opaque", OPAQUE),
+                                  ("parallel-fade", PARALLEL_FADE), ("flat-fade", FLAT_FADE)):
                 profiles.add_argument("--"+label, action="store_const", const=target, dest="profile")
         for arg in args:
             command.add_argument(arg, type=Path)
     ns = parser.parse_args()
     selected = getattr(ns, "profile", None) or MOTION
-    if ns.mode == "install-heap":
+    if ns.mode in ("install-heap", "install-pool"):
         api = runpy.run_path(str(Path(__file__).with_name("h4-vm-pacing.py")))
-        install_properties(ns.source, ns.output, HEAP, api)
+        install_properties(ns.source, ns.output, HEAP if ns.mode == "install-heap" else POOL, api)
     elif ns.mode == "install-shift":
         install_shift(ns.source, ns.output, selected)
     elif ns.mode == "install-reuse":

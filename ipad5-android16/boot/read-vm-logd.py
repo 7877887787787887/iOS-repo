@@ -578,7 +578,7 @@ def power_entries(mem, server):
             yield row
 
 
-def text_entries(mem, tag, *, continuation=None):
+def text_entries(mem, tag, *, continuation=None, with_time=False):
     # logd/SerializedLogEntry.h in the paired AOSP tree. Records can disappear
     # or cross non-contiguous guest pages. Absence cannot rule out an event.
     key = tag + b"\0"
@@ -616,7 +616,15 @@ def text_entries(mem, tag, *, continuation=None):
         if (tag in (b"SystemServerTiming", b"ArtService") and start // 16384 != (start+length-1) // 16384
                 and b"\0" in message):
             continue
-        yield uid, pid, seq, payload[0], message
+        if with_time:
+            # Timed observations require intact logd entries. A torn header
+            # can otherwise turn unrelated page contents into a timestamp.
+            if ((start-HEADER.size)//16384 != (start+length-1)//16384 or
+                    b"\0" in message or not fields[4]):
+                continue
+            yield uid, pid, seq, payload[0], message, fields[4]*10**9+nsec
+        else:
+            yield uid, pid, seq, payload[0], message
 
 
 def service_start_tail(mem, start, fields, name):
@@ -940,20 +948,79 @@ def drm_counts(mem):
     return {label: len(rows) for label, rows in seen.items()}
 
 
+APP_WINDOWS = {b"com.android.settings/.Settings": "Settings",
+               b"com.android.documentsui/.files.FilesActivity": "Files",
+               b"com.android.deskclock/.DeskClock": "Clock"}
+DISPLAYED = re.compile(rb"Displayed (\S+) for user 0: \+(?:([1-9]\d?)s)?(?:([1-9]\d{0,2})ms)?")
+
+
+def launch_spans(mem, server):
+    """Interval between this boot's launcher START and first matching Displayed log.
+
+    The server logs the launch after processing the request. Its timestamp
+    is distinct from touch-down and Android's internal launch timer.
+    """
+    windows = {**APP_WINDOWS, b"com.android.documentsui/.LauncherActivity": "Files"}
+    route = {name: {} for name in APP_WINDOWS.values()}
+    seen = {}
+    for tag in (b"ActivityTaskManager", b"ActivityManager"):
+        for uid, pid, seq, level, msg, stamp in text_entries(mem, tag, with_time=True):
+            if (uid, pid, level) != (1000, server, 4):
+                continue
+            kind = name = None
+            if tag == b"ActivityTaskManager":
+                displayed = DISPLAYED.fullmatch(msg)
+                if displayed and (displayed[2] or displayed[3]):
+                    kind, name = "display", APP_WINDOWS.get(displayed[1])
+                elif msg.startswith(b"START u0 {") and msg.endswith(b" result code=0"):
+                    cmp = re.findall(rb"[{ ]cmp=([^ }]+)(?=[ }])", msg)
+                    if len(cmp) != 1:
+                        continue
+                    name = windows.get(cmp[0])
+                    if b"cat=[android.intent.category.LAUNCHER]" in msg:
+                        if name != "Files" or cmp[0].endswith(b"/.LauncherActivity"):
+                            kind = "start"
+                    elif cmp[0] == b"com.android.documentsui/.files.FilesActivity":
+                        kind = "redirect"
+            else:
+                proc = re.fullmatch(rb"Start proc [1-9]\d*:([a-z0-9.]+)/\S+ for (?:next-)?top-activity \{[^}]+\}", msg)
+                if proc:
+                    kind = "proc"
+                    name = next((n for key, n in APP_WINDOWS.items() if key.split(b"/")[0] == proc[1]), None)
+            if name and kind:
+                row = (tag, stamp, msg)
+                if seen.setdefault(seq, row) != row:
+                    raise ValueError("Conflicting launch log sequence")
+                route[name].setdefault(kind, set()).add((seq, stamp))
+    result = {}
+    for name, rows in route.items():
+        if len(rows.get("start", ())) != 1 or len(rows.get("display", ())) != 1:
+            continue
+        begin, first = next(iter(rows["start"]))
+        end, last = next(iter(rows["display"]))
+        if not (begin < end and 0 < last-first < 10_000_000_000):
+            continue
+        info = dict(start_seq=begin, display_seq=end, start_to_display_ms=round((last-first)/1e6, 3))
+        for key in ("proc", "redirect"):
+            inside = [t for n, t in rows.get(key, ()) if begin < n < end]
+            if len(inside) == 1 and first < inside[0] < last:
+                info["start_to_"+key+"_ms"] = round((inside[0]-first)/1e6, 3)
+        result[name] = info
+    return result
+
+
 def app_display_times(mem):
     # ActivityTaskManager measures activity launch. It cannot establish
     # when the touch arrived or when the final pixels reached the guest.
-    names = {b"com.android.settings/.Settings": "Settings",
-             b"com.android.documentsui/.files.FilesActivity": "Files"}
     records = {}
     for uid, pid, seq, priority, msg in text_entries(mem, b"ActivityTaskManager"):
         if uid != 1000 or priority != 4:
             continue
-        match = re.fullmatch(rb"Displayed (\S+) for user 0: \+(?:([1-9]\d?)s)?(?:([1-9]\d{0,2})ms)?", msg)
-        if not match or match[1] not in names or not (match[2] or match[3]):
+        match = DISPLAYED.fullmatch(msg)
+        if not match or match[1] not in APP_WINDOWS or not (match[2] or match[3]):
             continue
         ms = int(match[2] or 0)*1000 + int(match[3] or 0)
-        records.setdefault(seq, set()).add((pid, names[match[1]], ms))
+        records.setdefault(seq, set()).add((pid, APP_WINDOWS[match[1]], ms))
     for seq, group in sorted(records.items()):
         if len(group) == 1:
             _, name, ms = next(iter(group))

@@ -19,6 +19,20 @@ lift = runpy.run_path(str(Path(__file__).with_name("export-h4-lift.py")))
 
 
 class SearchPackage(unittest.TestCase):
+    def test_flat_fade_composer_preserves_workspace_system(self):
+        audit = runpy.run_path(str(Path(__file__).with_name("audit-h4-package.py")))
+        bars = audit["diagnostic_export"](False, flat_fade=True)
+        self.assertEqual(bars["SYSTEM"], bars["vm"]["PLAIN"].target_system)
+        self.assertEqual(bars["COMPOSER"], bars["vm"]["DRIVERS"][bars["vm"]["FLAT_FADE"]])
+        self.assertNotEqual(bars["VENDOR"], bars["vm"]["FLAT_FADE"].vendor)
+        self.assertEqual(bars["STAGE"], "j72t-android-stage-49fc0969-4a1a9588")
+        old, new = bars["prior"]["inventory"](), bars["inventory"]()
+        self.assertEqual(list(old), list(new))
+        self.assertEqual({k for k in old if old[k] != new[k]},
+                         {"pair/vendor.img", "trial/initrd", "trial/images.sha256", "trial/SHA256SUMS"})
+        with self.assertRaisesRegex(ValueError, "Cannot mix flat fade"):
+            audit["diagnostic_export"](False, flat_fade=True, opaque=True)
+
     def test_opaque_composer_preserves_workspace_system(self):
         audit = runpy.run_path(str(Path(__file__).with_name("audit-h4-package.py")))
         bars = audit["diagnostic_export"](False, opaque=True)

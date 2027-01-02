@@ -141,38 +141,44 @@ def cleanup_entries(mem):
 
 
 def split_manager_start(mem, server):
-    """The length can be on the next 16 KiB page with the whole payload."""
+    """Recover a split length or split sequence number with both bracketing log records."""
     h = ui["decoder"]["HEADER"]
     tag = b"\x04ActivityManager\0"
     warn = rb"\x05ActivityManager\0Slow operation: [0-9]{1,6}ms so far, now at startProcess: "
     before = re.compile(warn + rb"building log message\0")
     after = re.compile(warn + rb"starting to update pids map\0")
     body = re.compile(rb"Start proc [1-9][0-9]{0,6}:android\.ext\.services/u0a[0-9]{1,5} for on-hold\0")
-    heads, tails = [], []
-    for page in range(0, len(mem), 16384):
-        if mem[page+2:page+2+len(tag)] == tag:
-            match = body.match(mem[page+2+len(tag):page+170])
-            if match:
-                tails.append(page)
-        edge = page+16384
-        end = edge-h.size+2
+    # The second observed split leaves the high two sequence bytes, both
+    # time fields and the length on the payload page. Match by the exact
+    # boundary and require a unique pair before reconstructing the header.
+    lengths = (2, 12)
+    tails = [(page, n) for page in range(0, len(mem), 16384) for n in lengths
+             if mem[page+n:page+n+len(tag)] == tag
+             and body.match(mem[page+n+len(tag):page+170])]
+    if len(tails) != 1:
+        return
+    page, n = tails[0]
+    heads = []
+    for edge in range(16384, len(mem)+1, 16384):
+        end = edge-h.size+n
         i = mem.rfind(b"\x05ActivityManager\0", end-180, end)
-        if i >= page+h.size and before.fullmatch(mem[i:end]):
+        if i >= edge-16384+h.size and before.fullmatch(mem[i:end]):
             heads.append((i-h.size, end, edge))
-    if len(heads) != 1 or len(tails) != 1:
+    if len(heads) != 1:
         return
     start, end, edge = heads[0]
-    page, = tails
     if page == edge-16384 or edge > len(mem) or page+384 > len(mem):
         return
     left, right = mem[start:edge], mem[page:page+384]
     first = h.unpack_from(left)
-    entry = h.unpack(left[end-start:]+right[:2])
-    data = right[2:2+entry[-1]]
+    entry = h.unpack(left[end-start:]+right[:n])
+    if n+entry[-1]+h.size > len(right):
+        return
+    data = right[n:n+entry[-1]]
     if (first[-1] != end-start-h.size or not before.fullmatch(left[h.size:end-start])
             or not data.startswith(tag) or not body.fullmatch(data[len(tag):])):
         return
-    nxt = 2+len(data)
+    nxt = n+len(data)
     last = h.unpack_from(right, nxt)
     offset = nxt+h.size
     if (offset+last[-1] > len(right) or not after.fullmatch(right[offset:offset+last[-1]])

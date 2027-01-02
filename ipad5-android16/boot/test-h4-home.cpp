@@ -150,16 +150,37 @@ static void check_home() {
 #else
     constexpr bool positions[] = {false};
 #endif
+#ifdef H4_TEST_FLAT_FADE
+    const auto mixed = fg;
+    // Put periodic rows on either side of both bar boundaries. The last
+    // color lane of row 50 deliberately invalidates its repeated pattern.
+    for (auto y : {0u,47u,48u,49u,50u,1779u,1780u,1813u,1814u,2047u})
+        for (unsigned j=16;j<kStride;++j)
+            fg[y*kStride+j]=fg[y*kStride+(j%16)];
+    fg[51*kStride-2] = fg[51*kStride-2] ? fg[51*kStride-2]-1 : 1;
+#endif
     for (bool raised : positions) for (unsigned opacity : {0u, 1u, 64u, 127u, 192u, 254u, 255u}) {
         const bool first = opacity & 1;
         const unsigned height = first || raised ? 234 : 268;
         const unsigned bar_top = kH-height-(raised ? 34 : 0);
         std::fill(out.begin(),out.end(),0xcd);
+#ifdef H4_TEST_FLAT_FADE
+        const auto seen =
+#endif
         OverlayPanel(out.data()+64,app.data(),fg.data(),status.data(),taskbar.data(),
-#ifdef H4_TEST_SOLID
+#ifdef H4_TEST_PARALLEL_FADE
+                     height,first,opacity,raised,&paint.worker);
+        std::vector<uint8_t> serial(out.size(),0xcd);
+        OverlayPanel(serial.data()+64,app.data(),fg.data(),status.data(),taskbar.data(),
+                     height,first,opacity,raised);
+        assert(out==serial);
+#elif defined(H4_TEST_SOLID)
                      height,first,opacity,raised);
 #else
                      height,first,opacity);
+#endif
+#ifdef H4_TEST_FLAT_FADE
+        assert(seen == (opacity == 255 ? 0u : (bar_top == 1814 ? 5u : 3u)));
 #endif
         for (unsigned y=0;y<kH;y++) for(unsigned x=0;x<kW;x++) {
             unsigned off=y*kStride+4*x;
@@ -180,6 +201,13 @@ static void check_home() {
         }
         for (unsigned i=0;i<64;i++) assert(out[i]==0xcd && out[out.size()-1-i]==0xcd);
     }
+#ifdef H4_TEST_PARALLEL_FADE
+    puts("PASS parallel fade matches serial fallback including bar positions and guards");
+#endif
+#ifdef H4_TEST_FLAT_FADE
+    fg=mixed;
+    puts("PASS repeated vector rows, single-lane tail mismatch and both bar boundaries");
+#endif
     puts("PASS seven opacity levels, both bar orders and premultiplied alpha");
 #endif
 #ifdef H4_TEST_SCALE

@@ -42,7 +42,13 @@ if grep -q '^#include "h4-wallpaper.inc"' "$inc"; then
     if grep -q 'status == 1, opacity' "$inc"; then
         echo '#define H4_TEST_LAUNCH' >>"$tmp/check.cpp"
     fi
-    if grep -q 'status == 1, opacity, raised);' "$inc"; then
+    if grep -q 'J72Flat frame' "$inc"; then
+        echo '#define H4_TEST_FLAT_FADE' >>"$tmp/check.cpp"
+    fi
+    if grep -q 'J72Fade shared frame' "$inc"; then
+        echo '#define H4_TEST_PARALLEL_FADE' >>"$tmp/check.cpp"
+        echo '#define H4_TEST_SOLID' >>"$tmp/check.cpp"
+    elif grep -q 'status == 1, opacity, raised);' "$inc"; then
         echo '#define H4_TEST_SOLID' >>"$tmp/check.cpp"
     fi
     cat "$src/test-h4-home.cpp" >>"$tmp/check.cpp"

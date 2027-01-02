@@ -3,6 +3,16 @@
 set -euo pipefail
 umask 077
 export LC_ALL=C
+flat_fade=0
+if [[ $# == 5 && $5 == --flat-fade ]]; then
+    flat_fade=1
+    set -- "$1" "$2" "$3" "$4" --opaque
+fi
+parallel_fade=0
+if [[ $# == 5 && $5 == --parallel-fade ]]; then
+    parallel_fade=1
+    set -- "$1" "$2" "$3" "$4" --opaque
+fi
 opaque=0
 if [[ $# == 5 && $5 == --opaque ]]; then
     opaque=1
@@ -59,7 +69,7 @@ if [[ $# == 5 && $5 == --revalidate ]]; then
     set -- "$1" "$2" "$3" "$4" --panel
 fi
 [[ $# == 4 || ($# == 5 && $5 =~ ^--(frame-timing|layer-timing|direct|cached|bars|home|transitions|keyboard|panel)$) ]] || {
-    echo "Usage: $0 AOSP FIXED_PAIR ALLOCATOR_BUILD NEW_OUTPUT [--frame-timing|--layer-timing|--direct|--cached|--bars|--home|--transitions|--keyboard|--panel|--revalidate|--scanlines|--launch|--scale|--solid|--bands|--shade|--lift|--tiles|--rows|--opaque]" >&2
+    echo "Usage: $0 AOSP FIXED_PAIR ALLOCATOR_BUILD NEW_OUTPUT [--frame-timing|--layer-timing|--direct|--cached|--bars|--home|--transitions|--keyboard|--panel|--revalidate|--scanlines|--launch|--scale|--solid|--bands|--shade|--lift|--tiles|--rows|--opaque|--parallel-fade|--flat-fade]" >&2
     exit 2
 }
 b=$(dirname "$(realpath -e "$0")")
@@ -140,6 +150,11 @@ if [[ $# == 5 ]]; then
                                             (cd "$src"; git apply --no-index "$b/h4-composer-rows.patch")
                                             if (( opaque )); then
                                                 (cd "$src"; git apply --no-index "$b/h4-composer-opaque.patch")
+                                                if (( parallel_fade )); then
+                                                    (cd "$src"; git apply --no-index "$b/h4-composer-parallel-fade.patch")
+                                                elif (( flat_fade )); then
+                                                    (cd "$src"; git apply --no-index "$b/h4-composer-flat-fade.patch")
+                                                fi
                                             fi
                                         fi
                                     fi
@@ -241,7 +256,11 @@ for f in orig composer; do
     readelf -Wl "$f" | awk '$1=="LOAD" {n++;if ($NF!="0x4000") exit 1} END{if(n<3)exit 1}'
 done
 cmp orig.needed composer.needed
-if (( opaque )); then
+if (( flat_fade )); then
+    echo '75e0dcea331a474e3b13ac9b9fefd80ef51eba5aca784e0bde5ba7b034af7164  composer' | sha256sum -c -
+elif (( parallel_fade )); then
+    echo 'd5ec9da3e59c2b1cb68338c96c822360e9148933d9ec7863c1df05b6507ba82c  composer' | sha256sum -c -
+elif (( opaque )); then
     echo '8d2837eae047c972f9121e87f8f0a39fce3a0d4d4ab1bf90df92d5fd03f10874  composer' | sha256sum -c -
 elif (( rows )); then
     echo '372a55e059c8ec2c6feed181c439358d30511b1775e396ad3dcd0db64cd056f1  composer' | sha256sum -c -

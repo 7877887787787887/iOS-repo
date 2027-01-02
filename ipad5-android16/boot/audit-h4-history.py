@@ -23,16 +23,103 @@ decoder = policy["logd"]
 keyguard = load("record-h4-keyguard")
 
 
-def band_work(records):
+def pool_evidence(client, server, refills, system):
+    """Require the system server opt-in and the initial two-child Zygote refill."""
+    requests = {(uid, pid, seq, level, msg) for uid, pid, seq, level, msg in client
+                if msg.startswith(b"usapPoolEnabled = ") or b"USAP pool" in msg}
+    statuses = {r for r in server if r[-1].startswith(b"USAP Pool status change: ")}
+    if len(requests) != 1 or len(statuses) != 1:
+        raise ValueError("Missing or conflicting pool activation")
+    uid, pid, seq, level, msg = requests.pop()
+    root, writer, enabled, priority, note = statuses.pop()
+    if ((uid, pid, level, msg) != (1000, system, 4, b"usapPoolEnabled = true") or
+            (root, priority, note) != (0, 4, b"USAP Pool status change: ENABLED") or
+            not 0 < writer < system or not 0 < seq < enabled):
+        raise ValueError("Inconsistent pool activation")
+    entries = sorted(set(r for r in refills if b"USAP Pool refill." in r[-1]), key=lambda r: r[2])
+    if not entries or entries[0][-1] != b"Delayed USAP Pool refill. New USAPs: 2":
+        raise ValueError("Missing initial pool refill")
+    prev = enabled
+    for owner, process, n, severity, line in entries:
+        if ((owner, process, severity) != (0, writer, 4) or n <= prev or not re.fullmatch(
+                rb"(?:Delayed|Priority) USAP Pool refill\. New USAPs: [12]", line)):
+            raise ValueError("Unexpected Zygote refill")
+        prev = n
+    return dict(zygote=writer, enabled=enabled, refills=len(entries))
+
+
+def flat_reports(mem, pid, server):
+    """Only join a split report with a unique, consecutive record from a known writer."""
+    header = decoder["HEADER"]
+    tag = b"\x04drmhwc\0"
+    pattern = re.compile(re.escape(tag) + rb"J72Flat frame [1-9]\d{0,6} repeated rows [1-9]\d{0,3}\0")
+
+    def join(ram, start, fields):
+        uid, writer, thread, seq, sec, ns, length = fields
+        base = start//16384*16384
+        first = ram[start:base+16384]
+        if not first.startswith(tag+b"J72Flat frame "):
+            return None
+        tail = length-len(first)
+        if ((uid, writer, thread) != (1000, pid, pid) or not 0 < tail < 32 or
+                not re.match(re.escape(tag)+rb"J72Flat frame [1-9]\d{0,6} ", first)):
+            raise ValueError("Unconfirmed split fade prefix")
+        matches = []
+        for page in range(0, len(ram)-tail-header.size, 16384):
+            if page == base or ram[page+tail-1] != 0:
+                continue
+            data = first+ram[page:page+tail]
+            if not pattern.fullmatch(data):
+                continue
+            offset = page+tail
+            nxt = header.unpack_from(ram, offset)
+            body = offset+header.size
+            end = body+nxt[-1]
+            if (nxt[0] != 1000 or not 0 < nxt[2] < 4194304 or nxt[3] != seq+1
+                    or nxt[5] >= 10**9 or not 0 <= (nxt[4]-sec)*10**9+nxt[5]-ns <= 200_000_000
+                    or not 0 < nxt[-1] <= 4068 or end > min(len(ram),page+16384)):
+                continue
+            msg = ram[body:end]
+            if not ((nxt[1] == server and msg.startswith(b"\x04ImeTracker\0")) or
+                    (nxt[1] == pid and msg.startswith(tag))):
+                continue
+            if (msg.endswith(b"\0") and msg.count(b"\0") == 2
+                    and header.unpack_from(ram, offset) == nxt and ram[body:end] == msg
+                    and first+ram[page:page+tail] == data):
+                matches.append(data)
+        if len(matches) != 1:
+            raise ValueError("Ambiguous or missing split fade record")
+        return matches[0]
+
+    return repeated_rows(decoder["text_entries"](mem, b"drmhwc", continuation=join), pid)
+
+
+def repeated_rows(records, pid):
+    samples = {}
+    for uid, writer, seq, level, msg in set(records):
+        if not msg.startswith(b"J72Flat"):
+            continue
+        match = re.fullmatch(rb"J72Flat frame ([1-9]\d{0,6}) repeated rows ([1-9]\d{0,3})", msg)
+        if (not match or (uid, writer, level) != (1000, pid, 4) or seq in samples
+                or int(match[1]) % 4 != 1 or int(match[2]) > 1814-48):
+            raise ValueError("Invalid repeated-row message")
+        samples[seq] = int(match[1]), int(match[2])
+    frames = [samples[seq][0] for seq in sorted(samples)]
+    if len(frames) < 2 or frames != sorted(set(frames)):
+        raise ValueError("Missing or reordered repeated-row frames")
+    return dict(frames_min=frames[-1], rows=[samples[seq][1] for seq in sorted(samples)])
+
+
+def band_work(records, *, marker=b"J72Bands", interval=32):
     """Only count frames for which both the display caller and helper painted."""
     reports = {}
     pids = set()
     for uid, pid, seq, level, message in set(records):
-        if not message.startswith(b"J72Bands"):
+        if not message.startswith(marker):
             continue
-        match = re.fullmatch(rb"J72Bands shared frame ([1-9]\d{0,6}) helper bands ([1-9]\d?)", message)
+        match = re.fullmatch(re.escape(marker) + rb" shared frame ([1-9]\d{0,6}) helper bands ([1-9]\d?)", message)
         if (not match or uid != 1000 or pid <= 0 or level != 4
-                or int(match[1]) % 32 != 1 or int(match[2]) >= 32):
+                or int(match[1]) % interval != 1 or int(match[2]) >= 32):
             raise ValueError("Invalid shared drawing record")
         pids.add(pid)
         if seq in reports:
@@ -210,11 +297,11 @@ def observe(origin, *, retain=False):
 
 
 def timing(boot, data, rows, focus):
-    if boot["trial"] in ("651", "652", "654", "656", "658", "659", "660", "661", "662", "664", "665", "667", "668", "669", "670", "671", "673", "675", "676", "677"):
+    if boot["trial"] in ("651", "652", "654", "656", "658", "659", "660", "661", "662", "664", "665", "667", "668", "669", "670", "671", "673", "675", "676", "677", "678", "679", "681"):
         targets = [points for name, points, _ in data["events"] if name == "Settings"]
         if len(targets) != 1 or len(targets[0]) != 1 or targets[0][0][1:] != [118, 168]:
             raise ValueError("Settings shifted in the system keyboard grid")
-    if (boot["trial"] not in ("642", "646", "647", "648", "649", "650", "651", "652", "654", "656", "658", "659", "660", "661", "662", "664", "665", "667", "668", "669", "670", "671", "673", "675", "676", "677") or not 0 < boot["policy_registered"] < 10
+    if (boot["trial"] not in ("642", "646", "647", "648", "649", "650", "651", "652", "654", "656", "658", "659", "660", "661", "662", "664", "665", "667", "668", "669", "670", "671", "673", "675", "676", "677", "678", "679", "681") or not 0 < boot["policy_registered"] < 10
             or not 0 < boot["boot_checked"] < boot["home"] < 30
             or not boot["events"][-1][2] < focus < 30):
         raise ValueError("Incomplete sub-30-second boot or focus evidence")
@@ -270,7 +357,7 @@ def audit(path, folder, trial, evidence=None):
     # The stock 635-based system has no diagnostic PowerVR probe APKs.
     rows = json.loads(subprocess.check_output(
         [sys.executable, "-IB", HERE/"audit-h4-tour.py", "--stock-drawer", "--clock-canvas",
-         "--require-clear", *(["--launch-composer"] if trial in ("648", "649", "650", "651", "652", "654", "656", "658", "659", "660", "661", "662", "664", "665", "667", "668", "669", "670", "671", "673", "675", "676", "677") else []), sub],
+         "--require-clear", *(["--launch-composer"] if trial in ("648", "649", "650", "651", "652", "654", "656", "658", "659", "660", "661", "662", "664", "665", "667", "668", "669", "670", "671", "673", "675", "676", "677", "678", "679", "681") else []), sub],
         env=dict(os.environ, J72T_VM_PANEL_TIMING="1")))
     report = timing(boot, data, rows, focus)
     comp = load("audit-h4-composer")
@@ -283,6 +370,7 @@ def audit(path, folder, trial, evidence=None):
         # Keep the same strict binary/text matching and LMKD checks when
         # Android rotates the first events chunk during a cold app launch.
         early, server, _, _, controller, art, settings_events = evidence
+        report["app_launch"] = decoder["launch_spans"](mem, server)
         pressure = load("verify-h4-pressure-vm")
         final, manager = decoder["controller_records"](mem, server, pressure["CONTROLLER"])
         manager.extend(row for tag, row in early if tag == b"ActivityManager")
@@ -291,15 +379,23 @@ def audit(path, folder, trial, evidence=None):
         report["background_kills"] = pressure["pressure_report"](pressure_rows, info)
         print("PASS Permission Controller PID, bind, LMKD PID, monitors and later kills", *info)
         entries, layers = comp["entries"](mem), comp["layouts"](mem)
-        if trial in ("654", "656", "658", "659", "660", "661", "662", "664", "665", "667", "668", "669", "670", "671", "673", "675", "676", "677"):
+        if trial in ("654", "656", "658", "659", "660", "661", "662", "664", "665", "667", "668", "669", "670", "671", "673", "675", "676", "677", "678", "679", "681"):
             report["shade"] = comp["shade_frames"](entries, history, layers, boot)
-        if trial in ("652", "654", "656", "658", "659", "660", "661", "662", "664", "665", "667", "668", "669", "670", "671", "673", "675", "676", "677"):
+        if trial in ("652", "654", "656", "658", "659", "660", "661", "662", "664", "665", "667", "668", "669", "670", "671", "673", "675", "676", "677", "678", "679", "681"):
             pid, total = band_work(decoder["text_entries"](mem,b"drmhwc"))
             load("h4-vm-pacing")["confirm"](mem, b"init.svc_debug_pid.vendor.hwcomposer-3", str(pid).encode())
             report["shared_draws_min"] = total
-        if trial in ("648", "649", "650", "651", "652", "654", "656", "658", "659", "660", "661", "662", "664", "665", "667", "668", "669", "670", "671", "673", "675", "676", "677"):
+            if trial == "681":
+                report["flat_fades"] = flat_reports(mem, pid, server)
+            if trial == "679":
+                worker, fades = band_work(decoder["text_entries"](mem, b"drmhwc"),
+                                          marker=b"J72Fade", interval=4)
+                if worker != pid:
+                    raise ValueError("Different fade and Home composers")
+                report["shared_fades_min"] = fades
+        if trial in ("648", "649", "650", "651", "652", "654", "656", "658", "659", "660", "661", "662", "664", "665", "667", "668", "669", "670", "671", "673", "675", "676", "677", "678", "679", "681"):
             report["launch"] = comp["launch_frames"](entries, history, layers, data,
-                                                    require_scale=trial in ("649", "650", "651", "652", "654", "656", "658", "659", "660", "661", "662", "664", "665", "667", "668", "669", "670", "671", "673", "675", "676", "677"))
+                                                    require_scale=trial in ("649", "650", "651", "652", "654", "656", "658", "659", "660", "661", "662", "664", "665", "667", "668", "669", "670", "671", "673", "675", "676", "677", "678", "679", "681"))
         pairs = data.get("scroll_pairs", 1)
         if type(pairs) is not int or pairs not in (1, 3):
             raise ValueError("Unexpected scroll count")
@@ -309,12 +405,17 @@ def audit(path, folder, trial, evidence=None):
         if trial == "676":
             load("h4-vm-pacing")["confirm_properties"](mem, "lead")
             report["app_offset_ns"] = -2_000_000
-        if trial == "677":
+        if trial in ("677", "678", "679", "681"):
             confirm = load("h4-vm-pacing")["confirm"]
-            props = load("derive-h4-motion-vm")["HEAP_PROPS"]
+            props = load("derive-h4-motion-vm")["POOL_PROPS" if trial == "678" else "HEAP_PROPS"]
             for key, value in props.items():
                 confirm(mem, key.encode(), value.encode())
             report["heap_properties"] = props
+        if trial == "678":
+            def intact(tag):
+                return (row[:5] for row in decoder["text_entries"](mem, tag, with_time=True))
+            report["pool"] = pool_evidence(intact(b"ZygoteProcess"), intact(b"ZygoteServer"),
+                                           intact(b"zygote"), server)
         if trial in ("658", "659", "660", "661"):
             canvas = load("audit-h4-canvas-map")
             # policy.verify has already joined this boot's early and final
@@ -367,8 +468,8 @@ if __name__ == "__main__":
             or not (work/"h4-selftest").is_file()):
         raise ValueError("Expected private VM")
     trial = keyguard["GUESTS"].get(hashlib.sha256((work/"guest.gz").read_bytes()).hexdigest())
-    if trial not in ("642", "646", "647", "648", "649", "650", "651", "652", "654", "656", "658", "659", "660", "661", "662", "664", "665", "667", "668", "669", "670", "671", "673", "675", "676", "677"):
-        raise ValueError("Expected trial 642, 646, 647, 648, 649, 650, 651, 652, 654, 656, 658, 659, 660, 661, 662, 664, 665, 667, 668, 669, 670, 671, 673, 675, 676 or 677")
+    if trial not in ("642", "646", "647", "648", "649", "650", "651", "652", "654", "656", "658", "659", "660", "661", "662", "664", "665", "667", "668", "669", "670", "671", "673", "675", "676", "677", "678", "679", "681"):
+        raise ValueError("Expected trial 642, 646, 647, 648, 649, 650, 651, 652, 654, 656, 658, 659, 660, 661, 662, 664, 665, 667, 668, 669, 670, 671, 673, 675, 676, 677, 678, 679 or 681")
     evidence = None
     if args.observe_ns is not None:
         origin = args.observe_ns / 1e9
@@ -389,7 +490,7 @@ if __name__ == "__main__":
         print("CPU policy kHz", first[0], "verified residency seconds", seconds, "samples", first, last)
     if args.check or args.follow:
         os.environ.pop("J72T_VM_HOME_COMPOSER", None)
-        if trial in ("648", "649", "650", "651", "652", "654", "656", "658", "659", "660", "661", "662", "664", "665", "667", "668", "669", "670", "671", "673", "675", "676", "677"):
+        if trial in ("648", "649", "650", "651", "652", "654", "656", "658", "659", "660", "661", "662", "664", "665", "667", "668", "669", "670", "671", "673", "675", "676", "677", "678", "679", "681"):
             os.environ["J72T_VM_HOME_COMPOSER"] = "1"
         os.environ.update(J72T_VM_TABLET_STYLE="1", J72T_VM_LAUNCHER_CANVAS="1")
         audit(work/"ram", args.check or args.follow, trial, evidence)

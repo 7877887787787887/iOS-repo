@@ -171,6 +171,96 @@ class History(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "base settings"):
                     update(bad, trial, offsets)
 
+    def test_pool_must_be_enabled_by_system_and_refilled_by_same_zygote(self):
+        check = history["pool_evidence"]
+        ask = (1000, 825, 64, 4, b"usapPoolEnabled = true")
+        status = (0, 661, 65, 4, b"USAP Pool status change: ENABLED")
+        fill = (0, 661, 66, 4, b"Delayed USAP Pool refill. New USAPs: 2")
+        later = (0, 661, 101, 4, b"Priority USAP Pool refill. New USAPs: 1")
+        self.assertEqual(check([ask], [status], [later, fill, fill], 825),
+                         dict(zygote=661, enabled=65, refills=2))
+        for client, server, rows in (([], [status], [fill]), ([ask], [], [fill]),
+                ([(0, *ask[1:])], [status], [fill]), ([ask], [status], [later]),
+                ([ask], [status], [fill, (0, 660, *later[2:])]),
+                ([ask], [status], [fill, (*later[:4], later[4][:-1]+b"3")]),
+                ([ask], [status], [fill, (*fill[:4], later[-1])])):
+            with self.assertRaises(ValueError):
+                check(client, server, rows, 825)
+        with self.assertRaises(ValueError):
+            check([ask], [status], [fill], 826)
+
+    def test_pool_and_parallel_fade_remain_isolated(self):
+        pool, fade, heap = build["POOL"], build["PARALLEL_FADE"], build["HEAP"]
+        self.assertEqual(pool.parent, heap.parent)
+        props = build["property_bytes"]
+        offsets = history["load"]("h4-vm-pacing")["OFFSETS"]
+        self.assertEqual(props(b"base\n", pool, offsets), props(b"base\n", heap, offsets) +
+                         b"dalvik.vm.usap_pool_enabled=true\ndalvik.vm.usap_pool_size_max=2\n")
+        self.assertEqual(fade.parent.vendor, heap.vendor)
+        self.assertEqual(fade.parent.guest, heap.ramdisk)
+        self.assertEqual(fade.target_system, heap.target_system)
+        self.assertEqual(fade.parent.system, pool.target_system)
+        self.assertFalse(set(fade.changes).intersection(heap.changes))
+        self.assertNotIn(pool, build["DRIVERS"])
+        self.assertNotEqual(build["DRIVERS"][fade], build["DRIVERS"][build["OPAQUE"]])
+        with self.assertRaises(ValueError):
+            props(b"base\n", fade, offsets)
+
+    def test_parallel_fade_activity(self):
+        def sample(number):
+            return (1000, 658, number+100, 4,
+                    f"J72Fade shared frame {number} helper bands 15".encode())
+        read = history["band_work"]
+        self.assertEqual(read([sample(1), sample(5)], marker=b"J72Fade", interval=4), (658, 5))
+        with self.assertRaises(ValueError):
+            read([sample(1), sample(5)])
+        with self.assertRaises(ValueError):
+            read([sample(1), sample(4)], marker=b"J72Fade", interval=4)
+
+    def test_split_fade_needs_unique_record_and_anchored_neighbor(self):
+        def sample(writer=836, after=14525, nano=85000000, copy=False):
+            buf = bytearray(65536)
+            h = history["decoder"]["HEADER"]
+            tag = b"\x04drmhwc\0J72Flat frame "
+            def row(pid, seq, stamp, data):
+                return h.pack(1000, pid, pid, seq, 46, stamp, len(data))+data
+            initial = row(699, 14522, 10000000, tag+b"1 repeated rows 1446\0")
+            buf[:len(initial)] = initial
+            report = row(699, 14524, 80000000, tag+b"5 repeated rows 1412\0")
+            remaining = len(report)-14
+            buf[16384-remaining:16384] = report[:remaining]
+            tail = report[remaining:]+row(writer, after, nano, b"\x04ImeTracker\0sample\0")
+            buf[32768:32768+len(tail)] = tail
+            if copy:
+                buf[49152:49152+len(tail)] = tail
+            return bytes(buf)
+        read = history["flat_reports"]
+        self.assertEqual(read(sample(), 699, 836), dict(frames_min=5, rows=[1446, 1412]))
+        for bad in (sample(writer=835), sample(after=14526), sample(nano=79000000),
+                    sample(nano=281000000), sample(copy=True)):
+            with self.assertRaises(ValueError):
+                read(bad, 699, 836)
+
+    def test_flat_fade_requires_the_active_composer_and_valid_rows(self):
+        check = history["repeated_rows"]
+        def row(seq, n, count, pid=681):
+            msg = f"J72Flat frame {n} repeated rows {count}".encode()
+            return 1000, pid, seq, 4, msg
+        a, b = row(12, 1, 1446), row(21, 5, 1732)
+        self.assertEqual(check([b, a, a], 681), {"frames_min": 5, "rows": [1446, 1732]})
+        for bad in (row(10, 9, 1280), row(24, 9, 1767), row(22, 7, 512), row(22, 9, 0),
+                    row(21, 5, 1234), row(22, 9, 1721, 682)):
+            with self.assertRaises(ValueError):
+                check([a, b, bad], 681)
+        flat = build["FLAT_FADE"]
+        self.assertEqual(flat.parent, build["PARALLEL_FADE"].parent)
+        self.assertNotEqual(build["DRIVERS"][flat], build["DRIVERS"][build["PARALLEL_FADE"]])
+        self.assertEqual(flat.target_system, build["HEAP"].target_system)
+        for profile, trial in ((flat, "681"), (build["PARALLEL_FADE"], "679"), (build["POOL"], "678")):
+            self.assertEqual(history["keyguard"]["GUESTS"][profile.ramdisk], trial)
+            for n in profile.changes:
+                self.assertEqual(profile.outer_block(n), n+build["VENDOR_BLOCK"])
+
     def test_launcher_mapper_is_vm_only(self):
         parent = build["PRESS_TRACE"]
         for name in ("HOME_MAP", "HOME_HOLD"):

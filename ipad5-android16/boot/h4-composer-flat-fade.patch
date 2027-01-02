@@ -1,0 +1,97 @@
+--- a/hwc2_device/h4-direct.inc
++++ b/hwc2_device/h4-direct.inc
+@@ -212,6 +212,7 @@
+   std::array<h4::Target, 3> targets{};
+   h4::HomePainter painter{};
+   unsigned band_frames = 0;
++  unsigned flat_frames = 0;
+   h4::LaunchScale scaler{};
+   bool disabled = false;
+
+@@ -358,8 +359,10 @@
+       if (taken && taken < 32 && (++band_frames % 32) == 1)
+         ALOGI("J72Bands shared frame %u helper bands %u", band_frames, taken);
+     } else if (overlay) {
+-      h4::OverlayPanel(out, base, input[3-status]->ptr, input[status]->ptr,
+-                       input[3]->ptr, bottom, status == 1, opacity, raised);
++      const auto flat = h4::OverlayPanel(out, base, input[3-status]->ptr, input[status]->ptr,
++                                         input[3]->ptr, bottom, status == 1, opacity, raised);
++      if (opacity != 255 && flat && (++flat_frames % 4) == 1)
++        ALOGI("J72Flat frame %u repeated rows %u", flat_frames, flat);
+     } else if (single) {
+       h4::Paint(out, base, nullptr, h4::kH);
+     } else {
+--- a/hwc2_device/h4-wallpaper.inc
++++ b/hwc2_device/h4-wallpaper.inc
+@@ -192,24 +192,55 @@
+
+ // A full-panel temporary foreground may sit on either side of the
+ // status bar. The bottom taskbar remains above both surfaces.
+-inline void OverlayPanel(uint8_t *out, const uint8_t *base, const uint8_t *overlay,
++inline unsigned OverlayPanel(uint8_t *out, const uint8_t *base, const uint8_t *overlay,
+                          const uint8_t *status, const uint8_t *bar, unsigned height,
+                          bool status_first, uint8_t opacity = 255, bool raised = false) {
+   const uint8x16_t order = {2,1,0,3,6,5,4,7,10,9,8,11,14,13,12,15};
+   const auto solid = vreinterpretq_u8_u32(vdupq_n_u32(0xff000000));
+   const unsigned bottom = (kH-height-(raised ? 34 : 0)) * kStride;
+-  for (unsigned i = 0; i < kH*kStride; i += 16) {
+-    auto pixel = vld1q_u8(base + i);
+-    if (status_first && i < 48*kStride) pixel = BlendHome(vld1q_u8(status + i), pixel);
+-    auto fg = vld1q_u8(overlay + i);
+-    // Both RGB and alpha are premultiplied. Use the same rounded
+-    // division by 255 as the existing source-over path.
+-    if (opacity != 255)
+-      fg = Over(vdupq_n_u8(0), fg, vdupq_n_u8(opacity));
+-    pixel = BlendHome(fg, pixel);
+-    if (!status_first && i < 48*kStride) pixel = BlendHome(vld1q_u8(status + i), pixel);
+-    if (i >= bottom && i-bottom < height*kStride)
+-      pixel = BlendHome(vld1q_u8(bar + (i-bottom)), pixel);
+-    vst1q_u8(out + i, vorrq_u8(vqtbl1q_u8(pixel, order), solid));
+-  }
+-}
++  // A splash often repeats the same pixels across most scanlines.
++  // Prove a complete row is periodic under the current read fence before
++  // reusing even a single vector. Keep both system bars in original order.
++  unsigned repeated = 0;
++  static_assert(kStride % 64 == 0);
++  for (unsigned offset = 0; offset < kH*kStride; offset += kStride) {
++    if (offset >= 48*kStride && offset < bottom && opacity != 255) {
++      const auto ref = vld1q_u8(overlay + offset);
++      auto diff = vdupq_n_u8(0);
++      for (unsigned j=0; j<kStride; j+=64) {
++        const auto raw = vld1q_u8_x4(overlay + offset + j);
++        for (unsigned part=0; part<4; ++part)
++          diff = vorrq_u8(diff, veorq_u8(raw.val[part], ref));
++      }
++      if (!vmaxvq_u8(diff)) {
++        ++repeated;
++        const auto fg = Over(vdupq_n_u8(0), ref, vdupq_n_u8(opacity));
++        for (unsigned j=0; j<kStride; j+=64) {
++          const auto bg = vld1q_u8_x4(base + offset + j);
++          uint8x16x4_t converted;
++          for (unsigned part=0; part<4; ++part) {
++            const auto p = BlendHome(fg, bg.val[part]);
++            converted.val[part] = vorrq_u8(vqtbl1q_u8(p, order), solid);
++          }
++          vst1q_u8_x4(out + offset + j, converted);
++        }
++        continue;
++      }
++    }
++    for (unsigned i = offset; i < offset+kStride; i += 16) {
++      auto pixel = vld1q_u8(base + i);
++      if (status_first && i < 48*kStride) pixel = BlendHome(vld1q_u8(status + i), pixel);
++      auto fg = vld1q_u8(overlay + i);
++      // Both RGB and alpha are premultiplied. Use the same rounded
++      // division by 255 as the existing source-over path.
++      if (opacity != 255)
++        fg = Over(vdupq_n_u8(0), fg, vdupq_n_u8(opacity));
++      pixel = BlendHome(fg, pixel);
++      if (!status_first && i < 48*kStride) pixel = BlendHome(vld1q_u8(status + i), pixel);
++      if (i >= bottom && i-bottom < height*kStride)
++        pixel = BlendHome(vld1q_u8(bar + (i-bottom)), pixel);
++      vst1q_u8(out + i, vorrq_u8(vqtbl1q_u8(pixel, order), solid));
++    }
++  }
++  return repeated;
++}

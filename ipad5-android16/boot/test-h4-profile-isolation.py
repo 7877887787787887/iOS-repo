@@ -6,8 +6,8 @@ import runpy
 import sys
 import uuid
 
-if not 6 <= len(sys.argv) <= 19:
-    raise SystemExit('Expected LAUNCH104 TABLET321 PRIME DISPLAY LAYERS [YUV [SEARCH [STARTUP [PREOPT [PANEL [REVALIDATE [BANDS [SHADE [LIFT [FADE [ROWS [WORKSPACE [OPAQUE]]]]]]]]]]]]] package directories')
+if not 6 <= len(sys.argv) <= 20:
+    raise SystemExit('Expected LAUNCH104 TABLET321 PRIME DISPLAY LAYERS [YUV [SEARCH [STARTUP [PREOPT [PANEL [REVALIDATE [BANDS [SHADE [LIFT [FADE [ROWS [WORKSPACE [OPAQUE [FLAT_FADE]]]]]]]]]]]]]] package directories')
 expected = {'launch104': '65acc02e', 'tablet321': 'db861783', 'prime-diagnostic': 'e0e202e8',
             'display-diagnostic': 'f11dd516', 'layers-diagnostic': '45d20036',
             'yuv-diagnostic': '642b5692', 'search-diagnostic': '53f868ed',
@@ -15,7 +15,8 @@ expected = {'launch104': '65acc02e', 'tablet321': 'db861783', 'prime-diagnostic'
             'panel-diagnostic': '6e61bb14', 'revalidate-diagnostic': 'bbb83152',
             'bands-diagnostic': '438bfb88', 'shade-diagnostic': '527ba329',
             'lift-diagnostic': '44260bc1', 'fade-diagnostic': 'd159db81', 'rows-diagnostic': 'ee40d88b',
-            'workspace-diagnostic': '2168a955', 'opaque-diagnostic': '9f83a61d'}
+            'workspace-diagnostic': '2168a955', 'opaque-diagnostic': '9f83a61d',
+            'flat-fade-diagnostic': '51b0adcf'}
 profiles = tuple(expected)[:len(sys.argv)-1]
 app = runpy.run_path(str(Path(__file__).resolve().parent / 'orchard-panel-entry.py'))
 if set(app['LAUNCH_PROFILES']) != set(expected):

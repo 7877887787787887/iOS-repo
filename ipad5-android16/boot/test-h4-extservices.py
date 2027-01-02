@@ -32,21 +32,22 @@ class Cleanup(unittest.TestCase):
         slow = b"\x05ActivityManager\0Slow operation: 80ms so far, now at startProcess: "
         msg = b"Start proc 1400:android.ext.services/u0a94 for on-hold"
         body = row(101,b"\x04ActivityManager\0"+msg+b"\0")
-        split = decoder["HEADER"].size-2
-        head = row(100,slow+b"building log message\0")+body[:split]
-        tail = body[split:]+row(102,slow+b"starting to update pids map\0")
-        mem = bytearray(65536)
-        mem[16384-len(head):16384] = head
-        mem[32768:32768+len(tail)] = tail
-        scan = probe["split_manager_start"]
-        self.assertEqual(list(scan(mem,830)), [(1000,830,101,4,msg)])
-        self.assertFalse(list(scan(mem,831)))
-        for i in (16384-len(head),16384-split-3,16384-split+12,32768,32777,32768+len(tail)-4):
-            damaged = bytearray(mem)
-            damaged[i] ^= 1
-            self.assertFalse(list(scan(damaged,830)))
-        mem[49152:49152+len(tail)] = tail
-        self.assertFalse(list(scan(mem,830)))
+        for suffix in (2, 12):
+            split = decoder["HEADER"].size-suffix
+            head = row(100,slow+b"building log message\0")+body[:split]
+            tail = body[split:]+row(102,slow+b"starting to update pids map\0")
+            mem = bytearray(65536)
+            mem[16384-len(head):16384] = head
+            mem[32768:32768+len(tail)] = tail
+            scan = probe["split_manager_start"]
+            self.assertEqual(list(scan(mem,830)), [(1000,830,101,4,msg)])
+            self.assertFalse(list(scan(mem,831)))
+            for i in (16384-len(head),16384-split-3,16384-split+12,32768,32777,32768+len(tail)-4):
+                damaged = bytearray(mem)
+                damaged[i] ^= 1
+                self.assertFalse(list(scan(damaged,830)))
+            mem[49152:49152+len(tail)] = tail
+            self.assertFalse(list(scan(mem,830)))
 
 
     def test_bound_name_split_requires_unique_system_event_and_started_pid(self):
