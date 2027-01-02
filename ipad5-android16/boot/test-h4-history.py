@@ -38,6 +38,40 @@ class History(unittest.TestCase):
             with self.assertRaises(ValueError):
                 check(invalid)
 
+    def test_half_overlay_preserves_vendor_tail_and_device_profile(self):
+        shifted, half = build["SHIFT"], build["HALF"]
+        self.assertEqual(half.parent.guest, shifted.ramdisk)
+        self.assertEqual(half.parent.vendor, shifted.vendor)
+        self.assertEqual(half.target_system, shifted.target_system)
+        self.assertEqual(half.outer_block(28890), 386925)
+        self.assertEqual(half.outer_block(28891), 386927)
+        self.assertNotIn(386926, [half.outer_block(n) for n in half.changes])
+        for n in (-1, 28902, 32767):
+            with self.assertRaisesRegex(ValueError, "vendor extent"):
+                half.outer_block(n)
+        with self.assertRaisesRegex(ValueError, "vendor extent"):
+            shifted.outer_block(28891)
+        with self.assertRaisesRegex(ValueError, "Unsupported diagnostic profile"):
+            history["load"]("export-h4-bands")["remove_vm_log_hook"](None, profile=half)
+        fade = build["FADE"]
+        self.assertEqual(fade.parent.guest, half.ramdisk)
+        self.assertEqual(fade.parent.vendor, half.vendor)
+        self.assertEqual(fade.target_system, half.target_system)
+        self.assertEqual(fade.changes, (28884,28885,28886))
+        with self.assertRaisesRegex(ValueError, "Unsupported diagnostic profile"):
+            history["load"]("export-h4-bands")["remove_vm_log_hook"](None, profile=fade)
+
+    def test_fade_only_preserves_original_mapper_and_timing(self):
+        isolated, fade = build["FADE_ONLY"], build["FADE"]
+        self.assertEqual(isolated.parent, build["REUSE"].parent)
+        self.assertEqual(isolated.parent.vendor, build["LIFT"].vendor)
+        self.assertEqual(isolated.parent.guest, build["LIFT"].ramdisk)
+        self.assertEqual(isolated.delta, fade.delta)
+        self.assertEqual(isolated.changes, fade.changes)
+        self.assertNotEqual(isolated.vendor, fade.vendor)
+        with self.assertRaisesRegex(ValueError, "Unsupported diagnostic profile"):
+            history["load"]("export-h4-bands")["remove_vm_log_hook"](None, profile=isolated)
+
     def test_keyboard_grid_pins_and_extent(self):
         grid, solid = build["GRID"], build["SOLID"]
         self.assertEqual(grid.parent.guest, solid.ramdisk)
@@ -59,7 +93,9 @@ class History(unittest.TestCase):
                                  ("649", build["SCALE"]), ("650", build["SOLID"]),
                                  ("651", build["GRID"]), ("652", build["BANDS"]),
                                  ("654", build["SHADE"]), ("656", build["LIFT"]),
-                                 ("658", build["REUSE"]), ("659", build["SHIFT"])):
+                                 ("658", build["REUSE"]), ("659", build["SHIFT"]),
+                                 ("660", build["HALF"]), ("661", build["FADE"]),
+                                 ("662", build["FADE_ONLY"])):
             self.assertEqual(history["keyguard"]["GUESTS"][profile.ramdisk], version)
             self.assertEqual(tuple(sorted(set(profile.changes))), profile.changes)
             with self.assertRaisesRegex(ValueError, "Unexpected VM input"):
@@ -114,6 +150,15 @@ class History(unittest.TestCase):
                 check(bad, trace, layers, boot)
         with self.assertRaises(ValueError):
             check(records, trace, {1:lock,2:lock[:-1]}, boot)
+
+    def test_launch_geometry_reports_only_observed_stages(self):
+        stages = history["load"]("audit-h4-composer")["launch_stages"]
+        rows = [(3.7, "below_status_compact"), (3.1,"compact"), (3.2, "scaled_launch"),
+                (4.2, "fade_compact"), (3.5,"paired_launch"), (4.23,"fade_compact"), (4.3,"compact")]
+        self.assertEqual(stages(3,rows), dict(scale=200,stack=500,fade=1200,compact=1300,stack_to_fade=700))
+        self.assertEqual(stages(3,rows[:3]), dict(scale=200,stack=700))
+        with self.assertRaises(ValueError):
+            stages(3.4,rows)
 
     def test_new_paths_require_matching_geometry_and_direct_submissions(self):
         composer = history["load"]("audit-h4-composer")
@@ -184,6 +229,54 @@ class History(unittest.TestCase):
     def test_report(self):
         rows = self.samples()
         self.assertEqual(history["ring_writer"](rows + rows + [(2000, 42, 104, 4, b"")]), 42)
+
+    def test_settings_tied_to_verified_system_server(self):
+        check = history["load"]("audit-h4-timeline")["settings_identity"]
+        def start(pid, seq, server=831):
+            return (1000,server,seq,4,f"Start proc {pid}:com.android.settings/1000 for top-activity".encode())
+        def bind(seq, pid=1275):
+            return (seq,pid,None,None,None)
+        first, bound = start(1275,8571), bind(8640)
+        self.assertEqual(check(831,[first,first],[bound,bound]), 1275)
+        for rows, events in (([],[bound]), ([first],[]), ([first],[bind(8500)]),
+                             ([start(1275,8571,832)],[bound]), ([first],[bind(8640,1211)]),
+                             ([first,start(1290,8600)],[bound]), ([first],[bound,bind(8800)])):
+            with self.assertRaises(ValueError):
+                check(831,rows,events)
+
+    def test_split_log_ring_requires_unique_adjacent_reports(self):
+        decoder = history["decoder"]
+        def record(i, pid=42, seq=None, sec=80):
+            msg = b"\x04J72VmRings\0"+self.samples()[i][-1]+b"\0"
+            return decoder["HEADER"].pack(2000, pid, pid, seq or 101+i, sec, 67+i, len(msg))+msg
+        a, b, c = [record(i) for i in range(3)]
+        split = len(a)-55
+        first = a[:split].rjust(16384, b"\0")+bytes(16384)
+        def read(extra):
+            return history["ring_writer"](decoder["text_entries"](
+                first+extra, b"J72VmRings", continuation=history["ring_continuation"]))
+        tail = a[split:]
+        page = (tail+b+c).ljust(16384,b"\0")
+        self.assertEqual(read(page), 42)
+        for invalid in (page+page, b"x"+page, tail+b, tail+record(1, seq=19)+c,
+                        tail+b+record(2, pid=98), tail+record(1, sec=81)+c,
+                        page.replace(b"consumed", b"consu\0ed"), page.replace(b"76 KiB", b"76\nKiB"),
+                        page.replace(b"5120", b"5000", 1), page.replace(b"8 MiB", b"4 MiB", 1)):
+            with self.assertRaises(ValueError):
+                read(invalid)
+
+    def test_half_scales_require_both_records_and_defaults(self):
+        def field(i, key):
+            return (b"/\0\x03\0\x02"+i+b"/\0\x04\0"+bytes([len(key)])+key+
+                    b"/\0\x05\0\x030.5/\0\x06\0\x07android/\0\x07\0\x030.5\xcf\0\x083\0\x02")
+        first = field(b"12", b"window_animation_scale")
+        pair = first+field(b"13", b"transition_animation_scale")
+        check = history["half_scales"]
+        self.assertEqual(check(pair+pair), dict(window_animation_scale=.5, transition_animation_scale=.5))
+        for invalid in (first, pair[:-1], pair.replace(b"android", b"unknown"),
+                        pair.replace(b"0.5", b"1.0", 1), pair+first.replace(b"0.5", b"0.0")):
+            with self.assertRaises(ValueError):
+                check(invalid)
 
     def test_incomplete_or_conflicting_reports(self):
         rows = self.samples()

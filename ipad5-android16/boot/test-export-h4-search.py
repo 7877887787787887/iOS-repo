@@ -19,6 +19,33 @@ lift = runpy.run_path(str(Path(__file__).with_name("export-h4-lift.py")))
 
 
 class SearchPackage(unittest.TestCase):
+    def test_fade_cannot_mix_with_other_profiles(self):
+        audit = runpy.run_path(str(Path(__file__).with_name("audit-h4-package.py")))
+        fade = audit["diagnostic_export"](False, fade=True)
+        self.assertEqual(fade["COMPOSER"], lift["COMPOSER"])
+        for key in ("startup", "preopt", "panel", "revalidate", "bands", "shade", "lift"):
+            with self.assertRaisesRegex(ValueError, "Cannot mix splash"):
+                audit["diagnostic_export"](**{"startup": False, "fade": True, key: True})
+
+    def test_fade_keeps_device_graphics_and_binds_only_splash_changes(self):
+        fade = runpy.run_path(str(Path(__file__).with_name("export-h4-fade.py")))
+        old, new = lift["inventory"](), fade["inventory"]()
+        self.assertEqual(list(old), list(new))
+        self.assertEqual({k for k in old if old[k] != new[k]},
+                         {"pair/vendor.img", "trial/initrd", "trial/images.sha256", "trial/SHA256SUMS"})
+        self.assertEqual(fade["STAGE"], "j72t-android-stage-d191ed72-938aff52")
+        self.assertNotEqual(fade["VENDOR"], lift["vm"]["FADE_ONLY"].vendor)
+        self.assertEqual(fade["OVERLAYS"].keys(), lift["OVERLAYS"].keys())
+        self.assertEqual({k for k in lift["OVERLAYS"] if lift["OVERLAYS"][k] != fade["OVERLAYS"][k]},
+                         {"J72tVmLaunch.apk"})
+        with tempfile.TemporaryDirectory() as tmp:
+            apk = Path(tmp) / "J72tVmLaunch.apk"
+            apk.write_bytes(bytes(8339))
+            output = Path(tmp) / "invalid.zip"
+            with self.assertRaises(ValueError):
+                fade["build"](None, apk, output)
+            self.assertFalse(output.exists())
+
     def test_lift_cannot_mix_with_another_display_profile(self):
         audit = runpy.run_path(str(Path(__file__).with_name("audit-h4-package.py")))
         selected = audit["diagnostic_export"](False, lift=True)

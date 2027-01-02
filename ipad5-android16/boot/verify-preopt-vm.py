@@ -718,10 +718,41 @@ def join_art(server, early, art, results):
     return art | daemon, results | reports
 
 
-def verify(mem, early=None):
+def compressed_anchors(server, early, pages):
+    """Require both kinds of exact live records on one intact stopped page.
+
+    This path only corroborates an already complete live observation. Never
+    use it to piece together missing results or infer an APK's status.
+    """
+    initial, daemon, reports = early
+    check(initial == server, "ART server changed")
+    accepted(server, daemon, reports)
+    read = ui["decoder"]["text_entries"]
+    retained, results = set(), set()
+    paired = False
+    for page in pages:
+        check(len(page) == PAGE, "Short compressed ART page")
+        art = {r for r in read(page, b"artd") if r[0] == 1082
+               and r[-1].startswith((b"GetBestInfo: ", b"Running dex2oat: "))}
+        done = {r for r in read(page, b"ArtService") if r[:2] == (1000,server)
+                and r[-1].startswith(b"Dexopt result: ") and b"{dexContainerFile=/apex/" in r[-1]}
+        if len(art & daemon) >= 2 and len(done & reports) >= 2:
+            paired = True
+        retained.update(art)
+        results.update(done)
+    check(paired, "Missing paired compressed ART anchors")
+    # Include any contradictions found on other pages in the usual checks.
+    combined = join_art(server, early, retained, results)
+    accepted(server, *combined)
+    return retained, results
+
+
+def verify(mem, early=None, *, verified_server=None):
     decoder = ui["decoder"]
     kernel = nav["require_boot"](mem, decoder)
-    server = ui["service_record"](mem)[0]
+    # The combined boot audit verifies SystemUI from the same guest before
+    # this call. A standalone audit must establish that identity itself.
+    server = ui["service_record"](mem)[0] if verified_server is None else verified_server
     sensor_pid = registration(kernel, server)
     entries = decoder["text_entries"]
     results = set(entries(mem, b"ArtService", continuation=art_continuation))
@@ -729,6 +760,11 @@ def verify(mem, early=None):
     results.update(split_result_prefixes(mem, server))
     art = set(artd_entries(mem, server))
     if early is not None and early[1] and early[2]:
+        if not (art & early[1] and results & early[2]):
+            retained, done = compressed_anchors(server, early, compressed_art_pages(mem))
+            art.update(retained)
+            results.update(done)
+            print("Matched live ART records to compressed pages in the stopped guest")
         art, results = join_art(server, early, art, results)
     count = complete_evidence(mem, server, art, results)
     print(f"PASS sensor HAL pid={sensor_pid} registered before system server lookup")

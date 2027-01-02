@@ -75,7 +75,7 @@ def remove_vm_log_hook(vendor, *, profile=vm["BANDS"]):
           "Wrong init content or SELinux label")
 
 
-def check_extracted(root, *, composer=COMPOSER):
+def check_extracted(root, *, composer=COMPOSER, launch_overlay=OVERLAYS["J72tVmLaunch.apk"]):
     vendor = root / "vendor"
     system = root / "system/system"
     expected = {
@@ -88,6 +88,7 @@ def check_extracted(root, *, composer=COMPOSER):
     overlay = vendor / "overlay"
     check({p.name for p in overlay.iterdir()} == set(OVERLAYS), "Unexpected vendor overlays")
     expected.update({overlay / name: pin for name, pin in OVERLAYS.items()})
+    expected[overlay / "J72tVmLaunch.apk"] = launch_overlay
     launcher = system / "system_ext/priv-app/Launcher3QuickStep"
     for ext, (_, pin) in feedback["PINS"].items():
         folder = launcher if ext == ".apk" else launcher / "oat/arm64"

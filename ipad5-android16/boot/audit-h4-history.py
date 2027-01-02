@@ -44,6 +44,65 @@ def band_work(records):
     return pids.pop(), frames[-1]
 
 
+RING = re.compile(rb"(main|events|system): ring buffer is 8 MiB \([^\x00\r\n)]+\), "
+                  rb"max entry is 5120 B, max payload is 4068 B\n")
+
+
+def ring_continuation(mem, start, fields):
+    """Join a split main report only to the following events and system records."""
+    uid, pid, tid, seq, seconds, nsec, length = fields
+    tag = b"\x04J72VmRings\0"
+    prefix = mem[start:(start//16384+1)*16384]
+    tail = length-len(prefix)
+    if (uid != 2000 or pid != tid or not prefix.startswith(tag+b"main: ring buffer is 8 MiB (")
+            or not 0 < tail < 120):
+        raise ValueError("Unrecognized split logcat report")
+    header = decoder["HEADER"]
+    candidates = []
+    for pos in decoder["literal_offsets"](mem, tag+b"events: ", header.size+tail):
+        page = pos-header.size-tail
+        if page % 16384:
+            continue
+        payload = prefix+mem[page:page+tail]
+        if not payload.endswith(b"\n\0") or not RING.fullmatch(payload[len(tag):-1]):
+            continue
+        offset = page+tail
+        previous = seconds*10**9+nsec
+        for index, name in enumerate((b"events", b"system"), 1):
+            if offset+header.size > len(mem):
+                break
+            record = header.unpack_from(mem, offset)
+            stamp = record[4]*10**9+record[5]
+            offset += header.size
+            end = offset+record[6]
+            if (record[:4] != (uid, pid, tid, seq+index) or record[5] >= 10**9
+                    or not previous <= stamp <= seconds*10**9+nsec+100_000_000
+                    or not 0 < record[6] <= 4068 or end > min(len(mem),page+16384)
+                    or not mem[offset:end].startswith(tag+name+b": ") or mem[end-1] != 0
+                    or not RING.fullmatch(mem[offset+len(tag):end-1])):
+                break
+            previous, offset = stamp, end
+        else:
+            candidates.append(payload)
+    if len(candidates) != 1:
+        raise ValueError("Missing or ambiguous logcat continuation")
+    return candidates[0]
+
+
+def half_scales(mem):
+    """Read the two SettingsProvider ABX values and their Android defaults."""
+    result = {}
+    for idx, key in ((12, b"window_animation_scale"), (13, b"transition_animation_scale")):
+        marker = b"/\0\x03\0\x02"+str(idx).encode()+b"/\0\x04\0"+bytes([len(key)])+key
+        expected = b"/\0\x05\0\x030.5/\0\x06\0\x07android/\0\x07\0\x030.5\xcf\0\x083\0\x02"
+        values = {mem[p+len(marker):p+len(marker)+len(expected)]
+                  for p in decoder["literal_offsets"](mem, marker, 0)}
+        if values != {expected}:
+            raise ValueError("Missing or conflicting window scale " + key.decode())
+        result[key.decode()] = 0.5
+    return result
+
+
 def ring_writer(records):
     sizes = {}
     for uid, pid, seq, level, message in set(records):
@@ -51,8 +110,7 @@ def ring_writer(records):
             raise ValueError("Unexpected logcat identity or resize error")
         if message in (b"", b"resized"):
             continue
-        match = re.fullmatch(rb"(main|events|system): ring buffer is 8 MiB \([^)]+\), "
-                             rb"max entry is 5120 B, max payload is 4068 B\n", message)
+        match = RING.fullmatch(message)
         if not match or match[1] in sizes:
             raise ValueError("Unexpected logcat buffer size or duplicate report")
         sizes[match[1]] = (pid, seq)
@@ -69,7 +127,7 @@ def observe(origin, *, retain=False):
     ui = load("check-h4-systemui")
     if not 0 <= elapsed() < 5:
         raise ValueError("Expected a new KVM run")
-    early, events, controller = set(), set(), set()
+    early, events, controller, settings = set(), set(), set(), set()
     art = None
     initial = None
     with policy["nav"]["guest_memory"](Path.cwd()) as mem:
@@ -85,9 +143,11 @@ def observe(origin, *, retain=False):
             initial = servers.pop()
             task = b"com.android.systemui"
             name = b"com.android.permissioncontroller"
-            early.update((b"ActivityManager", r) for r in activity if task in r[-1] or name in r[-1])
+            early.update((b"ActivityManager", r) for r in activity
+                         if task in r[-1] or name in r[-1] or b":com.android.settings/" in r[-1])
             events.update(decoder["process_events"](mem, initial, task))
             controller.update(decoder["process_events"](mem, initial, name))
+            settings.update(decoder["process_events"](mem, initial, b"com.android.settings"))
             early.update((b"SystemUIBootTiming", r)
                          for r in decoder["text_entries"](mem, b"SystemUIBootTiming")
                          if r[-1].startswith(b"StartServices took"))
@@ -123,17 +183,17 @@ def observe(origin, *, retain=False):
                 focus = elapsed()
                 if focus < 30:
                     print("Launcher focus observed", server, focus, flush=True)
-                    return early, server, events, focus, controller, art
+                    return early, server, events, focus, controller, art, settings
                 break
     raise ValueError("No focus seen before 30 seconds")
 
 
 def timing(boot, data, rows, focus):
-    if boot["trial"] in ("651", "652", "654", "656", "658", "659"):
+    if boot["trial"] in ("651", "652", "654", "656", "658", "659", "660", "661", "662"):
         targets = [points for name, points, _ in data["events"] if name == "Settings"]
         if len(targets) != 1 or len(targets[0]) != 1 or targets[0][0][1:] != [118, 168]:
             raise ValueError("Settings shifted in the system keyboard grid")
-    if (boot["trial"] not in ("642", "646", "647", "648", "649", "650", "651", "652", "654", "656", "658", "659") or not 0 < boot["policy_registered"] < 10
+    if (boot["trial"] not in ("642", "646", "647", "648", "649", "650", "651", "652", "654", "656", "658", "659", "660", "661", "662") or not 0 < boot["policy_registered"] < 10
             or not 0 < boot["boot_checked"] < boot["home"] < 30
             or not boot["events"][-1][2] < focus < 30):
         raise ValueError("Incomplete sub-30-second boot or focus evidence")
@@ -165,7 +225,7 @@ def audit(path, folder, trial, evidence=None):
         match = re.fullmatch(r"Launcher focus observed ([1-9]\d*) (\d+\.\d+)\n", (work/"history.log").read_text())
         if not match:
             raise ValueError("Missing early focus observation")
-        evidence = set(), int(match[1]), set(), float(match[2]), set(), None
+        evidence = set(), int(match[1]), set(), float(match[2]), set(), None, set()
     focus = evidence[3]
     boot = json.loads((folder/"tour.json").read_text())
     if boot["trial"] != trial:
@@ -189,16 +249,19 @@ def audit(path, folder, trial, evidence=None):
     # The stock 635-based system has no diagnostic PowerVR probe APKs.
     rows = json.loads(subprocess.check_output(
         [sys.executable, "-IB", HERE/"audit-h4-tour.py", "--stock-drawer", "--clock-canvas",
-         "--require-clear", *(["--launch-composer"] if trial in ("648", "649", "650", "651", "652", "654", "656", "658", "659") else []), sub],
+         "--require-clear", *(["--launch-composer"] if trial in ("648", "649", "650", "651", "652", "654", "656", "658", "659", "660", "661", "662") else []), sub],
         env=dict(os.environ, J72T_VM_PANEL_TIMING="1")))
     report = timing(boot, data, rows, focus)
     comp = load("audit-h4-composer")
     with policy["nav"]["guest_memory"](work) as mem:
-        print("Verified three 8 MiB log rings from shell PID", ring_writer(decoder["text_entries"](mem, b"J72VmRings")))
+        rings = decoder["text_entries"](mem, b"J72VmRings", continuation=ring_continuation)
+        print("Verified three 8 MiB log rings from shell PID", ring_writer(rings))
+        if trial in ("660", "661"):
+            report["window_scales"] = half_scales(mem)
         policy["verify"](mem, evidence[:4])
         # Keep the same strict binary/text matching and LMKD checks when
         # Android rotates the first events chunk during a cold app launch.
-        early, server, _, _, controller, art = evidence
+        early, server, _, _, controller, art, settings_events = evidence
         pressure = load("verify-h4-pressure-vm")
         final, manager = decoder["controller_records"](mem, server, pressure["CONTROLLER"])
         manager.extend(row for tag, row in early if tag == b"ActivityManager")
@@ -206,24 +269,27 @@ def audit(path, folder, trial, evidence=None):
                                  decoder["text_entries"](mem, b"lowmemorykiller"))
         print("PASS Permission Controller PID, bind, LMKD PID, monitors and later kills", *info)
         entries, layers = comp["entries"](mem), comp["layouts"](mem)
-        if trial in ("654", "656", "658", "659"):
+        if trial in ("654", "656", "658", "659", "660", "661", "662"):
             report["shade"] = comp["shade_frames"](entries, history, layers, boot)
-        if trial in ("652", "654", "656", "658", "659"):
+        if trial in ("652", "654", "656", "658", "659", "660", "661", "662"):
             pid, total = band_work(decoder["text_entries"](mem,b"drmhwc"))
             load("h4-vm-pacing")["confirm"](mem, b"init.svc_debug_pid.vendor.hwcomposer-3", str(pid).encode())
             report["shared_draws_min"] = total
-        if trial in ("648", "649", "650", "651", "652", "654", "656", "658", "659"):
+        if trial in ("648", "649", "650", "651", "652", "654", "656", "658", "659", "660", "661", "662"):
             report["launch"] = comp["launch_frames"](entries, history, layers, data,
-                                                    require_scale=trial in ("649", "650", "651", "652", "654", "656", "658", "659"))
+                                                    require_scale=trial in ("649", "650", "651", "652", "654", "656", "658", "659", "660", "661", "662"))
         pairs = data.get("scroll_pairs", 1)
         if type(pairs) is not int or pairs not in (1, 3):
             raise ValueError("Unexpected scroll count")
-        if trial in ("658", "659"):
-            if trial == "659":
+        if trial in ("658", "659", "660", "661"):
+            if trial in ("659", "660", "661"):
                 load("h4-vm-pacing")["confirm_properties"](mem, "shift")
                 report["sf_offset_ns"] = 4_000_000
             canvas = load("audit-h4-canvas-map")
-            settings = load("audit-h4-timeline")["settings_process"](load("check-h4-systemui"), mem)
+            # policy.verify has already joined this boot's early and final
+            # SystemUI events. Rotated pages may be gone from the final scan.
+            settings_events.update(decoder["process_events"](mem, server, b"com.android.settings"))
+            settings = load("audit-h4-timeline")["settings_identity"](server, manager, settings_events)
             samples = (canvas["snapshot_rows"](data["timeline"], settings)
                        if data.get("timeline") and "canvas" in data["timeline"][-1] else
                        canvas["entries"](mem, settings, decoder["literal_offsets"]))
@@ -238,9 +304,9 @@ def audit(path, folder, trial, evidence=None):
                                      refresh_gaps=stats["refresh_gaps"],
                                      first_change_ms=row["first_change_ms"],
                                      longest_gap_ms=row["max_gap_without_capture_loss_ms"])
-            if trial in ("658", "659"):
+            if trial in ("658", "659", "660", "661"):
                 report[direction]["canvas"] = canvas["window_draws"](draws, history, row["drm"])
-        load("verify-preopt-vm")["verify"](mem, art)
+        load("verify-preopt-vm")["verify"](mem, art, verified_server=server)
     for script, *args in (("audit-graphics-services.py", "--panel", work),
                           ("verify-extservices-vm.py", path),
                           ("read-vm-logd.py", "--check-exit", path)):
@@ -265,8 +331,8 @@ if __name__ == "__main__":
             or not (work/"h4-selftest").is_file()):
         raise ValueError("Expected private VM")
     trial = keyguard["GUESTS"].get(hashlib.sha256((work/"guest.gz").read_bytes()).hexdigest())
-    if trial not in ("642", "646", "647", "648", "649", "650", "651", "652", "654", "656", "658", "659"):
-        raise ValueError("Expected trial 642, 646, 647, 648, 649, 650, 651, 652, 654, 656, 658 or 659")
+    if trial not in ("642", "646", "647", "648", "649", "650", "651", "652", "654", "656", "658", "659", "660", "661", "662"):
+        raise ValueError("Expected trial 642, 646, 647, 648, 649, 650, 651, 652, 654, 656, 658, 659, 660, 661 or 662")
     evidence = None
     if args.observe_ns is not None:
         origin = args.observe_ns / 1e9
@@ -287,7 +353,7 @@ if __name__ == "__main__":
         print("CPU policy kHz", first[0], "verified residency seconds", seconds, "samples", first, last)
     if args.check or args.follow:
         os.environ.pop("J72T_VM_HOME_COMPOSER", None)
-        if trial in ("648", "649", "650", "651", "652", "654", "656", "658", "659"):
+        if trial in ("648", "649", "650", "651", "652", "654", "656", "658", "659", "660", "661", "662"):
             os.environ["J72T_VM_HOME_COMPOSER"] = "1"
         os.environ.update(J72T_VM_TABLET_STYLE="1", J72T_VM_LAUNCHER_CANVAS="1")
         audit(work/"ram", args.check or args.follow, trial, evidence)

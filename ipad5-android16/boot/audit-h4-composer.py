@@ -237,6 +237,26 @@ def shade_frames(records, commits, layers, boot, *, require_direct=True):
                 total_ms=round(sum(intervals)/1e6, 2), worst_ms=round(max(intervals)/1e6, 2))
 
 
+def launch_stages(start, samples):
+    """Measure direct layer geometry on the input clock, independently of app readiness."""
+    times = {}
+    for stamp, route in sorted(samples):
+        if stamp < start:
+            raise ValueError("Launch sample before input")
+        if route == "scaled_launch":
+            times.setdefault("scale", stamp)
+        elif route == "paired_launch" or route.startswith(("below_status_", "above_status_")):
+            times.setdefault("stack", stamp)
+        elif route.startswith("fade_"):
+            times.setdefault("fade", stamp)
+        elif route == "compact" and "fade" in times:
+            times.setdefault("compact", stamp)
+    result = {key: round((t-start)*1000, 2) for key,t in times.items()}
+    if "stack" in times and "fade" in times and times["fade"] >= times["stack"]:
+        result["stack_to_fade"] = round((times["fade"]-times["stack"])*1000, 2)
+    return result
+
+
 def launch_frames(records, commits, layers, data, *, require_scale=False):
     """Correlate direct composition with the drawer and three app gestures."""
     submissions = {row[0]: row for row in commits}
@@ -252,6 +272,7 @@ def launch_frames(records, commits, layers, data, *, require_scale=False):
         duration = 1.45 if name == "Apps" else 2.8
         direct, client, costs, scaled = 0, 0, [], []
         paired, raised, durations, lifted = [], [], [], []
+        samples = []
         for stamp, seq in data["frames"]:
             if not start <= stamp < start + duration:
                 continue
@@ -273,6 +294,7 @@ def launch_frames(records, commits, layers, data, *, require_scale=False):
                 continue
             direct += 1
             route = screen_layout(layers.get(order, []))
+            samples.append((stamp,route))
             if route == "scaled_launch":
                 scaled.append(present-begin)
             if route == "paired_launch":
@@ -296,6 +318,7 @@ def launch_frames(records, commits, layers, data, *, require_scale=False):
                                 over_budget=sum(t*60 > 10**9 for t in durations),
                                 worst_ms=round(max(durations)/1e6, 2))
             report[name].update(scale_frames=len(scaled),
+                                input_to_geometry_ms=launch_stages(start, samples),
                                 scale_median_ms=round(statistics.median(scaled)/1e6, 2),
                                 scale_max_ms=round(max(scaled)/1e6, 2))
     if set(report) != {"Apps", "Settings", "Files", "Clock"}:

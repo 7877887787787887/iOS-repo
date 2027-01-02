@@ -10,13 +10,19 @@ PERIOD = 16_666_667
 
 def settings_process(check, mem):
     server = check["service_record"](mem)[0]
+    return settings_identity(server, check["decoder"]["text_entries"](mem, b"ActivityManager"),
+                             check["decoder"]["process_events"](mem, server, b"com.android.settings"))
+
+
+def settings_identity(server, entries, events):
+    """Require one Settings start and bind from the same verified system server."""
     starts = set()
-    for uid, pid, seq, level, msg in check["decoder"]["text_entries"](mem, b"ActivityManager"):
+    for uid, pid, seq, level, msg in entries:
         if uid == 1000 and pid == server and level == 4:
             match = re.match(rb"Start proc (\d+):com\.android\.settings/1000 for ", msg)
             if match:
                 starts.add((seq, int(match[1])))
-    events = set(check["decoder"]["process_events"](mem, server, b"com.android.settings"))
+    events = set(events)
     if len(starts) != 1 or len(events) != 1:
         raise ValueError("Expected a single Settings start and bind")
     seq, pid = starts.pop()

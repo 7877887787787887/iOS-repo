@@ -50,7 +50,13 @@ class Profile(NamedTuple):
 
     def outer_block(self, n):
         if not self.system:
-            return VENDOR_BLOCK+n
+            if 0 <= n <= 28890:
+                return VENDOR_BLOCK+n
+            # Inode 14 maps the last logical block (32767) immediately
+            # before its second extent. Never overwrite that block.
+            if self == HALF and 28891 <= n <= 28901:
+                return 386927+(n-28891)
+            raise ValueError("Unexpected vendor extent")
         # The 650 KVM fixture maps this extent of inode 13 linearly.
         if self != GRID or not 187604 <= n <= 220115:
             raise ValueError("Unexpected system extent")
@@ -130,6 +136,26 @@ SHIFT = Profile(
     (18, 10609),
     Parent("afd42b420da0c2dd4e63417c55d346eb237e34488cdcb3345a4b006e6c0d9234", 655360,
            REUSE.ramdisk, REUSE.target_system, REUSE.vendor))
+HALF = Profile(
+    "f65700d90d2768dea0cea02dfcb5aad3c4bfe6cfb8769af17dbf1c36218ed5d9",
+    "6ebc1ef148a90f411ab6b93d7ad8f88727ffbb468558451089be06268c314fb5",
+    "43e20b58616b87e430ea983dd1b647faed4860fca2d0dd339d91452d608825c6",
+    (0, 1, 2, 3, 37, 28877, 28889, 28890, 28891),
+    Parent("8c1037d9cc1415dbb4a66e382d23ce970ee61502c7dcc2928e1da9650ea73dcb", 458752,
+           SHIFT.ramdisk, SHIFT.target_system, SHIFT.vendor))
+FADE = Profile(
+    "80967006bcbb9033094390071e2df69d9bd724560fbbcc75af963d8e75b29011",
+    "0f924a4a65bfcaf8f4bcee5a6a637dddb4d06a720dd1af00d1ecc0607877f080",
+    "6790919b95f7a316e1e35f3416a3fca927ec81b79c6ac48e29156d691fd1a3cb",
+    (28884, 28885, 28886),
+    Parent("ad2a1d821392fab4198cb3841df97f10294fecd9e3f91a531f1155a2feb2d583", 524288,
+           HALF.ramdisk, HALF.target_system, HALF.vendor))
+# Isolate the SystemUI resources on the 656 composer. This VM has the
+# original allocator, window scales and compositor phase.
+FADE_ONLY = Profile(
+    "5d27c746deda3da8b853c5ad6b550824c8046831579c94ed3bcbf5557178109e",
+    FADE.delta, "65c8b811c89ad636d5a67fb774893349fa1818949554010de63ec97615476098",
+    FADE.changes, REUSE.parent)
 DRIVERS = {
     LIFT: "e0def58f344993978cbda96e6db97a4452ae93ceaa851f68067559cfc07068b9",
     SHADE: "7566c917454b84239afc31665fc524bb927ea273742dab5101349558aa6ba615",
@@ -348,7 +374,8 @@ if __name__ == "__main__":
             profiles = command.add_mutually_exclusive_group()
             for label, target in (("history", HISTORY), ("launch", LAUNCH), ("direct", DIRECT), ("scale", SCALE),
                                   ("solid", SOLID), ("grid", GRID), ("bands", BANDS), ("shade", SHADE),
-                                  ("lift", LIFT), ("reuse", REUSE), ("shift", SHIFT)):
+                                  ("lift", LIFT), ("reuse", REUSE), ("shift", SHIFT),
+                                  ("half", HALF), ("fade", FADE), ("fade-only", FADE_ONLY)):
                 profiles.add_argument("--"+label, action="store_const", const=target, dest="profile")
         if mode == "install-direct":
             profiles = command.add_mutually_exclusive_group()

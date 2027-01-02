@@ -544,7 +544,7 @@ class Preopt(unittest.TestCase):
         with self.assertRaises(ValueError):
             pre["encoded"]("/apex/other.apk")
 
-    def test_requires_every_accepted_pair_and_a_corresponding_skip(self):
+    def sample_pairs(self):
         daemons, results = [], []
         for i, path in enumerate(pre["locations"]()):
             name = pre["OAT"] + pre["encoded"](path) + ".odex"
@@ -555,6 +555,35 @@ class Preopt(unittest.TestCase):
                 "Dexopt result: DexContainerFileDexoptResult{dexContainerFile=" + path +
                 ", primaryAbi=true, abi=arm64-v8a, actualCompilerFilter=verify, status=SKIPPED, "
                 "dex2oatWallTimeMillis=0, dex2oatCpuTimeMillis=0, sizeBytes=0}").encode()))
+        return daemons, results
+
+    def test_live_startup_matched_to_intact_compressed_page(self):
+        daemons, results = self.sample_pairs()
+        live = (836, set(daemons), set(results))
+        header = vm["ui"]["decoder"]["HEADER"]
+        def record(row, tag):
+            uid, pid, seq, level, msg = row
+            payload = bytes([level])+tag+b"\0"+msg+b"\0"
+            return header.pack(uid, pid, pid, seq, 500, seq*1000, len(payload))+payload
+        def page(a, r):
+            return (b"".join(record(row,b"artd") for row in a) +
+                    b"".join(record(row,b"ArtService") for row in r)).ljust(vm["PAGE"], b"\0")
+        check = vm["compressed_anchors"]
+        a, r = daemons[:2], results[:2]
+        valid = page(a,r)
+        self.assertEqual(check(836, live, [valid,valid]), (set(a),set(r)))
+        for pages in ([], [page(a,[]),page([],r)], [valid[:-1]], [page(a,r[:1])],
+                      [valid,page([],results[2:3]).replace(b"SKIPPED",b"FAILURE")],
+                      [valid,valid.replace(b"SKIPPED",b"FAILURE")]):
+            with self.assertRaises(ValueError):
+                check(836, live, pages)
+        with self.assertRaises(ValueError):
+            check(836, (836,set(daemons[:-1]),set(results)), [valid])
+        with self.assertRaises(ValueError):
+            check(838, live, [valid])
+
+    def test_requires_every_accepted_pair_and_a_corresponding_skip(self):
+        daemons, results = self.sample_pairs()
         check = vm["accepted"]
         self.assertEqual(check(836, daemons, results), 18)
         for key, bad in enumerate((1083, 962, 500, 5, b"wrong")):
