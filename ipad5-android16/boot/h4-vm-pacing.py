@@ -66,7 +66,13 @@ COMPOSERS = {
     "direct": (302800, "653294b22818084e18a0913ef6bcde499e53d1c0876ec460c5ed8c16ca550f95"),
     "cached": (302856, "557adfb99c7cfe478db31f0b7025ed2fb233d7c34822a70194d5ade86e7788f5"),
 }
+# On a 60 Hz display the offset API imposes a minimum app work time
+# of 16.67 ms. Use the separate duration API for shorter app intervals.
+WORK_TIMES = {"debug.sf.use_phase_offsets_as_durations": "true",
+              "debug.sf.late.sf.duration": "9666667",
+              "debug.sf.late.app.duration": "12500000"}
 OFFSETS = {
+    "work": WORK_TIMES,
     "sync": {"ro.surface_flinger.vsync_sf_event_phase_offset_ns": "7000000",
              "ro.surface_flinger.vsync_event_phase_offset_ns": "7000000"},
     "budget": {"ro.surface_flinger.vsync_sf_event_phase_offset_ns": "7000000",
@@ -74,7 +80,7 @@ OFFSETS = {
     "shift": {"ro.surface_flinger.vsync_sf_event_phase_offset_ns": "4000000"},
     "lead": {"ro.surface_flinger.vsync_event_phase_offset_ns": "-2000000"},
 }
-# The original image builder predates the two restore-only timing profiles.
+# The original image builder predates the restore-only timing profiles.
 COMPOSERS.update({key: COMPOSERS["cached"] for key in ("shift", "lead")})
 SETTINGS = {
     "control": {},

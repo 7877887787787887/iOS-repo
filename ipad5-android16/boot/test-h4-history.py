@@ -39,6 +39,43 @@ class History(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     update(bad, profile, offsets)
 
+    def test_work_duration_does_not_mix_phase_offsets_or_device_settings(self):
+        api = history["load"]("h4-vm-pacing")
+        update = build["property_bytes"]
+        offsets = api["OFFSETS"]
+        heap = update(b"base\n", build["HEAP"], offsets)
+        expected = (heap + b"debug.sf.use_phase_offsets_as_durations=true\n"
+                    b"debug.sf.late.sf.duration=9666667\ndebug.sf.late.app.duration=12500000\n")
+        mode, trial = "work", "691"
+        self.assertNotIn("692", history["keyguard"]["GUESTS"].values())
+        profile = build[mode.upper()]
+        self.assertEqual(build["RESTORE_TIMING"][profile], mode)
+        self.assertEqual(profile.parent, build["RESTORE_PARENT"])
+        self.assertEqual(history["keyguard"]["GUESTS"][profile.ramdisk], trial)
+        self.assertNotIn(mode, api["SETTINGS"])
+        self.assertEqual(profile.changes, (18, 10609))
+        data = update(heap, profile, offsets)
+        self.assertEqual(data, expected)
+        for prior in ("sync", "work", "budget"):
+            with self.assertRaises(ValueError):
+                update(update(heap, build[prior.upper()], offsets), profile, offsets)
+        for key in ("ro.surface_flinger.vsync_event_phase_offset_ns",
+                    "ro.surface_flinger.vsync_sf_event_phase_offset_ns",
+                    "debug.sf.late.app.duration", "ro.input.resampling"):
+            with self.assertRaises(ValueError):
+                update(key.encode()+b"=1\n"+heap, profile, offsets)
+
+    def test_bar_blend_changes_only_the_composer_on_sync(self):
+        parent = build["SYNC"]
+        p = build["BAR_BLEND"]
+        self.assertEqual(history["keyguard"]["GUESTS"][p.ramdisk], "693")
+        self.assertEqual(p.parent.vendor, parent.vendor)
+        self.assertEqual(p.parent.guest, parent.ramdisk)
+        self.assertEqual(p.target_system, parent.target_system)
+        self.assertEqual(len({p.outer_block(i) for i in p.changes}), 64)
+        self.assertTrue(set(p.changes).isdisjoint(parent.changes))
+        self.assertNotEqual(build["DRIVERS"][p], build["DRIVERS"][build["RESTORE"]])
+
     def test_restored_app_preserves_system_and_needs_a_matched_present(self):
         p = build["RESTORE"]
         self.assertEqual(p.parent.vendor, build["QUICK"].vendor)

@@ -5,6 +5,8 @@ full boot under 30 seconds. The overall goal remains incomplete.
 
 | Requirement | Current evidence | Completion |
 | --- | --- | --- |
+| VM 691 and 693 | [Boot and gesture tests](boot/h4-blend694.md) recorded three 693 Home times of 27.20 to 28.27 s. A and C passed the combined audit. B lacked consistent LMKD monitor evidence. | Settings and Files opened faster. Six of 18 swipes had a gap above 25 ms. Keep the earlier scrolling comparison. |
+| Device diagnostic 694 | [Offline archive](boot/h4-blend694.md#device-diagnostic-694) passed rebuild, image, signature, isolation and simulated rollback checks. | Optional test only. Physical display, recovery and latency remain unverified. |
 | VM 687 and 688 | [Gesture and tap measurements](boot/h4-response690.md) found 3 of 18 swipes with long gaps on 687, down from 7. Home in 26.11 to 26.70 s. | One combined pass on 687. Estimated drag delay remains about 52 ms. |
 | Device 689 and graphics VM 690 | [Offline package](boot/h4-response690.md#j72t-device-diagnostic-689) matched two builds and simulated rollback. [Separate VM](boot/h4-response690.md#graphics-vm-690) passed four graphics probes and confirmed boot by 19.18 s. | No physical GPU in KVM. No physical installation, boot or recovery test. |
 | VM 683 to 686 | [Tap and scroll checks](boot/h4-restore686.md) recorded Home in 26.62 to 27.52 s across three 686 cold boots. Clock reopened in 321 to 349 ms. A and C passed the combined audit. B had conflicting ART records. | The VM compositor handled all 12 matching restore frames directly. Seven of 18 swipes still had a gap over 25 ms. Physical performance remains unverified. |

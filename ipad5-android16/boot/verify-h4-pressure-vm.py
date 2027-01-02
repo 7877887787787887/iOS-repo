@@ -14,6 +14,19 @@ MONITORS = (
 )
 
 
+def join_pressure(live, stopped):
+    """Keep coherent same-boot log rows when the original page rotates."""
+    if not live:
+        return stopped
+    # Do not infer a missing monitor pair just from a matching PID.
+    if live - stopped and not any(row[4] in MONITORS for row in live & stopped):
+        raise ValueError("Missing shared LMKD monitor record")
+    rows = live | stopped
+    if len({row[2] for row in rows}) != len(rows):
+        raise ValueError("Conflicting LMKD sequence")
+    return rows
+
+
 def pressure_report(rows, info):
     """Summarize only the same verified LMKD writer and post-monitor records."""
     _, _, pid, enabled, count = info

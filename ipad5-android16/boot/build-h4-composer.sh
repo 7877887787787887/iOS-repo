@@ -3,6 +3,11 @@
 set -euo pipefail
 umask 077
 export LC_ALL=C
+bar_blend=0
+if [[ $# == 5 && $5 == --bar-blend ]]; then
+    bar_blend=1
+    set -- "$1" "$2" "$3" "$4" --restore
+fi
 restore=0
 if [[ $# == 5 && $5 == --restore ]]; then
     restore=1
@@ -74,7 +79,7 @@ if [[ $# == 5 && $5 == --revalidate ]]; then
     set -- "$1" "$2" "$3" "$4" --panel
 fi
 [[ $# == 4 || ($# == 5 && $5 =~ ^--(frame-timing|layer-timing|direct|cached|bars|home|transitions|keyboard|panel)$) ]] || {
-    echo "Usage: $0 AOSP FIXED_PAIR ALLOCATOR_BUILD NEW_OUTPUT [--frame-timing|--layer-timing|--direct|--cached|--bars|--home|--transitions|--keyboard|--panel|--revalidate|--scanlines|--launch|--scale|--solid|--bands|--shade|--lift|--tiles|--rows|--opaque|--parallel-fade|--flat-fade|--restore]" >&2
+    echo "Usage: $0 AOSP FIXED_PAIR ALLOCATOR_BUILD NEW_OUTPUT [--frame-timing|--layer-timing|--direct|--cached|--bars|--home|--transitions|--keyboard|--panel|--revalidate|--scanlines|--launch|--scale|--solid|--bands|--shade|--lift|--tiles|--rows|--opaque|--parallel-fade|--flat-fade|--restore|--bar-blend]" >&2
     exit 2
 }
 b=$(dirname "$(realpath -e "$0")")
@@ -170,6 +175,11 @@ if [[ $# == 5 ]]; then
                         fi
                     fi
                 fi
+                if (( bar_blend )); then
+                    # Keep the restore path and its wallpaper sampling. Only use
+                    # the exact alpha fast paths for status and taskbar blocks.
+                    (cd "$src"; git apply --no-index --include=hwc2_device/h4-direct.inc "$b/h4-composer-scanlines.patch")
+                fi
                 if (( scanlines )); then
                     (cd "$src"; git apply --no-index "$b/h4-composer-scanlines.patch")
                 fi
@@ -263,7 +273,9 @@ for f in orig composer; do
     readelf -Wl "$f" | awk '$1=="LOAD" {n++;if ($NF!="0x4000") exit 1} END{if(n<3)exit 1}'
 done
 cmp orig.needed composer.needed
-if (( restore )); then
+if (( bar_blend )); then
+    echo "88ada5867d4e3b57342d487d716186706f9528bc9a0ea57ad38f88578938f7d2  composer" | sha256sum -c -
+elif (( restore )); then
     echo "b91e13ece81375a9d595f2e1cce46a301d18282eb30484316d877b8e4e6ef13d  composer" | sha256sum -c -
 elif (( flat_fade )); then
     echo '75e0dcea331a474e3b13ac9b9fefd80ef51eba5aca784e0bde5ba7b034af7164  composer' | sha256sum -c -

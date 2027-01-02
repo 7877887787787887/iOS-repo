@@ -349,6 +349,12 @@ BUDGET = Profile(
     "b7213d949a92a25acf296d582a3f3d806ef82240548007dfdf56e10bfb4a9cf0",
     "8da59967d60a68893aa46bdcecafcef313624b009bc1531d29b569e77cc8532c",
     SHIFT.changes, RESTORE_PARENT)
+WORK = Profile(
+    "59c81b7e7d93fc0ecc15ba5de3f9c1da507959136bad221cd135ac1972ef5cf9",
+    "a2706454d0f4691b05ab1b37112d137e64fd9eb3a897537b279acf9f71215f73",
+    "df7fde4416136532db94dd7d517ac082fbc2e828a49d8b33b1d1c1183066c181",
+    SHIFT.changes, RESTORE_PARENT)
+RESTORE_TIMING = {SYNC: "sync", BUDGET: "budget", WORK: "work"}
 # Alternate VM-only parent with boot-time SPHAL and ordinary-app tests.
 # It keeps its original system, display timing and mapper. Never use this
 # vendor or ramdisk in the device exporter.
@@ -361,7 +367,16 @@ PROBE_RESTORE = Profile(
            "2ae33b42b73bf1338fdb3e0ed2336d8567fdd30d3777245c7e176390a6b98db8",
            "79c61830ab6c9886c16eb14ffc728a9cd2b6a95ef1bd7e916780afee2949a2ee",
            "b134756ab1df4a01906c56b24c74058b774e65750b07aeb038ab6466d3ed1d24"))
+# Only change the compositor, keeping the 687 guest timing and system.
+BAR_BLEND = Profile(
+    "777be199615fb328969fe03da713d154175b18563abd4e1c913f2b0a6fd1c481",
+    "781fd77562a7d307daac837bf90ba67f31efb819e5eaaa69fcf1a4768fbe91e1",
+    "8ca8e15230e65ee2f44a1a21d5c626e83b16a14d4e7a0acf83100c34add3dd8e",
+    (0, 9, 8935, 8936, 8939, 8940, 8949, *range(8955, 8998), *range(28865, 28877), 28887, 28888),
+    Parent("9112e0fbd28f528b1a0cf76120d02ea389d75e5a3c9d9bb52bd45aa7444ea0a4",
+           458752, SYNC.ramdisk, SYNC.target_system, SYNC.vendor))
 DRIVERS = {
+    BAR_BLEND: "88ada5867d4e3b57342d487d716186706f9528bc9a0ea57ad38f88578938f7d2",
     RESTORE: "b91e13ece81375a9d595f2e1cce46a301d18282eb30484316d877b8e4e6ef13d",
     FLAT_FADE: "75e0dcea331a474e3b13ac9b9fefd80ef51eba5aca784e0bde5ba7b034af7164",
     PARALLEL_FADE: "d5ec9da3e59c2b1cb68338c96c822360e9148933d9ec7863c1df05b6507ba82c",
@@ -575,18 +590,18 @@ def derive(disk, guest, blocks, out, profile=MOTION):
 def install_shift(source, output, profile=SHIFT):
     """Change app or compositor phase offsets on a pinned VM vendor image."""
     api = runpy.run_path(str(Path(__file__).with_name("h4-vm-pacing.py")))
-    if profile not in (SHIFT, PHASE, LEAD, SYNC, BUDGET):
+    if profile not in (SHIFT, PHASE, LEAD, *RESTORE_TIMING):
         raise ValueError("Unexpected phase profile")
     install_properties(source, output, profile, api)
 
 
 def property_bytes(props, profile, offsets):
-    if profile in (SYNC, BUDGET):
+    if profile in RESTORE_TIMING:
         suffix = b"".join(f"{k}={v}\n".encode() for k, v in HEAP_PROPS.items())
         original = props.removesuffix(suffix)
         if props == original or property_bytes(original, HEAP, offsets) != props:
             raise ValueError("Expected the original tablet heap settings")
-        phases = offsets["sync" if profile == SYNC else "budget"]
+        phases = offsets[RESTORE_TIMING[profile]]
         return props + b"".join(f"{k}={v}\n".encode() for k, v in phases.items())
     if profile in (HEAP, POOL):
         changes = HEAP_PROPS if profile == HEAP else POOL_PROPS
@@ -594,8 +609,10 @@ def property_bytes(props, profile, offsets):
         changes = offsets["lead" if profile == LEAD else "shift"]
     else:
         raise ValueError("Unexpected property profile")
-    if not props.endswith(b"\n") or any(name.encode() in props
-            for values in (*offsets.values(), POOL_PROPS) for name in values):
+    # Android rejects this input property from vendor_init. Never inherit
+    # it in these experiments or leave an ambiguous resampling test.
+    if (not props.endswith(b"\n") or b"ro.input.resampling=" in props
+            or any(name.encode() in props for values in (*offsets.values(), POOL_PROPS) for name in values)):
         raise ValueError("Unexpected base settings")
     return props + b"".join(f"{k}={v}\n".encode() for k, v in changes.items())
 
@@ -609,7 +626,7 @@ def install_properties(source, output, profile, api):
         props = tools["debug"](stage, "cat /build.prop")
         changed = property_bytes(props, profile, api["OFFSETS"])
         pin = "2ed6f3b7c1afe38f23787e4db22d36b46401f507b17dff9d171dd317c3710c3d"
-        if profile in (SYNC, BUDGET):
+        if profile in RESTORE_TIMING:
             pin = "a03ece622e291e92041146cf3835ff316552681f839147258086f5bbff91ee20"
         tools["replace"](stage, "/build.prop", pin, changed,
                          b"object_r:vendor_file:s0", same_blocks=True)
@@ -649,6 +666,8 @@ def install_direct(source, composer, output, profile=DIRECT):
         base, prior = HEAP.vendor, DRIVERS[OPAQUE]
     if profile == RESTORE:
         base, prior = QUICK.vendor, DRIVERS[OPAQUE]
+    if profile == BAR_BLEND:
+        base, prior = SYNC.vendor, DRIVERS[RESTORE]
     check(original, base)
     data = composer.read_bytes()
     check(data, DRIVERS[profile])
@@ -690,14 +709,15 @@ if __name__ == "__main__":
                                   ("wall", WALL), ("plain", PLAIN), ("opaque", OPAQUE),
                                   ("phase", PHASE), ("lead", LEAD), ("heap", HEAP), ("pool", POOL),
                                   ("parallel-fade", PARALLEL_FADE), ("flat-fade", FLAT_FADE), ("restore", RESTORE),
-                                  ("files", FILES), ("quick", QUICK), ("sync", SYNC), ("budget", BUDGET)):
+                                  ("bar-blend", BAR_BLEND), ("files", FILES), ("quick", QUICK),
+                                  *((name, key) for key, name in RESTORE_TIMING.items())):
                 profiles.add_argument("--"+label, action="store_const", const=target, dest="profile")
         if mode == "install-shift":
             profiles = command.add_mutually_exclusive_group()
             command.set_defaults(profile=SHIFT)
             profiles.add_argument("--phase", dest="profile", action="store_const", const=PHASE)
-            profiles.add_argument("--sync", dest="profile", action="store_const", const=SYNC)
-            profiles.add_argument("--budget", dest="profile", action="store_const", const=BUDGET)
+            for target, name in RESTORE_TIMING.items():
+                profiles.add_argument("--"+name, dest="profile", action="store_const", const=target)
             profiles.add_argument("--lead", dest="profile", action="store_const", const=LEAD)
         if mode == "install-reuse":
             profiles = command.add_mutually_exclusive_group()
@@ -709,7 +729,8 @@ if __name__ == "__main__":
             command.set_defaults(profile=DIRECT)
             for label, target in (("scale", SCALE), ("solid", SOLID), ("bands", BANDS), ("shade", SHADE),
                                   ("lift", LIFT), ("tiles", TILES), ("rows", ROWS), ("opaque", OPAQUE),
-                                  ("parallel-fade", PARALLEL_FADE), ("flat-fade", FLAT_FADE), ("restore", RESTORE)):
+                                  ("parallel-fade", PARALLEL_FADE), ("flat-fade", FLAT_FADE), ("restore", RESTORE),
+                                  ("bar-blend", BAR_BLEND)):
                 profiles.add_argument("--"+label, action="store_const", const=target, dest="profile")
         for arg in args:
             command.add_argument(arg, type=Path)

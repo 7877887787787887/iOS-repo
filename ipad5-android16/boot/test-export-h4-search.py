@@ -19,6 +19,23 @@ lift = runpy.run_path(str(Path(__file__).with_name("export-h4-lift.py")))
 
 
 class SearchPackage(unittest.TestCase):
+    def test_bar_blend_only_changes_driver_and_bindings(self):
+        export = runpy.run_path(str(Path(__file__).with_name("audit-h4-package.py")))["diagnostic_export"]
+        device = export(False, bar_blend=True)
+        vm = device["vm"]
+        self.assertEqual(device["COMPOSER"], vm["DRIVERS"][vm["BAR_BLEND"]])
+        self.assertNotEqual(device["VENDOR"], vm["BAR_BLEND"].vendor)
+        self.assertEqual(device["STAGE"], "j72t-android-stage-49fc0969-a895c436")
+        prior = export(False, opaque=True)
+        self.assertEqual(device["OVERLAYS"], prior["OVERLAYS"])
+        before, after = prior["inventory"](), device["inventory"]()
+        self.assertEqual(before.keys(), after.keys())
+        self.assertEqual({k for k in before if before[k] != after[k]},
+                         {"pair/vendor.img", "trial/initrd", "trial/images.sha256", "trial/SHA256SUMS"})
+        for other in ("restore", "opaque", "flat_fade", "startup", "panel"):
+            with self.assertRaisesRegex(ValueError, "Cannot mix bar blend"):
+                export(bar_blend=True, **{"startup": False, other: True})
+
     def test_restore_only_changes_driver_and_bindings(self):
         export = runpy.run_path(str(Path(__file__).with_name("audit-h4-package.py")))["diagnostic_export"]
         device = export(False, restore=True)

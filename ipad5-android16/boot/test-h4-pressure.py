@@ -15,6 +15,22 @@ kill = b"Kill 'com.android.provision' (1501), uid 10057, oom_score_adj 925 to fr
 
 
 class PressureChecks(unittest.TestCase):
+    def test_pressure_join_requires_identical_monitor_and_rejects_conflicts(self):
+        join = pressure["join_pressure"]
+        later = (1069, 452, 115, 4, kill)
+        done = {init[1], later}
+        self.assertEqual(join(set(), done), done)
+        merged = join(set(init), done)
+        self.assertEqual(check(811, events, starts, merged)[-1], 1)
+        with self.assertRaisesRegex(ValueError, "Missing shared"):
+            join(set(init), {later})
+        with self.assertRaisesRegex(ValueError, "Conflicting"):
+            join(set(init), done | {(*init[0][:4], b"other")})
+        with self.assertRaisesRegex(ValueError, "Multiple LMKD"):
+            check(811, events, starts, join(set(init), {init[1], (1069, 453, 115, 4, kill)}))
+        with self.assertRaisesRegex(ValueError, "foreground kill"):
+            check(811, events, starts, join({init[1], (*later[:4], kill.replace(b"925", b"0"))}, set(init)))
+
     def test_service_and_text_cross_different_page_boundaries(self):
         decoder = pressure["ui"]["decoder"]
         page = 16384

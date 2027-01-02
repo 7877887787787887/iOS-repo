@@ -81,6 +81,9 @@ def replay(path):
                 validation_over_25ms=sum(d["validation_over_25ms"] for d in details),
                 median_swipe_margin_ms=round(statistics.median(
                     item["spacing"]["median_margin_ms"] for item in results.values()), 3),
+                direct_ms={key: {name: item["median_ms"][name] for name in
+                                 ("start_to_present", "present_to_submit", "submit_to_flip", "start_to_flip")}
+                           for key, item in results.items()},
                 swipes={k: v["spacing"] for k, v in results.items()})
 
 

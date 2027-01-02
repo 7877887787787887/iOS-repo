@@ -700,12 +700,16 @@ class TourAudit(unittest.TestCase):
             data["frames"].append([i/60, 2*i])
             data["guest_ns"].append(t+2)
             commits.append([2*i, 0x31544b56, *(t+j for j in range(5))])
-            frames.append([2*i, i, t-7, t-5, 0, t-2, t+1, t+4, "compact", layers])
+            frames.append([2*i, i, t-7000000, t-5000000, 0, t-2000000, t+1, t+4, "compact", layers])
         for i, k in enumerate(api["KEYS"]):
             window = self.audit["commit_profile"](commits, data["frames"], data["guest_ns"], 3*i, 3*i+2)
             rows[k] = dict(drm=window, missed_captures=0, black_frames=0, changes=3)
         result = replay(data, commits, rows, frames)
         self.assertEqual(sum(r["refresh_gaps"]["intervals"] for r in result.values()), 12)
+        for item in result.values():
+            self.assertEqual(item["median_ms"]["start_to_present"], 5.)
+            self.assertEqual(item["median_ms"]["start_to_flip"], 7.)
+            self.assertEqual(item["median_ms"]["present_to_submit"], 2.)
         for malformed in (frames[:-1], frames+frames[:1], [[2, *frames[1][1:]], *frames[1:]]):
             with self.assertRaises(ValueError):
                 replay(data, commits, rows, malformed)

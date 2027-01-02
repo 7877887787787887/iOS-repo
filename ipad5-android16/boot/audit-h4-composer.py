@@ -490,6 +490,11 @@ def match_swipe(records, commits, window, calls=None, layers=None):
             if target or not direct_layout(layers.get(order, [])):
                 raise ValueError(f"Missing direct three-layer presentation at {key}")
             sample["validate_to_present"] = present-end
+            # Measure the whole CPU composition path on the guest clock.
+            # The end of validation alone omits work done by the backend.
+            sample["start_to_present"] = present-start
+            sample["start_to_flip"] = row[6]-start
+            sample["submit_to_flip"] = row[6]-submit
         else:
             if not end <= target <= present:
                 raise ValueError("Incomplete client target timeline")

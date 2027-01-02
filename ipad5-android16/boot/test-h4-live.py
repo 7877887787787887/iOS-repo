@@ -19,6 +19,7 @@ STANDALONE = {
     "lift-diagnostic": "export-h4-lift.py",
     "opaque-diagnostic": "export-h4-opaque.py",
     "restore-diagnostic": "export-h4-restore.py",
+    "bar-blend-diagnostic": "export-h4-bar-blend.py",
     "flat-fade-diagnostic": "export-h4-flat-fade.py",
     "workspace-diagnostic": "export-h4-workspace.py",
     "rows-diagnostic": "export-h4-rows.py",
@@ -127,7 +128,7 @@ if __name__ == "__main__":
     if profile != "launch104":
         args = args[1:]
     if len(args) != (4 if profile in DIAGNOSTICS else 2):
-        raise SystemExit("Expected [--codec-tablet|--panel-diagnostic|--revalidate-diagnostic|--bands-diagnostic|--shade-diagnostic|--lift-diagnostic|--fade-diagnostic|--rows-diagnostic|--workspace-diagnostic|--opaque-diagnostic|--flat-fade-diagnostic|--restore-diagnostic] PACKAGE LIVE_DIR or " +
+        raise SystemExit("Expected [--codec-tablet|--panel-diagnostic|--revalidate-diagnostic|--bands-diagnostic|--shade-diagnostic|--lift-diagnostic|--fade-diagnostic|--rows-diagnostic|--workspace-diagnostic|--opaque-diagnostic|--flat-fade-diagnostic|--restore-diagnostic|--bar-blend-diagnostic] PACKAGE LIVE_DIR or " +
                          "|".join("--" + key for key in DIAGNOSTICS) + " CANDIDATE TABLET321 ALLOCATOR LIVE_DIR")
     try:
         if profile in DIAGNOSTICS:
