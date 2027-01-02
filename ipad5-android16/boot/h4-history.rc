@@ -1,0 +1,6 @@
+# J72t KVM only. Keep startup records through a first unlock and app tour.
+on zygote-start
+    exec_background u:r:shell:s0 shell shell log -- /system/bin/sh -c "logcat -b main -b system -b events -G 8388608 && log -p i -t J72VmRings resized || log -p e -t J72VmRings failed"
+
+on property:sys.boot_completed=1
+    exec_background u:r:shell:s0 shell shell log -- /system/bin/sh -c "logcat -b main -b system -b events -g | log -p i -t J72VmRings"

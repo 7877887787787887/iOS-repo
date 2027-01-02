@@ -156,6 +156,21 @@ class FrameTimeline(unittest.TestCase):
         self.assertEqual(report["gaps"][0]["post_minus_nominal_ms"], 2.)
         self.assertEqual(report["gaps"][0]["seq"], 44)
 
+    def test_only_complete_identical_presentation_pages_coalesce(self):
+        comp = runpy.run_path(str(Path(__file__).with_name("audit-h4-composer.py")))
+        entries = comp["entries"]
+        page = b"".join(comp["ENTRY"].pack(comp["MAGIC"], i+1, 1, 2, 0, 3, 4, 5)
+                        for i in range(256))
+        single = entries(page)
+        self.assertEqual(len(single), 256)
+        self.assertEqual(entries(page + bytes(16384) + page), single)
+        for second in (page[:-64], page[:64], bytes(64)+page, page[:-1]+b"\x01",
+                       bytes(64)+page[64:]):
+            with self.assertRaisesRegex(ValueError, "Ambiguous HWC history"):
+                entries(page + second)
+        with self.assertRaisesRegex(ValueError, "Ambiguous HWC history"):
+            entries(page[:64] + page[:64] + page[128:])
+
     def test_only_complete_identical_layout_pages_coalesce(self):
         layouts = runpy.run_path(str(Path(__file__).with_name("audit-h4-composer.py")))["layouts"]
         page = b"".join(struct.pack("<8sQ8I4i", b"H4LAYER1", i//3+1, i%3, *([1]*11))
@@ -652,6 +667,18 @@ class TourAudit(unittest.TestCase):
         self.assertEqual(self.audit["timings"](data), list(range(11)))
         stock = dict(data, events=[rows[0], ("Settings", [(2., 168, 168)], 2.07), *rows[2:]])
         self.assertEqual(self.audit["timings"](stock, stock_drawer=True), list(range(11)))
+        retry = ("Retry apps", [(t+.5, x, y) for t, x, y in rows[0][1]], rows[0][2]+.5)
+        delayed = [rows[0], retry, *stock["events"][1:]]
+        self.assertEqual(self.audit["timings"](dict(stock, events=delayed), stock_drawer=True),
+                         [0, 1, 1.5, *range(2, 11)])
+        self.assertEqual(render["timeline"](delayed, 10)[1][2], "Retry app drawer swipe")
+        with_tip = [*delayed[:3], ("Done", [(2.5, 261, 448)], 2.57), *delayed[3:]]
+        self.assertEqual(self.audit["timings"](dict(stock, events=with_tip), stock_drawer=True),
+                         [0, 1, 1.5, 2, 2.5, *range(3, 11)])
+        self.assertEqual(render["timeline"](with_tip, 10)[1][4], "Dismiss the taskbar tip")
+        for invalid in (dict(stock, incomplete=True), dict(stock, events=[*delayed[:2], retry, *delayed[2:]])):
+            with self.assertRaises(ValueError):
+                self.audit["timings"](invalid, stock_drawer=True)
         self.assertEqual(self.audit["timings"](data, stock_drawer=True, settings_x=118), list(range(11)))
         for col in (119, 169, None):
             with self.assertRaises(ValueError):

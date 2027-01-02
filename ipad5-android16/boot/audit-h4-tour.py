@@ -32,9 +32,12 @@ def timings(data, *, stock_drawer=False, settings_x=168):
         if settings_x not in (118, 168):
             raise ValueError("Unexpected Settings column")
         route[1] = ("Settings", settings_x, 168, 168, .07, 4.4)
-    if len(events) == len(route) + 1:
+    retry = stock_drawer and len(events) > 1 and events[1][0] == "Retry apps"
+    if len(events) == len(route) + 1 + int(retry):
         route = route[:2] + [recorder["TIP_TAP"]] + route[2:]
-    if (not 2 <= len(frames) <= 1600 or not 0 < duration < 59 or len(events) != len(route)
+    if retry:
+        route.insert(1, recorder["RETRY_APPS"])
+    if (data.get("incomplete") or not 2 <= len(frames) <= 1600 or not 0 < duration < 59 or len(events) != len(route)
             or not all(0 <= t < duration and type(k) is int and k > 0 and not k % 2 for t, k in frames)
             or not all(a < b and u < v for (a, u), (b, v) in zip(frames, frames[1:]))):
         raise ValueError("Incomplete preview timeline")
@@ -163,7 +166,10 @@ def settled_files(samples, stop):
 
 def audit(folder, *, stock_drawer=False):
     data = json.loads((folder / "tour.json").read_text())
-    settings_x = data["events"][1][1][0][1] if stock_drawer else 168
+    if data.get("incomplete") or len(data["events"]) < 3:
+        raise ValueError("Incomplete navigation recording")
+    retry = stock_drawer and data["events"][1][0] == "Retry apps"
+    settings_x = data["events"][2 if retry else 1][1][0][1] if stock_drawer else 168
     times = timings(data, stock_drawer=stock_drawer, settings_x=settings_x)
     trace = folder / "commits.json"
     history = None
@@ -203,9 +209,12 @@ def audit(folder, *, stock_drawer=False):
         offset = 2 * index + 1
         names[offset:offset] = [f"down{index}", f"up{index}"]
         tests[offset:offset] = [None, settings]
-    if len(data["events"]) == len(names):
+    if len(data["events"]) == len(names) + int(retry):
         names.insert(2, "tutorial")
         tests.insert(2, lambda fmt, rgb: checks["settings"](fmt, rgb) and recorder["taskbar_tip"](rgb))
+    if retry:
+        names.insert(1, "retry_home")
+        tests.insert(1, home)
     cursor = 0
     summary = {}
     for label, test, start, stop in zip(names, tests, times[:-1], times[1:], strict=True):
@@ -246,6 +255,10 @@ def audit(folder, *, stock_drawer=False):
                     first = t
             else:
                 last = not settings("AR24", rgb) and not blank
+        if name == "retry_home" and cursor and frames[cursor-1][0] < start:
+            # No new display commit during the entire first attempt.
+            last = home("AR24", rgb)
+            first = start
         if not last or (test and first is None):
             raise ValueError("Missing final screen for " + name)
         row = {"black_ms": round(dark * 1000, 1), "black_frames": count}

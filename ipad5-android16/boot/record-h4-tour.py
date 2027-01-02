@@ -26,6 +26,7 @@ TOUR = [
     ("Home", 302, 498, 498, .07, 4.0),
 ]
 TIP_TAP = ("Done", 261, 448, 448, .07, 2.5)
+RETRY_APPS = ("Retry apps", *TOUR[0][1:])
 
 
 def scroll_route(pairs):
@@ -151,7 +152,19 @@ def record(window, stream, dest, *, first_launch=False, stock_drawer=False):
             # The keyboard app is not present on every fresh boot.
             if not pixels:
                 raise ValueError("No drawer preview")
-            x = stock_settings_x(pixels[-1])
+            try:
+                x = stock_settings_x(pixels[-1])
+            except ValueError:
+                current = vk["sample"](window)
+                if (first_launch and len(events) == 1 and events[0][0] == "Apps"
+                        and current and current[0] * 2 == frames[-1][1]
+                        and current[-1] == pixels[-1] and vk["launcher_sample"](current[2], current[-1])):
+                    print("Still on Home after app swipe. Retrying once.", flush=True)
+                    route[:0] = [RETRY_APPS, (label, x, y, end, hold, duration)]
+                    continue
+                save_capture(dest, dict(duration=time.monotonic() - start, frames=frames,
+                                        events=events, guest_ns=guest_times, incomplete=True), pixels)
+                raise
         if stock_drawer and label == "Files":
             # Exercise the charger insertion and keep capturing until the
             # wired charging overlay has cleared. Audit the final frame.

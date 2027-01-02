@@ -71,11 +71,14 @@ def timeline(events, duration):
         if not all(0 <= a < b < 59 for a, b in zip(starts, starts[1:])):
             raise ValueError("Unexpected keyboard timeline")
         return starts, captions
-    pairs = 3 if len(events) in (13, 14) else 1
+    retry = len(events) > 1 and events[1][0] == "Retry apps"
+    pairs = 3 if len(events) - int(retry) in (13, 14) else 1
     actions = (["Apps", "Settings"] + ["Scroll down", "Scroll up"] * pairs
                + ["Home", "Files", "Home", "Clock", "Home"])
-    if len(events) == len(actions) + 1:
+    if len(events) == len(actions) + 1 + int(retry):
         actions.insert(2, "Done")
+    if retry:
+        actions.insert(1, "Retry apps")
     if [e[0] for e in events] != actions:
         raise ValueError("Unexpected H4 gestures")
     # A quick first swipe can precede the normal 350 ms caption lead.
@@ -91,6 +94,8 @@ def timeline(events, duration):
         captions[5:5] = ["Scroll down again", "Back to the top", "Final scroll down", "Final scroll up"]
     if "Done" in actions:
         captions.insert(3, "Dismiss the taskbar tip")
+    if retry:
+        captions.insert(2, "Retry app drawer swipe")
     return starts, captions
 
 
@@ -214,7 +219,7 @@ def boot_timeline(boot):
 def keyguard_timeline(boot):
     """A visual diagnostic only. No claim about input focus or service identity."""
     duration = visual_timeline(boot)
-    if (boot["trial"] not in ("635", "638", "639", "640", "641") or not 1 <= len(boot["events"]) <= 2
+    if (boot["trial"] not in ("635", "638", "639", "640", "641", "642") or not 1 <= len(boot["events"]) <= 2
             or not any(t == boot["locked"] for t, _ in boot["frames"])
             or not 0 < boot["boot_checked"] < boot["home"]):
         raise ValueError("Missing keyguard evidence")

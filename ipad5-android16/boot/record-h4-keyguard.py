@@ -24,6 +24,7 @@ GUESTS = {
     "326b1ed7ed8b77398817a1771e52bd068b339d830c607a429003287b5f0c731c": "639",
     "cd34a6844f25a4c43853aa072366c6358f06b139a26fe5ec078960684b042c12": "640",
     "19f17ac84ba0257abd387f7f4875f9829775647b2d58569aa6c579625c2273a9": "641",
+    "8f00a0d6f881e8354b76caf8f0f344afdcbbcdb3715367cfde3c1a30187ce0f2": "642",
 }
 
 
@@ -93,7 +94,7 @@ def record(window, mem, stream, dest, origin, trial):
                         print("Rendered Home", home, flush=True)
             time.sleep(.002)
 
-    if trial in ("640", "641"):
+    if trial in ("640", "641", "642"):
         freq = runpy.run_path(str(HERE / "h4-vm-frequency.py"))
         khz = json.loads(Path("frequency.json").read_text())[0]
         until(3.7)
@@ -133,14 +134,19 @@ def record(window, mem, stream, dest, origin, trial):
         until(home + .5)
     data = dict(trial=trial, frames=frames, guest_ns=times, locked=locked, boot_checked=checked,
                 home=home, events=events, duration=now())
-    if trial in ("640", "641"):
+    if trial in ("640", "641", "642"):
         data.update(policy_khz=khz, policy_registered=registered)
     if home is None or not vk["launcher_sample"](formats[-1], pixels[-1]):
         tour["save_capture"](dest, data, pixels)
         raise ValueError("No stable Home after the swipe")
     output = dest / "tour"
     output.mkdir(mode=0o700)
-    start = tour["record"](window, stream, output, first_launch=True, stock_drawer=True)
+    try:
+        start = tour["record"](window, stream, output, first_launch=True, stock_drawer=True)
+    except ValueError:
+        data["incomplete"] = True
+        tour["save_capture"](dest, data, pixels)
+        raise
     data["duration"] = start - origin
     tour["save_capture"](dest, data, pixels)
     tour["save_timing"](output, lambda offset, size: mem[offset:offset + size])

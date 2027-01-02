@@ -15,10 +15,7 @@ ENTRY = struct.Struct("<8sQ6q")
 def entries(mem):
     """Each 64-byte slot stays in one 16 KiB guest page."""
     records = {}
-    for match in re.finditer(MAGIC, mem):
-        pos = match.start()
-        if pos % ENTRY.size or pos + ENTRY.size > len(mem):
-            continue
+    for pos in slots(mem, MAGIC):
         magic, seq, start, end, target, present, done, desired = ENTRY.unpack_from(mem, pos)
         if not (magic == MAGIC and 0 < seq < 2**32 and 0 < present <= done):
             continue
@@ -56,29 +53,34 @@ def renderer_calls(mem):
     return sorted(calls.values()), incomplete
 
 
-def layouts(mem):
-    rows = {}
-    # Page migration may leave a full, byte-identical copy of a layout
+def slots(mem, marker):
+    # Page migration may leave a full, byte-identical copy of a history
     # page in stopped guest RAM. Keep every conflicting or partial page
     # and all repeated validations within a page for the strict check.
     full_pages = set()
     skip_to = 0
-    for m in re.finditer(b"H4LAYER1", mem):
+    for m in re.finditer(marker, mem):
         pos = m.start()
         if pos < skip_to:
             continue
         if pos % 16384 == 0:
-            page = mem[pos:pos+16384]
-            if len(page) == 16384 and all(page[i:i+8] == b"H4LAYER1" for i in range(0, 16384, 64)):
+            page = bytes(mem[pos:pos+16384])
+            if len(page) == 16384 and all(page[i:i+8] == marker for i in range(0, 16384, ENTRY.size)):
                 if page in full_pages:
                     skip_to = pos + 16384
                     continue
                 if len(full_pages) >= 16:
-                    raise ValueError("Excess HWC layout pages")
+                    raise ValueError("Excess HWC history pages")
                 full_pages.add(page)
-        if pos % 64 == 0 and pos + 64 <= len(mem):
-            order, *fields = struct.unpack_from("<Q8I4i", mem, pos+8)
-            rows.setdefault(order, []).append(tuple(fields))
+        if pos % ENTRY.size == 0 and pos + ENTRY.size <= len(mem):
+            yield pos
+
+
+def layouts(mem):
+    rows = {}
+    for pos in slots(mem, b"H4LAYER1"):
+        order, *fields = struct.unpack_from("<Q8I4i", mem, pos+8)
+        rows.setdefault(order, []).append(tuple(fields))
     return rows
 
 
