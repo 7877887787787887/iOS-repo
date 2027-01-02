@@ -91,7 +91,11 @@ def observe(origin, *, retain=False):
 
 
 def timing(boot, data, rows, focus):
-    if (boot["trial"] not in ("642", "646", "647", "648") or not 0 < boot["policy_registered"] < 10
+    if boot["trial"] == "651":
+        targets = [points for name, points, _ in data["events"] if name == "Settings"]
+        if len(targets) != 1 or len(targets[0]) != 1 or targets[0][0][1:] != [118, 168]:
+            raise ValueError("Settings shifted in the system keyboard grid")
+    if (boot["trial"] not in ("642", "646", "647", "648", "649", "650", "651") or not 0 < boot["policy_registered"] < 10
             or not 0 < boot["boot_checked"] < boot["home"] < 30
             or not boot["events"][-1][2] < focus < 30):
         raise ValueError("Incomplete sub-30-second boot or focus evidence")
@@ -144,7 +148,7 @@ def audit(path, folder, trial, evidence=None):
     # The stock 635-based system has no diagnostic PowerVR probe APKs.
     rows = json.loads(subprocess.check_output(
         [sys.executable, "-IB", HERE/"audit-h4-tour.py", "--stock-drawer", "--clock-canvas",
-         "--require-clear", *(["--launch-composer"] if trial == "648" else []), sub],
+         "--require-clear", *(["--launch-composer"] if trial in ("648", "649", "650", "651") else []), sub],
         env=dict(os.environ, J72T_VM_PANEL_TIMING="1")))
     report = timing(boot, data, rows, focus)
     comp = load("audit-h4-composer")
@@ -161,8 +165,9 @@ def audit(path, folder, trial, evidence=None):
                                  decoder["text_entries"](mem, b"lowmemorykiller"))
         print("PASS Permission Controller PID, bind, LMKD PID, monitors and later kills", *info)
         entries, layers = comp["entries"](mem), comp["layouts"](mem)
-        if trial == "648":
-            report["launch"] = comp["launch_frames"](entries, history, layers, data)
+        if trial in ("648", "649", "650", "651"):
+            report["launch"] = comp["launch_frames"](entries, history, layers, data,
+                                                    require_scale=trial in ("649", "650", "651"))
         for direction in ("down", "up"):
             row = rows[direction]
             stats = comp["match_swipe"](entries, history, row["drm"], None, layers)
@@ -194,8 +199,8 @@ if __name__ == "__main__":
             or not (work/"h4-selftest").is_file()):
         raise ValueError("Expected private VM")
     trial = keyguard["GUESTS"].get(hashlib.sha256((work/"guest.gz").read_bytes()).hexdigest())
-    if trial not in ("642", "646", "647", "648"):
-        raise ValueError("Expected trial 642, 646, 647 or 648")
+    if trial not in ("642", "646", "647", "648", "649", "650", "651"):
+        raise ValueError("Expected trial 642, 646, 647, 648, 649, 650 or 651")
     evidence = None
     if args.observe_ns is not None:
         origin = args.observe_ns / 1e9
@@ -216,7 +221,7 @@ if __name__ == "__main__":
         print("CPU policy kHz", first[0], "verified residency seconds", seconds, "samples", first, last)
     if args.check or args.follow:
         os.environ.pop("J72T_VM_HOME_COMPOSER", None)
-        if trial == "648":
+        if trial in ("648", "649", "650", "651"):
             os.environ["J72T_VM_HOME_COMPOSER"] = "1"
         os.environ.update(J72T_VM_TABLET_STYLE="1", J72T_VM_LAUNCHER_CANVAS="1")
         audit(work/"ram", args.check or args.follow, trial, evidence)

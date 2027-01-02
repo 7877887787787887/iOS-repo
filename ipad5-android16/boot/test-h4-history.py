@@ -9,16 +9,33 @@ build = runpy.run_path(str(HERE/"derive-h4-motion-vm.py"))
 
 
 class History(unittest.TestCase):
+    def test_keyboard_grid_pins_and_extent(self):
+        grid, solid = build["GRID"], build["SOLID"]
+        self.assertEqual(grid.parent.guest, solid.ramdisk)
+        self.assertEqual(grid.vendor, solid.vendor)
+        self.assertEqual(grid.parent.system, solid.target_system)
+        self.assertNotEqual(grid.target_system, grid.parent.system)
+        self.assertEqual(grid.outer_block(203309), 212569)
+        for n in (187603,220116):
+            with self.assertRaisesRegex(ValueError, "system extent"):
+                grid.outer_block(n)
+        with self.assertRaisesRegex(ValueError, "shifted"):
+            history["timing"](dict(trial="651"), dict(events=[["Settings", [[3.,168,168]], 3.07]]), {}, 0)
+        with self.assertRaisesRegex(ValueError, "manifest"):
+            history["load"]("h4-grid")["manifest"](b"wrong")
+
     def test_profile_pins(self):
         for version, profile in (("641", build["MOTION"]), ("642", build["HISTORY"]),
-                                 ("647", build["LAUNCH"]), ("648", build["DIRECT"])):
+                                 ("647", build["LAUNCH"]), ("648", build["DIRECT"]),
+                                 ("649", build["SCALE"]), ("650", build["SOLID"]),
+                                 ("651", build["GRID"])):
             self.assertEqual(history["keyguard"]["GUESTS"][profile.ramdisk], version)
             self.assertEqual(tuple(sorted(set(profile.changes))), profile.changes)
             with self.assertRaisesRegex(ValueError, "Unexpected VM input"):
                 build["pack"](b"wrong", b"wrong", profile)
         self.assertTrue(set(build["MOTION"].changes).isdisjoint(build["HISTORY"].changes))
         feedback = history["load"]("h4-feedback")
-        for profile in (build["LAUNCH"], build["DIRECT"]):
+        for profile in (build["LAUNCH"], build["DIRECT"], build["SCALE"], build["SOLID"]):
             self.assertEqual(profile.parent.system, feedback["SYSTEM"])
             self.assertEqual(profile.parent.guest, feedback["GUEST"])
             self.assertEqual(profile.parent.vendor, build["HISTORY"].vendor)
@@ -53,6 +70,37 @@ class History(unittest.TestCase):
                 check(invalid, trace, layers, data)
         with self.assertRaises(ValueError):
             check(records, trace[:-1], layers, data)
+        with self.assertRaisesRegex(ValueError, "scaled launch"):
+            check(records, trace, layers, data, require_scale=True)
+        def scaled(x=30, y=40, flags=27, right=1506, bottom=2008):
+            fg = (*plane(2, 2048)[:7], flags, x, y, right, bottom)
+            return [(r[0], 5 << 16 | 2, *r[2:]) for r in
+                    [*drawer[:2], fg, plane(3, 48), plane(4, 268, 1780)]]
+        for flags in (26, 27):
+            self.assertEqual(layout(scaled(flags=flags)), "scaled_launch")
+        raised = fade[:-1]+[plane(3,234,1780)]
+        self.assertEqual(layout(raised), "raised_taskbar")
+        self.assertEqual(layout(raised[:-1]+[plane(3,234,1779)]), "other")
+        rect = scaled()[2][7:]
+        paired = [(r[0], 6 << 16 | 2, *r[2:]) for r in [
+            *drawer[:2], (*plane(2,2048,app=True)[:7], *rect),
+            (*plane(3,2048)[:7], *rect), plane(4,48), plane(5,268,1780)]]
+        self.assertEqual(layout(paired), "paired_launch")
+        paired[3] = (*paired[3][:-1], 2007)
+        self.assertEqual(layout(paired), "other")
+        for bad in [scaled(flags=24), scaled(right=1505), scaled(y=46,bottom=2002),
+                    scaled(195,260,27,1341,1788), scaled()[:-1]]:
+            self.assertEqual(layout(bad), "other")
+        for n in (5, 6, 7):
+            layers[n] = scaled()
+            records[n] = (100*n-20, 100*n-10, 0, 100*n-5, 100*n+5, 0)
+            trace.append([2*n,0x31544b56,*(100*n+j for j in range(5))])
+            data["frames"].append((3*(n-4)+.4,2*n))
+        report = check(records, trace, layers, data, require_scale=True)
+        self.assertEqual(report["Clock"]["scale_frames"], 1)
+        records[6] = (580, 590, 592, 595, 605, 0)
+        with self.assertRaisesRegex(ValueError, "scaled launch for Files"):
+            check(records, trace, layers, data, require_scale=True)
 
     @staticmethod
     def samples():

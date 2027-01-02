@@ -23,11 +23,17 @@ if grep -q '^#include "h4-wallpaper.inc"' "$inc"; then
     if grep -q 'h4::OverlayPanel(' "$inc"; then
         echo '#define H4_TEST_TRANSITIONS' >>"$tmp/check.cpp"
     fi
-    if grep -q 'overlay_top, taskbar_top);' "$inc"; then
+    if grep -q 'overlay_top, taskbar_top' "$inc"; then
         echo '#define H4_TEST_KEYBOARD' >>"$tmp/check.cpp"
     fi
-    if grep -q 'status == 1, opacity);' "$inc"; then
+    if grep -q 'overlay_top, taskbar_top, scale' "$inc"; then
+        echo '#define H4_TEST_SCALE' >>"$tmp/check.cpp"
+    fi
+    if grep -q 'status == 1, opacity' "$inc"; then
         echo '#define H4_TEST_LAUNCH' >>"$tmp/check.cpp"
+    fi
+    if grep -q 'status == 1, opacity, raised);' "$inc"; then
+        echo '#define H4_TEST_SOLID' >>"$tmp/check.cpp"
     fi
     cat "$src/test-h4-home.cpp" >>"$tmp/check.cpp"
     echo >>"$tmp/check.cpp"

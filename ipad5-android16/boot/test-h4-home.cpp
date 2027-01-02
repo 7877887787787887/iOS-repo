@@ -102,12 +102,22 @@ static void check_home() {
     }
     puts("PASS six full panels, overlay order, both taskbar heights, wallpaper with and without taskbar");
 #ifdef H4_TEST_LAUNCH
-    for (unsigned opacity : {0u, 1u, 64u, 127u, 192u, 254u, 255u}) {
+#ifdef H4_TEST_SOLID
+    constexpr bool positions[] = {false, true};
+#else
+    constexpr bool positions[] = {false};
+#endif
+    for (bool raised : positions) for (unsigned opacity : {0u, 1u, 64u, 127u, 192u, 254u, 255u}) {
         const bool first = opacity & 1;
-        const unsigned height = first ? 234 : 268;
+        const unsigned height = first || raised ? 234 : 268;
+        const unsigned bar_top = kH-height-(raised ? 34 : 0);
         std::fill(out.begin(),out.end(),0xcd);
         OverlayPanel(out.data()+64,app.data(),fg.data(),status.data(),taskbar.data(),
+#ifdef H4_TEST_SOLID
+                     height,first,opacity,raised);
+#else
                      height,first,opacity);
+#endif
         for (unsigned y=0;y<kH;y++) for(unsigned x=0;x<kW;x++) {
             unsigned off=y*kStride+4*x;
             for (unsigned c=0;c<3;c++) {
@@ -119,7 +129,8 @@ static void check_home() {
                 if (y<48 && first) value=over(status.data()+off,value);
                 value=over(fg.data()+off,value,opacity);
                 if (y<48 && !first) value=over(status.data()+off,value);
-                if (y>=kH-height) value=over(taskbar.data()+(off-(kH-height)*kStride),value);
+                if (y>=bar_top && y<bar_top+height)
+                    value=over(taskbar.data()+(off-bar_top*kStride),value);
                 assert(out[64+off+2-c]==value);
             }
             assert(out[64+off+3]==255);
@@ -127,6 +138,78 @@ static void check_home() {
         for (unsigned i=0;i<64;i++) assert(out[i]==0xcd && out[out.size()-1-i]==0xcd);
     }
     puts("PASS seven opacity levels, both bar orders and premultiplied alpha");
+#endif
+#ifdef H4_TEST_SCALE
+    LaunchScale scale{};
+    assert(!scale.Setup(-1,0,1537,2048,1));
+    assert(!scale.Setup(0,0,1536,2049,1));
+    assert(!scale.Setup(3,4,1534,2044,1));
+    assert(!scale.Setup(195,260,1341,1788,1));
+    assert(!scale.Setup(100,4,1436,2044,1));
+    for(float a : {-0.1f, 1.1f, std::numeric_limits<float>::quiet_NaN()})
+        assert(!scale.Setup(0,0,1536,2048,a));
+    struct Case { unsigned x,y; float opacity; bool flat=false, lower=false; };
+    const auto original=fg;
+    for (Case s : {Case{192,256,0.f}, {183,244,.39f}, {10,13,1.f}, {1,1,.92f}, {0,0,.5f}
+#ifdef H4_TEST_SOLID
+                   ,{3,4,1.f,false,true}, {1,2,1.f,true,true}, {183,244,.47f,true}, {6,8,1.f,true}
+#endif
+                  }) {
+        if (s.flat) {
+            for (unsigned i=0;i<fg.size();i+=4) {
+                fg[i]=42;fg[i+1]=84;fg[i+2]=127;fg[i+3]=s.lower?153:255;
+            }
+            // A lone changed pixel near either end must defeat the flat row test.
+            fg[100*kStride-4]=142;
+            fg[1800*kStride+5]=3;
+        }
+        assert(scale.Setup(s.x,s.y,kW-s.x,kH-s.y,s.opacity));
+        std::fill(out.begin(),out.end(),0xcd);
+        const auto start=std::chrono::steady_clock::now();
+        paint.Draw(out.data()+64,wall.data(),app.data(),status.data(),taskbar.data(),
+#ifdef H4_TEST_SOLID
+                   fg.data(),0,1780,&scale,s.lower?original.data():nullptr);
+#else
+                   fg.data(),0,1780,&scale);
+#endif
+        const auto elapsed=std::chrono::steady_clock::now()-start;
+        int worst=0;
+        for (unsigned y=0;y<kH;y++) for (unsigned x=0;x<kW;x++) {
+            const unsigned off=y*kStride+4*x;
+            double src[4]{}, lower[3]{};
+            bool covered=false;
+            if (x>=s.x && x<kW-s.x && y>=s.y && y<kH-s.y) {
+                double sx=(x-s.x+.5)*kW/(kW-2*s.x)-.5;
+                double sy=(y-s.y+.5)*kH/(kH-2*s.y)-.5;
+                unsigned ix=std::min(kW-2,unsigned(sx)), iy=std::min(kH-2,unsigned(sy));
+                double fx=sx-ix, fy=sy-iy;
+                auto sample=[&](const uint8_t *buf,unsigned c) {
+                    auto p=buf+iy*kStride+4*ix;
+                    return (p[c]*(1-fx)+p[c+4]*fx)*(1-fy)+
+                           (p[c+kStride]*(1-fx)+p[c+4+kStride]*fx)*fy;
+                };
+                for(unsigned c=0;c<4;c++) src[c]=s.opacity*sample(fg.data(),c);
+                covered=s.lower;
+                if (covered) for(unsigned c=0;c<3;c++) lower[c]=sample(original.data(),c);
+            }
+            for (unsigned c=0;c<3;c++) {
+                auto over=[c](const uint8_t *p,double bg) {
+                    return p[c]+bg*(255-p[3])/255.;
+                };
+                double v=over(app.data()+off,wall[y*kWallStride+4*x+c]);
+                v=src[c]+(covered?lower[c]:v)*(255-src[3])/255.;
+                if (y<48) v=over(status.data()+off,v);
+                if (y>=1780) v=over(taskbar.data()+(off-1780*kStride),v);
+                worst=std::max(worst,std::abs(int(std::lround(v))-out[64+off+2-c]));
+            }
+            assert(out[64+off+3]==255);
+        }
+        for (unsigned i=0;i<64;i++) assert(out[i]==0xcd && out[out.size()-1-i]==0xcd);
+        printf("Scaled frame at %u, %u maximum channel error %d, draw %.3f ms\n",
+               s.x,s.y,worst,std::chrono::duration<double,std::milli>(elapsed).count());
+        assert(worst<=4);
+    }
+    fg=original;
 #endif
 #ifdef H4_TEST_KEYBOARD
     // A row-varying pattern catches reading from display y instead of layer y.

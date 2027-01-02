@@ -1,0 +1,151 @@
+--- a/hwc2_device/h4-wallpaper.inc
++++ b/hwc2_device/h4-wallpaper.inc
+@@ -79,3 +79,5 @@
+             const uint8_t *overlay = nullptr, unsigned overlay_top = 0,
+-            unsigned taskbar_top = 1780, const LaunchScale *scale = nullptr) const {
++            unsigned taskbar_top = 1780, const LaunchScale *scale = nullptr,
++            const uint8_t *underlay = nullptr) const {
++    alignas(16) uint8_t under[kStride];
+     alignas(16) uint8_t scaled[kStride];
+@@ -91,8 +93,19 @@
+                           overlay && y >= overlay_top ? overlay + (y-overlay_top)*kStride : nullptr;
++      // When the app arrives during its splash, both have the same crop
++      // and destination. The XBGR app contributes opaque RGB in that box.
++      const auto *lower = underlay && fg ? scale->Row(under, underlay, y) : nullptr;
+       for (unsigned i = 0; i < kW/4; ++i) {
+         const unsigned offset = y*kStride + i*16;
+-        auto bg = Interpolate(Horizontal(row, columns[i]),
+-                              Horizontal(row + kWallStride, columns[i]), weight);
+-        auto pixel = BlendHome(vld1q_u8(app + offset), bg);
+-        if (fg) pixel = BlendHome(vld1q_u8(fg + i*16), pixel);
++        auto pixel = fg ? vld1q_u8(fg + i*16) : vdupq_n_u8(0);
++        if (lower && i >= scale->start && i < scale->end) {
++          const auto a = vandq_u8(solid, scale->opacity[i]);
++          pixel = BlendHome(pixel, vorrq_u8(vld1q_u8(lower + i*16), a));
++        }
++        // Only discard the wallpaper and launcher when every lane is opaque.
++        if (!scale || !fg || vminvq_u32(vreinterpretq_u32_u8(pixel)) < 0xff000000u) {
++          auto bg = Interpolate(Horizontal(row, columns[i]),
++                                Horizontal(row + kWallStride, columns[i]), weight);
++          auto base = BlendHome(vld1q_u8(app + offset), bg);
++          pixel = fg ? BlendHome(pixel, base) : base;
++        }
+         if (bar) pixel = BlendHome(vld1q_u8(bar + i*16), pixel);
+@@ -108,6 +121,6 @@
+                          const uint8_t *status, const uint8_t *bar, unsigned height,
+-                         bool status_first, uint8_t opacity = 255) {
++                         bool status_first, uint8_t opacity = 255, bool raised = false) {
+   const uint8x16_t order = {2,1,0,3,6,5,4,7,10,9,8,11,14,13,12,15};
+   const auto solid = vreinterpretq_u8_u32(vdupq_n_u32(0xff000000));
+-  const unsigned bottom = (kH-height) * kStride;
++  const unsigned bottom = (kH-height-(raised ? 34 : 0)) * kStride;
+   for (unsigned i = 0; i < kH*kStride; i += 16) {
+@@ -122,3 +135,4 @@
+     if (!status_first && i < 48*kStride) pixel = BlendHome(vld1q_u8(status + i), pixel);
+-    if (i >= bottom) pixel = BlendHome(vld1q_u8(bar + (i-bottom)), pixel);
++    if (i >= bottom && i-bottom < height*kStride)
++      pixel = BlendHome(vld1q_u8(bar + (i-bottom)), pixel);
+     vst1q_u8(out + i, vorrq_u8(vqtbl1q_u8(pixel, order), solid));
+--- a/hwc2_device/h4-direct.inc
++++ b/hwc2_device/h4-direct.inc
+@@ -150,5 +150,7 @@
+                    bool opaque_rgba = false, bool black_base = false, bool slide = false,
+-                   uint8_t *opacity = nullptr, LaunchScale *scale = nullptr) {
++                   uint8_t *opacity = nullptr, LaunchScale *scale = nullptr, bool behind = false) {
+   const auto *b = layer.TraceBuffer();
+   const auto& pi = layer.GetLayerData().pi;
++  const bool rgba = !behind && (z || opaque_rgba || black_base);
++  const bool premult = !behind && (z || black_base);
+   if (layer.GetSfType() != HWC2::Composition::Device || layer.GetZOrder() != z ||
+@@ -156,4 +158,4 @@
+       b->modifiers[0] || b->offsets[0] || b->prime_fds[0] < 0 ||
+-      b->format != (z || opaque_rgba || black_base ? DRM_FORMAT_ABGR8888 : DRM_FORMAT_XBGR8888) ||
+-      layer.TraceBlend() != (z || black_base ? BufferBlendMode::kPreMult : BufferBlendMode::kNone) ||
++      b->format != (rgba ? DRM_FORMAT_ABGR8888 : DRM_FORMAT_XBGR8888) ||
++      layer.TraceBlend() != (premult ? BufferBlendMode::kPreMult : BufferBlendMode::kNone) ||
+       pi.transform.hflip || pi.transform.vflip || pi.transform.rotate90 ||
+@@ -162,3 +164,3 @@
+   if (scale) {
+-    if (!pi.source_crop.f_rect || z != 2 || height != kH) return false;
++    if (!pi.source_crop.f_rect || (z != 2 && z != 3) || height != kH) return false;
+     const auto& crop = *pi.source_crop.f_rect;
+@@ -197,3 +199,3 @@
+   std::shared_ptr<LayerData> Compose(DrmDevice& drm, const std::vector<HwcLayer*>& layers) {
+-    if (disabled || layers.empty() || layers.size() > 5) return {};
++    if (disabled || layers.empty() || layers.size() > 6) return {};
+     const size_t count = layers.size();
+@@ -204,2 +206,3 @@
+     unsigned bottom = 0;
++    bool raised = false;
+     uint8_t opacity = 255;
+@@ -209,5 +212,17 @@
+     } else if (wall) {
+-      status = count == 5 ? 3 : 2;
++      status = count >= 5 ? count-2 : 2;
+       if (!h4::Layout(*layers[1], 1, 0, h4::kH) ||
+           !h4::Layout(*layers[status], status, 0, 48)) return {};
++      if (count == 6) {
++        const auto& low = layers[2]->GetLayerData().pi;
++        const auto& high = layers[3]->GetLayerData().pi;
++        if (low.alpha != 1.f || high.alpha != 1.f ||
++            !h4::Layout(*layers[2], 2, 0, h4::kH, false, false, false, nullptr, &scaler, true) ||
++            !h4::Layout(*layers[3], 3, 0, h4::kH, false, false, false, nullptr, &scaler)) return {};
++        const auto& a = *low.display_frame.i_rect;
++        const auto& b = *high.display_frame.i_rect;
++        if (a.left != b.left || a.top != b.top || a.right != b.right || a.bottom != b.bottom)
++          return {};
++        scale = &scaler;
++      }
+       if (count == 5 && !h4::Layout(*layers[2], 2, 0, h4::kH)) {
+@@ -242,3 +257,6 @@
+       else if (h4::Layout(*layers.back(), count-1, 1780, 268)) bottom = 268;
+-      else return {};
++      else if (overlay && h4::Layout(*layers[3], 3, 1780, 234)) {
++        raised = true;
++        bottom = 234;
++      } else return {};
+     }
+@@ -260,3 +278,3 @@
+     if (!target) return {};
+-    std::array<std::shared_ptr<h4::Mapping>, 5> input;
++    std::array<std::shared_ptr<h4::Mapping>, 6> input;
+     // Cached slots outlive a presentation. End all started CPU access
+@@ -292,6 +310,7 @@
+                    count == 3 ? nullptr : input[count-1]->ptr,
+-                   count == 5 ? input[2]->ptr : nullptr, overlay_top, taskbar_top, scale);
++                   count >= 5 ? input[status-1]->ptr : nullptr, overlay_top, taskbar_top, scale,
++                   count == 6 ? input[2]->ptr : nullptr);
+     } else if (overlay) {
+       h4::OverlayPanel(out, base, input[3-status]->ptr, input[status]->ptr,
+-                       input[3]->ptr, bottom, status == 1, opacity);
++                       input[3]->ptr, bottom, status == 1, opacity, raised);
+     } else if (single) {
+--- a/hwc2_device/h4-scale.inc
++++ b/hwc2_device/h4-scale.inc
+@@ -54,3 +54,18 @@
+     for (unsigned i=0; i<start; ++i) vst1q_u8(out+i*16, zero);
+-    for (unsigned i=start; i<end; ++i) {
++    // A launch background is often a single color outside the icon.
++    // Check every byte in BOTH source rows under the current read fence.
++    // A mismatch anywhere keeps the bilinear kernel for the entire row.
++    static_assert(kStride == 4*kW && kStride % 64 == 0);
++    const auto flat = vreinterpretq_u8_u32(vdupq_laneq_u32(
++        vreinterpretq_u32_u8(vld1q_u8(row)), 0));
++    auto diff = zero;
++    for (unsigned j=0; j<2*kStride; j+=64) {
++      const auto pixels = vld1q_u8_x4(row+j);
++      for (int part=0; part<4; ++part)
++        diff = vorrq_u8(diff, veorq_u8(pixels.val[part], flat));
++    }
++    if (!vmaxvq_u8(diff)) {
++      for (unsigned i=start; i<end; ++i)
++        vst1q_u8(out+i*16, Over(zero, flat, opacity[i]));
++    } else for (unsigned i=start; i<end; ++i) {
+       auto color = Interpolate(Horizontal(row, columns[i]),
+--- a/hwc2_device/HwcDisplay.cpp
++++ b/hwc2_device/HwcDisplay.cpp
+@@ -360,3 +360,3 @@
+       color_transform_hint_ == HAL_COLOR_TRANSFORM_IDENTITY &&
+-      (layers_.size() == 1 || (layers_.size() >= 3 && layers_.size() <= 5))) {
++      (layers_.size() == 1 || (layers_.size() >= 3 && layers_.size() <= 6))) {
+     if (!direct_) direct_ = std::make_shared<H4Direct>();

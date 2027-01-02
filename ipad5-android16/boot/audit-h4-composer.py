@@ -128,6 +128,24 @@ def screen_layout(rows):
     if order == [plane(0, 2400, wall=True), plane(1, 2048), plane(2, 2048), plane(3, 48),
                  plane(4, 268, 1780)]:
         return "wallpaper_overlay"
+    if len(order) in (5, 6) and len(order[2]) == 12:
+        flags, x, y, right, bottom = order[2][7:]
+        if (flags in (26, 27) and 0 <= x <= 192 and 0 <= y <= 256
+                and right == 1536-x and bottom == 2048-y
+                and abs(4*(right-x)-3*(bottom-y)) <= 7):
+            rect = (flags, x, y, right, bottom)
+            base = [plane(0, 2400, wall=True), plane(1, 2048)]
+            if order == [*base, (*plane(2, 2048)[:7], *rect), plane(3, 48), plane(4, 268, 1780)]:
+                return "scaled_launch"
+            if flags == 27 and order == [*base, (*plane(2, 2048, opaque=True, rgbx=True)[:7], *rect),
+                                         (*plane(3, 2048)[:7], *rect), plane(4, 48), plane(5, 268, 1780)]:
+                return "paired_launch"
+    if len(order) == 4 and order[3] == plane(3, 234, 1780):
+        for z in (1, 2):
+            for flags in (24, 25):
+                fg = (*plane(z, 2048)[:7], flags, 0, 0, 1536, 2048)
+                if order == sorted([plane(0, 2048, opaque=True, rgbx=True), fg, plane(3-z, 48), order[3]]):
+                    return "raised_taskbar"
     for height, suffix in ((234, "compact"), (268, "expanded")):
         y = 2048-height
         if order == [plane(0, 2048), plane(1, 48), plane(2, height, y)]:
@@ -147,8 +165,8 @@ def screen_layout(rows):
     return "other"
 
 
-def launch_frames(records, commits, layers, data):
-    """Correlate the new 648 paths with the actual drawer and three app gestures."""
+def launch_frames(records, commits, layers, data, *, require_scale=False):
+    """Correlate direct composition with the drawer and three app gestures."""
     submissions = {row[0]: row for row in commits}
     if len(submissions) != len(commits):
         raise ValueError("Duplicate DRM submission")
@@ -160,7 +178,8 @@ def launch_frames(records, commits, layers, data):
             raise ValueError("Repeated launch")
         start = points[0][0]
         duration = 1.45 if name == "Apps" else 2.8
-        direct, client, costs = 0, 0, []
+        direct, client, costs, scaled = 0, 0, [], []
+        paired, raised, durations = [], [], []
         for stamp, seq in data["frames"]:
             if not start <= stamp < start + duration:
                 continue
@@ -176,17 +195,33 @@ def launch_frames(records, commits, layers, data):
             order, (begin, end, target, present, _, _) = matches[0]
             if not 0 < begin <= end <= present or (target and not end <= target <= present):
                 raise ValueError("Incomplete launch timing")
+            durations.append(present-begin)
             if target:
                 client += 1
                 continue
             direct += 1
             route = screen_layout(layers.get(order, []))
+            if route == "scaled_launch":
+                scaled.append(present-begin)
+            if route == "paired_launch":
+                paired.append(present-begin)
+            if route == "raised_taskbar":
+                raised.append(present-begin)
             if (route in ("home_initial", "home_clipped") if name == "Apps" else route.startswith("fade_")):
                 costs.append(present-begin)
         if not costs:
             raise ValueError("Missing direct launch path for " + name)
         report[name] = dict(direct=direct, client=client, new_path=len(costs),
                             new_median_ms=round(statistics.median(costs)/1e6, 2))
+        if require_scale and name != "Apps":
+            if not scaled:
+                raise ValueError("Missing direct scaled launch for " + name)
+            report[name].update(paired_frames=len(paired), raised_frames=len(raised),
+                                over_budget=sum(t*60 > 10**9 for t in durations),
+                                worst_ms=round(max(durations)/1e6, 2))
+            report[name].update(scale_frames=len(scaled),
+                                scale_median_ms=round(statistics.median(scaled)/1e6, 2),
+                                scale_max_ms=round(max(scaled)/1e6, 2))
     if set(report) != {"Apps", "Settings", "Files", "Clock"}:
         raise ValueError("Incomplete launch sample")
     return report

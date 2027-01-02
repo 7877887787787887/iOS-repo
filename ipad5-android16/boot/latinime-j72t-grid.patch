@@ -1,0 +1,6 @@
+--- a/java/AndroidManifest.xml
++++ b/java/AndroidManifest.xml
+@@ -100,2 +100,3 @@
+         <activity android:name=".setup.SetupActivity"
++             android:enabled="false"
+              android:theme="@style/platformActivityTheme"

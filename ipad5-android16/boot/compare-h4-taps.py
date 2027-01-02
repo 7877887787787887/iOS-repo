@@ -69,6 +69,18 @@ class Capture:
         return self.read(str(self.seq[i]) + ".rgb")
 
 
+def screen_timing(capture, event, i):
+    """Keep waiting on a static splash visible and label any missing previews."""
+    start = event["t"]
+    first = bisect.bisect_left(capture.times, start)
+    if first == 0 or i < first or capture.times[i]-start < event["response"]:
+        raise ValueError("Missing launch onset or inconsistent screen time")
+    stamps = [start, *capture.times[first:i+1]]
+    missing = (capture.seq[i]-capture.seq[first-1])//2-(i-first+1)
+    return dict(screen=stamps[-1]-start, screen_missed=missing,
+                preview_gap=max(b-a for a,b in zip(stamps,stamps[1:])))
+
+
 def app_screens(capture):
     """Use the same pre-overlay screen checks as the stock app tour."""
     audit = runpy.run_path(str(Path(__file__).with_name("audit-h4-tour.py")))
@@ -80,7 +92,7 @@ def app_screens(capture):
                        bisect.bisect_right(capture.times, t+SECONDS-PRE-1/RATE)):
             rgb = capture.frame(i)
             if tests[app]("AR24", rgb) and not audit["black"](rgb):
-                event["screen"] = capture.times[i]-t
+                event.update(screen_timing(capture, event, i))
                 break
         else:
             raise ValueError("No matching app layout in comparison interval for " + app)
@@ -120,12 +132,15 @@ def render(captures, output, *, screens=False):
                         cache[n] = (i,raw.resize((480,640),Image.Resampling.LANCZOS))
                     frame.paste(cache[n][1],(left,205))
                     pen.text((left,151), name, font=label, fill=color)
+                    if screens and t >= event["response"]:
+                        feedback = f'First change  {event["response"]*1000:.0f} ms'
+                        pen.text((left+480,157), feedback, font=small, fill=pale, anchor="rt")
                     if 0 <= t < event["release"]-event["t"]:
                         x,y = left+round(event["x"]*1.25),205+round(event["y"]*1.25)
                         pen.ellipse((x-32,y-32,x+32,y+32),outline="#0695ff",width=4)
                     if screens and t >= 0:
                         moment = event["screen"]
-                        message = f"Opened in {moment:.2f} s" if t >= moment else f"{t:.2f} s"
+                        message = f"Screen at {moment:.2f} s" if t >= moment else f"{t:.2f} s"
                     elif t >= event["response"]:
                         message = f'{event["response"]*1000:.0f} ms'
                     elif t >= 0:
@@ -154,6 +169,8 @@ if __name__ == "__main__":
         for cap in captures:
             app_screens(cap)
             print(cap.path.name, "screen ms", {k:round(v["screen"]*1000,1) for k,v in cap.metrics.items()})
+            print(cap.path.name, "longest preview gap ms and missed previews",
+                  {k:(round(v["preview_gap"]*1000,1),v["screen_missed"]) for k,v in cap.metrics.items()})
     for path, cap in zip(args.input, captures):
         print(path.name, json.dumps({k: {"ms": round(v["response"]*1000, 2), "missed": v["missed"]}
                                     for k,v in cap.metrics.items()}), flush=True)

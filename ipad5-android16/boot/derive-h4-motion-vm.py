@@ -42,6 +42,19 @@ class Profile(NamedTuple):
     ramdisk: str
     changes: tuple[int, ...]
     parent: Parent = STOCK
+    system: str = ""
+
+    @property
+    def target_system(self):
+        return self.system or self.parent.system
+
+    def outer_block(self, n):
+        if not self.system:
+            return VENDOR_BLOCK+n
+        # The 650 KVM fixture maps this extent of inode 13 linearly.
+        if self != GRID or not 187604 <= n <= 220115:
+            raise ValueError("Unexpected system extent")
+        return 196864+(n-187604)
 
 
 MOTION = Profile(AFTER, DELTA, RAMDISK, CHANGES)
@@ -65,6 +78,30 @@ DIRECT = Profile(
     "62f6589e5c8f8d8046de025dd4adaf76520684a2f24319fd2895c3e5d9f25a02",
     (0, 1, 2, 3, 37, 8935, 8936, 8939, 8940, 8948, 8949, *range(8954, 8998),
      *range(28865, 28875), 28876, 28877, 28884, 28885, 28886), FEEDBACK)
+SCALE = Profile(
+    "137b61cbdfa87d3cd419e83f00b451cb81385d5e6a1e6b3b815cab5d33148d1b",
+    "609c87778abca298231412340bbeda6bc8c415301c523d4d39dac0527ca31346",
+    "75f4701cff0b5397eb6e107739c33069773991654a9bd56c88a79ee675516e9d",
+    (0, 1, 2, 3, 37, 8935, 8936, *range(8939, 8998),
+     *range(28865, 28875), 28876, 28877, 28884, 28885, 28886), FEEDBACK)
+SOLID = Profile(
+    "8f8e0854512b17c819d584e288ca58854e3942b97e55d9291ac7841c660980b8",
+    "969e16d085052ba1d85067fd006e74807befe72455fc9caefe8cdcf7c4064dd1",
+    "10c499db8350ed0bb03156319d255e65bf3d482883c55f631f6c77389f457369",
+    (0, 1, 2, 3, 37, 8935, 8936, *range(8939, 8998),
+     *range(28865, 28875), 28876, 28877, 28884, 28885, 28886), FEEDBACK)
+GRID = Profile(
+    SOLID.vendor, "fc2ed015f6320c8dcb9bca5bca28a2c1ed77d1488cbd712304f11bb6780542d7",
+    "ec9247685efd523952f17af7d2e7fce82e14660523da40076e47c6f17cba9f57",
+    (*range(203309, 203422), *range(203446, 203458)),
+    Parent("6ddb53e3000fd1afa08c2044b4a7f65e2f5efa260b5b517ff49ab358b4dbb4f9", 917504,
+           SOLID.ramdisk, FEEDBACK.system, SOLID.vendor),
+    "d191ed72307f0c5e24a258461c69eb0aa3b360305386c628d8c01ba9566a7b28")
+DRIVERS = {
+    SOLID: "0f41c883f150534b7bebd3c9b0312bde02ccd9053a23910e1f1d1af95cacffb5",
+    DIRECT: "b749cfb5cce35a00de6178809fb7f77a9186f38020814805b1aed803ef07e86b",
+    SCALE: "ba788f5a41b7061c64fe8ee2bc196660baed8f3770ba6c835856a387a917ff82",
+}
 
 
 def check(data, digest):
@@ -73,11 +110,11 @@ def check(data, digest):
 
 
 def pack(old, new, profile=MOTION):
-    check(old, profile.parent.vendor)
-    check(new, profile.vendor)
+    check(old, profile.parent.system if profile.system else profile.parent.vendor)
+    check(new, profile.system or profile.vendor)
     if tuple(i for i in range(len(old) // B)
              if old[i*B:i*B+B] != new[i*B:i*B+B]) != profile.changes:
-        raise ValueError("Unexpected changed vendor blocks")
+        raise ValueError("Unexpected changed image blocks")
     result = b"".join(new[i*B:i*B+B] for i in profile.changes)
     check(result, profile.delta)
     return result
@@ -122,7 +159,7 @@ def ramdisk(guest, profile=MOTION):
     if raw.count(manifest(profile.parent.vendor, profile.parent.system)) != 1:
         raise ValueError("Unexpected original image manifest")
     entry = policy["entry"]
-    extra = (entry(1, "images.sha256", 0o100600, manifest(profile.vendor, profile.parent.system))
+    extra = (entry(1, "images.sha256", 0o100600, manifest(profile.vendor, profile.target_system))
              + entry(0, "TRAILER!!!", 0, b""))
     extra += bytes(-len(extra) % 512)
     # Pin the gzip OS byte for a reproducible stream across Python versions.
@@ -152,14 +189,14 @@ def verify(disk, profile=MOTION):
         stage = Path(f"/proc/self/fd/{outer.fileno()}")
         read_image(disk, OFFSET, 2 << 30, stage, pass_fds=fds)
         subprocess.run(["e2fsck", "-fn", stage], pass_fds=fds, check=True)
-        for inode, expected in ((13, profile.parent.system), (14, profile.vendor)):
+        for inode, expected in ((13, profile.target_system), (14, profile.vendor)):
             with os.fdopen(os.memfd_create("inner"), "w+b") as image:
                 subprocess.run(["debugfs", "-R", f"cat <{inode}>", stage],
                                pass_fds=fds, stdout=image, check=True)
                 image.seek(0)
                 if hashlib.file_digest(image, "sha256").hexdigest() != expected:
                     raise ValueError(f"Readback mismatch on inode {inode}")
-                if inode == 14:
+                if inode == 14 or profile.system:
                     fd = image.fileno()
                     subprocess.run(["e2fsck", "-fn", f"/proc/self/fd/{fd}"], pass_fds=[fd], check=True)
 
@@ -176,7 +213,7 @@ def derive(disk, guest, blocks, out, profile=MOTION):
         tmp = Path(scratch).absolute()
         changes = {}
         for j, n in enumerate(profile.changes):
-            pos = OFFSET + (VENDOR_BLOCK + n) * B
+            pos = OFFSET + profile.outer_block(n) * B
             base = pos // CLUSTER * CLUSTER
             if base not in changes:
                 path = tmp / str(base)
@@ -199,25 +236,27 @@ def derive(disk, guest, blocks, out, profile=MOTION):
         subprocess.run(["qemu-img", "check", target], check=True)
         verify(target, profile)
         target.rename(out / target.name)
-    (out / "images.sha256").write_bytes(manifest(profile.vendor, profile.parent.system))
+    (out / "images.sha256").write_bytes(manifest(profile.vendor, profile.target_system))
     (out / "guest.gz").write_bytes(initrd)
 
 
-def install_direct(source, composer, output):
-    """Install the pinned 648 driver into a private copy of the 647 vendor."""
+def install_direct(source, composer, output, profile=DIRECT):
+    """Install a pinned driver into a private copy of the 647 vendor."""
     edit = runpy.run_path(str(Path(__file__).with_name("responsive-images.py")))
-    check(source.read_bytes(), LAUNCH.vendor)
+    original = source.read_bytes()
+    check(original, LAUNCH.vendor)
     data = composer.read_bytes()
-    check(data, "b749cfb5cce35a00de6178809fb7f77a9186f38020814805b1aed803ef07e86b")
+    check(data, DRIVERS[profile])
     with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
         stage = Path(tmp) / "vendor.img"
-        stage.write_bytes(source.read_bytes())
+        stage.write_bytes(original)
+        del original
         check(stage.read_bytes(), LAUNCH.vendor)
         edit["update"](stage, "/bin/hw/android.hardware.composer.hwc3-service.drm",
                        "hal_graphics_composer_default_exec",
                        "4a41211024d820647985171d1207c889027570268017aa205a201e952f0ab6be",
                        lambda _: data, mode="0755")
-        check(stage.read_bytes(), DIRECT.vendor)
+        check(stage.read_bytes(), profile.vendor)
         os.link(stage, output)
 
 
@@ -232,14 +271,20 @@ if __name__ == "__main__":
         command = commands.add_parser(mode)
         if mode in ("pack", "derive"):
             profiles = command.add_mutually_exclusive_group()
-            for label, target in (("history", HISTORY), ("launch", LAUNCH), ("direct", DIRECT)):
+            for label, target in (("history", HISTORY), ("launch", LAUNCH), ("direct", DIRECT), ("scale", SCALE),
+                                  ("solid", SOLID), ("grid", GRID)):
+                profiles.add_argument("--"+label, action="store_const", const=target, dest="profile")
+        if mode == "install-direct":
+            profiles = command.add_mutually_exclusive_group()
+            command.set_defaults(profile=DIRECT)
+            for label, target in (("scale", SCALE), ("solid", SOLID)):
                 profiles.add_argument("--"+label, action="store_const", const=target, dest="profile")
         for arg in args:
             command.add_argument(arg, type=Path)
     ns = parser.parse_args()
     selected = getattr(ns, "profile", None) or MOTION
     if ns.mode == "install-direct":
-        install_direct(ns.source, ns.composer, ns.output)
+        install_direct(ns.source, ns.composer, ns.output, selected)
     elif ns.mode in ("pack", "history"):
         packed = (history_blocks(ns.before) if ns.mode == "history" else
                   pack(ns.before.read_bytes(), ns.after.read_bytes(), selected))

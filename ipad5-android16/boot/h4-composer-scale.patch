@@ -1,0 +1,55 @@
+--- a/hwc2_device/h4-wallpaper.inc
++++ b/hwc2_device/h4-wallpaper.inc
+@@ -61,2 +61,4 @@
+
++#include "h4-scale.inc"
++
+ struct HomePainter {
+@@ -77,3 +79,4 @@
+             const uint8_t *overlay = nullptr, unsigned overlay_top = 0,
+-            unsigned taskbar_top = 1780) const {
++            unsigned taskbar_top = 1780, const LaunchScale *scale = nullptr) const {
++    alignas(16) uint8_t scaled[kStride];
+     const uint8x16_t order = {2,1,0,3,6,5,4,7,10,9,8,11,14,13,12,15};
+@@ -86,3 +89,4 @@
+                            taskbar && y >= taskbar_top ? taskbar + (y-taskbar_top)*kStride : nullptr;
+-      const uint8_t *fg = overlay && y >= overlay_top ? overlay + (y-overlay_top)*kStride : nullptr;
++      const uint8_t *fg = scale ? scale->Row(scaled, overlay, y) :
++                          overlay && y >= overlay_top ? overlay + (y-overlay_top)*kStride : nullptr;
+       for (unsigned i = 0; i < kW/4; ++i) {
+--- a/hwc2_device/h4-direct.inc
++++ b/hwc2_device/h4-direct.inc
+@@ -150,3 +150,3 @@
+                    bool opaque_rgba = false, bool black_base = false, bool slide = false,
+-                   uint8_t *opacity = nullptr) {
++                   uint8_t *opacity = nullptr, LaunchScale *scale = nullptr) {
+   const auto *b = layer.TraceBuffer();
+@@ -160,2 +160,10 @@
+       !pi.display_frame.i_rect) return false;
++  const auto& dst = *pi.display_frame.i_rect;
++  if (scale) {
++    if (!pi.source_crop.f_rect || z != 2 || height != kH) return false;
++    const auto& crop = *pi.source_crop.f_rect;
++    if (crop.left != 0.f || crop.top != 0.f || crop.right != float(kW) ||
++        crop.bottom != float(kH)) return false;
++    return scale->Setup(dst.left, dst.top, dst.right, dst.bottom, pi.alpha);
++  }
+   if (opacity) {
+@@ -185,2 +193,3 @@
+   h4::HomePainter painter{};
++  h4::LaunchScale scaler{};
+   bool disabled = false;
+@@ -191,2 +200,3 @@
+     const bool single = count == 1;
++    const h4::LaunchScale *scale = nullptr;
+     const bool wall = count >= 3 && h4::Wallpaper(*layers[0], painter);
+@@ -206,2 +216,4 @@
+           overlay_top = layers[2]->GetLayerData().pi.display_frame.i_rect->top;
++        else if (h4::Layout(*layers[2], 2, 0, h4::kH, false, false, false, nullptr, &scaler))
++          scale = &scaler;
+         else return {};
+@@ -280,3 +292,3 @@
+                    count == 3 ? nullptr : input[count-1]->ptr,
+-                   count == 5 ? input[2]->ptr : nullptr, overlay_top, taskbar_top);
++                   count == 5 ? input[2]->ptr : nullptr, overlay_top, taskbar_top, scale);
+     } else if (overlay) {

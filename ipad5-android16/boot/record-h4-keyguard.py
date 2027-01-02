@@ -28,6 +28,9 @@ GUESTS = {
     "515de5f160ec5ee03d780c34ad149ba105813478808ee733d8ae4702a649a5b2": "646",
     "252b423563aee2c4eefacc472bf7449ed05d2adba8e6985e348d2db5f414a017": "647",
     "62f6589e5c8f8d8046de025dd4adaf76520684a2f24319fd2895c3e5d9f25a02": "648",
+    "75f4701cff0b5397eb6e107739c33069773991654a9bd56c88a79ee675516e9d": "649",
+    "10c499db8350ed0bb03156319d255e65bf3d482883c55f631f6c77389f457369": "650",
+    "ec9247685efd523952f17af7d2e7fce82e14660523da40076e47c6f17cba9f57": "651",
 }
 
 
@@ -97,7 +100,7 @@ def record(window, mem, stream, dest, origin, trial):
                         print("Rendered Home", home, flush=True)
             time.sleep(.002)
 
-    if trial in ("640", "641", "642", "646", "647", "648"):
+    if trial in ("640", "641", "642", "646", "647", "648", "649", "650", "651"):
         freq = runpy.run_path(str(HERE / "h4-vm-frequency.py"))
         khz = json.loads(Path("frequency.json").read_text())[0]
         until(3.7)
@@ -135,11 +138,11 @@ def record(window, mem, stream, dest, origin, trial):
         until(now() + .05)
     if home is not None:
         # Keep the extra wait visible on the recording and in the deadline.
-        wait = .95 if trial in ("646", "647", "648") and os.environ.get("J72T_VM_SETTLE_HOME") == "1" else .5
+        wait = .95 if trial in ("646", "647", "648", "649", "650", "651") and os.environ.get("J72T_VM_SETTLE_HOME") == "1" else .5
         until(home + wait)
     data = dict(trial=trial, frames=frames, guest_ns=times, locked=locked, boot_checked=checked,
                 home=home, events=events, duration=now())
-    if trial in ("640", "641", "642", "646", "647", "648"):
+    if trial in ("640", "641", "642", "646", "647", "648", "649", "650", "651"):
         data.update(policy_khz=khz, policy_registered=registered)
     if home is None or not vk["launcher_sample"](formats[-1], pixels[-1]):
         tour["save_capture"](dest, data, pixels)
@@ -174,7 +177,7 @@ def main(origin, dest):
         raise ValueError("Invalid private QMP socket")
     dest.mkdir(mode=0o700)
     os.environ.pop("J72T_VM_HOME_COMPOSER", None)
-    if trial == "648":
+    if trial in ("648", "649", "650", "651"):
         os.environ["J72T_VM_HOME_COMPOSER"] = "1"
     for name in ("TABLET_STYLE", "LAUNCHER_CANVAS", "APP_CANVAS", "CLOCK_CANVAS"):
         os.environ["J72T_VM_" + name] = "1"

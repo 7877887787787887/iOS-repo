@@ -301,14 +301,14 @@ if __name__ == "__main__":
     parser.add_argument("--require-clear", action="store_true")
     parser.add_argument("--clock-canvas", action="store_true")
     parser.add_argument("--home-composer", action="store_true")
-    parser.add_argument("--launch-composer", action="store_true", help="Trial 648 direct initial taskbar")
+    parser.add_argument("--launch-composer", action="store_true", help="Trials 648 through 651 direct initial taskbar")
     parser.add_argument("--stock-drawer", action="store_true", help="Check the trial 635 drawer and Settings tap")
     args = parser.parse_args()
     if args.home_composer and args.stock_drawer:
         parser.error("The stock drawer requires canvas on the first Home frame")
     if args.launch_composer and (not args.stock_drawer or args.home_composer or
-            json.loads((args.folder.parent/"tour.json").read_text()).get("trial") != "648"):
-        parser.error("Expected trial 648 with the stock drawer")
+            json.loads((args.folder.parent/"tour.json").read_text()).get("trial") not in ("648", "649", "650", "651")):
+        parser.error("Expected trial 648, 649, 650 or 651 with the stock drawer")
     require_switches = os.getenv("J72T_VM_PREFETCH") == "1"
     require_timing = os.getenv("J72T_VM_PANEL_TIMING") == "1"
     for k in list(os.environ):

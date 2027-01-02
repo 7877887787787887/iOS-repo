@@ -47,6 +47,18 @@ class Feedback(unittest.TestCase):
         with self.assertRaises(ValueError):
             change(before, after, 8, 10)
 
+    def test_launch_gaps_include_waits_and_record_missed_samples(self):
+        class Tour:
+            times = [0.2, 1.05, 1.1, 1.7, 2.]
+            seq = [12, 14, 16, 20, 22]
+        event = dict(t=1., response=.05)
+        result = compare["screen_timing"](Tour(), event, 4)
+        self.assertAlmostEqual(result["preview_gap"], .6)
+        self.assertEqual(result["screen_missed"], 1)
+        self.assertEqual(result["screen"], 1.)
+        with self.assertRaises(ValueError):
+            compare["screen_timing"](Tour(), dict(t=1., response=.3), 2)
+
     def test_app_timer_rejects_blank_screen_even_after_feedback(self):
         class Blank:
             metrics = {"Settings": {"t": 1., "response": .05}}
