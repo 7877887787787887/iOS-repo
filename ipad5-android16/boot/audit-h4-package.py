@@ -468,7 +468,7 @@ def check_graphics_properties(root):
     print("PASS H4 threaded SkiaGL, HWUI GL, shader startup and ANGLE with SwiftShader")
 
 
-def inspect(root, initrd, prebuilts):
+def inspect(root, initrd, prebuilts, *, extra_overlays=0):
     system, vendor = root / "system/system", root / "vendor"
     props = (vendor / "build.prop").read_text().splitlines()
     for prop in ("ro.product.vendor.device=j72t-port", "ro.board.platform=s8003",
@@ -549,7 +549,7 @@ def inspect(root, initrd, prebuilts):
             if not bpf:
                 paths.append(p)
     print("PASS archive CRC and ELF headers", dict(counts))
-    expected = {".apk": 118, ".capex": 23, ".apex": 15, ".jar": 101, ".zip": 2}
+    expected = {".apk": 118 + extra_overlays, ".capex": 23, ".apex": 15, ".jar": 101, ".zip": 2}
     require(all(counts[k] == v for k, v in expected.items()), "Unexpected H4 package inventory")
     print("Embedded ARM64 libraries", len(embedded))
     dependencies(root, paths, embedded)
@@ -671,7 +671,10 @@ def check_operating_points(blob):
     print("PASS native J72t template, two Twister cores, seven CPU and four GPU operating points")
 
 
-def diagnostic_export(startup, preopt=False, panel=False, revalidate=False):
+def diagnostic_export(startup, preopt=False, panel=False, revalidate=False, bands=False):
+    if bands:
+        require(not (startup or preopt or panel or revalidate), "Cannot mix band compositor profiles")
+        return runpy.run_path(str(HERE / "export-h4-bands.py"))
     if revalidate:
         require(not (startup or preopt or panel), "Cannot mix revalidation profiles")
         return runpy.run_path(str(HERE / "export-h4-revalidate.py"))
@@ -684,8 +687,8 @@ def diagnostic_export(startup, preopt=False, panel=False, revalidate=False):
     return runpy.run_path(str(HERE / ("export-h4-startup.py" if startup else "export-h4-search.py")))
 
 
-def audit_search(archive, prebuilts, *, startup=False, preopt=False, panel=False, revalidate=False):
-    variant = diagnostic_export(startup, preopt, panel, revalidate)
+def audit_search(archive, prebuilts, *, startup=False, preopt=False, panel=False, revalidate=False, bands=False):
+    variant = diagnostic_export(startup, preopt, panel, revalidate, bands)
     require(shutil.disk_usage("/dev/shm").free > 4 << 30, "Insufficient memory for full archive audit")
     with tempfile.TemporaryDirectory(dir="/dev/shm", prefix="j72t-search-audit-") as tmp:
         root = Path(tmp)
@@ -701,21 +704,21 @@ def audit_search(archive, prebuilts, *, startup=False, preopt=False, panel=False
                     with source.open(info) as src, target.open("xb") as dest:
                         shutil.copyfileobj(src, dest, 4 << 20)
                     require(variant["images"]["digest"](target) == pin, "Changed archive member")
-        audit(root, prebuilts, search=not (startup or preopt or panel or revalidate), startup=startup,
-              preopt=preopt, panel=panel, revalidate=revalidate)
+        audit(root, prebuilts, search=not (startup or preopt or panel or revalidate or bands), startup=startup,
+              preopt=preopt, panel=panel, revalidate=revalidate, bands=bands)
 
 
 def audit(package, prebuilts, *, tablet=False, codec=False, yuv_source=None, yuv_allocator=None,
-          search=False, startup=False, preopt=False, panel=False, revalidate=False):
+          search=False, startup=False, preopt=False, panel=False, revalidate=False, bands=False):
     require((yuv_source is None) == (yuv_allocator is None),
             "YUV audit requires both tablet321 source and allocator")
     diagnostic = None
-    if search or startup or preopt or panel or revalidate:
-        require(yuv_source is None and not tablet and sum((search, startup, preopt, panel, revalidate)) == 1,
+    if search or startup or preopt or panel or revalidate or bands:
+        require(yuv_source is None and not tablet and sum((search, startup, preopt, panel, revalidate, bands)) == 1,
                 "Cannot mix diagnostic images")
-        updated = diagnostic_export(startup, preopt, panel, revalidate)
+        updated = diagnostic_export(startup, preopt, panel, revalidate, bands)
         diagnostic = {name: updated[name] for name in ("INITRD", "PREINIT", "STAGE", "SYSTEM")}
-        diagnostic["VENDOR"] = updated["VENDOR"] if preopt or panel or revalidate else updated["package"]["VENDOR"]
+        diagnostic["VENDOR"] = updated["VENDOR"] if preopt or panel or revalidate or bands else updated["package"]["VENDOR"]
         diagnostic["LIST"] = updated["inventory"]()["trial/SHA256SUMS"][1]
         codec = True
     elif yuv_source is not None:
@@ -765,8 +768,8 @@ def audit(package, prebuilts, *, tablet=False, codec=False, yuv_source=None, yuv
             extract(image, Path(work) / Path(name).stem)
         check_firmware_pair(kernel, Path(work) / "vendor/firmware")
         check_wifi(Path(work), trial / "s8003-j72t.dtb")
-        inspect(Path(work), initrd, prebuilts)
-        if panel or revalidate:
+        inspect(Path(work), initrd, prebuilts, extra_overlays=len(updated["OVERLAYS"]) if bands else 0)
+        if panel or revalidate or bands:
             updated["check_extracted"](Path(work))
         if codec:
             check_packaged_audio(Path(work), trial / "s8003-j72t.dtb", prebuilts.parent)
@@ -775,12 +778,12 @@ def audit(package, prebuilts, *, tablet=False, codec=False, yuv_source=None, yuv
 if __name__ == "__main__":
     os.umask(0o077)
     if sys.argv[1:2] in (["--search-diagnostic"], ["--startup-diagnostic"], ["--preopt-diagnostic"],
-                         ["--panel-diagnostic"], ["--revalidate-diagnostic"]):
+                         ["--panel-diagnostic"], ["--revalidate-diagnostic"], ["--bands-diagnostic"]):
         if len(sys.argv) != 4:
             raise SystemExit("Expected " + sys.argv[1] + " ARCHIVE AOSP_PREBUILTS")
         audit_search(Path(sys.argv[2]), Path(sys.argv[3]), startup=sys.argv[1] == "--startup-diagnostic",
                      preopt=sys.argv[1] == "--preopt-diagnostic", panel=sys.argv[1] == "--panel-diagnostic",
-                     revalidate=sys.argv[1] == "--revalidate-diagnostic")
+                     revalidate=sys.argv[1] == "--revalidate-diagnostic", bands=sys.argv[1] == "--bands-diagnostic")
         sys.exit(0)
     if sys.argv[1:2] == ["--yuv-diagnostic"]:
         if len(sys.argv) != 6:

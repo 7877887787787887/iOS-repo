@@ -13,9 +13,37 @@ export = runpy.run_path(str(Path(__file__).with_name("export-h4-search.py")))
 startup = runpy.run_path(str(Path(__file__).with_name("export-h4-startup.py")))
 panel = runpy.run_path(str(Path(__file__).with_name("export-h4-panel.py")))
 retry = runpy.run_path(str(Path(__file__).with_name("export-h4-revalidate.py")))
+bands = runpy.run_path(str(Path(__file__).with_name("export-h4-bands.py")))
 
 
 class SearchPackage(unittest.TestCase):
+    def test_bands_binds_device_images_to_the_original_boot_files(self):
+        old, new = retry["inventory"](), bands["inventory"]()
+        self.assertEqual(list(old), list(new))
+        self.assertEqual({k for k in old if old[k] != new[k]},
+                         {"pair/system.img", "pair/vendor.img", "trial/initrd",
+                          "trial/SHA256SUMS", "trial/images.sha256"})
+        self.assertEqual(bands["STAGE"], "j72t-android-stage-d191ed72-f9d9ca1a")
+        self.assertEqual(new["pair/system.img"], (old["pair/system.img"][0], bands["SYSTEM"]))
+        self.assertEqual(new["pair/vendor.img"], (134217728, bands["VENDOR"]))
+        self.assertEqual(new["trial/initrd"], (14934867, bands["INITRD"]))
+        self.assertEqual(new["trial/SHA256SUMS"], (470, bands["LIST"]))
+        self.assertNotEqual(bands["VENDOR"], bands["vm"]["BANDS"].vendor)
+        self.assertNotEqual(bands["COMPOSER"], retry["COMPOSER"])
+
+    def test_bands_rejects_other_profiles_and_wrong_vendor_before_modification(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            candidate = Path(tmp) / "wrong.zip"
+            with zipfile.ZipFile(candidate, "x") as z:
+                for name in retry["inventory"]():
+                    z.writestr(retry["PREFIX"] + name, b"")
+            original = candidate.read_bytes()
+            with self.assertRaisesRegex(ValueError, "archive inventory"):
+                bands["verify"](candidate)
+            with self.assertRaisesRegex(ValueError, "Expected private VM vendor"):
+                bands["remove_vm_log_hook"](candidate)
+            self.assertEqual(candidate.read_bytes(), original)
+
     def test_revalidation_changes_vendor_and_its_bindings_only(self):
         old, new = panel["inventory"](), retry["inventory"]()
         self.assertEqual(list(new), list(old))

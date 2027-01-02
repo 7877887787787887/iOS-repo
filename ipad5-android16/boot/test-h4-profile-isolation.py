@@ -6,13 +6,14 @@ import runpy
 import sys
 import uuid
 
-if not 6 <= len(sys.argv) <= 12:
-    raise SystemExit('Expected LAUNCH104 TABLET321 PRIME DISPLAY LAYERS [YUV [SEARCH [STARTUP [PREOPT [PANEL [REVALIDATE]]]]]] package directories')
+if not 6 <= len(sys.argv) <= 13:
+    raise SystemExit('Expected LAUNCH104 TABLET321 PRIME DISPLAY LAYERS [YUV [SEARCH [STARTUP [PREOPT [PANEL [REVALIDATE [BANDS]]]]]]] package directories')
 expected = {'launch104': '65acc02e', 'tablet321': 'db861783', 'prime-diagnostic': 'e0e202e8',
             'display-diagnostic': 'f11dd516', 'layers-diagnostic': '45d20036',
             'yuv-diagnostic': '642b5692', 'search-diagnostic': '53f868ed',
             'startup-diagnostic': '8fb2d503', 'preopt-diagnostic': 'ac2ad69a',
-            'panel-diagnostic': '6e61bb14', 'revalidate-diagnostic': 'bbb83152'}
+            'panel-diagnostic': '6e61bb14', 'revalidate-diagnostic': 'bbb83152',
+            'bands-diagnostic': '438bfb88'}
 profiles = tuple(expected)[:len(sys.argv)-1]
 app = runpy.run_path(str(Path(__file__).resolve().parent / 'orchard-panel-entry.py'))
 if set(app['LAUNCH_PROFILES']) != set(expected):

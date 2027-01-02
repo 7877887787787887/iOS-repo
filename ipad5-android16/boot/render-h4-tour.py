@@ -219,7 +219,7 @@ def boot_timeline(boot):
 def keyguard_timeline(boot):
     """A visual diagnostic only. No claim about input focus or service identity."""
     duration = visual_timeline(boot)
-    if (boot["trial"] not in ("635", "638", "639", "640", "641", "642", "646", "647", "648", "649", "650", "651") or not 1 <= len(boot["events"]) <= 2
+    if (boot["trial"] not in ("635", "638", "639", "640", "641", "642", "646", "647", "648", "649", "650", "651", "652") or not 1 <= len(boot["events"]) <= 2
             or not any(t == boot["locked"] for t, _ in boot["frames"])
             or not 0 < boot["boot_checked"] < boot["home"]):
         raise ValueError("Missing keyguard evidence")
@@ -234,7 +234,48 @@ def keyguard_timeline(boot):
     return duration
 
 
-def render(folder, output, clean, guided=False, wide=False, cold=False, keyguard=False):
+def paced_slots(frames, stamps, offset=0.):
+    """Present captured frames once in order, with at most one extra tick of buffering.
+
+    Host polling jitters around refresh boundaries. Prefer guest intervals when
+    choosing between the next two output ticks. Keep a gap for a guest
+    interval of 28 ms or more even during an irregular launch burst.
+    """
+    if (not frames or len(frames) != len(stamps)
+            or any(type(t) is not int or t <= 0 for t in stamps)
+            or any(a >= b for a,b in zip(stamps, stamps[1:]))
+            or any(a[0] >= b[0] for a,b in zip(frames,frames[1:]))):
+        raise ValueError("Missing or inconsistent guest frame timestamps")
+    parents = []
+    costs = {}
+    for i, (t, _) in enumerate(frames):
+        first = math.ceil((offset+t)*FPS)
+        if not i:
+            costs = {first: (0,0), first+1: (0,1)}
+            continue
+        delta = stamps[i]-stamps[i-1]
+        interval = (delta*FPS+500_000_000)//1_000_000_000
+        target = max(1, interval)
+        step = 2 if delta >= 28_000_000 else 1
+        choices = {}
+        for slot in (first, first+1):
+            # Prefer the guest cadence, then the smallest total delay.
+            options = [((errors + abs(slot-prev-target), delay + slot-first), prev)
+                       for prev,(errors,delay) in costs.items() if slot-prev >= step]
+            if options:
+                choices[slot] = min(options)
+        if not choices:
+            raise ValueError("Guest burst cannot fit the one-frame buffer")
+        parents.append({slot: prev for slot,(_,prev) in choices.items()})
+        costs = {slot: cost for slot,(cost,_) in choices.items()}
+    result = [min(costs, key=costs.get)]
+    for previous in reversed(parents):
+        result.append(previous[result[-1]])
+    return result[::-1]
+
+
+def render(folder, output, clean, guided=False, wide=False, cold=False, keyguard=False,
+           paced=False):
     if keyguard and cold:
         raise ValueError("Select a single boot recording type")
     cold = cold or keyguard
@@ -274,7 +315,21 @@ def render(folder, output, clean, guided=False, wide=False, cold=False, keyguard
                 "-s", "384x512", "-r", str(FPS), "-i", "-", *metadata, "-an", "-vf", filters, "-c:v", "libx264",
                 "-threads", "3", "-pix_fmt", "yuv420p", "-preset", "veryfast", "-crf", "15",
                 "-movflags", "+faststart", "-metadata", "title=J72t Android 16 | VM navigation", output.absolute()]
-        timeline_files = [(offset+t, folder / f"{seq}.rgb") for t, seq in frames]
+        times = [offset+t for t, _ in frames]
+        if paced:
+            slots = paced_slots(frames, data.get("guest_ns", []), offset)
+            if slots[-1] >= math.ceil((duration+offset)*FPS):
+                raise ValueError("Final preview falls outside recording")
+            original = [math.ceil(t*FPS) for t in times]
+            print("Navigation previews", len(slots), "original slot collisions",
+                  len(slots)-len(set(original)), "paced collisions", len(slots)-len(set(slots)))
+            times = [slot/FPS for slot in slots]
+        timeline_files = [(t, folder / f"{seq}.rgb") for t, (_,seq) in zip(times, frames, strict=True)]
+        if paced and not cold and times[0] > 0:
+            # The first sample is a static preview of Home when recording begins.
+            if frames[0][0] > 1/FPS:
+                raise ValueError("Missing initial Home preview")
+            timeline_files[0] = (0., timeline_files[0][1])
         if cold:
             timeline_files = ([(0., None)] +
                               [(t, folder.parent / f"{seq}.rgb") for t, seq in boot["frames"]] +
@@ -303,6 +358,8 @@ if __name__ == "__main__":
     parser.add_argument("folder", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--clean", action="store_true")
+    parser.add_argument("--paced", action="store_true",
+                        help="Buffer navigation previews by up to one tick using guest cadence")
     parser.add_argument("--boot", action="store_true", help="Include the recorded cold boot before navigation")
     parser.add_argument("--keyguard", action="store_true", help="Show the first-boot swipe in a visual diagnostic")
     parser.add_argument("--guided", action="store_true", help="Caption each gesture outside the screen")
@@ -310,4 +367,5 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if args.wide and args.clean:
         parser.error("--wide includes touch markers and cannot be combined with --clean")
-    render(args.folder, args.output, args.clean, args.guided, args.wide, args.boot, args.keyguard)
+    render(args.folder, args.output, args.clean, args.guided, args.wide, args.boot, args.keyguard,
+           args.paced)

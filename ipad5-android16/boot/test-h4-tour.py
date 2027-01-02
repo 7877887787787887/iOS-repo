@@ -13,6 +13,33 @@ actions = ("Apps", "Settings", "Scroll down", "Scroll up", "Home", "Files", "Hom
 events = [(action, [(t, 100, 150)], t + .08) for t, action in enumerate(actions, 1)]
 
 
+class VideoCadence(unittest.TestCase):
+    def test_short_taps_keep_the_same_targets_and_launch_windows(self):
+        recorder = runpy.run_path(str(Path(__file__).with_name("record-h4-tour.py")))
+        old = recorder["scroll_route"](3)
+        new = recorder["quick_contacts"](old)
+        self.assertEqual([r[:4] for r in new], [r[:4] for r in old])
+        self.assertEqual([r[4] for r in new if r[2] == r[3]], [.04]*6)
+        self.assertEqual([r[5] for r in new if r[0].startswith("Scroll ")], [1.1]*6)
+        self.assertTrue(all(a[5] == b[5] for a,b in zip(old,new) if not a[0].startswith("Scroll ")))
+        self.assertEqual(recorder["scroll_route"](3), old)
+
+    def test_host_jitter_preserves_each_scroll_frame_and_real_stall(self):
+        frames = [(t/1000, 2*i) for i,t in enumerate([1,16,34,49,83,101],1)]
+        guest = [1_000_000_000 + round(i*1e9/60) for i in (0,1,2,3,5,6)]
+        slots = render["paced_slots"](frames, guest)
+        self.assertEqual(slots, [1,2,3,4,6,7])
+        for (t,_), slot in zip(frames,slots):
+            self.assertLessEqual(t*60, slot)
+            self.assertLess(slot-t*60, 2)
+
+    def test_refuses_missing_stamps_or_unrepresentable_bursts(self):
+        frames = [(.001,2),(.002,4),(.003,6)]
+        for stamps in ([], [1,2], [1,2,2], [1,-4,5], [1,2,3]):
+            with self.assertRaises(ValueError):
+                render["paced_slots"](frames, stamps)
+
+
 class CanvasMap(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

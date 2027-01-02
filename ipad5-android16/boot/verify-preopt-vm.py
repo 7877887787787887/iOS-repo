@@ -684,6 +684,20 @@ def observe_art(mem, server):
     results = {r for r in read(mem, b"ArtService") if r[:2] == (1000, server)
                and b"\0" not in r[-1] and r[-1].startswith(b"Dexopt result: ")
                and r[-1].endswith(b"}") and b"{dexContainerFile=/apex/" in r[-1]}
+    # The live pages can be compressed before the end of the UI tour.
+    # Use the same checked fragment joins as the stopped audit while they
+    # are still present. Never replace evidence of actual recompilation.
+    try:
+        accepted(server, art, results)
+    except ValueError as exc:
+        if str(exc) not in ("Incomplete ARM64 preopt evidence", "Missing package results"):
+            raise
+        art.update(r for r in split_artd(mem, server) if r[0] == 1082)
+        for source in (read(mem, b"ArtService", continuation=art_continuation),
+                       split_result_headers(mem, server), split_result_prefixes(mem, server)):
+            results.update(r for r in source if r[:2] == (1000, server)
+                           and b"\0" not in r[-1] and r[-1].startswith(b"Dexopt result: ")
+                           and r[-1].endswith(b"}") and b"{dexContainerFile=/apex/" in r[-1])
     return server, art, results
 
 

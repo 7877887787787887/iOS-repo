@@ -1,8 +1,13 @@
 #!/usr/bin/env bash
-# Compare the actual trial 634 and scanline composer routines on an ARM64 host.
+# Compare actual serial and optimized composer routines on an ARM64 host.
 set -euo pipefail
+flags=()
+if [[ ${1:-} == --bands ]]; then
+    flags+=(-DH4_BANDS -pthread)
+    shift
+fi
 if [[ $# != 2 ]]; then
-    echo "Usage: $0 REVALIDATE_HWC2_DIRECTORY SCANLINES_HWC2_DIRECTORY" >&2
+    echo "Usage: $0 [--bands] BASELINE_HWC2_DIRECTORY CANDIDATE_HWC2_DIRECTORY" >&2
     exit 2
 fi
 tmp=$(mktemp -d)
@@ -11,15 +16,31 @@ extract() {
     local src=$1
     sed -n '/^inline uint8x16_t Over(/,/^inline bool Wallpaper(/{ /^inline bool Wallpaper(/!p; }' "$src/h4-direct.inc" |
         sed '/^#include "h4-wallpaper.inc"$/d'
-    cat "$src/h4-wallpaper.inc"
+    while IFS= read -r line || [[ -n $line ]]; do
+        case "$line" in
+            '#include "h4-scale.inc"') cat "$src/h4-scale.inc";echo ;;
+            '#include "h4-bands.inc"') cat "$src/h4-bands.inc";echo ;;
+            *) printf '%s\n' "$line" ;;
+        esac
+    done < "$src/h4-wallpaper.inc"
 }
 extract "$1" > "$tmp/baseline.inc"
 extract "$2" > "$tmp/candidate.inc"
-grep -q 'fetch(tap.first)' "$tmp/candidate.inc"
-if grep -q 'fetch(tap.first)' "$tmp/baseline.inc"; then exit 1; fi
+if (( ${#flags[@]} )); then
+    grep -q 'struct LaunchScale' "$tmp/baseline.inc"
+    marker='worker.Run(rows)'
+else
+    marker='fetch(tap.first)'
+fi
+grep -Fq "$marker" "$tmp/candidate.inc"
+if grep -Fq "$marker" "$tmp/baseline.inc"; then exit 1; fi
 cat > "$tmp/check.cpp" <<'CPP'
 #include <algorithm>
 #include <arm_neon.h>
+#include <atomic>
+#include <condition_variable>
+#include <mutex>
+#include <pthread.h>
 #include <cassert>
 #include <chrono>
 #include <cstdio>
@@ -69,6 +90,34 @@ int main() {
         assert(a==b);
         for (unsigned j=0;j<pad;++j) assert(b[j]==0xed && b[n+pad+j]==0xed);
     }
+#ifdef H4_BANDS
+    base::LaunchScale serial{};
+    next::LaunchScale parallel{};
+    unsigned shared=0;
+    for (int frame=0;frame<32;++frame) {
+        const int x=(frame*47)%193, y=(4*x+1)/3;
+        const bool pair=frame%3==1;
+        const float alpha=pair ? 1.f : (frame%7)/6.f;
+        assert(serial.Setup(x,y,kW-x,kH-y,alpha));
+        assert(parallel.Setup(x,y,kW-x,kH-y,alpha));
+        if (frame==16) std::fill(fg.begin(),fg.end(),255);
+        // Single byte changes on either side of every scheduling boundary.
+        for (unsigned r=64;r<kH;r+=64) {
+            fg[r*kStride-1]^=105;
+            fg[r*kStride+frame]^=201;
+        }
+        const auto *lower=pair?app.data():nullptr;
+        old.Draw(a.data()+pad,wall.data(),app.data(),status.data(),bar.data(),
+                 fg.data(),0,1780,&serial,lower);
+        auto taken=current.Draw(b.data()+pad,wall.data(),app.data(),status.data(),bar.data(),
+                                fg.data(),0,1780,&parallel,lower);
+        if (taken && taken<32) ++shared;
+        assert(a==b);
+        for (unsigned j=0;j<pad;++j) assert(b[j]==0xed && b[n+pad+j]==0xed);
+    }
+    assert(shared);
+    printf("PASS 32 exact scaled panels including paired layers, %u shared draws\n",shared);
+#endif
     for (unsigned rows : {48u,234u,268u}) {
         for (unsigned i=0;i<rows*kStride;i+=64) {
             const auto mode=i/64%4;
@@ -86,5 +135,5 @@ int main() {
            median(before),median(after),before.size());
 }
 CPP
-"${CXX:-clang++}" -Wall -Wextra -Werror -std=c++20 -O2 "$tmp/check.cpp" -o "$tmp/check"
+"${CXX:-clang++}" "${flags[@]}" -Wall -Wextra -Werror -std=c++20 -O2 "$tmp/check.cpp" -o "$tmp/check"
 "$tmp/check"

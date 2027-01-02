@@ -604,7 +604,14 @@ def text_entries(mem, tag, *, continuation=None):
         if (len(payload) != length or HEADER.unpack_from(mem, start - HEADER.size) != fields or
                 payload[1:1 + len(key)] != key or not payload.endswith(b"\0")):
             continue
-        yield uid, pid, seq, payload[0], payload[1 + len(key):-1]
+        message = payload[1 + len(key):-1]
+        # Logd text has one terminal NUL. At a 16 KiB crossing a physical
+        # scan can concatenate an unrelated page and end on a stray zero.
+        # Reject the broken candidate. Keep all complete copies for merge.
+        if (tag == b"SystemServerTiming" and start // 16384 != (start+length-1) // 16384
+                and b"\0" in message):
+            continue
+        yield uid, pid, seq, payload[0], message
 
 
 def service_start_tail(mem, start, fields, name):

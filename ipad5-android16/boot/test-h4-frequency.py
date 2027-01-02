@@ -100,6 +100,21 @@ class PolicyGuest(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.audit["merge"]([rows, [(tag, (1000, 829, 3, 4, msg))]])
 
+    def test_timing_message_crosses_physical_page(self):
+        tag = b"SystemServerTiming"
+        prefix = b"\x04" + tag + b"\0OnBootPhase_520_com.and"
+        def copies(tail):
+            body = prefix + tail + b"\0"
+            header = self.audit["HEADER"].pack(1000, 832, 832, 5969, 12, 900, len(body))
+            blob = bytes(16384-len(prefix)-len(header)) + header + body
+            return [(tag,row) for row in self.audit["logd"]["text_entries"](blob,tag)]
+        self.assertFalse(copies(bytes(22)))
+        self.assertFalse(copies(b"\x01\x04\x00\x00unrelated"))
+        correct = copies(b"roid.server.Service")
+        self.assertEqual(len(correct), 1)
+        with self.assertRaisesRegex(ValueError, "Conflicting retained sequence"):
+            self.audit["merge"]([correct,copies(b"roid.server.Another")])
+
     def test_compressed_chunk_is_all_or_nothing(self):
         import ctypes as c
         try:

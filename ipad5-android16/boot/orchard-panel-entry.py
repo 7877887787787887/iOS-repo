@@ -221,6 +221,7 @@ LAUNCH_PROFILES = {
     'preopt-diagnostic': ('fdc56e1f3e78b10b2663687224aa9741e62c51ee46a27b890e49721d7b9eb585', 14934868),
     'panel-diagnostic': ('d1aac18a1a734bcbe834e4506e813cc3bce834540616e2d0d58cb439ba4bfa9e', 14934849),
     'revalidate-diagnostic': ('621fcaf5dd40ba1a1100b054600c264eeabaed48f8fdf21d93496a28a916389d', 14934849),
+    'bands-diagnostic': ('a2eee7549a1662e3cf1a28852536fe5cf673b88682dfebb5b46cc8797f818737', 14934867),
 }
 LAUNCH_NAMES = ('linux', 'initrd', 's8003-j72t.dtb', 'images.sha256', 'required-args.txt', 'HOST-ONLY.txt')
 TRIAL_TITLES = {
@@ -234,6 +235,7 @@ TRIAL_TITLES = {
     'preopt-diagnostic': 'preopt diagnostic',
     'panel-diagnostic': 'panel diagnostic',
     'revalidate-diagnostic': 'display revalidation',
+    'bands-diagnostic': 'dual CPU display',
 }
 
 

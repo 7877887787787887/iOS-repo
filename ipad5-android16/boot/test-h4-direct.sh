@@ -13,6 +13,10 @@ cat > "$tmp/check.cpp" <<'CPP'
 #include <arm_neon.h>
 #include <cassert>
 #include <algorithm>
+#include <atomic>
+#include <condition_variable>
+#include <mutex>
+#include <pthread.h>
 #include <cstdio>
 #include <vector>
 constexpr unsigned kW = 1536, kH = 2048, kStride = 6144;
@@ -97,5 +101,5 @@ int main() {
     puts("PASS ARM64 premultiplied blend, channel order, opacity and guard bytes");
 }
 CPP
-g++ -Wall -Wextra -Werror -O2 -I"$(dirname "$inc")" -std=c++17 "$tmp/check.cpp" -o "$tmp/check"
+g++ -pthread -Wall -Wextra -Werror -O2 -I"$(dirname "$inc")" -std=c++17 "$tmp/check.cpp" -o "$tmp/check"
 "$tmp/check"

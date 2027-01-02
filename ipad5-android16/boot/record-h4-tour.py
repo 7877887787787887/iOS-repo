@@ -49,6 +49,13 @@ def moves(y, end, hold):
     return round(hold * 120) - 1 if end != y and hold >= .4 else 12
 
 
+def quick_contacts(route):
+    """Exercise short taps and consecutive scrolls. Keep app timing windows intact."""
+    return [(name, x, y, end, .04 if y == end else hold,
+             1.1 if name.startswith("Scroll ") else delay)
+            for name, x, y, end, hold, delay in route]
+
+
 def capture(work, output, stream):
     # The caller has checked the private test endpoint and completed all 22 actions.
     _, _, fmt, _, rgb = vk["snapshot"](work)
@@ -146,6 +153,11 @@ def record(window, stream, dest, *, first_launch=False, stock_drawer=False):
     until(start + (.25 if first_launch and stock_drawer else 1.7))
     pairs = 3 if os.getenv("J72T_VM_REPEAT_SCROLL") == "1" else 1
     route = scroll_route(pairs)
+    quick = os.getenv("J72T_VM_QUICK_CONTACTS") == "1"
+    if quick:
+        if sample_timing or not (first_launch and stock_drawer):
+            raise ValueError("Quick contacts require the stock cold tour without FrameTimeline")
+        route = quick_contacts(route)
     while route:
         label, x, y, end, hold, duration = route.pop(0)
         if stock_drawer and label == "Settings":
@@ -194,6 +206,8 @@ def record(window, stream, dest, *, first_launch=False, stock_drawer=False):
         if first_launch and label == "Settings" and pixels and taskbar_tip(pixels[-1]):
             route.insert(0, TIP_TAP)
     data = dict(duration=time.monotonic() - start, frames=frames, events=events, guest_ns=guest_times)
+    if quick:
+        data["quick_contacts"] = True
     if pairs != 1:
         data["scroll_pairs"] = pairs
     if timeline:

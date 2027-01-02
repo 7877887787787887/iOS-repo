@@ -97,7 +97,15 @@ GRID = Profile(
     Parent("6ddb53e3000fd1afa08c2044b4a7f65e2f5efa260b5b517ff49ab358b4dbb4f9", 917504,
            SOLID.ramdisk, FEEDBACK.system, SOLID.vendor),
     "d191ed72307f0c5e24a258461c69eb0aa3b360305386c628d8c01ba9566a7b28")
+BANDS = Profile(
+    "b6b91084e242f733ef983cd0bb90c4f5138c4fd7662f4a9bf37b56d07df1b093",
+    "996fdf7aec0226936add3e187406eba71d01dff89d35ccd8139832f965b622a7",
+    "10c7c7827610443d71e57ab8acfc95351f0c5b6ea26d25e0c55dac7cd47c0ef3",
+    (0, 1, 2, 9, *range(8935, 8998), *range(28865, 28877), 28887, 28888),
+    Parent("d0927710674135a4d5e293f9fa3a430abce0a6360828476efefa9f961b73e222", 917504,
+           GRID.ramdisk, GRID.system, GRID.vendor))
 DRIVERS = {
+    BANDS: "fd3ace71549c723324ca46cb55a215a50c15456476f209a06c73dc5b4afe4558",
     SOLID: "0f41c883f150534b7bebd3c9b0312bde02ccd9053a23910e1f1d1af95cacffb5",
     DIRECT: "b749cfb5cce35a00de6178809fb7f77a9186f38020814805b1aed803ef07e86b",
     SCALE: "ba788f5a41b7061c64fe8ee2bc196660baed8f3770ba6c835856a387a917ff82",
@@ -272,12 +280,12 @@ if __name__ == "__main__":
         if mode in ("pack", "derive"):
             profiles = command.add_mutually_exclusive_group()
             for label, target in (("history", HISTORY), ("launch", LAUNCH), ("direct", DIRECT), ("scale", SCALE),
-                                  ("solid", SOLID), ("grid", GRID)):
+                                  ("solid", SOLID), ("grid", GRID), ("bands", BANDS)):
                 profiles.add_argument("--"+label, action="store_const", const=target, dest="profile")
         if mode == "install-direct":
             profiles = command.add_mutually_exclusive_group()
             command.set_defaults(profile=DIRECT)
-            for label, target in (("scale", SCALE), ("solid", SOLID)):
+            for label, target in (("scale", SCALE), ("solid", SOLID), ("bands", BANDS)):
                 profiles.add_argument("--"+label, action="store_const", const=target, dest="profile")
         for arg in args:
             command.add_argument(arg, type=Path)

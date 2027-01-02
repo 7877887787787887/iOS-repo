@@ -9,6 +9,18 @@ build = runpy.run_path(str(HERE/"derive-h4-motion-vm.py"))
 
 
 class History(unittest.TestCase):
+    def test_shared_draws(self):
+        def record(frame, count=14, pid=684):
+            msg = f"J72Bands shared frame {frame} helper bands {count}"
+            return (1000, pid, 10+frame, 4, msg.encode())
+        sample = [record(33),record(65)]
+        check = history["band_work"]
+        self.assertEqual(check(sample+sample), (684,65))
+        for invalid in ([],sample[:1],sample+[record(97,32)],sample+[record(33,12)],
+                        sample+[record(44)],sample+[record(97,pid=685)]):
+            with self.assertRaises(ValueError):
+                check(invalid)
+
     def test_keyboard_grid_pins_and_extent(self):
         grid, solid = build["GRID"], build["SOLID"]
         self.assertEqual(grid.parent.guest, solid.ramdisk)
@@ -28,7 +40,7 @@ class History(unittest.TestCase):
         for version, profile in (("641", build["MOTION"]), ("642", build["HISTORY"]),
                                  ("647", build["LAUNCH"]), ("648", build["DIRECT"]),
                                  ("649", build["SCALE"]), ("650", build["SOLID"]),
-                                 ("651", build["GRID"])):
+                                 ("651", build["GRID"]), ("652", build["BANDS"])):
             self.assertEqual(history["keyguard"]["GUESTS"][profile.ramdisk], version)
             self.assertEqual(tuple(sorted(set(profile.changes))), profile.changes)
             with self.assertRaisesRegex(ValueError, "Unexpected VM input"):

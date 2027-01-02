@@ -209,6 +209,9 @@ class Preopt(unittest.TestCase):
             mem[32768:32768+len(right)] = right
             self.assertEqual(list(parse(mem, 841)), [(1000, 841, 4490, 4, result[12:-1])])
             self.assertFalse(list(parse(mem, 842)))
+            expected = (1000, 841, 4490, 4, result[12:-1])
+            self.assertIn(expected, vm["observe_art"](bytes(mem), 841)[2])
+            self.assertNotIn(expected, vm["observe_art"](bytes(mem), 842)[2])
             for p in (start+4, start+30+len(info)+8, start+90, 16384-cut+4,
                       32768, 32768+len(head)-cut+len(result)+12):
                 bad = bytearray(mem)
@@ -216,6 +219,7 @@ class Preopt(unittest.TestCase):
                 self.assertFalse(list(parse(bad, 841)), p)
             mem[-len(left):] = left
             self.assertFalse(list(parse(mem, 841)))
+            self.assertNotIn(expected, vm["observe_art"](bytes(mem), 841)[2])
 
     def test_split_daemon_tag_and_payload_need_one_same_thread_followup(self):
         header = vm["ui"]["decoder"]["HEADER"]

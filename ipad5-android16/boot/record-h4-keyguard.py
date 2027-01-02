@@ -31,6 +31,7 @@ GUESTS = {
     "75f4701cff0b5397eb6e107739c33069773991654a9bd56c88a79ee675516e9d": "649",
     "10c499db8350ed0bb03156319d255e65bf3d482883c55f631f6c77389f457369": "650",
     "ec9247685efd523952f17af7d2e7fce82e14660523da40076e47c6f17cba9f57": "651",
+    "10c7c7827610443d71e57ab8acfc95351f0c5b6ea26d25e0c55dac7cd47c0ef3": "652",
 }
 
 
@@ -100,7 +101,7 @@ def record(window, mem, stream, dest, origin, trial):
                         print("Rendered Home", home, flush=True)
             time.sleep(.002)
 
-    if trial in ("640", "641", "642", "646", "647", "648", "649", "650", "651"):
+    if trial in ("640", "641", "642", "646", "647", "648", "649", "650", "651", "652"):
         freq = runpy.run_path(str(HERE / "h4-vm-frequency.py"))
         khz = json.loads(Path("frequency.json").read_text())[0]
         until(3.7)
@@ -138,11 +139,11 @@ def record(window, mem, stream, dest, origin, trial):
         until(now() + .05)
     if home is not None:
         # Keep the extra wait visible on the recording and in the deadline.
-        wait = .95 if trial in ("646", "647", "648", "649", "650", "651") and os.environ.get("J72T_VM_SETTLE_HOME") == "1" else .5
+        wait = .95 if trial in ("646", "647", "648", "649", "650", "651", "652") and os.environ.get("J72T_VM_SETTLE_HOME") == "1" else .5
         until(home + wait)
     data = dict(trial=trial, frames=frames, guest_ns=times, locked=locked, boot_checked=checked,
                 home=home, events=events, duration=now())
-    if trial in ("640", "641", "642", "646", "647", "648", "649", "650", "651"):
+    if trial in ("640", "641", "642", "646", "647", "648", "649", "650", "651", "652"):
         data.update(policy_khz=khz, policy_registered=registered)
     if home is None or not vk["launcher_sample"](formats[-1], pixels[-1]):
         tour["save_capture"](dest, data, pixels)
@@ -177,7 +178,7 @@ def main(origin, dest):
         raise ValueError("Invalid private QMP socket")
     dest.mkdir(mode=0o700)
     os.environ.pop("J72T_VM_HOME_COMPOSER", None)
-    if trial in ("648", "649", "650", "651"):
+    if trial in ("648", "649", "650", "651", "652"):
         os.environ["J72T_VM_HOME_COMPOSER"] = "1"
     for name in ("TABLET_STYLE", "LAUNCHER_CANVAS", "APP_CANVAS", "CLOCK_CANVAS"):
         os.environ["J72T_VM_" + name] = "1"

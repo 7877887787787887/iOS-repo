@@ -1,0 +1,110 @@
+--- a/hwc2_device/h4-wallpaper.inc
++++ b/hwc2_device/h4-wallpaper.inc
+@@ -63,3 +63,6 @@
+
++#include "h4-bands.inc"
++
+ struct HomePainter {
++  mutable BandWorker worker;
+   HomeColumn columns[kW / 4];
+@@ -76,3 +79,3 @@
+
+-  void Draw(uint8_t *out, const uint8_t *wall, const uint8_t *app,
++  unsigned Draw(uint8_t *out, const uint8_t *wall, const uint8_t *app,
+             const uint8_t *status, const uint8_t *taskbar,
+@@ -81,35 +84,38 @@
+             const uint8_t *underlay = nullptr) const {
+-    alignas(16) uint8_t under[kStride];
+-    alignas(16) uint8_t scaled[kStride];
+-    const uint8x16_t order = {2,1,0,3,6,5,4,7,10,9,8,11,14,13,12,15};
+-    const auto solid = vreinterpretq_u8_u32(vdupq_n_u32(0xff000000));
+-    for (unsigned y = 0; y < kH; ++y) {
+-      const auto tap = Axis(top, bottom, y, kH, kWallHeight);
+-      const auto *row = wall + tap.first * kWallStride;
+-      const auto weight = vdupq_n_u8(tap.weight);
+-      const uint8_t *bar = y < 48 ? status + y*kStride :
+-                           taskbar && y >= taskbar_top ? taskbar + (y-taskbar_top)*kStride : nullptr;
+-      const uint8_t *fg = scale ? scale->Row(scaled, overlay, y) :
+-                          overlay && y >= overlay_top ? overlay + (y-overlay_top)*kStride : nullptr;
+-      // When the app arrives during its splash, both have the same crop
+-      // and destination. The XBGR app contributes opaque RGB in that box.
+-      const auto *lower = underlay && fg ? scale->Row(under, underlay, y) : nullptr;
+-      for (unsigned i = 0; i < kW/4; ++i) {
+-        const unsigned offset = y*kStride + i*16;
+-        auto pixel = fg ? vld1q_u8(fg + i*16) : vdupq_n_u8(0);
+-        if (lower && i >= scale->start && i < scale->end) {
+-          const auto a = vandq_u8(solid, scale->opacity[i]);
+-          pixel = BlendHome(pixel, vorrq_u8(vld1q_u8(lower + i*16), a));
++    auto rows = [&](unsigned first, unsigned end) {
++      alignas(16) uint8_t under[kStride];
++      alignas(16) uint8_t scaled[kStride];
++      const uint8x16_t order = {2,1,0,3,6,5,4,7,10,9,8,11,14,13,12,15};
++      const auto solid = vreinterpretq_u8_u32(vdupq_n_u32(0xff000000));
++      for (unsigned y = first; y < end; ++y) {
++        const auto tap = Axis(top, bottom, y, kH, kWallHeight);
++        const auto *row = wall + tap.first * kWallStride;
++        const auto weight = vdupq_n_u8(tap.weight);
++        const uint8_t *bar = y < 48 ? status + y*kStride :
++                             taskbar && y >= taskbar_top ? taskbar + (y-taskbar_top)*kStride : nullptr;
++        const uint8_t *fg = scale ? scale->Row(scaled, overlay, y) :
++                            overlay && y >= overlay_top ? overlay + (y-overlay_top)*kStride : nullptr;
++        // When the app arrives during its splash, both have the same crop
++        // and destination. The XBGR app contributes opaque RGB in that box.
++        const auto *lower = underlay && fg ? scale->Row(under, underlay, y) : nullptr;
++        for (unsigned i = 0; i < kW/4; ++i) {
++          const unsigned offset = y*kStride + i*16;
++          auto pixel = fg ? vld1q_u8(fg + i*16) : vdupq_n_u8(0);
++          if (lower && i >= scale->start && i < scale->end) {
++            const auto a = vandq_u8(solid, scale->opacity[i]);
++            pixel = BlendHome(pixel, vorrq_u8(vld1q_u8(lower + i*16), a));
++          }
++          // Only discard the wallpaper and launcher when every lane is opaque.
++          if (!scale || !fg || vminvq_u32(vreinterpretq_u32_u8(pixel)) < 0xff000000u) {
++            auto bg = Interpolate(Horizontal(row, columns[i]),
++                                  Horizontal(row + kWallStride, columns[i]), weight);
++            auto base = BlendHome(vld1q_u8(app + offset), bg);
++            pixel = fg ? BlendHome(pixel, base) : base;
++          }
++          if (bar) pixel = BlendHome(vld1q_u8(bar + i*16), pixel);
++          vst1q_u8(out + offset, vorrq_u8(vqtbl1q_u8(pixel, order), solid));
+         }
+-        // Only discard the wallpaper and launcher when every lane is opaque.
+-        if (!scale || !fg || vminvq_u32(vreinterpretq_u32_u8(pixel)) < 0xff000000u) {
+-          auto bg = Interpolate(Horizontal(row, columns[i]),
+-                                Horizontal(row + kWallStride, columns[i]), weight);
+-          auto base = BlendHome(vld1q_u8(app + offset), bg);
+-          pixel = fg ? BlendHome(pixel, base) : base;
+-        }
+-        if (bar) pixel = BlendHome(vld1q_u8(bar + i*16), pixel);
+-        vst1q_u8(out + offset, vorrq_u8(vqtbl1q_u8(pixel, order), solid));
+       }
+-    }
++    };
++    return worker.Run(rows);
+   }
+--- a/hwc2_device/h4-direct.inc
++++ b/hwc2_device/h4-direct.inc
+@@ -3,2 +3,6 @@
+ #include <arm_neon.h>
++#include <atomic>
++#include <condition_variable>
++#include <mutex>
++#include <pthread.h>
+ #include <linux/dma-buf.h>
+@@ -195,2 +199,3 @@
+   h4::HomePainter painter{};
++  unsigned band_frames = 0;
+   h4::LaunchScale scaler{};
+@@ -308,6 +313,8 @@
+     if (wall) {
+-      painter.Draw(out, base, input[1]->ptr, input[status]->ptr,
+-                   count == 3 ? nullptr : input[count-1]->ptr,
+-                   count >= 5 ? input[status-1]->ptr : nullptr, overlay_top, taskbar_top, scale,
+-                   count == 6 ? input[2]->ptr : nullptr);
++      auto taken = painter.Draw(out, base, input[1]->ptr, input[status]->ptr,
++                                count == 3 ? nullptr : input[count-1]->ptr,
++                                count >= 5 ? input[status-1]->ptr : nullptr, overlay_top, taskbar_top, scale,
++                                count == 6 ? input[2]->ptr : nullptr);
++      if (taken && taken < 32 && (++band_frames % 32) == 1)
++        ALOGI("J72Bands shared frame %u helper bands %u", band_frames, taken);
+     } else if (overlay) {
