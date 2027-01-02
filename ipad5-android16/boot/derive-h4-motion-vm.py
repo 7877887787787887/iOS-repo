@@ -420,6 +420,64 @@ SCROLL_TILES = Profile(
      *range(28865, 28877), 28887, 28888, 28892, 28893),
     RESERVE.parent)
 
+# Changed blocks in the system filesystem, including package and ART metadata.
+SETTINGS_RANGES = (
+    (0, 1), (262157, 262157), (268893, 285553), (285556, 285557), (285559, 285560),
+    (285563, 285564), (285566, 285568), (285570, 285571), (285574, 285575), (285577, 285578),
+    (285581, 285582), (285584, 285585), (285588, 285589), (285591, 285592), (285595, 285596),
+    (285598, 285600), (285602, 285603), (285606, 285607), (285609, 285610), (285613, 285614),
+    (285616, 285617), (285620, 285621), (285623, 285624), (285627, 285628), (285630, 285632),
+    (285634, 285635), (285638, 285639), (285641, 285642), (285645, 285646), (285648, 285649),
+    (285652, 285653), (285655, 285656), (285659, 285660), (285662, 285664), (285666, 285667),
+    (285670, 285671), (285673, 285674), (285677, 285678), (285680, 285681), (285684, 285685),
+    (285687, 285688), (285691, 285692), (285694, 285696), (285698, 285699), (285702, 285703),
+    (285705, 285706), (285709, 285710), (285712, 285713), (285716, 285717), (285719, 285720),
+    (285723, 285724), (285727, 285728), (285730, 285731), (285734, 285735), (285737, 285738),
+    (285741, 285742), (285744, 285745), (285748, 285749), (285751, 285753), (285755, 285756),
+    (285759, 285760), (285762, 285763), (285766, 285767), (285769, 285770), (285773, 285774),
+    (285776, 285777), (285780, 285781), (285783, 285785), (285787, 285788), (285791, 285792),
+    (285794, 285795), (285798, 285799), (285801, 285802), (285805, 285806), (285808, 285809),
+    (285812, 285813), (285815, 285817), (285819, 285820), (285823, 285824), (285826, 285827),
+    (285830, 285830), (285833, 285834), (285837, 285838), (285840, 285841), (285844, 285845),
+    (285847, 285848), (285851, 285852), (285854, 285855), (285858, 285859), (285862, 285862),
+    (285865, 285866), (285869, 285870), (285872, 285873), (285876, 285877), (285879, 285880),
+    (285883, 285884), (285886, 285887), (285890, 285891), (285894, 285894), (285897, 285898),
+    (285901, 285902), (285904, 285905), (285908, 285909), (285911, 285912), (285915, 285916),
+    (285918, 285919), (285922, 285922), (285925, 285926), (285929, 285930), (285932, 285933),
+    (285936, 285937), (285940, 285940), (285943, 285944), (285947, 285947), (285950, 285951),
+    (285954, 285954), (285957, 285958), (285961, 285962), (285964, 285965), (285968, 285969),
+    (285972, 285972), (285975, 285976), (285979, 285979), (285982, 285983), (285986, 285986),
+    (285989, 285990), (285993, 285994), (285996, 285997), (286000, 286001), (286004, 286004),
+    (286007, 286008), (286011, 286011), (286014, 286015), (286018, 286018), (286021, 286022),
+    (286025, 286026), (286028, 286029), (286032, 286033), (286036, 286036), (286039, 286040),
+    (286043, 286043), (286046, 286047), (286050, 286050), (286053, 286054), (286057, 286058),
+    (286060, 286061), (286064, 286065), (286068, 286068), (286071, 286072), (286075, 286075),
+    (286078, 286079), (286082, 286082), (286085, 286086), (286089, 286090), (286092, 286093),
+    (286096, 286097), (286100, 286100), (286103, 286104), (286107, 286107), (286110, 286111),
+    (286114, 286114), (286117, 286118), (286121, 286122), (286124, 286125), (286128, 286129),
+    (286132, 286132), (286135, 286136), (286139, 286139), (286142, 286143), (286146, 286147),
+    (286149, 286150), (286153, 286154), (286156, 286157), (286160, 286162), (286164, 286164),
+    (286167, 286169), (286171, 287006), (287018, 287067), (287091, 287208), (320446, 327680),
+    (327703, 331905), (334612, 334638),
+)
+SETTINGS_TIMING = Profile(
+    SCROLL_TILES.vendor,
+    "da2366ba0f5c7d9ed27a6656d5158d42c3131830a9a3e16429ef9810b9b5fe3f",
+    "2ce73846d009be3fecd1e2699763a25f626112f7b7120be50fb1d3cbeb126d07",
+    tuple(n for lo, hi in SETTINGS_RANGES for n in range(lo, hi + 1)),
+    Parent("1c1c5b8ab1722dec43346cff8abe644fedc602c0f3ab4fca4dd62b598b61e731",
+           917504, SCROLL_TILES.ramdisk, SCROLL_TILES.target_system, SCROLL_TILES.vendor),
+    "6673b6c56a1c2dc93c799cd8095dbd809b8060b6642bf49cba735f93c50ca65d")
+
+SETTINGS_IMAGE = Profile(
+    SCROLL_TILES.vendor,
+    "3bf7ee1245c3a05c0bdd008aaaaf29444abb31ffce7260bb27cb92edf9e03bc4",
+    "f9331880b3b6908324243a6956f58a01841db3986b11fe77f1bab9e64e9e9ee5",
+    (0, 1, 262157, *range(287017, 287067), 294915, 294930, *range(320446, 327681),
+     *range(327703, 331906), *range(334612, 334640)),
+    SETTINGS_TIMING.parent,
+    "f115aad85f63e942373c5a4e24575c6a007c8bddc5c0cd35263883f366912c90")
+
 DRIVERS = {
     SCROLL_TILES: "58cadc4d677d0b22dc4ccf2c709f3e33d75fb92cac7777f45d7ae380dfd2edad",
     STILL_ROWS: "4c91a95c1476b01f7672bd70aa3f3b162bdc683a355b242396abdbf82b30a4e5",
@@ -566,9 +624,11 @@ def probe_restore(disk, guest, composer, output):
     derive(disk, guest, blocks, output, profile)
 
 
-def files_clusters(disk, blocks):
-    """Allocate the missing tail of inode 13 on a disposable, memory-only copy."""
-    check(blocks, FILES.delta)
+def files_clusters(disk, blocks, profile=FILES):
+    """Map blocks and allocate holes of inode 13 on a disposable, memory-only copy."""
+    if profile not in (FILES, SETTINGS_TIMING, SETTINGS_IMAGE):
+        raise ValueError("Unexpected system profile")
+    check(blocks, profile.delta)
     with os.fdopen(os.memfd_create("files"), "w+b") as outer:
         fds = (outer.fileno(),)
         path = Path(f"/proc/self/fd/{outer.fileno()}")
@@ -577,16 +637,21 @@ def files_clusters(disk, blocks):
             starts = range(0, len(buf), CLUSTER)
             before = [hashlib.sha256(buf[i:i+CLUSTER]).digest() for i in starts]
             # Preserve the existing inode, labels, and position of vendor.img.
-            needed = range(334615, 336661)
+            needed = range(334615, 336661) if profile is FILES else profile.changes
             commands = "set_current_time @1798420000\n" + "".join(
                 f"bmap -a <13> {n}\n" for n in needed)
             proc = subprocess.run(["debugfs", "-w", "-f", "-", path], pass_fds=fds,
                                   input=commands.encode(), capture_output=True, check=True)
             allocated = [int(line) for line in proc.stdout.splitlines() if line.isdigit()]
-            if allocated != [FILES.outer_block(n) for n in needed]:
-                raise ValueError("Unexpected allocation in private VM system inode")
-            for j, n in enumerate(FILES.changes):
-                pos = FILES.outer_block(n) * B
+            if (len(allocated) != len(needed) or len(set(allocated)) != len(needed)
+                    or any(n <= 0 or n >= len(buf) // B for n in allocated)):
+                raise ValueError("Unexpected block mapping in private VM system inode")
+            if profile is FILES:
+                if allocated != [FILES.outer_block(n) for n in needed]:
+                    raise ValueError("Unexpected allocation in private VM system inode")
+                allocated = [FILES.outer_block(n) for n in FILES.changes]
+            for j, physical in enumerate(allocated):
+                pos = physical * B
                 buf[pos:pos+B] = blocks[j*B:j*B+B]
             # Include filesystem metadata in the overlay along with the new code.
             return {OFFSET+i: buf[i:i+CLUSTER] for i, old in zip(starts, before, strict=True)
@@ -603,8 +668,8 @@ def derive(disk, guest, blocks, out, profile=MOTION):
     out.mkdir(mode=0o700)
     with tempfile.TemporaryDirectory(dir=out) as scratch:
         tmp = Path(scratch).absolute()
-        if profile is FILES:
-            changes = files_clusters(disk, blocks)
+        if profile in (FILES, SETTINGS_TIMING, SETTINGS_IMAGE):
+            changes = files_clusters(disk, blocks, profile)
         else:
             changes = {}
             for j, n in enumerate(profile.changes):
@@ -781,7 +846,8 @@ if __name__ == "__main__":
                                   ("phase", PHASE), ("lead", LEAD), ("heap", HEAP), ("pool", POOL),
                                   ("parallel-fade", PARALLEL_FADE), ("flat-fade", FLAT_FADE), ("restore", RESTORE),
                                   ("copy-release", COPY_RELEASE), ("still-rows", STILL_ROWS),
-                                  ("scroll-tiles", SCROLL_TILES),
+                                  ("scroll-tiles", SCROLL_TILES), ("settings-timing", SETTINGS_TIMING),
+                                  ("settings-image", SETTINGS_IMAGE),
                                   ("bar-blend", BAR_BLEND), ("headroom", HEADROOM), ("reserve", RESERVE), ("files", FILES), ("quick", QUICK),
                                   *((name, key) for key, name in RESTORE_TIMING.items())):
                 profiles.add_argument("--"+label, action="store_const", const=target, dest="profile")

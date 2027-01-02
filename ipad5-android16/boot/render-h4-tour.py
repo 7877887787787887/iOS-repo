@@ -260,7 +260,7 @@ def boot_timeline(boot):
 def keyguard_timeline(boot):
     """A visual diagnostic only. No claim about input focus or service identity."""
     duration = visual_timeline(boot)
-    if (boot["trial"] not in ("635", "638", "639", "640", "641", "642", "646", "647", "648", "649", "650", "651", "652", "654", "656", "658", "659", "660", "661", "662", "664", "665", "667", "668", "669", "670", "671", "673", "675", "676", "677", "678", "679", "681", "683", "685", "686", "687", "688", "691", "693", "695", "696", "697", "698", "699") or not 1 <= len(boot["events"]) <= 2
+    if (boot["trial"] not in ("635", "638", "639", "640", "641", "642", "646", "647", "648", "649", "650", "651", "652", "654", "656", "658", "659", "660", "661", "662", "664", "665", "667", "668", "669", "670", "671", "673", "675", "676", "677", "678", "679", "681", "683", "685", "686", "687", "688", "691", "693", "695", "696", "697", "698", "699", "700", "701") or not 1 <= len(boot["events"]) <= 2
             or not any(t == boot["locked"] for t, _ in boot["frames"])
             or not 0 < boot["boot_checked"] < boot["home"]):
         raise ValueError("Missing keyguard evidence")
@@ -313,6 +313,16 @@ def paced_slots(frames, stamps, offset=0.):
     for previous in reversed(parents):
         result.append(previous[result[-1]])
     return result[::-1]
+
+
+def home_slots(frames, stamps):
+    """The static Home preview is already on screen at video time zero."""
+    if not frames or not 0 <= frames[0][0] <= 1/FPS:
+        raise ValueError("Missing initial Home preview")
+    # Anchor the preview before solving. Otherwise rounding a few microseconds
+    # up to tick 1 can crowd the next two frames out of the one-tick buffer.
+    samples = [(0., frames[0][1]), *frames[1:]]
+    return paced_slots(samples, stamps)
 
 
 def rapid_metrics(folder):
@@ -389,7 +399,8 @@ def render(folder, output, clean, guided=False, wide=False, cold=False, keyguard
                 "-movflags", "+faststart", "-metadata", "title=J72t Android 16 | VM navigation", output.absolute()]
         times = [offset+t for t, _ in frames]
         if paced:
-            slots = paced_slots(frames, data.get("guest_ns", []), offset)
+            stamps = data.get("guest_ns", [])
+            slots = paced_slots(frames, stamps, offset) if cold else home_slots(frames, stamps)
             if slots[-1] >= math.ceil((duration+offset)*FPS):
                 raise ValueError("Final preview falls outside recording")
             original = [math.ceil(t*FPS) for t in times]

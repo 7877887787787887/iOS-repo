@@ -133,6 +133,18 @@ class VideoCadence(unittest.TestCase):
             with self.assertRaises(ValueError):
                 check(**change)
 
+    def test_static_home_burst(self):
+        frames = [(0.000016, 348), (0.018316, 350), (0.033084, 352)]
+        guest = [26905542983, 26940151909, 26956596760]
+        with self.assertRaises(ValueError):
+            render["paced_slots"](frames, guest)
+        self.assertEqual(render["home_slots"](frames, guest), [0, 2, 3])
+        self.assertEqual(frames[0][0], 0.000016)
+        with self.assertRaises(ValueError):
+            render["home_slots"]([(0.017, 348)] + frames[1:], guest)
+        with self.assertRaises(ValueError):
+            render["home_slots"](frames + [(0.0332, 354)], guest + [26956646760])
+
     def test_host_jitter_preserves_each_scroll_frame_and_real_stall(self):
         frames = [(t/1000, 2*i) for i,t in enumerate([1,16,34,49,83,101],1)]
         guest = [1_000_000_000 + round(i*1e9/60) for i in (0,1,2,3,5,6)]
