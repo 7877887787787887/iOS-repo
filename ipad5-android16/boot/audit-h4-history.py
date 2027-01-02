@@ -1,4 +1,4 @@
-"""Correlate a standard trial 642 KVM cold start with its recorded screen and services."""
+"""Correlate KVM cold starts with their recorded screen and services."""
 import argparse
 import hashlib
 import json
@@ -40,33 +40,55 @@ def ring_writer(records):
     return sizes[b"main"][0]
 
 
-def observe(origin):
-    """Observe only focus during the tour. Defer the full startup audit until exit."""
+def observe(origin, *, retain=False):
+    """Collect early records before log rotation. Defer full scans until exit."""
     def elapsed():
         return time.monotonic() - origin
 
     ui = load("check-h4-systemui")
     if not 0 <= elapsed() < 5:
         raise ValueError("Expected a new KVM run")
+    early, events, controller = set(), set(), set()
+    initial = None
     with policy["nav"]["guest_memory"](Path.cwd()) as mem:
+        if retain:
+            time.sleep(max(0, 14.5 - elapsed()))
+            cpu = set(decoder["text_entries"](mem, b"CpuMonitorService"))
+            early.update((b"CpuMonitorService", row) for row in cpu)
+            time.sleep(max(0, 16.5 - elapsed()))
+            activity = set(decoder["text_entries"](mem, b"ActivityManager"))
+            servers = {r[1] for r in activity if r[0] == 1000}
+            if len(servers) != 1:
+                raise ValueError("Missing or conflicting early system server")
+            initial = servers.pop()
+            task = b"com.android.systemui"
+            name = b"com.android.permissioncontroller"
+            early.update((b"ActivityManager", r) for r in activity if task in r[-1] or name in r[-1])
+            events.update(decoder["process_events"](mem, initial, task))
+            controller.update(decoder["process_events"](mem, initial, name))
+            early.update((b"SystemUIBootTiming", r)
+                         for r in decoder["text_entries"](mem, b"SystemUIBootTiming")
+                         if r[-1].startswith(b"StartServices took"))
         time.sleep(max(0, 21.1 - elapsed()))
         ids = {r[1] for r in decoder["text_entries"](mem, b"ActivityManager") if r[0] == 1000}
         if len(ids) != 1:
             raise ValueError("No unique system server")
         server = ids.pop()
+        if retain and server != initial:
+            raise ValueError("System server changed before unlock")
         for due in (24.4, 25.7, 27.25, 28.8):
             time.sleep(max(0, due - elapsed()))
             if ui["launcher_focused"](mem, server, 0):
                 focus = elapsed()
                 if focus < 30:
                     print("Launcher focus observed", server, focus, flush=True)
-                    return
+                    return early, server, events, focus, controller
                 break
     raise ValueError("No focus seen before 30 seconds")
 
 
 def timing(boot, data, rows, focus):
-    if (boot["trial"] != "642" or not 0 < boot["policy_registered"] < 10
+    if (boot["trial"] not in ("642", "646") or not 0 < boot["policy_registered"] < 10
             or not 0 < boot["boot_checked"] < boot["home"] < 30
             or not boot["events"][-1][2] < focus < 30):
         raise ValueError("Incomplete sub-30-second boot or focus evidence")
@@ -91,14 +113,18 @@ def residency(first, line, expected, duration):
         raise ValueError("CPU frequency log does not cover the tour")
 
 
-def audit(path, folder):
+def audit(path, folder, trial, evidence=None):
     cold["stopped"](path)
     work = path.parent
-    match = re.fullmatch(r"Launcher focus observed ([1-9]\d*) (\d+\.\d+)\n", (work/"history.log").read_text())
-    if not match:
-        raise ValueError("Missing early focus observation")
-    server, focus = int(match[1]), float(match[2])
+    if evidence is None:
+        match = re.fullmatch(r"Launcher focus observed ([1-9]\d*) (\d+\.\d+)\n", (work/"history.log").read_text())
+        if not match:
+            raise ValueError("Missing early focus observation")
+        evidence = set(), int(match[1]), set(), float(match[2]), set()
+    focus = evidence[3]
     boot = json.loads((folder/"tour.json").read_text())
+    if boot["trial"] != trial:
+        raise ValueError("Capture does not match guest")
     sub = folder/"tour"
     data = json.loads((sub/"tour.json").read_text())
     history = json.loads((sub/"commits.json").read_text())
@@ -120,7 +146,16 @@ def audit(path, folder):
     comp = load("audit-h4-composer")
     with policy["nav"]["guest_memory"](work) as mem:
         print("Verified three 8 MiB log rings from shell PID", ring_writer(decoder["text_entries"](mem, b"J72VmRings")))
-        policy["verify"](mem, (set(), server, set(), focus))
+        policy["verify"](mem, evidence[:4])
+        # Keep the same strict binary/text matching and LMKD checks when
+        # Android rotates the first events chunk during a cold app launch.
+        early, server, _, _, controller = evidence
+        pressure = load("verify-h4-pressure-vm")
+        final, manager = decoder["controller_records"](mem, server, pressure["CONTROLLER"])
+        manager.extend(row for tag, row in early if tag == b"ActivityManager")
+        info = pressure["check"](server, controller.union(final), manager,
+                                 decoder["text_entries"](mem, b"lowmemorykiller"))
+        print("PASS Permission Controller PID, bind, LMKD PID, monitors and later kills", *info)
         entries, layers = comp["entries"](mem), comp["layouts"](mem)
         for direction in ("down", "up"):
             row = rows[direction]
@@ -130,7 +165,7 @@ def audit(path, folder):
             report[direction] = dict(changes_per_s=row["guest_changes_per_s"], commits=stats["commits"])
     for script, *args in (("audit-graphics-services.py", "--panel", work),
                           ("verify-preopt-vm.py", path), ("verify-extservices-vm.py", path),
-                          ("verify-h4-pressure-vm.py", path), ("read-vm-logd.py", "--check-exit", path)):
+                          ("read-vm-logd.py", "--check-exit", path)):
         cold["stopped"](path)
         subprocess.run([sys.executable, "-IB", HERE/script, *args], check=True)
     print("PASS standard KVM tour", json.dumps(report, sort_keys=True))
@@ -142,22 +177,37 @@ if __name__ == "__main__":
     mode.add_argument("--observe-ns", type=int, help="Launch timestamp from the recorder, stdout to history.log")
     mode.add_argument("--residency", action="store_true", help="Sample host CPU policy at exit, stdout to residency.log")
     mode.add_argument("--check", type=Path, help="Completed keyguard capture directory")
+    parser.add_argument("--follow", type=Path, help="With --observe-ns, retain early evidence and check after exit")
     args = parser.parse_args()
+    if args.follow and args.observe_ns is None:
+        parser.error("--follow needs a live observation")
     work = Path.cwd()
     if (work.parent != Path("/dev/shm") or not re.fullmatch("j72t-staged-[a-zA-Z0-9]{8}", work.name)
             or work.stat().st_mode & 0o077 or work.stat().st_uid != os.getuid()
-            or not (work/"h4-selftest").is_file()
-            or keyguard["GUESTS"].get(hashlib.sha256((work/"guest.gz").read_bytes()).hexdigest()) != "642"):
-        raise ValueError("Expected private trial 642")
+            or not (work/"h4-selftest").is_file()):
+        raise ValueError("Expected private VM")
+    trial = keyguard["GUESTS"].get(hashlib.sha256((work/"guest.gz").read_bytes()).hexdigest())
+    if trial not in ("642", "646"):
+        raise ValueError("Expected trial 642 or 646")
+    evidence = None
     if args.observe_ns is not None:
-        observe(args.observe_ns / 1e9)
+        origin = args.observe_ns / 1e9
+        evidence = observe(origin, retain=bool(args.follow))
+        if args.follow:
+            while time.monotonic() - origin < 105:
+                if ((work/"residency.log").is_file() and (work/"residency.log").stat().st_size
+                        and not (work/"state.sock").exists() and not (work/"wake.sock").exists()):
+                    break
+                time.sleep(.25)
+            else:
+                raise ValueError("Missing guest exit or residency log")
     elif args.residency:
         cold["stopped"](work/"ram")
         first = json.loads((work/"frequency.json").read_text())
         last = policy["freq"]["snapshot"]()
         seconds = policy["freq"]["verify"](first, last)
         print("CPU policy kHz", first[0], "verified residency seconds", seconds, "samples", first, last)
-    else:
+    if args.check or args.follow:
         os.environ.pop("J72T_VM_HOME_COMPOSER", None)
         os.environ.update(J72T_VM_TABLET_STYLE="1", J72T_VM_LAUNCHER_CANVAS="1")
-        audit(work/"ram", args.check)
+        audit(work/"ram", args.check or args.follow, trial, evidence)

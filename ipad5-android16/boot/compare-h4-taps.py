@@ -1,0 +1,133 @@
+"""Compare raw H4 previews around the same three launcher taps at real speed."""
+import argparse
+import bisect
+import json
+from pathlib import Path
+import subprocess
+import zipfile
+
+APPS = ("Settings", "Files", "Clock")
+RATE = 60
+PRE = .75
+SECONDS = 4
+
+
+def changed(previous, current, x, y):
+    # The same 23 x 23 green samples on the 2-pixel preview grid every time.
+    # Return a local change, never an estimate of application readiness.
+    if len(previous) != 384*512*3 or len(current) != len(previous):
+        raise ValueError("Invalid VM preview size")
+    if not (22 <= x < 362 and 22 <= y < 490):
+        raise ValueError("Touch outside the comparison area")
+    start = ((y//2-11)*2*384 + (x//2-11)*2)*3+1
+    return sum(abs(previous[pos] - current[pos]) > 6
+               for row in range(23) for pos in range(start+row*2304, start+row*2304+138, 6)) >= 5
+
+
+class Capture:
+    def __init__(self, path):
+        self.archive = zipfile.ZipFile(path) if path.is_file() else None
+        self.path = path
+        data = json.loads(self.read("tour.json"))
+        frames = data["frames"]
+        self.times = [t for t, seq in frames]
+        self.seq = [seq for t, seq in frames]
+        if (data.get("incomplete") or not 2 <= len(frames) <= 1600
+                or not all(0 <= t < data["duration"] and type(k) is int and k > 0 and k%2 == 0
+                           for t, k in frames)
+                or any(t >= u or k >= l for (t,k), (u,l) in zip(frames, frames[1:]))):
+            raise ValueError("Unexpected capture timeline")
+        self.metrics = {}
+        events = data["events"]
+        for index, (name, points, release) in enumerate(events):
+            if name not in APPS:
+                continue
+            (t, x, y), = points
+            stop = events[index+1][1][0][0]
+            if name in self.metrics or not self.times[0] <= t-PRE < t < release < t+.2 < t+SECONDS-PRE <= stop:
+                raise ValueError("Expected one isolated tap per application")
+            first = bisect.bisect_left(self.times, t)
+            prev = self.frame(first-1)
+            for i in range(first, bisect.bisect_left(self.times, stop)):
+                rgb = self.frame(i)
+                if changed(prev, rgb, x, y):
+                    self.metrics[name] = dict(t=t, x=x, y=y, release=release,
+                                              response=self.times[i]-t, seq=self.seq[i],
+                                              missed=(self.seq[i]-self.seq[first-1])//2-(i-first+1))
+                    break
+                prev = rgb
+        if tuple(self.metrics) != APPS:
+            raise ValueError("Missing gesture or local change")
+
+    def read(self, filename):
+        path = "tour/" + filename
+        return self.archive.read(path) if self.archive else (self.path/path).read_bytes()
+
+    def frame(self, i):
+        return self.read(str(self.seq[i]) + ".rgb")
+
+
+def render(captures, output):
+    from PIL import Image, ImageDraw, ImageFont
+
+    width, height = 1200, 1024
+    fontdir = "/usr/share/fonts/truetype/noto/"
+    def font(size, weight="Regular"):
+        return ImageFont.truetype(fontdir+"NotoSans-"+weight+".ttf", size)
+    title, label, number, small = font(49, "Bold"), font(26, "Bold"), font(35, "Bold"), font(21, "Medium")
+    pale, dim, mint, blue = "#f5f7ff", "#afc2d8", "#65e5c3", "#98bcff"
+    args = ["ffmpeg", "-nostdin", "-loglevel", "error", "-n", "-f", "rawvideo", "-pix_fmt", "rgb24",
+            "-s", f"{width}x{height}", "-r", str(RATE), "-i", "-", "-an", "-c:v", "libx264",
+            "-threads", "3", "-preset", "veryfast", "-crf", "15", "-pix_fmt", "yuv420p", "-movflags", "+faststart", output]
+    with subprocess.Popen(args, stdin=subprocess.PIPE) as ff:
+        for j, app in enumerate(APPS):
+            base = Image.new("RGB", (width,height), "#0d1728")
+            d = ImageDraw.Draw(base)
+            d.text((68, 29), app, font=title, fill=pale)
+            d.text((1132, 43), "ANDROID 16   /   J72t VM    •    0%d   /   03" % (j+1), font=small, fill=dim, anchor="rt")
+            d.line((68,118,1132,118), fill="#30465f", width=2)
+            d.text((600,970), "Real time   /   First visible change near the tap   /   60 fps", font=small, fill=dim, anchor="mt")
+            cache = {}
+            for k in range(RATE*SECONDS):
+                t = k/RATE-PRE
+                frame = base.copy()
+                pen = ImageDraw.Draw(frame)
+                for n, (cap,left,color,name) in enumerate(zip(captures, (68,652), (blue,mint), ("Original","Updated"))):
+                    event = cap.metrics[app]
+                    i = bisect.bisect_right(cap.times,event["t"]+t)-1
+                    if n not in cache or cache[n][0] != i:
+                        raw = Image.frombytes("RGB",(384,512),cap.frame(i))
+                        cache[n] = (i,raw.resize((480,640),Image.Resampling.LANCZOS))
+                    frame.paste(cache[n][1],(left,205))
+                    pen.text((left,151), name, font=label, fill=color)
+                    if 0 <= t < event["release"]-event["t"]:
+                        x,y = left+round(event["x"]*1.25),205+round(event["y"]*1.25)
+                        pen.ellipse((x-32,y-32,x+32,y+32),outline="#0695ff",width=4)
+                    if t >= event["response"]:
+                        message = f'{event["response"]*1000:.0f} ms'
+                    elif t >= 0:
+                        message = "Tap"
+                    else:
+                        message = "Ready"
+                    pen.text((left+240,874), message, font=number, fill=color, anchor="mt")
+                pen.rectangle((68,940,1132,944),fill="#283c54")
+                pen.rectangle((68,940,68+int(1064*(k+1)/(RATE*SECONDS)),944),fill=mint)
+                ff.stdin.write(frame.tobytes())
+        ff.stdin.close()
+        if ff.wait():
+            raise RuntimeError("Video encoding failed")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("input", type=Path, nargs="+")
+    parser.add_argument("--compare", type=Path)
+    args = parser.parse_args()
+    captures = [Capture(path) for path in args.input]
+    for path, cap in zip(args.input, captures):
+        print(path.name, json.dumps({k: {"ms": round(v["response"]*1000, 2), "missed": v["missed"]}
+                                    for k,v in cap.metrics.items()}), flush=True)
+    if args.compare:
+        if len(captures) != 2 or any(v["missed"] for c in captures for v in c.metrics.values()):
+            parser.error("Need two captures with every preview recorded through feedback")
+        render(captures, args.compare)

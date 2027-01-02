@@ -1,0 +1,25 @@
+--- a/packages/apps/Launcher3/src/com/android/launcher3/BubbleTextView.java
++++ b/packages/apps/Launcher3/src/com/android/launcher3/BubbleTextView.java
+@@ -693,4 +693,7 @@
+                 && shouldIgnoreTouchDown(event.getX(), event.getY())) {
+             return false;
++        }
++        if (event.getAction() == MotionEvent.ACTION_DOWN && isEnabled() && isClickable()) {
++            setPressed(true);
+         }
+         if (isLongClickable()) {
+--- a/frameworks/libs/systemui/iconloaderlib/src/com/android/launcher3/icons/FastBitmapDrawable.java
++++ b/frameworks/libs/systemui/iconloaderlib/src/com/android/launcher3/icons/FastBitmapDrawable.java
+@@ -276,10 +276,10 @@
+             float endScale = isPressed ? PRESSED_SCALE : (isHovered ? HOVERED_SCALE : 1f);
+             if (mScale != endScale) {
+-                if (isVisible()) {
++                if (!isPressed && isVisible()) {
+                     Interpolator interpolator =
+                             isPressed != mIsPressed ? (isPressed ? ACCEL : DEACCEL)
+                                     : HOVER_EMPHASIZED_DECELERATE_INTERPOLATOR;
+                     int duration =
+-                            isPressed != mIsPressed ? CLICK_FEEDBACK_DURATION
++                            isPressed != mIsPressed ? 100
+                                     : HOVER_FEEDBACK_DURATION;
+                     mScaleAnimation = ObjectAnimator.ofFloat(this, SCALE, endScale);

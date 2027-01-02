@@ -16,7 +16,7 @@ for script in build-vm-fence.sh test-android-ipc.sh ipc-init.sh build-h4-output.
     bash -n "$script"
 done
 for suite in test-ipc-preview test-audit-h4 test-h4-apps test-h4-cycle test-h4-dropbox test-h4-frequency test-h4-hid test-h4-lights test-h4-pcm test-h4-power test-h4-scan test-h4-scheduling test-h4-systemui test-h4-tour test-h4-wakeup test-home-launch \
-             test-h4-extservices test-h4-history test-h4-keyboard test-h4-motion test-h4-navigation-timing test-h4-preopt test-h4-pressure test-j72t-panel test-j72t-report test-j72t-service test-observe-staged \
+             test-h4-extservices test-h4-feedback test-h4-history test-h4-keyboard test-h4-motion test-h4-navigation-timing test-h4-preopt test-h4-pressure test-j72t-panel test-j72t-report test-j72t-service test-observe-staged \
              test-profile-h4 test-pvr-pitch-vm test-export-h4-search test-ram-boot test-graphics-services test-orchard-selection test-vkms-panel test-vkms-preview; do
     echo "Running $suite"
     python3 -IB "$suite.py"

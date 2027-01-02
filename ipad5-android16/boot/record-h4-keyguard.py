@@ -25,6 +25,7 @@ GUESTS = {
     "cd34a6844f25a4c43853aa072366c6358f06b139a26fe5ec078960684b042c12": "640",
     "19f17ac84ba0257abd387f7f4875f9829775647b2d58569aa6c579625c2273a9": "641",
     "8f00a0d6f881e8354b76caf8f0f344afdcbbcdb3715367cfde3c1a30187ce0f2": "642",
+    "515de5f160ec5ee03d780c34ad149ba105813478808ee733d8ae4702a649a5b2": "646",
 }
 
 
@@ -94,7 +95,7 @@ def record(window, mem, stream, dest, origin, trial):
                         print("Rendered Home", home, flush=True)
             time.sleep(.002)
 
-    if trial in ("640", "641", "642"):
+    if trial in ("640", "641", "642", "646"):
         freq = runpy.run_path(str(HERE / "h4-vm-frequency.py"))
         khz = json.loads(Path("frequency.json").read_text())[0]
         until(3.7)
@@ -131,10 +132,12 @@ def record(window, mem, stream, dest, origin, trial):
     while home is None and now() < 46:
         until(now() + .05)
     if home is not None:
-        until(home + .5)
+        # Keep the extra wait visible on the recording and in the deadline.
+        wait = .95 if trial == "646" and os.environ.get("J72T_VM_SETTLE_HOME") == "1" else .5
+        until(home + wait)
     data = dict(trial=trial, frames=frames, guest_ns=times, locked=locked, boot_checked=checked,
                 home=home, events=events, duration=now())
-    if trial in ("640", "641", "642"):
+    if trial in ("640", "641", "642", "646"):
         data.update(policy_khz=khz, policy_registered=registered)
     if home is None or not vk["launcher_sample"](formats[-1], pixels[-1]):
         tour["save_capture"](dest, data, pixels)

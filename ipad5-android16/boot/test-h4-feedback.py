@@ -1,0 +1,52 @@
+"""Feedback tests for the J72t tablet launcher and raw preview comparison."""
+from pathlib import Path
+import runpy
+import unittest
+
+HERE = Path(__file__).resolve().parent
+feedback = runpy.run_path(str(HERE / 'h4-feedback.py'))
+compare = runpy.run_path(str(HERE / 'compare-h4-taps.py'))
+
+
+class Feedback(unittest.TestCase):
+    def test_direct_header_preserves_checked_click(self):
+        source = (HERE / "tablet-style/TabletHeader.java").read_text()
+        changed = feedback["header"](source)
+        self.assertEqual(changed.count("view.setOnTouchListener("), 1)
+        self.assertIn("MotionEvent.ACTION_DOWN && v.isEnabled() && v.isClickable()", changed)
+        self.assertLess(changed.index("v.setPressed(true)"), changed.index("view.setOnClickListener"))
+        self.assertIn("return false;", changed.split("view.setOnTouchListener")[1].split("view.setOnClickListener")[0])
+        self.assertEqual(changed.count("startActivity("), 1)
+        self.assertIn("if (launch != null)", changed)
+        self.assertIn("v.setEnabled(false)", changed)
+        with self.assertRaises(ValueError):
+            feedback["header"](source.replace("deskclock", "other"))
+
+    def test_wrong_launcher_rejected_before_compilation(self):
+        with self.assertRaises(ValueError):
+            feedback["feedback_dex"](None, None, b"wrong")
+        for suffix, (prior, updated) in feedback["PINS"].items():
+            self.assertEqual(prior, feedback["motion"]["DOCK_PINS"][suffix][1])
+            self.assertNotEqual(prior, updated)
+
+    def test_feedback_region_threshold(self):
+        change = compare["changed"]
+        before = bytes(384*512*3)
+        after = bytearray(before)
+        after[1] = 255
+        self.assertFalse(change(before, after, 168, 168))
+        pos = 3 * (384*168 + 168) + 1
+        for i in range(4):
+            after[pos+6*i] = 100
+        self.assertFalse(change(before, after, 168, 168))
+        after[pos+24] = 7
+        self.assertTrue(change(before, after, 168, 168))
+        self.assertFalse(change(before, after, 57, 44))
+        with self.assertRaises(ValueError):
+            change(before, after[:-1], 168, 168)
+        with self.assertRaises(ValueError):
+            change(before, after, 8, 10)
+
+
+if __name__ == "__main__":
+    unittest.main()
