@@ -259,7 +259,7 @@ def verify(mem, observed=None):
         if focus is None or not 0 < focus < 30:
             raise ValueError("Missing early Launcher focus")
         ui = runpy.run_path(str(HERE / "check-h4-systemui.py"))
-        if not ui["launcher_focused"](mem, server, 0):
+        if not ui["launcher_focused"](mem, server, 0, stopped=True):
             raise ValueError("No final focus")
         print("PASS Launcher focus before 30 seconds and at exit")
     print("LIMIT Retained messages only. Missing chunks cannot exclude other failures.")

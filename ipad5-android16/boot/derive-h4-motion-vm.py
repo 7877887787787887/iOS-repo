@@ -384,7 +384,16 @@ HEADROOM = Profile(
     (10609,),
     Parent("1772e53f4ee7e49d772ab416423d69ff7f685fa01ac4d6dcb2fcc5861b24c188",
            851968, BAR_BLEND.ramdisk, BAR_BLEND.target_system, BAR_BLEND.vendor))
+# The copy-release experiment is VM-only. Keep 695's system and phase offsets.
+COPY_RELEASE = Profile(
+    "21e961078dcdb90527528b463c856db3cf6c79eafaaff92fab430a8c905ca56b",
+    "26ff735a0b7a5b309aa5c49a4f5303a95bf7016d4bbd32ece1faea3a75c1b3c5",
+    "9371bb85648649d686a0120464178d7e690d3ab89d3113317be30575d6f91d38",
+    (0, 8935, 8936, 8938, 8939, 8940, *range(8948, 8998), *range(28865, 28877), 28888),
+    Parent("7104f1bd4efa2e7ae5e51ee73251c216267dcb0951dbc1bd5ef0417ea131e11b",
+           393216, HEADROOM.ramdisk, HEADROOM.target_system, HEADROOM.vendor))
 DRIVERS = {
+    COPY_RELEASE: "8b08fe633d52bd561024b7b63f55977e13f354c035f2ce6fd1b18d3e741327e7",
     BAR_BLEND: "88ada5867d4e3b57342d487d716186706f9528bc9a0ea57ad38f88578938f7d2",
     RESTORE: "b91e13ece81375a9d595f2e1cce46a301d18282eb30484316d877b8e4e6ef13d",
     FLAT_FADE: "75e0dcea331a474e3b13ac9b9fefd80ef51eba5aca784e0bde5ba7b034af7164",
@@ -685,6 +694,8 @@ def install_direct(source, composer, output, profile=DIRECT):
         base, prior = QUICK.vendor, DRIVERS[OPAQUE]
     if profile == BAR_BLEND:
         base, prior = SYNC.vendor, DRIVERS[RESTORE]
+    if profile == COPY_RELEASE:
+        base, prior = HEADROOM.vendor, DRIVERS[BAR_BLEND]
     check(original, base)
     data = composer.read_bytes()
     check(data, DRIVERS[profile])
@@ -726,6 +737,7 @@ if __name__ == "__main__":
                                   ("wall", WALL), ("plain", PLAIN), ("opaque", OPAQUE),
                                   ("phase", PHASE), ("lead", LEAD), ("heap", HEAP), ("pool", POOL),
                                   ("parallel-fade", PARALLEL_FADE), ("flat-fade", FLAT_FADE), ("restore", RESTORE),
+                                  ("copy-release", COPY_RELEASE),
                                   ("bar-blend", BAR_BLEND), ("headroom", HEADROOM), ("files", FILES), ("quick", QUICK),
                                   *((name, key) for key, name in RESTORE_TIMING.items())):
                 profiles.add_argument("--"+label, action="store_const", const=target, dest="profile")
@@ -748,7 +760,7 @@ if __name__ == "__main__":
             for label, target in (("scale", SCALE), ("solid", SOLID), ("bands", BANDS), ("shade", SHADE),
                                   ("lift", LIFT), ("tiles", TILES), ("rows", ROWS), ("opaque", OPAQUE),
                                   ("parallel-fade", PARALLEL_FADE), ("flat-fade", FLAT_FADE), ("restore", RESTORE),
-                                  ("bar-blend", BAR_BLEND)):
+                                  ("bar-blend", BAR_BLEND), ("copy-release", COPY_RELEASE)):
                 profiles.add_argument("--"+label, action="store_const", const=target, dest="profile")
         for arg in args:
             command.add_argument(arg, type=Path)

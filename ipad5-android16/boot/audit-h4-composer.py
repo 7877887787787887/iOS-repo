@@ -97,6 +97,52 @@ def history_slots(mem, marker):
         yield from positions
 
 
+def copy_entries(mem, frames):
+    """Join release selection to the successful primary present for that frame."""
+    rows = {}
+    for pos in history_slots(mem, b"H4COPY01"):
+        _, n, present, done, direct, fenced, layers, earlier = ENTRY.unpack_from(mem, pos)
+        if (n not in frames or n in rows or frames[n][3:5] != (present, done)
+                or direct not in (0, 1) or fenced not in (0, 1)
+                or not 0 <= layers <= 1024 or earlier not in (0, layers)
+                or (layers and not fenced) or (direct and frames[n][2])):
+            raise ValueError("Invalid H4 input release record")
+        rows[n] = (direct, fenced, layers, earlier)
+    if rows.keys() != frames.keys() or not rows:
+        raise ValueError("Incomplete H4 input release history")
+    for n, (direct, fenced, _, earlier) in rows.items():
+        if earlier and (not direct or not fenced or rows.get(n-1, ())[:2] != (1, 1)
+                        or not 0 < frames[n-1][4] <= frames[n][3]):
+            raise ValueError("Early release without consecutive copy presents")
+    return rows
+
+
+def copy_report(rows, frames, history, tour):
+    """Count actual changed release fences across the six timed Settings swipes."""
+    commits = {r[0]: r for r in history}
+    if len(commits) != len(history):
+        raise ValueError("Duplicate copy-release commit")
+    counts = {}
+    seen = set()
+    for name in ("down", "up", "down2", "up2", "down3", "up3"):
+        window = tour[name]["drm"]
+        first, last = window["first_sequence"], window["last_sequence"]
+        sample = []
+        for seq in range(first, last+1, 2):
+            stamp = commits[seq][2]
+            order, = [i for i, frame in frames.items() if frame[3] <= stamp <= frame[4]]
+            if order in seen or not rows[order][0]:
+                raise ValueError("Missing distinct direct copy in swipe")
+            seen.add(order)
+            sample.append(rows[order])
+        changed = sum(r[3] != 0 for r in sample)
+        if not changed or len(sample) != window["commits"]:
+            raise ValueError("Unverified input release for " + name)
+        counts[name] = dict(frames=len(sample), changed_frames=changed,
+                            layers=sum(r[2] for r in sample), changed_layers=sum(r[3] for r in sample))
+    return counts
+
+
 def layouts(mem):
     rows = {}
     for pos in history_slots(mem, b"H4LAYER1"):

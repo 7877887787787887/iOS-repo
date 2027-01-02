@@ -65,11 +65,25 @@ def quick_contacts(route):
             for name, x, y, end, hold, delay in route]
 
 
-def rapid_route():
+def rapid_route(*, trace=False, settled=False, late_scan=False):
     """Keep the exact six swipes and cold app taps, with less time between them."""
     delays = {"Apps": 1.05, "Settings": 1.85, "Scroll down": .8, "Scroll up": .8,
               "Home": .95, "Files": 2.1, "Clock": 1.7}
-    return [(*gesture[:-1], delays[gesture[0]]) for gesture in quick_contacts(scroll_route(3))]
+    if trace:
+        # Leave room for the post-motion FrameTimeline snapshot and at
+        # least half a second idle before the next press.
+        delays.update({"Scroll down": 1.9, "Scroll up": 1.9})
+    route = [(*gesture[:-1], delays[gesture[0]]) for gesture in quick_contacts(scroll_route(3))]
+    if late_scan and not settled:
+        raise ValueError("Late timing scan requires a settled trace")
+    if settled:
+        if not trace:
+            raise ValueError("A settled scan requires timing instrumentation")
+        # The first scroll follows cold Settings. Its system bars may
+        # redraw up to a second after the finger has stopped.
+        idx = next(i for i, row in enumerate(route) if row[0] == "Scroll down")
+        route[idx] = (*route[idx][:-1], 2.8 if late_scan else 2.5)
+    return route
 
 
 def capture(work, output, stream):
@@ -142,7 +156,11 @@ def record(window, stream, dest, *, first_launch=False, stock_drawer=False, char
             raise ValueError("Launcher timing needs a separate stock drawer trial")
         sample_launch = runpy.run_path(str(here / "sample-h4-timeline.py"))["sampler"](concurrent=True)
     timeline = []
-    if os.getenv("J72T_VM_FRAME_TIMELINE") == "1":
+    trace = not reopen and os.getenv("J72T_VM_SHORT_TRACE") == "1"
+    if trace and (os.getenv("J72T_VM_RAPID") == "1" or sample_launch
+                  or os.getenv("J72T_VM_CANVAS_SNAPSHOT") == "1"):
+        raise ValueError("Short trace requires a separate uninstrumented rapid run")
+    if trace or os.getenv("J72T_VM_FRAME_TIMELINE") == "1":
         if not first_launch or os.getenv("J72T_VM_PANEL_TIMING") != "1":
             raise ValueError("FrameTimeline requires a timed cold boot")
         sample_timing = runpy.run_path(str(here / "sample-h4-timeline.py"))["sampler"]()
@@ -182,14 +200,14 @@ def record(window, stream, dest, *, first_launch=False, stock_drawer=False, char
     route = scroll_route(pairs)
     quick = os.getenv("J72T_VM_QUICK_CONTACTS") == "1"
     if quick:
-        if sample_timing or not (first_launch and stock_drawer):
+        if (sample_timing and not trace) or not (first_launch and stock_drawer):
             raise ValueError("Quick contacts require the stock cold tour without FrameTimeline")
         route = quick_contacts(route)
     rapid = not reopen and os.getenv("J72T_VM_RAPID") == "1"
-    if rapid:
+    if rapid or trace:
         if not quick or pairs != 3 or sample_launch or charger_until is None:
             raise ValueError("Rapid navigation requires the timed six-swipe cold route")
-        route = rapid_route()
+        route = rapid_route(trace=trace, settled=trace, late_scan=trace)
     if reopen:
         if not quick or pairs != 3 or sample_launch or charger_until is not None:
             raise ValueError("Reopening requires the six-swipe quick tour and a separate capture")
@@ -213,11 +231,11 @@ def record(window, stream, dest, *, first_launch=False, stock_drawer=False, char
                 save_capture(dest, dict(duration=time.monotonic() - start, frames=frames,
                                         events=events, guest_ns=guest_times, incomplete=True), pixels)
                 raise
-        if rapid and not route and label == "Home":
+        if (rapid or trace) and not route and label == "Home":
             # End the burst on Home before the boot-relative charger ripple.
             # Keep recording until it clears. Normal tests still wait in Files.
             duration = max(duration, charger_until - time.monotonic())
-        if not rapid and stock_drawer and label == "Files":
+        if not (rapid or trace) and stock_drawer and label == "Files":
             # Exercise the charger insertion and keep capturing until the
             # wired charging overlay has cleared. Audit the final frame.
             duration = 9.0
@@ -259,7 +277,8 @@ def record(window, stream, dest, *, first_launch=False, stock_drawer=False, char
             if time.monotonic() >= stamp + duration - .5:
                 raise ValueError("Launch scan overlapped the next gesture")
         if sample_timing and label.startswith("Scroll "):
-            until(stamp + 1.4)
+            delay = (.85 if timeline else 1.7) if trace else 1.4
+            until(stamp + delay)
             canvas = (os.getenv("J72T_VM_CANVAS_SNAPSHOT") == "1" and len(timeline)+1 == pairs*2)
             timeline.append(sample_timing(window.obj, guest_times[-1], stamp, canvas=canvas))
             if time.monotonic() >= stamp + duration - .5:
@@ -269,6 +288,10 @@ def record(window, stream, dest, *, first_launch=False, stock_drawer=False, char
             route.insert(0, TIP_TAP)
     data = dict(duration=time.monotonic() - start, frames=frames, events=events, guest_ns=guest_times)
     data["down_ack"] = down_ack
+    if trace:
+        data["short_trace"] = True
+        data["settled_trace"] = True
+        data["late_scan"] = True
     if rapid:
         data["rapid"] = True
     if quick:

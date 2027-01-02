@@ -136,6 +136,26 @@ class Feedback(unittest.TestCase):
             with self.assertRaises(ValueError):
                 call(event,stamps,commits,records,ack)
 
+    def test_unchanged_content_ignores_bars_and_requires_complete_capture(self):
+        class Tour:
+            times = [.1, .13, .16, .19, .5, .81]
+            seq = [2, 4, 6, 8, 10, 12]
+            def frame(self, i):
+                rgb = bytearray(384*512*3)
+                rgb[20] = rgb[-1] = i
+                rgb[48*384*3] = int(i >= 2) + int(i >= 5)
+                return rgb
+        event = dict(seq=4, missed=0, stop=.9)
+        check = compare["longest_content_hold"]
+        self.assertAlmostEqual(check(Tour(),event,5), .65)
+        self.assertAlmostEqual(check(Tour(),event,4), .34)
+        for bad in (dict(event, stop=.81),dict(event, missed=1)):
+            with self.assertRaises(ValueError):
+                check(Tour(),bad,5)
+        Tour.seq[-1] += 2
+        with self.assertRaises(ValueError):
+            check(Tour(),event,5)
+
     def test_launch_gaps_include_waits_and_record_missed_samples(self):
         class Tour:
             times = [0.2, 1.05, 1.1, 1.7, 2.]

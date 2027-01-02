@@ -93,6 +93,35 @@ class VideoCadence(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"rapid gesture timing"):
             check()
 
+    def test_short_traces_keep_the_rapid_gestures_but_cannot_count_as_rapid(self):
+        audit = runpy.run_path(str(Path(__file__).with_name("audit-h4-tour.py")))
+        capture = audit["recorder"]
+        route = capture["rapid_route"](trace=True)
+        settled = capture["rapid_route"](trace=True, settled=True)
+        self.assertEqual([(a[0], b[-1]) for a,b in zip(route,settled,strict=True) if a != b],
+                         [("Scroll down", 2.5)])
+        late = capture["rapid_route"](trace=True, settled=True, late_scan=True)
+        self.assertEqual([(a[0], b[-1]) for a,b in zip(route,late,strict=True) if a != b],
+                         [("Scroll down", 2.8)])
+        fast = capture["rapid_route"]()
+        events, t = [], .25
+        for trial, original in zip(route, fast, strict=True):
+            self.assertEqual(trial[:5],original[:5])
+            label,x,y,end,hold,gap = trial
+            self.assertEqual(gap, 1.9 if label.startswith("Scroll ") else original[5])
+            n = 0 if y == end else capture["moves"](y,end,hold)
+            pts = [(t+hold*i/(n+1),x,round(y+(end-y)*i/max(1,n))) for i in range(n+1)]
+            events.append((label,pts,t+hold))
+            t += gap
+        data = dict(frames=[(.01,2),(t,4)], duration=28., quick_contacts=True,
+                    short_trace=True, timeline=[{}]*6, scroll_pairs=3, events=events)
+        def check(**changes):
+            return audit["timings"]({**data,**changes}, stock_drawer=True, settings_x=118)
+        self.assertEqual(len(check()), 15)
+        for change in (dict(rapid=True), dict(settled_trace=True), dict(late_scan=True), dict(timeline=[{}]*5), dict(short_trace=False,rapid=True)):
+            with self.assertRaises(ValueError):
+                check(**change)
+
     def test_host_jitter_preserves_each_scroll_frame_and_real_stall(self):
         frames = [(t/1000, 2*i) for i,t in enumerate([1,16,34,49,83,101],1)]
         guest = [1_000_000_000 + round(i*1e9/60) for i in (0,1,2,3,5,6)]
@@ -242,6 +271,45 @@ class FrameTimeline(unittest.TestCase):
             frames.append([40+2*i, wake+450000, wake+5000000, target, target+90000])
             latch = wake + 150000
         return dict(display=d, surface=s), frames
+
+    def test_short_trace_rechecks_the_idle_period_before_each_following_contact(self):
+        sample, frames = self.example()
+        keys = ("down", "up", "down2", "up2", "down3", "up3")
+        data = dict(events=[], frames=[], timeline=[], short_trace=True)
+        records, history, rows = {}, [], {}
+        for i,key in enumerate(keys):
+            start = 1+i*1.9
+            data["events"].append(("Scroll "+key, [[start,100,120]], start+.52))
+            for seq,validate,done,request,flip in frames:
+                order = seq+i*6
+                offset = i*1000000000
+                data["frames"].append((start+.01*(seq-39),order))
+                history.append([order, 0, done+offset-1, 0, done+offset, 0, flip+offset])
+                records[order] = (validate+offset,0,0,done+offset-1,done+offset,request+offset)
+            rows[key] = dict(drm=dict(first_sequence=40+i*6,last_sequence=44+i*6))
+            points = dict(display=[[v if j==0 else v+offset for j,v in enumerate(row)]
+                                   for row in sample["display"]],
+                          surface=[[v+offset if j>=8 and v else v for j,v in enumerate(row)]
+                                   for row in sample["surface"]])
+            data["timeline"].append(dict(**points,after_contact_s=.86,scan_s=.33,last_frame_ns=history[-1][4]))
+        data["events"].append(("Home", [[1+6*1.9, 20,30]],13.))
+        data["frames"].append((12.6,76))
+        def verify():
+            return self.audit["join"](data,rows,history,keys,records,1259)
+        self.assertEqual(verify()["swipes"]["up3"]["matched_posts"], 3)
+        data["frames"].pop()
+        with self.assertRaisesRegex(ValueError, "Unobserved presentation"):
+            verify()
+        data["frames"].append((12.6,76))
+        for k,v in (("after_contact_s",.5),("scan_s",.6),("last_frame_ns",1)):
+            first = data["timeline"][0]
+            saved, first[k] = first[k], v
+            with self.assertRaisesRegex(ValueError, "idle time"):
+                verify()
+            first[k] = saved
+        data["events"][1][1][0][0] = 2.68
+        with self.assertRaisesRegex(ValueError, "idle time"):
+            verify()
 
     def test_gap_draw_uses_only_the_matching_post_and_both_clocks(self):
         sample, frames = self.example()

@@ -42,8 +42,8 @@ class Capture:
                 or any(t >= u or k >= l for (t,k), (u,l) in zip(frames, frames[1:]))):
             raise ValueError("Unexpected capture timeline")
         self.metrics = {}
-        rapid = data.get("rapid", False)
-        if rapid:
+        abbreviated = data.get("rapid", False) or data.get("short_trace", False)
+        if abbreviated:
             if not allow_rapid:
                 raise ValueError("Rapid samples are shorter than the isolated comparison windows")
             audit = runpy.run_path(str(Path(__file__).with_name("audit-h4-tour.py")))
@@ -54,7 +54,7 @@ class Capture:
                 continue
             (t, x, y), = points
             stop = events[index+1][1][0][0]
-            limit = stop if rapid else t+SECONDS-PRE
+            limit = stop if abbreviated else t+SECONDS-PRE
             if name in self.metrics or not self.times[0] <= t-PRE < t < release < t+.2 < limit <= stop:
                 raise ValueError("Expected one isolated tap per application")
             first = bisect.bisect_left(self.times, t)
@@ -90,6 +90,32 @@ def screen_timing(capture, event, i):
                 preview_gap=max(b-a for a,b in zip(stamps,stamps[1:])))
 
 
+def longest_content_hold(capture, event, end):
+    """Longest identical central image between icon feedback and the first layout.
+
+    Ignore status and taskbar updates. A single changed byte in the crop
+    stops the clock, so tiny animation changes still count as updates.
+    """
+    first = capture.seq.index(event["seq"])
+    if (end < first or end >= len(capture.seq)
+            or capture.times[end] >= event["stop"]
+            or capture.seq[end] - capture.seq[first] != 2*(end-first)
+            or event["missed"]):
+        raise ValueError("Incomplete launch capture")
+    previous = None
+    start = capture.times[first]
+    longest = 0.
+    for j in range(first, end+1):
+        rgb = capture.frame(j)
+        if len(rgb) != 384*512*3:
+            raise ValueError("Unexpected preview size")
+        region = rgb[48*384*3:432*384*3]
+        if region != previous or j == end:
+            longest = max(longest, capture.times[j]-start)
+            start, previous = capture.times[j], region
+    return longest
+
+
 def app_screens(capture):
     """Use the same pre-overlay screen checks as the stock app tour."""
     audit = runpy.run_path(str(Path(__file__).with_name("audit-h4-tour.py")))
@@ -102,7 +128,7 @@ def app_screens(capture):
         for i in range(bisect.bisect_left(capture.times, t), end):
             rgb = capture.frame(i)
             if tests[app]("AR24", rgb) and not audit["black"](rgb):
-                event.update(screen_timing(capture, event, i))
+                event.update(screen_timing(capture, event, i), layout_index=i)
                 break
         else:
             raise ValueError("No matching app layout in comparison interval for " + app)
@@ -300,8 +326,11 @@ if __name__ == "__main__":
     parser.add_argument("--compare", type=Path)
     parser.add_argument("--phases", type=Path, help="Join first feedback to the matching private logs ZIP")
     parser.add_argument("--responses", type=Path, help="Export three real-time first launches from one tour")
+    parser.add_argument("--holds", action="store_true", help="Measure identical content after icon feedback")
     parser.add_argument("--screens", action="store_true", help="Time matching stock app layouts")
     args = parser.parse_args()
+    if args.holds:
+        args.screens = True
     if args.responses:
         if args.compare or len(args.input) != 1:
             parser.error("--responses needs a single recording")
@@ -316,6 +345,10 @@ if __name__ == "__main__":
                           J72T_VM_APP_CANVAS="1", J72T_VM_CLOCK_CANVAS="1")
         for cap in captures:
             app_screens(cap)
+            if args.holds:
+                print(cap.path.name, "longest unchanged center ms", json.dumps({
+                    app: round(longest_content_hold(cap, event, event["layout_index"])*1000, 2)
+                    for app, event in cap.metrics.items()}))
             print(cap.path.name, "screen ms", {k:round(v["screen"]*1000,1) for k,v in cap.metrics.items()})
             print(cap.path.name, "longest preview gap ms and missed previews",
                   {k:(round(v["preview_gap"]*1000,1),v["screen_missed"]) for k,v in cap.metrics.items()})

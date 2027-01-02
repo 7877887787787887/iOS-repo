@@ -31,10 +31,19 @@ def timings(data, *, stock_drawer=False, settings_x=168):
     rapid = data.get("rapid", False)
     if type(rapid) is not bool:
         raise ValueError("Invalid rapid mode")
-    if rapid:
+    trace = data.get("short_trace", False)
+    if type(trace) is not bool or (trace and (rapid or len(data.get("timeline", [])) != 6)):
+        raise ValueError("Expected six short trace snapshots and a separate rapid run")
+    settled = data.get("settled_trace", False)
+    if type(settled) is not bool or (settled and not trace):
+        raise ValueError("Invalid settled trace mode")
+    late_scan = data.get("late_scan", False)
+    if type(late_scan) is not bool or (late_scan and not settled):
+        raise ValueError("Invalid scan schedule")
+    if rapid or trace:
         if not stock_drawer or data.get("quick_contacts") is not True or data.get("scroll_pairs") != 3:
             raise ValueError("Incomplete rapid input route")
-        route = recorder["rapid_route"]()
+        route = recorder["rapid_route"](trace=trace, settled=settled, late_scan=late_scan)
     if stock_drawer:
         if settings_x not in (118, 168):
             raise ValueError("Unexpected Settings column")
@@ -67,7 +76,7 @@ def timings(data, *, stock_drawer=False, settings_x=168):
                 raise ValueError("Unexpected touch path")
         times.append(points[0][0])
         prev = up
-    if rapid:
+    if rapid or trace:
         # Reject unplanned retries, taskbar tips or long pauses as rapid runs.
         if retry or len(events) != 13:
             raise ValueError("Rapid navigation was interrupted")
@@ -318,14 +327,14 @@ if __name__ == "__main__":
     parser.add_argument("--require-clear", action="store_true")
     parser.add_argument("--clock-canvas", action="store_true")
     parser.add_argument("--home-composer", action="store_true")
-    parser.add_argument("--launch-composer", action="store_true", help="Trials 648 through 652, 654, 656, 658, 659, 660, 661, 662, 664, 665, 667, 668, 669, 670, 671, 673, 675, 676, 677, 678, 679, 681, 683, 685, 686, 687, 688, 691, 693 and 695 direct initial taskbar")
+    parser.add_argument("--launch-composer", action="store_true", help="Trials 648 through 652, 654, 656, 658, 659, 660, 661, 662, 664, 665, 667, 668, 669, 670, 671, 673, 675, 676, 677, 678, 679, 681, 683, 685, 686, 687, 688, 691, 693, 695 and 696 direct initial taskbar")
     parser.add_argument("--stock-drawer", action="store_true", help="Check the trial 635 drawer and Settings tap")
     args = parser.parse_args()
     if args.home_composer and args.stock_drawer:
         parser.error("The stock drawer requires canvas on the first Home frame")
     if args.launch_composer and (not args.stock_drawer or args.home_composer or
-            json.loads((args.folder.parent/"tour.json").read_text()).get("trial") not in ("648", "649", "650", "651", "652", "654", "656", "658", "659", "660", "661", "662", "664", "665", "667", "668", "669", "670", "671", "673", "675", "676", "677", "678", "679", "681", "683", "685", "686", "687", "688", "691", "693", "695")):
-        parser.error("Expected trial 648, 649, 650, 651, 652, 654, 656, 658, 659, 660, 661, 662, 664, 665, 667, 668, 669, 670, 671, 673, 675, 676, 677, 678, 679, 681, 683, 685, 686, 687, 688, 691, 693 or 695 with the stock drawer")
+            json.loads((args.folder.parent/"tour.json").read_text()).get("trial") not in ("648", "649", "650", "651", "652", "654", "656", "658", "659", "660", "661", "662", "664", "665", "667", "668", "669", "670", "671", "673", "675", "676", "677", "678", "679", "681", "683", "685", "686", "687", "688", "691", "693", "695", "696")):
+        parser.error("Expected trial 648, 649, 650, 651, 652, 654, 656, 658, 659, 660, 661, 662, 664, 665, 667, 668, 669, 670, 671, 673, 675, 676, 677, 678, 679, 681, 683, 685, 686, 687, 688, 691, 693, 695 or 696 with the stock drawer")
     require_switches = os.getenv("J72T_VM_PREFETCH") == "1"
     require_timing = os.getenv("J72T_VM_PANEL_TIMING") == "1"
     for k in list(os.environ):

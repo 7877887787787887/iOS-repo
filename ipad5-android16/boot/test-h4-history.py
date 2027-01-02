@@ -65,6 +65,42 @@ class History(unittest.TestCase):
             with self.assertRaises(ValueError):
                 update(key.encode()+b"=1\n"+heap, profile, offsets)
 
+    def test_previous_fence_requires_a_matched_pair_of_successful_copies(self):
+        comp = history["load"]("audit-h4-composer")
+        frames = {i: (1,2,0,i*20,i*20+9,0) for i in range(1,14)}
+        def pack(i, direct=1, fenced=1, count=3, changed=3, offset=0):
+            return comp["ENTRY"].pack(b"H4COPY01", i, i*20+offset, i*20+9, direct, fenced, count, changed)
+        first = pack(1,changed=0)
+        tail = b"".join(pack(i) for i in range(3,14))
+        read = comp["copy_entries"]
+        rows = read(first+pack(2)+tail, frames)
+        for bad in (first+tail, first+pack(2,offset=1)+tail, first+pack(2)*2+tail,
+                    pack(1)+pack(2)+tail, first+pack(2,changed=2)+tail,
+                    pack(1,direct=0,changed=0)+pack(2)+tail,
+                    pack(1,fenced=0,count=0,changed=0)+pack(2)+tail):
+            with self.assertRaises(ValueError):
+                read(bad,frames)
+        names = ("down", "up", "down2", "up2", "down3", "up3")
+        tour = {name: dict(drm=dict(first_sequence=4+i*4,last_sequence=6+i*4,commits=2))
+                for i,name in enumerate(names)}
+        commits = [(2*i,0,20*i+4) for i in frames]
+        check = comp["copy_report"]
+        self.assertEqual(check(rows,frames,commits,tour)["up2"]["changed_layers"],6)
+        rows[2] = rows[3] = (1,1,3,0)
+        with self.assertRaises(ValueError):
+            check(rows,frames,commits,tour)
+
+    def test_copy_release_is_bound_to_headroom_and_changes_only_the_driver(self):
+        profile = build["COPY_RELEASE"]
+        parent = build["HEADROOM"]
+        self.assertEqual(history["keyguard"]["GUESTS"][profile.ramdisk], "696")
+        self.assertEqual(profile.parent.guest, parent.ramdisk)
+        self.assertEqual(profile.parent.vendor, parent.vendor)
+        self.assertEqual(profile.target_system, parent.target_system)
+        self.assertEqual(len(set(profile.changes)), 69)
+        self.assertTrue(set(parent.changes).isdisjoint(profile.changes))
+        self.assertNotEqual(build["DRIVERS"][profile], build["DRIVERS"][build["BAR_BLEND"]])
+
     def test_headroom_changes_only_two_digits_on_original_blend_vendor(self):
         profile = build["HEADROOM"]
         api = history["load"]("h4-vm-pacing")

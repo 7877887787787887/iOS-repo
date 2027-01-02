@@ -140,17 +140,39 @@ def audit(work, data, rows, history, keys, composer, map_mode=None):
                       reader["entries"](mem, pid, check["decoder"]["literal_offsets"]))
             pairs, partial = reader["pair"](events, pid)
             canvas = reader, pairs, map_mode
-    events = [pts[0][0] for name, pts, _ in data["events"] if name.startswith("Scroll ")]
+    result = join(data, rows, history, keys, records, pid, canvas=canvas)
+    if canvas:
+        result.update(map_mode=map_mode, incomplete_pairs=partial,
+                      map_source="final_swipe" if live else "stopped")
+    return result
+
+
+def join(data, rows, history, keys, records, pid, *, canvas=None):
+    """Recheck saved FrameTimeline data against the exact gesture and commit windows."""
+    short = data.get("short_trace", False)
+    if short and (data.get("rapid") or len(data["timeline"]) != 6 or canvas):
+        raise ValueError("Wrong input route for short trace")
+    events = [(pts[0][0], data["events"][i+1][1][0][0])
+              for i,(name,pts,_) in enumerate(data["events"]) if name.startswith("Scroll ")]
     commits = {row[0]: row for row in history}
     times = {seq: t for t, seq in data["frames"]}
     results = {}
-    for key, sample, event in zip(keys, data["timeline"], events, strict=True):
+    if len(commits) != len(history) or len(times) != len(data["frames"]):
+        raise ValueError("Duplicate frame in timeline evidence")
+    for key, sample, (event, following) in zip(keys, data["timeline"], events, strict=True):
         window = rows[key]["drm"]
         first, last = window["first_sequence"], window["last_sequence"]
         delay = sample["after_contact_s"]
         # The bars can update again after the content stops scrolling.
         latest = max(seq for seq, stamp in times.items() if stamp < event+delay)
-        if (not 1.4 <= delay <= 1.5 or not 0 < sample["scan_s"] < 3.3-delay
+        low, high, deadline = (.85, .95, 1.4) if short else (1.4, 1.5, 3.3)
+        if short and data.get("settled_trace") and key == "down":
+            low, high, deadline = (1.7, 1.8, 2.3) if data.get("late_scan") else (1.4, 1.5, 2.0)
+        # A synchronous sample pauses preview polling. Require the next
+        # record to be consecutive to exclude hidden frames in that gap.
+        if short and latest + 2 not in times:
+            raise ValueError("Unobserved presentation during idle time")
+        if (not low <= delay <= high or not 0 < sample["scan_s"] < min(deadline,following-event-.5)-delay
                 or latest < last or commits[latest][4] != sample["last_frame_ns"]
                 or any(event+delay <= t <= event+delay+sample["scan_s"] for t in times.values())):
             raise ValueError("FrameTimeline scan outside verified idle time")
@@ -162,8 +184,4 @@ def audit(work, data, rows, history, keys, composer, map_mode=None):
         results[key] = analyze(sample, frames, pid, canvas)
     if len({r["layer"] for r in results.values()}) != 1:
         raise ValueError("Settings changed layer during the tour")
-    result = dict(settings_pid=pid, swipes=results)
-    if canvas:
-        result.update(map_mode=map_mode, incomplete_pairs=partial,
-                      map_source="final_swipe" if live else "stopped")
-    return result
+    return dict(settings_pid=pid, swipes=results)

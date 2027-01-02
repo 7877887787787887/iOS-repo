@@ -437,6 +437,32 @@ class SystemUI(unittest.TestCase):
                     good.ljust(3*page, b"\0") + tail()):
             self.assertFalse(check(bad, 827, 9017))
 
+    def test_stopped_focus_prefix_needs_unique_parts_and_channel(self):
+        page = 16384
+        chan = b"242e226 com.android.launcher3/com.android.launcher3.uioverrides.QuickstepLauncher"
+        def event(action, seq, reason):
+            msg = b"Focus "+action+b" "+chan
+            data = probe["FOCUS_PREFIX"] + struct.pack("<I",len(msg)) + msg
+            data += struct.pack("<BI",2,len(reason))+reason
+            return header.pack(1000,834,934,seq,18,42,len(data))+data
+        req = event(b"request",90,b"reason=UpdateInputWindows")
+        grant = event(b"entering",98,b"reason=Window became focusable. Previous reason: NOT_VISIBLE")
+        draw = (struct.pack("<IBBBI",60004,3,2,2,12)+b"VRI[Taskbar]"
+                +struct.pack("<BI",2,27)+b"reportDrawFinished seqId=13")
+        def guest(cut, following=99, ns=43):
+            h = header.size+cut
+            return (req.ljust(page-h,b"\0")+grant[:h]+bytes(page)
+                    +grant[h:]+header.pack(10067,1321,1321,following,18,ns,len(draw))+draw).ljust(3*page,b"\0")
+        check = probe["launcher_focused"]
+        for cut in (4,5,6):
+            good = guest(cut)
+            self.assertTrue(check(good,834,0,stopped=True))
+            self.assertFalse(check(good,834,0))
+        for bad in (guest(6,100),guest(6,ns=41),guest(6,ns=70000000),
+                    good.replace(b"242e226",b"1234567",1), good.replace(b"Taskbar",b"Missing"),
+                    good+good[:page],good+good[2*page:],good+event(b"leaving",101,b"reason=x")):
+            self.assertFalse(check(bad,834,0,stopped=True))
+
     def test_split_grant_requires_unique_tail_and_next_log_header(self):
         page = 16384
         channel = b"4449572 com.android.launcher3/com.android.launcher3.uioverrides.QuickstepLauncher"

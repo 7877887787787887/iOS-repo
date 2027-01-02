@@ -1,0 +1,81 @@
+--- a/hwc2_device/HwcDisplay.h
++++ b/hwc2_device/HwcDisplay.h
+@@ -33,4 +33,5 @@
+ #include "drm/VSyncWorker.h"
+ #include "hwc2_device/HwcLayer.h"
++#include "hwc2_device/h4-copy-release.h"
+
+ namespace android {
+@@ -288,4 +289,5 @@
+   std::optional<AtomicCommitArgs> prepared_;
+   bool direct_rejected_ = false;
++  h4::CopyRelease copy_release_;
+   std::unique_ptr<HwcLayer> writeback_layer_;
+   uint16_t virtual_disp_width_{};
+--- a/hwc2_device/HwcDisplay.cpp
++++ b/hwc2_device/HwcDisplay.cpp
+@@ -432,4 +432,6 @@
+     std::optional<int64_t> desired_present_time, SharedFd &out_present_fence,
+     std::vector<ReleaseFence> &out_release_fences) -> bool {
++  const auto prior_copy = copy_release_.Take();
++  const bool copied = prepared_.has_value();
+   if (IsInHeadlessMode()) {
+     return true;
+@@ -490,7 +492,12 @@
+   }
+
++  // The H4 plan reads the layers synchronously and commits a separate
++  // target. Never use the old fence on transitions, failures or timeouts.
++  const auto input_release = copy_release_.Presented(
++      copied, prior_copy, out_present_fence,
++      [](int fd) { return sync_wait(fd, 0) == 0; });
+   for (auto &l : layers_) {
+     if (l.second.GetPriorBufferScanOutFlag()) {
+-      out_release_fences.emplace_back(l.first, out_present_fence);
++      out_release_fences.emplace_back(l.first, input_release);
+     }
+   }
+@@ -513,4 +520,5 @@
+
+ void HwcDisplay::Deinit() {
++  copy_release_.Reset();
+   prepared_.reset();
+   direct_.reset();
+@@ -1127,4 +1135,5 @@
+
+ HWC2::Error HwcDisplay::SetPowerMode(int32_t mode_in) {
++  copy_release_.Reset();
+   auto mode = static_cast<HWC2::PowerMode>(mode_in);
+
+--- a/hwc3/ComposerClient.cpp
++++ b/hwc3/ComposerClient.cpp
+@@ -688,4 +688,11 @@
+   static_assert(sizeof(FrameTimes) == 64);
+   static volatile FrameTimes frames[1024]{};
++  struct alignas(64) CopyTimes {
++    uint64_t magic, order;
++    int64_t present, done;
++    uint64_t prepared, fenced, layers, earlier;
++  };
++  static_assert(sizeof(CopyTimes) == 64);
++  static volatile CopyTimes copies[1024]{};
+   static uint64_t count = 0;
+   static int64_t validate_start = 0, validate_end = 0, target = 0;
+@@ -848,4 +855,17 @@
+         row.expected = hwc3_display->desired_present_time.value_or(0);
+         row.magic = 0x31454d4152463448ULL;  // H4FRAME1
++        auto& copy = copies[(count-1) % 1024];
++        copy.magic = 0;
++        copy.order = count;
++        copy.present = before_present;
++        copy.done = done;
++        copy.prepared = prepared_h4;
++        copy.fenced = present_fence && *present_fence >= 0;
++        copy.layers = release_fences.size();
++        uint64_t earlier = 0;
++        for (const auto& item : release_fences)
++          if (item.second && item.second != present_fence) ++earlier;
++        copy.earlier = earlier;
++        copy.magic = 0x313059504f433448ULL;  // H4COPY01
+       }
+       validate_start = validate_end = target = 0;

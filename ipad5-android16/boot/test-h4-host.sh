@@ -3,9 +3,11 @@
 set -euo pipefail
 cd "$(dirname "$(realpath -e "$0")")"
 tmp=$(mktemp -d)
-trap 'rm -f "$tmp/test-output" "$tmp/test-mapper-wait" "$tmp/test-panel" "$tmp/test-bands"; rmdir "$tmp"' EXIT
+trap 'rm -f "$tmp/test-output" "$tmp/test-mapper-wait" "$tmp/test-panel" "$tmp/test-bands" "$tmp/test-copy-release"; rmdir "$tmp"' EXIT
 c++ -pthread -std=c++17 -O2 -Wall -Wextra -Werror test-h4-bands.cpp -o "$tmp/test-bands"
 timeout 30 "$tmp/test-bands"
+c++ -std=c++17 -Wall -Wextra -Werror test-h4-copy-release.cpp -o "$tmp/test-copy-release"
+"$tmp/test-copy-release"
 c++ -std=c++17 -Wall -Wextra -Werror test-h4-panel-check.cpp -o "$tmp/test-panel"
 "$tmp/test-panel"
 c++ -std=c++17 -Wall -Wextra -Werror test-pvr-mapper5-wait.cpp -o "$tmp/test-mapper-wait"

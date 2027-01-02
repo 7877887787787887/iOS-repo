@@ -117,10 +117,69 @@ def focus_events(mem, server, after):
                 break
 
 
-def launcher_focused(mem, server, after):
+def split_focus_prefix(mem, server, after):
+    """Recover a grant whose event tag crosses pages in a stopped guest.
+
+    A resident request alone is insufficient. Match the complete Quickstep
+    grant, its original server header and the next Taskbar draw, including
+    its independently stored sequence and timestamp. Reject duplicate halves.
+    """
+    page = 16384
+    action = b"Focus entering "
+    reason = b"reason=Window became focusable. Previous reason: NOT_VISIBLE"
+    draw = struct.pack("<IBBBI", 60004, 3, 2, 2, 12) + b"VRI[Taskbar]"
+    matches = {}
+    for pos in decoder["literal_offsets"](mem, action, 0):
+        base = pos - pos % page
+        cut = 11 - (pos-base)
+        if not 4 <= cut < len(FOCUS_PREFIX):
+            continue
+        fragment = mem[base:base+512]
+        if len(fragment) < 256 or not fragment.startswith(FOCUS_PREFIX[cut:]):
+            continue
+        length = struct.unpack_from("<I", fragment, 7-cut)[0]
+        if not len(action) < length < 128:
+            continue
+        end = 11-cut+length
+        channel = fragment[pos-base+len(action):end]
+        suffix = struct.pack("<BI", 2, len(reason))+reason
+        if not LAUNCHER.fullmatch(channel) or fragment[end:end+len(suffix)] != suffix:
+            continue
+        offset = end+len(suffix)
+        uid, app, thread, order, sec, ns, size = HEADER.unpack_from(fragment,offset)
+        begin = offset+HEADER.size
+        body = fragment[begin:begin+size]
+        if (not 10000 <= uid < 20000 or not 0 < app == thread < 4194304
+                or not after < order-1 < 1 << 48 or not sec or ns >= 10**9
+                or not len(draw)+5 < size <= 96 or not body.startswith(draw)
+                or struct.unpack_from("<BI", body, len(draw)) != (2,size-len(draw)-5)
+                or not re.fullmatch(rb"reportDrawFinished seqId=[0-9]+", body[len(draw)+5:])):
+            continue
+        for edge in range(page, len(mem)+1, page):
+            if edge-page == base or mem[edge-cut:edge] != FOCUS_PREFIX[:cut]:
+                continue
+            start = edge-cut-HEADER.size
+            fields = HEADER.unpack_from(mem,start)
+            owner, pid, tid, seq, s, n, width = fields
+            if ((owner,pid,seq,width) == (1000,server,order-1,offset+cut)
+                    and 0 < tid < 4194304 and s and n < 10**9
+                    and 0 <= (sec-s)*10**9+ns-n <= 50_000_000
+                    and mem[start:edge] == HEADER.pack(*fields)+FOCUS_PREFIX[:cut]
+                    and mem[base:base+begin+size] == fragment[:begin+size]):
+                matches.setdefault(seq,[]).append(channel)
+    for seq,channels in matches.items():
+        if len(channels) == 1:
+            yield seq, action, channels[0]
+
+
+def launcher_focused(mem, server, after, *, stopped=False):
     # Collapse duplicate log buffers, reject ambiguous sequence numbers.
     events = {}
-    for seq, action, channel in focus_events(mem, server, after):
+    def records():
+        yield from focus_events(mem, server, after)
+        if stopped:
+            yield from split_focus_prefix(mem, server, after)
+    for seq, action, channel in records():
         if events.setdefault(seq, (action, channel)) != (action, channel):
             return False
     if not events:

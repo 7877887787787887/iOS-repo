@@ -3,6 +3,11 @@
 set -euo pipefail
 umask 077
 export LC_ALL=C
+copy_release=0
+if [[ $# == 5 && $5 == --copy-release ]]; then
+    copy_release=1
+    set -- "$1" "$2" "$3" "$4" --bar-blend
+fi
 bar_blend=0
 if [[ $# == 5 && $5 == --bar-blend ]]; then
     bar_blend=1
@@ -79,7 +84,7 @@ if [[ $# == 5 && $5 == --revalidate ]]; then
     set -- "$1" "$2" "$3" "$4" --panel
 fi
 [[ $# == 4 || ($# == 5 && $5 =~ ^--(frame-timing|layer-timing|direct|cached|bars|home|transitions|keyboard|panel)$) ]] || {
-    echo "Usage: $0 AOSP FIXED_PAIR ALLOCATOR_BUILD NEW_OUTPUT [--frame-timing|--layer-timing|--direct|--cached|--bars|--home|--transitions|--keyboard|--panel|--revalidate|--scanlines|--launch|--scale|--solid|--bands|--shade|--lift|--tiles|--rows|--opaque|--parallel-fade|--flat-fade|--restore|--bar-blend]" >&2
+    echo "Usage: $0 AOSP FIXED_PAIR ALLOCATOR_BUILD NEW_OUTPUT [--frame-timing|--layer-timing|--direct|--cached|--bars|--home|--transitions|--keyboard|--panel|--revalidate|--scanlines|--launch|--scale|--solid|--bands|--shade|--lift|--tiles|--rows|--opaque|--parallel-fade|--flat-fade|--restore|--bar-blend|--copy-release]" >&2
     exit 2
 }
 b=$(dirname "$(realpath -e "$0")")
@@ -180,6 +185,10 @@ if [[ $# == 5 ]]; then
                     # the exact alpha fast paths for status and taskbar blocks.
                     (cd "$src"; git apply --no-index --include=hwc2_device/h4-direct.inc "$b/h4-composer-scanlines.patch")
                 fi
+                if (( copy_release )); then
+                    cp "$b/h4-copy-release.h" "$src/hwc2_device/"
+                    (cd "$src"; git apply --no-index "$b/h4-composer-copy-release.patch")
+                fi
                 if (( scanlines )); then
                     (cd "$src"; git apply --no-index "$b/h4-composer-scanlines.patch")
                 fi
@@ -273,7 +282,9 @@ for f in orig composer; do
     readelf -Wl "$f" | awk '$1=="LOAD" {n++;if ($NF!="0x4000") exit 1} END{if(n<3)exit 1}'
 done
 cmp orig.needed composer.needed
-if (( bar_blend )); then
+if (( copy_release )); then
+    echo "8b08fe633d52bd561024b7b63f55977e13f354c035f2ce6fd1b18d3e741327e7  composer" | sha256sum -c -
+elif (( bar_blend )); then
     echo "88ada5867d4e3b57342d487d716186706f9528bc9a0ea57ad38f88578938f7d2  composer" | sha256sum -c -
 elif (( restore )); then
     echo "b91e13ece81375a9d595f2e1cce46a301d18282eb30484316d877b8e4e6ef13d  composer" | sha256sum -c -

@@ -61,6 +61,7 @@ GUESTS = {
     "df7fde4416136532db94dd7d517ac082fbc2e828a49d8b33b1d1c1183066c181": "691",
     "8ca8e15230e65ee2f44a1a21d5c626e83b16a14d4e7a0acf83100c34add3dd8e": "693",
     "2ce8d800beb7a56fe5f986e55d47bbb0c0a6d386b464271985fce316b75c3804": "695",
+    "9371bb85648649d686a0120464178d7e690d3ab89d3113317be30575d6f91d38": "696",
 }
 
 
@@ -73,7 +74,7 @@ def lock_screen(fmt, rgb, trial=None):
 
     # The direct painter uses integer premultiplied blending. Its clock and
     # prompt have a different raster from the SwiftShader client target.
-    if trial in ("654", "656", "658", "659", "660", "661", "662", "664", "665", "667", "668", "669", "670", "671", "673", "675", "676", "677", "678", "679", "681", "683", "685", "686", "687", "688", "691", "693", "695"):
+    if trial in ("654", "656", "658", "659", "660", "661", "662", "664", "665", "667", "668", "669", "670", "671", "673", "675", "676", "677", "678", "679", "681", "683", "685", "686", "687", "688", "691", "693", "695", "696"):
         return (fmt == "AR24" and len(rgb) == 384 * 512 * 3
                 and digest(130, 477, 250, 491) == "d61cec06cc030ef415ec85c41772cb22a6f07ab8c121ae099051ce0bc2f529fb"
                 and digest(125, 185, 265, 359) == "473a1517c8fbb25d548a514b42af61a259de64d51f5461362fd33e6843bda7ac")
@@ -154,7 +155,7 @@ def record(window, mem, stream, dest, origin, trial):
                         print("Rendered Home", home, flush=True)
             time.sleep(.002)
 
-    if trial in ("640", "641", "642", "646", "647", "648", "649", "650", "651", "652", "654", "656", "658", "659", "660", "661", "662", "664", "665", "667", "668", "669", "670", "671", "673", "675", "676", "677", "678", "679", "681", "683", "685", "686", "687", "688", "691", "693", "695"):
+    if trial in ("640", "641", "642", "646", "647", "648", "649", "650", "651", "652", "654", "656", "658", "659", "660", "661", "662", "664", "665", "667", "668", "669", "670", "671", "673", "675", "676", "677", "678", "679", "681", "683", "685", "686", "687", "688", "691", "693", "695", "696"):
         freq = runpy.run_path(str(HERE / "h4-vm-frequency.py"))
         khz = json.loads(Path("frequency.json").read_text())[0]
         until(3.7)
@@ -185,7 +186,7 @@ def record(window, mem, stream, dest, origin, trial):
         print("Swipe", attempt+1, now(), flush=True)
         events.append(swipe(stream, now, until))
         deadline = now() + 2.1
-        if trial in ("654", "656", "658", "659", "660", "661", "662", "664", "665", "667", "668", "669", "670", "671", "673", "675", "676", "677", "678", "679", "681", "683", "685", "686", "687", "688", "691", "693", "695"):
+        if trial in ("654", "656", "658", "659", "660", "661", "662", "664", "665", "667", "668", "669", "670", "671", "673", "675", "676", "677", "678", "679", "681", "683", "685", "686", "687", "688", "691", "693", "695", "696"):
             # Keep the full retry timeout on a missed swipe. A matched
             # Home still has to remain ready through the settling hold.
             while home is None and now() < deadline:
@@ -200,11 +201,11 @@ def record(window, mem, stream, dest, origin, trial):
         until(now() + .05)
     if home is not None:
         # Keep the extra wait visible on the recording and in the deadline.
-        wait = .95 if trial in ("646", "647", "648", "649", "650", "651", "652", "654", "656", "658", "659", "660", "661", "662", "664", "665", "667", "668", "669", "670", "671", "673", "675", "676", "677", "678", "679", "681", "683", "685", "686", "687", "688", "691", "693", "695") and os.environ.get("J72T_VM_SETTLE_HOME") == "1" else .5
+        wait = .95 if trial in ("646", "647", "648", "649", "650", "651", "652", "654", "656", "658", "659", "660", "661", "662", "664", "665", "667", "668", "669", "670", "671", "673", "675", "676", "677", "678", "679", "681", "683", "685", "686", "687", "688", "691", "693", "695", "696") and os.environ.get("J72T_VM_SETTLE_HOME") == "1" else .5
         until(home + wait)
     data = dict(trial=trial, frames=frames, guest_ns=times, locked=locked, boot_checked=checked,
                 home=home, events=events, duration=now())
-    if trial in ("640", "641", "642", "646", "647", "648", "649", "650", "651", "652", "654", "656", "658", "659", "660", "661", "662", "664", "665", "667", "668", "669", "670", "671", "673", "675", "676", "677", "678", "679", "681", "683", "685", "686", "687", "688", "691", "693", "695"):
+    if trial in ("640", "641", "642", "646", "647", "648", "649", "650", "651", "652", "654", "656", "658", "659", "660", "661", "662", "664", "665", "667", "668", "669", "670", "671", "673", "675", "676", "677", "678", "679", "681", "683", "685", "686", "687", "688", "691", "693", "695", "696"):
         data.update(policy_khz=khz, policy_registered=registered)
     if home is None or not vk["launcher_sample"](formats[-1], pixels[-1]):
         tour["save_capture"](dest, data, pixels)
@@ -213,7 +214,7 @@ def record(window, mem, stream, dest, origin, trial):
     output.mkdir(mode=0o700)
     try:
         start = tour["record"](window, stream, output, first_launch=True, stock_drawer=True,
-                               charger_until=origin+56.5 if trial in ("654", "656", "658", "659", "660", "661", "662", "664", "665", "667", "668", "669", "670", "671", "673", "675", "676", "677", "678", "679", "681", "683", "685", "686", "687", "688", "691", "693", "695") else None)
+                               charger_until=origin+56.5 if trial in ("654", "656", "658", "659", "660", "661", "662", "664", "665", "667", "668", "669", "670", "671", "673", "675", "676", "677", "678", "679", "681", "683", "685", "686", "687", "688", "691", "693", "695", "696") else None)
     except ValueError:
         data["incomplete"] = True
         tour["save_capture"](dest, data, pixels)
@@ -222,7 +223,7 @@ def record(window, mem, stream, dest, origin, trial):
     tour["save_capture"](dest, data, pixels)
     tour["save_timing"](output, lambda offset, size: mem[offset:offset + size])
     if os.getenv("J72T_VM_REOPEN") == "1":
-        if trial not in ("677", "683", "685", "686", "687", "688", "691", "693", "695") or os.getenv("J72T_VM_PANEL_TIMING") != "1":
+        if trial not in ("677", "683", "685", "686", "687", "688", "691", "693", "695", "696") or os.getenv("J72T_VM_PANEL_TIMING") != "1":
             raise ValueError("Reopen test needs a matched Files comparison with commit timing")
         again = dest / "reopen"
         again.mkdir(mode=0o700)
@@ -249,7 +250,7 @@ def main(origin, dest):
         raise ValueError("Invalid private QMP socket")
     dest.mkdir(mode=0o700)
     os.environ.pop("J72T_VM_HOME_COMPOSER", None)
-    if trial in ("648", "649", "650", "651", "652", "654", "656", "658", "659", "660", "661", "662", "664", "665", "667", "668", "669", "670", "671", "673", "675", "676", "677", "678", "679", "681", "683", "685", "686", "687", "688", "691", "693", "695"):
+    if trial in ("648", "649", "650", "651", "652", "654", "656", "658", "659", "660", "661", "662", "664", "665", "667", "668", "669", "670", "671", "673", "675", "676", "677", "678", "679", "681", "683", "685", "686", "687", "688", "691", "693", "695", "696"):
         os.environ["J72T_VM_HOME_COMPOSER"] = "1"
     for name in ("TABLET_STYLE", "LAUNCHER_CANVAS", "APP_CANVAS", "CLOCK_CANVAS"):
         os.environ["J72T_VM_" + name] = "1"
