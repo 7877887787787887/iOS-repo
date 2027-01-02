@@ -369,6 +369,13 @@ PROBE_RESTORE = Profile(
            "2ae33b42b73bf1338fdb3e0ed2336d8567fdd30d3777245c7e176390a6b98db8",
            "79c61830ab6c9886c16eb14ffc728a9cd2b6a95ef1bd7e916780afee2949a2ee",
            "b134756ab1df4a01906c56b24c74058b774e65750b07aeb038ab6466d3ed1d24"))
+# Trial 706 exercises the 699/704 compositor on the same graphics probe
+# disk as 690. Its extra three blocks fit in the vendor's first extent.
+PROBE_TILES = Profile(
+    "51476af606a471d486a338e2e8eada24f04cb09145bfd0adbe7a42a98b021f12",
+    "89ef24dbd63e5d06dbdc2a939351d3bd0fff7c09fe07f7ac9a71c2e1f612e385",
+    "0ab5040c4f244e3222b14a78af56a237e493d616e3a2b728fea624b069fb115e",
+    (*PROBE_RESTORE.changes, 14874, 14875, 14876), PROBE_RESTORE.parent)
 # Only change the compositor, keeping the 687 guest timing and system.
 BAR_BLEND = Profile(
     "777be199615fb328969fe03da713d154175b18563abd4e1c913f2b0a6fd1c481",
@@ -599,6 +606,22 @@ SETTINGS_POINTER = Profile(
     SETTINGS_TIMING.parent,
     "f1a85bb06a84999f72af16f1fb717fd2a7939433c60528625ed6c6770ad86790")
 
+# Same 704 pointer app, composer, kernel and memory policy. Replace both
+# phase offsets with the explicit app/compositor durations used on 691.
+POINTER_WORK = Profile(
+    "39f27d014917eb0ac1eb7783573f8a497dab314eb2b3c0e25642a5ab855f7198",
+    WORK.delta,
+    "511e0b1df55aba8991214443eada8723ed6a314bb2b329bba1d8b4142d0359b7",
+    WORK.changes,
+    Parent("5eacd865ea9b09b355f6c0a8388f4fddb19f8a0d9b6cb5dfd50bd223f9ff8fd7", 131858432,
+           SETTINGS_POINTER.ramdisk, SETTINGS_POINTER.target_system, SETTINGS_POINTER.vendor))
+
+POINTER_EARLIER = Profile(
+    "edf4a35fad094e81468aa76c6da42bd5f35d1138c68c9728b8cf333460ae0255",
+    "81b168670c7372041188948ab10fd58ab66c531ad9b0fb840d4720703aa4f7e5",
+    "b73d954b62cc09c3a059ddd24fda73fb13a80a6e3006fb2296a3ec1e0ca501b4",
+    POINTER_WORK.changes, POINTER_WORK.parent)
+
 DRIVERS = {
     SCROLL_TILES: "58cadc4d677d0b22dc4ccf2c709f3e33d75fb92cac7777f45d7ae380dfd2edad",
     STILL_ROWS: "4c91a95c1476b01f7672bd70aa3f3b162bdc683a355b242396abdbf82b30a4e5",
@@ -716,11 +739,11 @@ def verify(disk, profile=MOTION):
                     subprocess.run(["e2fsck", "-fn", f"/proc/self/fd/{fd}"], pass_fds=[fd], check=True)
 
 
-def probe_restore(disk, guest, composer, output):
-    """Build a private 637 VM overlay with only the 686 composer swapped in."""
-    profile = PROBE_RESTORE
+def probe_restore(disk, guest, composer, output, *, tiles=False):
+    """Build a private 637 VM overlay with the 686 or 699 composer."""
+    profile = PROBE_TILES if tiles else PROBE_RESTORE
     driver = composer.read_bytes()
-    check(driver, DRIVERS[RESTORE])
+    check(driver, DRIVERS[SCROLL_TILES if tiles else RESTORE])
     if not disk.is_file() or disk.stat().st_size != profile.parent.size:
         raise ValueError("Expected the diagnostic overlay")
     check(disk.read_bytes(), profile.parent.disk)
@@ -824,12 +847,20 @@ def derive(disk, guest, blocks, out, profile=MOTION):
 def install_shift(source, output, profile=SHIFT):
     """Change app or compositor phase offsets on a pinned VM vendor image."""
     api = runpy.run_path(str(Path(__file__).with_name("h4-vm-pacing.py")))
-    if profile not in (SHIFT, PHASE, LEAD, HEADROOM, RESERVE, *RESTORE_TIMING):
+    if profile not in (SHIFT, PHASE, LEAD, HEADROOM, RESERVE, POINTER_WORK, POINTER_EARLIER, *RESTORE_TIMING):
         raise ValueError("Unexpected phase profile")
     install_properties(source, output, profile, api)
 
 
 def property_bytes(props, profile, offsets):
+    if profile in (POINTER_WORK, POINTER_EARLIER):
+        timing = b"".join(f"{k}={v}\n".encode() for k, v in offsets["headroom"].items())
+        heap = props.removesuffix(timing)
+        if heap == props:
+            raise ValueError("Expected original 704 phase offsets")
+        if profile == POINTER_EARLIER:
+            offsets = {**offsets, "work": offsets["earlier"]}
+        return property_bytes(heap, WORK, offsets)
     if profile == RESERVE:
         timing = b"".join(f"{k}={v}\n".encode() for k, v in offsets["headroom"].items())
         suffix = b"".join(f"{k}={v}\n".encode() for k, v in HEAP_PROPS.items()) + timing
@@ -875,7 +906,7 @@ def install_properties(source, output, profile, api):
         pin = "2ed6f3b7c1afe38f23787e4db22d36b46401f507b17dff9d171dd317c3710c3d"
         if profile in RESTORE_TIMING:
             pin = "a03ece622e291e92041146cf3835ff316552681f839147258086f5bbff91ee20"
-        elif profile == RESERVE:
+        elif profile in (RESERVE, POINTER_WORK, POINTER_EARLIER):
             pin = "c71a9e21f4c0208980d546938de262feedb8607e3f5ee5e8548696d5db2b5c8a"
         elif profile == HEADROOM:
             pin = "3d805907f2a50f1690ccfa6cf2c54a11ef96b3a61755d4e031f1efbda3160f82"
@@ -948,6 +979,7 @@ if __name__ == "__main__":
     for mode, args in (("pack", ("before", "after", "output")),
                        ("history", ("before", "output")),
                        ("derive", ("disk", "guest", "blocks", "output")),
+                       ("probe-tiles", ("disk", "guest", "composer", "output")),
                        ("probe-restore", ("disk", "guest", "composer", "output")),
                        ("install-direct", ("source", "composer", "output")),
                        ("install-reuse", ("source", "mapper", "output")),
@@ -970,6 +1002,7 @@ if __name__ == "__main__":
                                   ("scroll-tiles", SCROLL_TILES), ("settings-timing", SETTINGS_TIMING),
                                   ("settings-image", SETTINGS_IMAGE), ("settings-views", SETTINGS_VIEWS),
                                   ("settings-layout", SETTINGS_LAYOUT), ("settings-pointer", SETTINGS_POINTER),
+                                  ("pointer-work", POINTER_WORK), ("pointer-earlier", POINTER_EARLIER),
                                   ("bar-blend", BAR_BLEND), ("headroom", HEADROOM), ("reserve", RESERVE), ("files", FILES), ("quick", QUICK),
                                   *((name, key) for key, name in RESTORE_TIMING.items())):
                 profiles.add_argument("--"+label, action="store_const", const=target, dest="profile")
@@ -980,6 +1013,8 @@ if __name__ == "__main__":
             for target, name in RESTORE_TIMING.items():
                 profiles.add_argument("--"+name, dest="profile", action="store_const", const=target)
             profiles.add_argument("--headroom", dest="profile", action="store_const", const=HEADROOM)
+            profiles.add_argument("--pointer-earlier", dest="profile", action="store_const", const=POINTER_EARLIER)
+            profiles.add_argument("--pointer-work", dest="profile", action="store_const", const=POINTER_WORK)
             profiles.add_argument("--reserve", dest="profile", action="store_const", const=RESERVE)
             profiles.add_argument("--lead", dest="profile", action="store_const", const=LEAD)
         if mode == "install-reuse":
@@ -1000,8 +1035,8 @@ if __name__ == "__main__":
             command.add_argument(arg, type=Path)
     ns = parser.parse_args()
     selected = getattr(ns, "profile", None) or MOTION
-    if ns.mode == "probe-restore":
-        probe_restore(ns.disk, ns.guest.read_bytes(), ns.composer, ns.output)
+    if ns.mode in ("probe-restore", "probe-tiles"):
+        probe_restore(ns.disk, ns.guest.read_bytes(), ns.composer, ns.output, tiles=ns.mode == "probe-tiles")
     elif ns.mode in ("install-heap", "install-pool"):
         api = runpy.run_path(str(Path(__file__).with_name("h4-vm-pacing.py")))
         install_properties(ns.source, ns.output, HEAP if ns.mode == "install-heap" else POOL, api)

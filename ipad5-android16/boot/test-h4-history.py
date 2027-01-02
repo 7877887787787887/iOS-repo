@@ -20,6 +20,20 @@ class History(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Unexpected VM"):
             build["pack"](b"invalid", b"data", p)
 
+    def test_probe_tile_image_stays_separate_from_the_interactive_build(self):
+        base, tile = build["PROBE_RESTORE"], build["PROBE_TILES"]
+        self.assertEqual(tile.parent, base.parent)
+        self.assertEqual(tile.target_system, base.target_system)
+        self.assertEqual(tile.changes, (*base.changes, 14874, 14875, 14876))
+        self.assertEqual(len({tile.outer_block(i) for i in tile.changes}), 84)
+        self.assertNotIn(tile, build["DRIVERS"])
+        self.assertNotIn(tile.ramdisk, history["keyguard"]["GUESTS"])
+        for other in (base, build["SCROLL_TILES"], build["POINTER_WORK"]):
+            self.assertNotEqual(tile.ramdisk, other.ramdisk)
+            self.assertNotEqual(tile.vendor, other.vendor)
+        with self.assertRaisesRegex(ValueError, "Unexpected VM"):
+            build["pack"](b"bad", b"data", tile)
+
     def test_paired_offsets_keep_the_restored_driver_and_original_heap(self):
         tools = history["load"]("h4-vm-pacing")
         update = build["property_bytes"]
@@ -64,6 +78,36 @@ class History(unittest.TestCase):
                     "debug.sf.late.app.duration", "ro.input.resampling"):
             with self.assertRaises(ValueError):
                 update(key.encode()+b"=1\n"+heap, profile, offsets)
+
+    def test_pointer_timing_replaces_the_whole_pair_only_on_the_704_parent(self):
+        offsets = history["load"]("h4-vm-pacing")["OFFSETS"]
+        profile, parent = build["POINTER_WORK"], build["SETTINGS_POINTER"]
+        update = build["property_bytes"]
+        heap = update(b"base\n", build["HEAP"], offsets)
+        sync = update(heap, build["SYNC"], offsets)
+        base = update(sync, build["HEADROOM"], offsets)
+        self.assertEqual(history["keyguard"]["GUESTS"][profile.ramdisk], "705")
+        self.assertEqual(profile.parent.guest, parent.ramdisk)
+        self.assertEqual(profile.target_system, parent.target_system)
+        self.assertEqual(profile.parent.vendor, parent.vendor)
+        self.assertEqual(profile.changes, (18, 10609))
+        self.assertNotIn(profile, build["DRIVERS"])
+        result = update(base, profile, offsets)
+        self.assertEqual(result, update(heap, build["WORK"], offsets))
+        earlier = build["POINTER_EARLIER"]
+        self.assertEqual(history["keyguard"]["GUESTS"][earlier.ramdisk], "707")
+        self.assertEqual(earlier.parent, profile.parent)
+        self.assertEqual(earlier.changes, profile.changes)
+        self.assertNotEqual(earlier.ramdisk, profile.ramdisk)
+        self.assertEqual(update(base, earlier, offsets), result.replace(
+            b"debug.sf.late.sf.duration=9666667\n", b"debug.sf.late.sf.duration=12666667\n"))
+        self.assertNotIn(earlier, build["DRIVERS"])
+        for bad in (sync, heap, result, base[:-1], base+base, b"debug.sf.late.app.duration=10\n"+base,
+                    update(base, build["RESERVE"], offsets)):
+            with self.assertRaises(ValueError):
+                update(bad, profile, offsets)
+            with self.assertRaises(ValueError):
+                update(bad, earlier, offsets)
 
     def test_previous_fence_requires_a_matched_pair_of_successful_copies(self):
         comp = history["load"]("audit-h4-composer")

@@ -13,6 +13,41 @@ actions = ("Apps", "Settings", "Scroll down", "Scroll up", "Home", "Files", "Hom
 events = [(action, [(t, 100, 150)], t + .08) for t, action in enumerate(actions, 1)]
 
 
+class Travel(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.travel = runpy.run_path(str(Path(__file__).with_name("audit-h4-travel.py")))
+
+    def test_steady_or_stalled_can_average_the_same_distance(self):
+        steady = list(range(0, 136, 8))
+        bad = steady[:]
+        bad[5] = bad[4]
+        steps = self.travel["steps"]
+        self.assertEqual(steps(steady, 8)["mean_error_px"], 0)
+        row = steps(bad, 8)
+        self.assertEqual((row["ticks"], row["repeated"], row["large"]), (16, 1, 1))
+        self.assertEqual(row["mean_error_px"], 1)
+        for invalid in (steady[:5], steady[::-1], [0, -1]+steady):
+            with self.assertRaises(ValueError):
+                steps(invalid, 8)
+
+    def test_video_must_preserve_every_tracked_position(self):
+        verify = self.travel["verify"]
+        verify([1, 20, 30], [2, 20, 29])
+        for bad in ([1, 20], [1, 19, 28]):
+            with self.assertRaisesRegex(ValueError, "disagrees"):
+                verify([1, 20, 30], bad)
+
+    def test_tracking_only_during_linear_drag(self):
+        window = self.travel["window"]
+        for y, end, sign in ((397, 138, -1), (130, 410, 1)):
+            ref, ticks, direction, expected = window([(2, 182, y), (2.5, 182, end)])
+            self.assertEqual((ref, ticks[0], ticks[-1], direction), (117, 126, 142, sign))
+            self.assertAlmostEqual(expected, abs(end-y)/30)
+        with self.assertRaises(ValueError):
+            window([(2, 182, 397), (2.1, 182, 138)])
+
+
 class VideoCadence(unittest.TestCase):
     def test_packed_swipes_preserve_pixels_and_own_the_frame(self):
         record = runpy.run_path(str(Path(__file__).with_name("record-h4-tour.py")))
@@ -475,6 +510,14 @@ class ColdTour(unittest.TestCase):
     def setUpClass(cls):
         cls.cold = runpy.run_path(str(Path(__file__).with_name("verify-h4-cold-tour.py")))
         cls.recorder = runpy.run_path(str(Path(__file__).with_name("record-h4-tour.py")))
+
+    def test_tile_probe_cannot_use_a_different_route_or_disable_other_checks(self):
+        for opts, reason in ((dict(probe690=True, probe706=True), "single graphics probe"),
+                             (dict(probe706=True), "keyboard verification"),
+                             (dict(probe706=True, keyboard=True), "transition verification"),
+                             (dict(probe706=True, keyboard=True, transitions=True), "Home compositor")):
+            with self.assertRaisesRegex(ValueError, reason):
+                self.cold["audit"](None, None, **opts)
 
     def test_raw_boot_and_navigation_must_match_the_same_commit_history(self):
         link = self.cold["link_frames"]

@@ -84,14 +84,19 @@ def summarize(boot, data, rows, composer):
 
 
 def audit(path, folder, profile=None, map_mode=None, *, home_composer=False, transitions=False,
-          keyboard=False, probe690=False):
-    if probe690 and not keyboard:
-        raise ValueError("Probe 690 requires keyboard verification")
+          keyboard=False, probe690=False, probe706=False):
+    if probe690 and probe706:
+        raise ValueError("Choose a single graphics probe")
+    if (probe690 or probe706) and not keyboard:
+        raise ValueError("Graphics probes require keyboard verification")
     if keyboard and not transitions:
         raise ValueError("Keyboard profile requires transition verification")
     if transitions and not home_composer:
         raise ValueError("Transitions require Home compositor verification")
     stopped(path)
+    if probe706:
+        images = runpy.run_path(str(HERE / "derive-h4-motion-vm.py"))
+        images["check"]((path.parent / "guest.gz").read_bytes(), images["PROBE_TILES"].ramdisk)
     tour = runpy.run_path(str(HERE / "audit-h4-tour.py"))
     video = runpy.run_path(str(HERE / "render-h4-tour.py"))
     comp = runpy.run_path(str(HERE / "audit-h4-composer.py"))
@@ -110,7 +115,7 @@ def audit(path, folder, profile=None, map_mode=None, *, home_composer=False, tra
         raise ValueError("Home pixels missing from timed boot")
     layout = "transitions" if transitions else "home" if home_composer else None
     if keyboard:
-        layout = "probe690" if probe690 else "keyboard"
+        layout = "probe690" if (probe690 or probe706) else "keyboard"
     rows, composer = comp["audit"](path, sub, direct=True, include_tour=True, profile=layout)
     result = summarize(boot, data, rows, composer)
     if home_composer:
@@ -129,10 +134,21 @@ def audit(path, folder, profile=None, map_mode=None, *, home_composer=False, tra
         nav = runpy.run_path(str(HERE / "test-h4-prime-navigation.py"))
         with nav["guest_memory"](path.parent) as mem:
             pacing["confirm_properties"](mem, profile)
+            if probe706:
+                frames, layers = comp["entries"](mem), comp["layouts"](mem)
+                saved, tiles = {}, {}
+                copies = comp["copy_entries"](mem, frames, saved=saved, tiles=tiles)
+                result["copy_release"] = comp["copy_report"](
+                    copies, frames, history, rows, tiles=tiles, layers=layers)
+                result["still"] = comp["still_report"](saved, layers)
         result["settings"] = pacing["OFFSETS"][profile]
         result["refresh_gaps"] = {key: composer[key]["refresh_gaps"] for key in SWIPES}
         if any(not data for data in result["refresh_gaps"].values()):
             raise ValueError("Missing requested presentation timestamps")
+    if probe706:
+        stopped(path)
+        result["services"] = json.loads(subprocess.check_output(
+            [sys.executable, "-IB", HERE / "audit-graphics-services.py", "--panel-probes", path.parent]))
     for script, *args in CHECKS:
         stopped(path)
         subprocess.run([sys.executable, "-IB", HERE / script, *args, path], check=True, stdout=sys.stderr)
@@ -148,7 +164,9 @@ if __name__ == "__main__":
     parser.add_argument("--home-composer", action="store_true")
     parser.add_argument("--transitions", action="store_true")
     parser.add_argument("--keyboard", action="store_true", help="Allow trial 632 screen layouts")
-    parser.add_argument("--probe690", action="store_true", help="Check 686 compositor on the 637 probe build")
+    probes = parser.add_mutually_exclusive_group()
+    probes.add_argument("--probe706", action="store_true", help="Check the 699 tile compositor on the 637 probe build")
+    probes.add_argument("--probe690", action="store_true", help="Check 686 compositor on the 637 probe build")
     args = parser.parse_args()
     for key in list(os.environ):
         if key.startswith("J72T_VM_") and key != "J72T_VM_NATIVE_SCAN":
@@ -159,4 +177,4 @@ if __name__ == "__main__":
         os.environ["J72T_VM_HOME_COMPOSER"] = "1"
     print(json.dumps(audit(args.ram.absolute(), args.capture, args.profile, args.canvas_map,
                            home_composer=args.home_composer, transitions=args.transitions,
-                           keyboard=args.keyboard, probe690=args.probe690), indent=2))
+                           keyboard=args.keyboard, probe690=args.probe690, probe706=args.probe706), indent=2))

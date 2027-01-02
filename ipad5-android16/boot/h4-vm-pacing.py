@@ -73,6 +73,9 @@ WORK_TIMES = {"debug.sf.use_phase_offsets_as_durations": "true",
               "debug.sf.late.app.duration": "12500000"}
 OFFSETS = {
     "work": WORK_TIMES,
+    # Reserve three more milliseconds before the targeted flip. Keep
+    # the same app budget for a direct comparison against 705.
+    "earlier": {**WORK_TIMES, "debug.sf.late.sf.duration": "12666667"},
     "headroom": {"ro.surface_flinger.vsync_sf_event_phase_offset_ns": "4000000",
                  "ro.surface_flinger.vsync_event_phase_offset_ns": "4000000"},
     "sync": {"ro.surface_flinger.vsync_sf_event_phase_offset_ns": "7000000",
