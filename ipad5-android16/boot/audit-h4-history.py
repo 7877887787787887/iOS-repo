@@ -195,17 +195,20 @@ def ring_continuation(mem, start, fields):
     return candidates[0]
 
 
-def half_scales(mem):
+def window_scales(mem, trial):
     """Read the two SettingsProvider ABX values and their Android defaults."""
     result = {}
+    # 708 keeps the original SettingsProvider defaults. Its vendor image
+    # does not contain the VM half-duration motion overlay.
+    value = b"1.0" if trial == "709" else b"0.5"
     for idx, key in ((12, b"window_animation_scale"), (13, b"transition_animation_scale")):
         marker = b"/\0\x03\0\x02"+str(idx).encode()+b"/\0\x04\0"+bytes([len(key)])+key
-        expected = b"/\0\x05\0\x030.5/\0\x06\0\x07android/\0\x07\0\x030.5\xcf\0\x083\0\x02"
+        expected = b"/\0\x05\0\x03"+value+b"/\0\x06\0\x07android/\0\x07\0\x03"+value+b"\xcf\0\x083\0\x02"
         values = {mem[p+len(marker):p+len(marker)+len(expected)]
                   for p in decoder["literal_offsets"](mem, marker, 0)}
         if values != {expected}:
             raise ValueError("Missing or conflicting window scale " + key.decode())
-        result[key.decode()] = 0.5
+        result[key.decode()] = float(value)
     return result
 
 
@@ -223,6 +226,22 @@ def ring_writer(records):
     if len(sizes) != 3 or len({v[0] for v in sizes.values()}) != 1 or len({v[1] for v in sizes.values()}) != 3:
         raise ValueError("Missing or ambiguous logcat report")
     return sizes[b"main"][0]
+
+
+def log_profile(trial, records, work):
+    # Device pair 708 has no h4-history.rc. Require its exact VM overlay
+    # and guest, and reject evidence of the VM-only log resize hook.
+    if trial != "709":
+        return ring_writer(records)
+    if list(records):
+        raise ValueError("Unexpected VM log hook on the device image pair")
+    vm = load("derive-h4-motion-vm")
+    vm["check"]((work/"disk1.qcow2").read_bytes(),
+                "eed6fcccf37736c5610c6cd6a83313278b113a5a6eb70f6f30176bbac2ab2c78")
+    with (work/"guest.gz").open("rb") as f:
+        if hashlib.file_digest(f, "sha256").hexdigest() != vm["DEVICE_PAIR"].ramdisk:
+            raise ValueError("Unexpected device pair guest")
+    return None
 
 
 def observe(origin, *, retain=False):
@@ -321,11 +340,11 @@ def observe(origin, *, retain=False):
 
 
 def timing(boot, data, rows, focus):
-    if boot["trial"] in ("651", "652", "654", "656", "658", "659", "660", "661", "662", "664", "665", "667", "668", "669", "670", "671", "673", "675", "676", "677", "678", "679", "681", "683", "685", "686", "687", "688", "691", "693", "695", "696", "697", "698", "699", "700", "701", "702", "703", "704", "705", "707"):
+    if boot["trial"] in ("651", "652", "654", "656", "658", "659", "660", "661", "662", "664", "665", "667", "668", "669", "670", "671", "673", "675", "676", "677", "678", "679", "681", "683", "685", "686", "687", "688", "691", "693", "695", "696", "697", "698", "699", "700", "701", "702", "703", "704", "705", "707", "709"):
         targets = [points for name, points, _ in data["events"] if name == "Settings"]
         if len(targets) != 1 or len(targets[0]) != 1 or targets[0][0][1:] != [118, 168]:
             raise ValueError("Settings shifted in the system keyboard grid")
-    if (boot["trial"] not in ("642", "646", "647", "648", "649", "650", "651", "652", "654", "656", "658", "659", "660", "661", "662", "664", "665", "667", "668", "669", "670", "671", "673", "675", "676", "677", "678", "679", "681", "683", "685", "686", "687", "688", "691", "693", "695", "696", "697", "698", "699", "700", "701", "702", "703", "704", "705", "707") or not 0 < boot["policy_registered"] < 10
+    if (boot["trial"] not in ("642", "646", "647", "648", "649", "650", "651", "652", "654", "656", "658", "659", "660", "661", "662", "664", "665", "667", "668", "669", "670", "671", "673", "675", "676", "677", "678", "679", "681", "683", "685", "686", "687", "688", "691", "693", "695", "696", "697", "698", "699", "700", "701", "702", "703", "704", "705", "707", "709") or not 0 < boot["policy_registered"] < 10
             or not 0 < boot["boot_checked"] < boot["home"] < 30
             or not boot["events"][-1][2] < focus < 30):
         raise ValueError("Incomplete sub-30-second boot or focus evidence")
@@ -381,15 +400,23 @@ def audit(path, folder, trial, evidence=None):
     # The stock 635-based system has no diagnostic PowerVR probe APKs.
     rows = json.loads(subprocess.check_output(
         [sys.executable, "-IB", HERE/"audit-h4-tour.py", "--stock-drawer", "--clock-canvas",
-         "--require-clear", *(["--launch-composer"] if trial in ("648", "649", "650", "651", "652", "654", "656", "658", "659", "660", "661", "662", "664", "665", "667", "668", "669", "670", "671", "673", "675", "676", "677", "678", "679", "681", "683", "685", "686", "687", "688", "691", "693", "695", "696", "697", "698", "699", "700", "701", "702", "703", "704", "705", "707") else []), sub],
+         "--require-clear", *(["--launch-composer"] if trial in ("648", "649", "650", "651", "652", "654", "656", "658", "659", "660", "661", "662", "664", "665", "667", "668", "669", "670", "671", "673", "675", "676", "677", "678", "679", "681", "683", "685", "686", "687", "688", "691", "693", "695", "696", "697", "698", "699", "700", "701", "702", "703", "704", "705", "707", "709") else []), sub],
         env=dict(os.environ, J72T_VM_PANEL_TIMING="1")))
     report = timing(boot, data, rows, focus)
+    if trial == "709":
+        print("Device pair VM boot timing", json.dumps(report), flush=True)
     comp = load("audit-h4-composer")
     with policy["nav"]["guest_memory"](work) as mem:
         rings = decoder["text_entries"](mem, b"J72VmRings", continuation=ring_continuation)
-        print("Verified three 8 MiB log rings from shell PID", ring_writer(rings))
-        if trial in ("660", "661", "685", "686", "687", "688", "691", "693", "695", "696", "697", "698", "699", "700", "701", "702", "703", "704", "705", "707"):
-            report["window_scales"] = half_scales(mem)
+        writer = log_profile(trial, rings, work)
+        if writer is None:
+            print("Device pair VM overlay and guest verified. Default Android log buffers.")
+        else:
+            print("Verified three 8 MiB log rings from shell PID", writer)
+        if trial in ("660", "661", "685", "686", "687", "688", "691", "693", "695", "696", "697", "698", "699", "700", "701", "702", "703", "704", "705", "707", "709"):
+            report["window_scales"] = window_scales(mem, trial)
+            if trial == "709":
+                print("Device pair window scales", report["window_scales"], flush=True)
         policy["verify"](mem, evidence[:4])
         # Keep the same strict binary/text matching and LMKD checks when
         # Android rotates the first events chunk during a cold app launch.
@@ -408,21 +435,21 @@ def audit(path, folder, trial, evidence=None):
         report["background_kills"] = pressure["pressure_report"](pressure_rows, info)
         print("PASS Permission Controller PID, bind, LMKD PID, monitors and later kills", *info)
         entries, layers = comp["entries"](mem), comp["layouts"](mem)
-        if trial in ("696", "697", "698", "699", "700", "701", "702", "703", "704", "705", "707"):
-            saved = {} if trial in ("697", "698", "699", "700", "701", "702", "703", "704", "705", "707") else None
-            tiles = {} if trial in ("699", "700", "701", "702", "703", "704", "705", "707") else None
+        if trial in ("696", "697", "698", "699", "700", "701", "702", "703", "704", "705", "707", "709"):
+            saved = {} if trial in ("697", "698", "699", "700", "701", "702", "703", "704", "705", "707", "709") else None
+            tiles = {} if trial in ("699", "700", "701", "702", "703", "704", "705", "707", "709") else None
             records = comp["copy_entries"](mem, entries, saved=saved, tiles=tiles)
             if saved is not None:
                 report["still"] = comp["still_report"](saved, layers)
             report["copy_release"] = comp["copy_report"](
                 records, entries, history, rows, tiles=tiles, layers=layers)
-        if reopen and trial in ("686", "687", "688", "691", "693", "695", "696", "697", "698", "699", "700", "701", "702", "703", "704", "705", "707"):
+        if reopen and trial in ("686", "687", "688", "691", "693", "695", "696", "697", "698", "699", "700", "701", "702", "703", "704", "705", "707", "709"):
             report["restore"] = comp["restore_frames"](
                 entries, json.loads((folder / "reopen/commits.json").read_text()),
                 layers, json.loads((folder / "reopen/tour.json").read_text()))
-        if trial in ("654", "656", "658", "659", "660", "661", "662", "664", "665", "667", "668", "669", "670", "671", "673", "675", "676", "677", "678", "679", "681", "683", "685", "686", "687", "688", "691", "693", "695", "696", "697", "698", "699", "700", "701", "702", "703", "704", "705", "707"):
+        if trial in ("654", "656", "658", "659", "660", "661", "662", "664", "665", "667", "668", "669", "670", "671", "673", "675", "676", "677", "678", "679", "681", "683", "685", "686", "687", "688", "691", "693", "695", "696", "697", "698", "699", "700", "701", "702", "703", "704", "705", "707", "709"):
             report["shade"] = comp["shade_frames"](entries, history, layers, boot)
-        if trial in ("652", "654", "656", "658", "659", "660", "661", "662", "664", "665", "667", "668", "669", "670", "671", "673", "675", "676", "677", "678", "679", "681", "683", "685", "686", "687", "688", "691", "693", "695", "696", "697", "698", "699", "700", "701", "702", "703", "704", "705", "707"):
+        if trial in ("652", "654", "656", "658", "659", "660", "661", "662", "664", "665", "667", "668", "669", "670", "671", "673", "675", "676", "677", "678", "679", "681", "683", "685", "686", "687", "688", "691", "693", "695", "696", "697", "698", "699", "700", "701", "702", "703", "704", "705", "707", "709"):
             pid, total = band_work(decoder["text_entries"](mem,b"drmhwc"))
             load("h4-vm-pacing")["confirm"](mem, b"init.svc_debug_pid.vendor.hwcomposer-3", str(pid).encode())
             report["shared_draws_min"] = total
@@ -434,9 +461,9 @@ def audit(path, folder, trial, evidence=None):
                 if worker != pid:
                     raise ValueError("Different fade and Home composers")
                 report["shared_fades_min"] = fades
-        if trial in ("648", "649", "650", "651", "652", "654", "656", "658", "659", "660", "661", "662", "664", "665", "667", "668", "669", "670", "671", "673", "675", "676", "677", "678", "679", "681", "683", "685", "686", "687", "688", "691", "693", "695", "696", "697", "698", "699", "700", "701", "702", "703", "704", "705", "707"):
+        if trial in ("648", "649", "650", "651", "652", "654", "656", "658", "659", "660", "661", "662", "664", "665", "667", "668", "669", "670", "671", "673", "675", "676", "677", "678", "679", "681", "683", "685", "686", "687", "688", "691", "693", "695", "696", "697", "698", "699", "700", "701", "702", "703", "704", "705", "707", "709"):
             report["launch"] = comp["launch_frames"](entries, history, layers, data,
-                                                    require_scale=trial in ("649", "650", "651", "652", "654", "656", "658", "659", "660", "661", "662", "664", "665", "667", "668", "669", "670", "671", "673", "675", "676", "677", "678", "679", "681", "683", "685", "686", "687", "688", "691", "693", "695", "696", "697", "698", "699", "700", "701", "702", "703", "704", "705", "707"))
+                                                    require_scale=trial in ("649", "650", "651", "652", "654", "656", "658", "659", "660", "661", "662", "664", "665", "667", "668", "669", "670", "671", "673", "675", "676", "677", "678", "679", "681", "683", "685", "686", "687", "688", "691", "693", "695", "696", "697", "698", "699", "700", "701", "702", "703", "704", "705", "707", "709"))
         pairs = data.get("scroll_pairs", 1)
         if type(pairs) is not int or pairs not in (1, 3):
             raise ValueError("Unexpected scroll count")
@@ -534,8 +561,8 @@ if __name__ == "__main__":
             or not (work/"h4-selftest").is_file()):
         raise ValueError("Expected private VM")
     trial = keyguard["GUESTS"].get(hashlib.sha256((work/"guest.gz").read_bytes()).hexdigest())
-    if trial not in ("642", "646", "647", "648", "649", "650", "651", "652", "654", "656", "658", "659", "660", "661", "662", "664", "665", "667", "668", "669", "670", "671", "673", "675", "676", "677", "678", "679", "681", "683", "685", "686", "687", "688", "691", "693", "695", "696", "697", "698", "699", "700", "701", "702", "703", "704", "705", "707"):
-        raise ValueError("Expected trial 642, 646, 647, 648, 649, 650, 651, 652, 654, 656, 658, 659, 660, 661, 662, 664, 665, 667, 668, 669, 670, 671, 673, 675, 676, 677, 678, 679, 681, 683, 685, 686, 687, 688, 691, 693, 695, 696, 697, 698, 699, 700, 701, 702, 703, 704, 705 or 707")
+    if trial not in ("642", "646", "647", "648", "649", "650", "651", "652", "654", "656", "658", "659", "660", "661", "662", "664", "665", "667", "668", "669", "670", "671", "673", "675", "676", "677", "678", "679", "681", "683", "685", "686", "687", "688", "691", "693", "695", "696", "697", "698", "699", "700", "701", "702", "703", "704", "705", "707", "709"):
+        raise ValueError("Expected trial 642, 646, 647, 648, 649, 650, 651, 652, 654, 656, 658, 659, 660, 661, 662, 664, 665, 667, 668, 669, 670, 671, 673, 675, 676, 677, 678, 679, 681, 683, 685, 686, 687, 688, 691, 693, 695, 696, 697, 698, 699, 700, 701, 702, 703, 704, 705, 707 or 709")
     evidence = None
     if args.observe_ns is not None:
         origin = args.observe_ns / 1e9
@@ -556,7 +583,7 @@ if __name__ == "__main__":
         print("CPU policy kHz", first[0], "verified residency seconds", seconds, "samples", first, last)
     if args.check or args.follow:
         os.environ.pop("J72T_VM_HOME_COMPOSER", None)
-        if trial in ("648", "649", "650", "651", "652", "654", "656", "658", "659", "660", "661", "662", "664", "665", "667", "668", "669", "670", "671", "673", "675", "676", "677", "678", "679", "681", "683", "685", "686", "687", "688", "691", "693", "695", "696", "697", "698", "699", "700", "701", "702", "703", "704", "705", "707"):
+        if trial in ("648", "649", "650", "651", "652", "654", "656", "658", "659", "660", "661", "662", "664", "665", "667", "668", "669", "670", "671", "673", "675", "676", "677", "678", "679", "681", "683", "685", "686", "687", "688", "691", "693", "695", "696", "697", "698", "699", "700", "701", "702", "703", "704", "705", "707", "709"):
             os.environ["J72T_VM_HOME_COMPOSER"] = "1"
         os.environ.update(J72T_VM_TABLET_STYLE="1", J72T_VM_LAUNCHER_CANVAS="1")
         audit(work/"ram", args.check or args.follow, trial, evidence)

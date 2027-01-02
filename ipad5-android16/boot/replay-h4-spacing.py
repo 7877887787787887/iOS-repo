@@ -148,15 +148,15 @@ def replay(path, *, launches=False, panels=False):
         recorded = read("tour-audit.log")
         layers = read("frames"+boot["trial"]+".log")
         if panels:
-            if boot["trial"] not in ("697", "698", "699", "700", "701", "702", "703", "704", "705", "707") or data.get("rapid") is not True:
-                raise ValueError("Expected a rapid 697, 698, 699, 700, 701, 702, 703, 704, 705 or 707 tour")
+            if boot["trial"] not in ("697", "698", "699", "700", "701", "702", "703", "704", "705", "707", "709") or data.get("rapid") is not True:
+                raise ValueError("Expected a rapid 697, 698, 699, 700, 701, 702, 703, 704, 705, 707 or 709 tour")
             counters = []
-            if boot["trial"] in ("699", "700", "701", "702", "703", "704", "705", "707"):
+            if boot["trial"] in ("699", "700", "701", "702", "703", "704", "705", "707", "709"):
                 counters = [read(n) for n in ("scroll-tiles.json", "still-rows.json", "copy-release.json")]
         if launches:
-            if boot["trial"] not in ("696", "697", "698", "699", "700", "701", "702", "703", "704", "705", "707"):
-                raise ValueError("Expected 696, 697, 698, 699, 700, 701, 702, 703, 704, 705 or 707")
-            saved = read("still-rows.json") if boot["trial"] in ("697", "698", "699", "700", "701", "702", "703", "704", "705", "707") else None
+            if boot["trial"] not in ("696", "697", "698", "699", "700", "701", "702", "703", "704", "705", "707", "709"):
+                raise ValueError("Expected 696, 697, 698, 699, 700, 701, 702, 703, 704, 705, 707 or 709")
+            saved = read("still-rows.json") if boot["trial"] in ("697", "698", "699", "700", "701", "702", "703", "704", "705", "707", "709") else None
     cold["link_frames"](boot, data, history)
     results = swipes(data, history, recorded, layers)
     if panels:

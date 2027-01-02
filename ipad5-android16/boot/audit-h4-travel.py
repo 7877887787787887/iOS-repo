@@ -1,4 +1,4 @@
-"""Check Settings travel per displayed tick in a paced 60 Hz VM recording."""
+"""Check Settings travel per displayed tick in a 60 Hz VM recording."""
 import argparse
 import bisect
 import json
@@ -85,7 +85,24 @@ def verify(raw, decoded):
         raise ValueError("Encoded list position disagrees with recorded pixels")
 
 
-def audit(logs, capture, movie=None):
+def original_slots(frames):
+    """Match the ordinary unbuffered export, including collisions.
+
+    The encoder displays the most recent completed preview at each tick.
+    Use the same floating point comparison as the encoder at tick boundaries.
+    """
+    if not frames or not 0 <= frames[0][0] <= 1/FPS:
+        raise ValueError("Missing initial Home preview")
+    slots = [0]
+    for (before, seq), (t, current) in zip(frames, frames[1:]):
+        if not before < t < 59 or not current > seq:
+            raise ValueError("Invalid preview order")
+        tick = math.floor(t * FPS)
+        slots.append(tick + int(tick / FPS < t))
+    return slots
+
+
+def audit(logs, capture, movie=None, *, original=False):
     report = drag["audit"](logs, capture)
     with zipfile.ZipFile(logs) as archive:
         data = json.loads(archive.read("tour/tour.json"))
@@ -93,7 +110,8 @@ def audit(logs, capture, movie=None):
         raise ValueError("Expected the rapid 60 Hz tour")
     windows = [window(pts) for label, pts, _ in data["events"] if label.startswith("Scroll ")]
     wanted = {tick for ref, ticks, _, _ in windows for tick in (ref, *ticks)}
-    slots = render["home_slots"](data["frames"], data["guest_ns"])
+    slots = (original_slots(data["frames"]) if original else
+             render["home_slots"](data["frames"], data["guest_ns"]))
     members = {tick: f'tour/{data["frames"][bisect.bisect_right(slots, tick)-1][1]}.rgb'
                for tick in wanted}
     if capture.is_dir():
@@ -116,6 +134,8 @@ def audit(logs, capture, movie=None):
         if decoded:
             verify(positions, offsets(decoded.__getitem__, ref, ticks, direction))
     return dict(trial=report["trial"], decoded=bool(decoded), swipes=rows,
+                schedule="original" if original else "paced",
+                collisions_15s=sum(a == b and a < 900 for a, b in zip(slots, slots[1:])),
                 totals={k: sum(row[k] for row in rows.values()) for k in ("ticks", "repeated", "large")})
 
 
@@ -124,5 +144,7 @@ if __name__ == "__main__":
     parser.add_argument("logs", type=Path)
     parser.add_argument("capture", type=Path)
     parser.add_argument("--video", type=Path)
+    parser.add_argument("--original", action="store_true",
+                        help="Audit the ordinary export without --paced, retaining real timing collisions")
     args = parser.parse_args()
-    print(json.dumps(audit(args.logs, args.capture, args.video), indent=2))
+    print(json.dumps(audit(args.logs, args.capture, args.video, original=args.original), indent=2))

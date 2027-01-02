@@ -46,6 +46,15 @@ class Drag(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Insufficient"):
             check["drag"](path, frames[:1], self.base)
 
+    def test_original_export_timing_and_overlapping_updates(self):
+        from math import inf, nextafter
+        slots = runpy.run_path(str(Path(__file__).with_name("audit-h4-travel.py")))["original_slots"]
+        times = [.0001, .020, 2/60, nextafter(2/60, inf), .084]
+        self.assertEqual(slots([(t, i*2) for i, t in enumerate(times)]), [0, 2, 2, 3, 6])
+        for frames in ([], [(.020, 2)], [(0, 2), (.02, 2)], [(0, 2), (0, 4)]):
+            with self.assertRaises(ValueError):
+                slots(frames)
+
     def test_unrelated_capture(self):
         with self.assertRaisesRegex(ValueError, "does not match"):
             check["measure"]({}, {}, lambda _: b'{"events":[]}')

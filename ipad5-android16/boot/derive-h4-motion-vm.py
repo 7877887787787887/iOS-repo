@@ -57,6 +57,8 @@ class Profile(NamedTuple):
             # before its second extent. Never overwrite that block.
             if self == SCROLL_TILES and n in (28892, 28893):
                 return 386927+(n-28891)
+            if self == DEVICE_PAIR and 28891 <= n <= 28893:
+                return 386927+(n-28891)
             if self in (HALF, QUICK) and 28891 <= n <= 28901:
                 return 386927+(n-28891)
             raise ValueError("Unexpected vendor extent")
@@ -426,6 +428,16 @@ SCROLL_TILES = Profile(
     (0, 1, 2, 9, 8935, 8936, 8938, 8939, 8940, 8941, *range(8947, 8998),
      *range(28865, 28877), 28887, 28888, 28892, 28893),
     RESERVE.parent)
+
+# Use the two device images from 708 with the VM kernel and guest harness.
+# No VM-specific timing properties, log ring changes or experimental Settings.
+DEVICE_PAIR = Profile(
+    "14817490cd04371a41b212748f47ba158bbea18b2b5963920105913a9f2f9a9d",
+    "8d5d0d6887a818fd67087d27e4b4508e93aeb490b0c3b337f9eaf81491d449ab",
+    "5edac2a44eed4f8a7d7194c11a504d2fd2afb1346807fd6816abbf28a121a4f8",
+    (0, 1, 2, 3, 9, 18, 21, 37, 10609, 10750, 28877, 28889, 28890, 28891, 28892, 28893),
+    Parent("1c1c5b8ab1722dec43346cff8abe644fedc602c0f3ab4fca4dd62b598b61e731",
+           917504, SCROLL_TILES.ramdisk, SCROLL_TILES.target_system, SCROLL_TILES.vendor))
 
 # Changed blocks in the system filesystem, including package and ART metadata.
 SETTINGS_RANGES = (
@@ -1003,6 +1015,7 @@ if __name__ == "__main__":
                                   ("settings-image", SETTINGS_IMAGE), ("settings-views", SETTINGS_VIEWS),
                                   ("settings-layout", SETTINGS_LAYOUT), ("settings-pointer", SETTINGS_POINTER),
                                   ("pointer-work", POINTER_WORK), ("pointer-earlier", POINTER_EARLIER),
+                                  ("device-pair", DEVICE_PAIR),
                                   ("bar-blend", BAR_BLEND), ("headroom", HEADROOM), ("reserve", RESERVE), ("files", FILES), ("quick", QUICK),
                                   *((name, key) for key, name in RESTORE_TIMING.items())):
                 profiles.add_argument("--"+label, action="store_const", const=target, dest="profile")

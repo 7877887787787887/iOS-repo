@@ -148,6 +148,36 @@ class History(unittest.TestCase):
         with self.assertRaises(ValueError):
             parent.outer_block(28892)
 
+    def test_device_pair_matches_release_and_uses_the_vm_harness(self):
+        p, parent = build["DEVICE_PAIR"], build["SCROLL_TILES"]
+        release = runpy.run_path(str(HERE/"export-h4-scroll-tiles.py"))
+        self.assertEqual(history["keyguard"]["GUESTS"][p.ramdisk], "709")
+        self.assertEqual((p.parent.guest, p.parent.vendor), (parent.ramdisk, parent.vendor))
+        self.assertEqual(p.target_system, parent.target_system)
+        self.assertEqual((p.target_system, p.vendor), (release["SYSTEM"], release["VENDOR"]))
+        self.assertNotEqual(p.ramdisk, release["INITRD"])
+        self.assertNotEqual(p.vendor, parent.vendor)
+        self.assertNotIn(p, build["DRIVERS"])
+
+    def test_log_buffers_stay_bound_to_the_correct_guest(self):
+        with self.assertRaisesRegex(ValueError, "Unexpected VM log hook"):
+            history["log_profile"]("709", iter([(2000, 42, 5, 4, b"resized")]), None)
+        for trial in ("699", "705", "707", "unknown"):
+            with self.assertRaisesRegex(ValueError, "Missing or ambiguous"):
+                history["log_profile"](trial, [], None)
+
+    def test_device_pair_never_overwrites_the_last_vendor_block(self):
+        p = build["DEVICE_PAIR"]
+        mapped = [p.outer_block(n) for n in p.changes]
+        self.assertEqual(len(set(mapped)), 16)
+        self.assertEqual(mapped[-4:], [386925, 386927, 386928, 386929])
+        self.assertNotIn(386926, mapped)
+        for n in (-1, 28894, 28901, 32767):
+            with self.assertRaises(ValueError):
+                p.outer_block(n)
+        with self.assertRaisesRegex(ValueError, "Unexpected VM"):
+            build["pack"](b"invalid", b"data", p)
+
     def test_two_kinds_of_reuse_cannot_overlap(self):
         comp = history["load"]("audit-h4-composer")
         def read(count, legacy=1, magic=b"H4COPY03"):
@@ -857,7 +887,14 @@ class History(unittest.TestCase):
                     b"/\0\x05\0\x030.5/\0\x06\0\x07android/\0\x07\0\x030.5\xcf\0\x083\0\x02")
         first = field(b"12", b"window_animation_scale")
         pair = first+field(b"13", b"transition_animation_scale")
-        check = history["half_scales"]
+        def check(data):
+            return history["window_scales"](data, "707")
+        full = pair.replace(b"0.5", b"1.0")
+        self.assertEqual(history["window_scales"](full, "709"),
+                         dict(window_animation_scale=1., transition_animation_scale=1.))
+        for invalid in (pair, full+first, full[:-1], full.replace(b"1.0", b"0.5", 1)):
+            with self.assertRaises(ValueError):
+                history["window_scales"](invalid, "709")
         self.assertEqual(check(pair+pair), dict(window_animation_scale=.5, transition_animation_scale=.5))
         for invalid in (first, pair[:-1], pair.replace(b"android", b"unknown"),
                         pair.replace(b"0.5", b"1.0", 1), pair+first.replace(b"0.5", b"0.0")):
