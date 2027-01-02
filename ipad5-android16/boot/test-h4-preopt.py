@@ -12,6 +12,57 @@ pre = vm["pre"]
 
 
 class Preopt(unittest.TestCase):
+    def test_compressed_first_boot_stream_requires_unique_resident_anchor(self):
+        header = vm["ui"]["decoder"]["HEADER"]
+        def entry(uid, pid, tid, seq, body):
+            return header.pack(uid, pid, tid, seq, 400, seq*5000, len(body)) + body
+        info = (b"\x04artd\0GetBestInfo: odex next to the dex file (/system/app/Test/oat/arm64/Test.odex)"
+                b" is kOatUpToDate with filter 'verify' executable 'false'\0")
+        start = entry(1000, 840, 840, 81, b"\x04ArtService\0Dexopting 96 packages with reason=first-boot\0")
+        daemon = entry(1082, 960, 960, 82, b"\x04artd\0Starting artd\0")
+        check = entry(1082, 960, 967, 83, info)
+        done = entry(1082, 960, 967, 84, vm["ART_SKIP"])
+        report = entry(1000, 840, 855, 85, b"\x04ArtService\0Dexopt result: example\0")
+        split = entry(1082, 960, 967, 86, info)
+        tail = entry(1082, 960, 967, 87, vm["ART_SKIP"])
+        data = start+daemon+check+done+report+split[:-42]
+        page = bytes(16384-len(data))+data
+        live = (split[-42:]+tail).ljust(16384, b"\0")
+        recover = vm["recover_art_prefix"]
+        art, reports = recover(live, 840, 960, [page])
+        self.assertEqual(sorted(x[2] for x in art), [82,83,84,86,87])
+        self.assertEqual(sorted(x[2] for x in reports), [81,85])
+        for index in (0, len(start)+4, len(start+daemon)+12, len(data)-len(split)+42+8, -1):
+            damaged = bytearray(page)
+            damaged[len(page)-len(data)+index if index >= 0 else -1] ^= 1
+            with self.assertRaises(ValueError):
+                recover(live, 840, 960, [bytes(damaged)])
+        for first, second in (([], live), ([page,page], live), ([page], live+live),
+                              ([page], live[:42]), ([page], b"x"+live[1:]),
+                              ([page[:-1]], live)):
+            with self.assertRaises(ValueError):
+                recover(second, 840, 960, first)
+        with self.assertRaises(ValueError):
+            recover(live, 841, 960, [page])
+        with self.assertRaises(ValueError):
+            recover(live, 840, 961, [page])
+
+    def test_zstd_reader_keeps_only_complete_art_pages(self):
+        import ctypes as c
+        lib = c.CDLL("libzstd.so.1")
+        lib.ZSTD_compress.argtypes = [c.c_void_p,c.c_size_t,c.c_char_p,c.c_size_t,c.c_int]
+        lib.ZSTD_compress.restype = c.c_size_t
+        def pack(data):
+            buf = c.create_string_buffer(32768)
+            n = lib.ZSTD_compress(buf, len(buf), data, len(data), 1)
+            self.assertLess(n, len(buf))
+            return buf.raw[:n]
+        art = b"\x04ArtService\0record\0\x04artd\0record\0".ljust(16384, b"\0")
+        frame = pack(art)
+        read = vm["compressed_art_pages"]
+        self.assertEqual(list(read(pack(art[:-1])+pack(bytes(16384))+frame+frame[:-1])), [art])
+        self.assertEqual(list(read(b"\x28\xb5\x2f\xfd"+bytes(48))), [])
+
     def test_last_result_crossing_page_before_system_startup(self):
         header = vm["ui"]["decoder"]["HEADER"]
         path = next(p for p in pre["locations"]() if p.endswith("/DeviceLockController.apk"))

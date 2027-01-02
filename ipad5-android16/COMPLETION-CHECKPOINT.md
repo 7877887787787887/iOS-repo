@@ -5,10 +5,10 @@ full boot under 30 seconds. The overall goal remains incomplete.
 
 | Requirement | Current evidence | Completion |
 | --- | --- | --- |
-| VM reaches interactive Android within 30 seconds | [Trial 634](boot/h4-revalidate634.md) reached Home at 18.65 s, confirmed enforcing boot completion by 18.94 s and Launcher focus at 19.80 s. The drawer appeared at 21.99 s | Demonstrated in the VM |
+| VM reaches interactive Android within 30 seconds | Three [trial 637](boot/h4-scanlines637.md) cold runs reached Home at 18.48–18.92 s, confirmed enforcing boot completion by 19.26 s and Launcher focus by 20.15 s. The drawer appeared by 22.72 s | Demonstrated in the VM |
 | Virtual display recovery | After a forced preparation failure, trial 634 required fresh validation and passed 22 actions. The next submission took 525 ms after cleanup. The previous build retried without validation | Tested in the VM. Physical behavior remains unknown |
-| VM navigation remains functional | Trial 633 matched 22 of 22 targets and returned to focused Home with the same SystemUI. The median match took 487.5 ms. A separate keyboard run confirmed both show requests and dismissal | Demonstrated in the VM |
-| Interactive performance | Clock opened in 971 ms from search in trial 633. Trial 634 Settings swipes measured 57.78–59.91 changes per second. The longest gap was 30.44 ms | Further work needed |
+| VM navigation remains functional | Trial 637 matched 22 of 22 targets and returned to focused Home with the same SystemUI. The median match took 528.4 ms. Trial 633 had a separate keyboard run | Demonstrated in the VM |
+| Interactive performance | Trial 637 reduced median Home composition to 12.35–12.61 ms from 13.70 ms in 634. Ten of twelve swipes measured at least 59.75 changes per second. The slowest measured 53.81 with a 39.37 ms gap | Further work needed |
 | Simulated PowerVR image imports | Trial 621 recovered a 75 ms delayed padded import. The 225 ms stall triggered rejection and later full-size imports succeeded. All six cases passed with the untimed mapper | Tested under controlled delays, intermittent risks remain |
 | Startup memory pressure | The control lost Permission Controller during direct reclaim. The trial 621 VM defers pressure monitoring until boot completion and verifies its activation | Tested in VM only |
 | No outstanding runtime faults | The navigation run confirmed the controller froze normally and ExtServices completed cleanup. Intermittent keyboard cancellation, unrelated Binder callback throttling, notification delivery and a previous native fatal signal still need investigation | Incomplete |
@@ -46,6 +46,7 @@ required to resolve the physical display fault and prove the hardware goals.
 
 ## Saved results
 
+- [Trial 637 composer, cold boots, navigation, compressed logs and 60 fps recording](boot/h4-scanlines637.md)
 - [Trial 635 device package, recovery and VM 636 format checks](boot/h4-revalidate635.md)
 - [Trial 634 compositor recovery and 60 fps videos](boot/h4-revalidate634.md)
 - [Trial 633 device package, ADBE validation and VM timing](boot/h4-panel633.md)

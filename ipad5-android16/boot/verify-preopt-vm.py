@@ -532,6 +532,138 @@ def split_result_headers(mem, server):
                 yield 1000, server, seq-1, 4, payload[len(tag):-1]
 
 
+PAGE = 16384
+FIRST_BOOT = re.compile(rb"\x04ArtService\0Dexopting [1-9]\d{0,3} packages with reason=first-boot\0")
+
+
+def compressed_art_pages(mem):
+    """Read only complete 16 KiB Zstd frames in the stopped guest. Never write page data."""
+    import ctypes as c
+    lib = c.CDLL("libzstd.so.1")
+    size = c.c_size_t
+    lib.ZSTD_getFrameContentSize.argtypes = [c.c_char_p, size]
+    lib.ZSTD_getFrameContentSize.restype = c.c_ulonglong
+    lib.ZSTD_findFrameCompressedSize.argtypes = [c.c_char_p, size]
+    lib.ZSTD_findFrameCompressedSize.restype = size
+    lib.ZSTD_decompress.argtypes = [c.c_void_p, size, c.c_char_p, size]
+    lib.ZSTD_decompress.restype = size
+    out = c.create_string_buffer(PAGE)
+    offsets = ui["decoder"]["literal_offsets"](mem, b"\x28\xb5\x2f\xfd", 0)
+    for index, pos in enumerate(offsets):
+        check(index < 131072, "Excessive Zstd frame candidates")
+        prefix = mem[pos:pos+18]
+        if lib.ZSTD_getFrameContentSize(prefix, len(prefix)) != PAGE:
+            continue
+        blob = mem[pos:pos+PAGE]
+        n = lib.ZSTD_findFrameCompressedSize(blob, len(blob))
+        if not 0 < n <= len(blob) or lib.ZSTD_decompress(out, PAGE, blob, n) != PAGE:
+            continue
+        if b"\x04artd\0" in out.raw and b"\x04ArtService\0" in out.raw:
+            check(mem[pos:pos+n] == blob[:n], "Changing compressed ART page")
+            yield out.raw
+
+
+def recover_art_prefix(mem, server, daemon, pages):
+    """Require a complete first-boot log stream up to a matching resident skip record."""
+    decoder = ui["decoder"]
+    header = decoder["HEADER"]
+    chunks = {}
+    for data in pages:
+        check(len(data) == PAGE, "Short compressed ART page")
+        seqs = [row[2] for row in decoder["text_entries"](data, b"artd")
+                if row[:2] == (1082, daemon)]
+        if not seqs:
+            continue
+        key = min(seqs)
+        check(key not in chunks and len(chunks) < 16, "Ambiguous compressed ART pages")
+        chunks[key] = data
+    prefix = b"".join(chunks[k] for k in sorted(chunks))
+    starts = list(FIRST_BOOT.finditer(prefix))
+    check(len(starts) == 1, "Missing or ambiguous first-boot record")
+    first = starts[0].start() - header.size
+    check(0 <= first < PAGE, "Unexpected first-boot log position")
+
+    # Match an intact live artd skip immediately following the split ODEX
+    # decision. Never assume the next physical page is its continuation.
+    matches = []
+    for pos in decoder["literal_offsets"](mem, ART_SKIP, header.size):
+        anchor = pos - header.size
+        tail = anchor % PAGE
+        if not 0 < tail < 512:
+            continue
+        end = pos + len(ART_SKIP)
+        chunk = mem[anchor-tail:end]
+        uid, pid, tid, seq, sec, ns, length = header.unpack_from(chunk, tail)
+        if ((uid, pid) != (1082, daemon) or seq <= max(chunks) or length != len(ART_SKIP)
+                or not 0 < tid < 4194304 or ns >= 10**9 or not sec):
+            continue
+        stream = prefix + chunk
+        tag = b"\x04artd\0GetBestInfo: odex next to the dex file ("
+        begin = stream.rfind(tag, len(prefix)-512, len(prefix))
+        if begin < header.size:
+            continue
+        decision = header.unpack_from(stream, begin-header.size)
+        payload = stream[begin:len(prefix)+tail]
+        if (decision[:4] != (1082, daemon, tid, seq-1) or decision[6] != len(payload)
+                or not payload.endswith(b".odex) is kOatUpToDate with filter 'verify' executable 'false'\0")
+                or payload.count(b"\0") != 2 or decision[5] >= 10**9
+                or not 0 <= (sec-decision[4])*10**9+ns-decision[5] <= 200000000):
+            continue
+        check(chunk == mem[anchor-tail:end], "Changing resident ART anchor")
+        matches.append((stream, begin-header.size))
+    check(len(matches) == 1, "Missing or ambiguous resident ART anchor")
+    stream, decision = matches[0]
+    # Decode sequentially. Logd shares sequence numbers with other buffers,
+    # and timestamps on different threads can be slightly out of order.
+    cursor, prev, high = first, 0, 0
+    seen = set()
+    art, results = set(), set()
+    while cursor < len(stream):
+        check(cursor+header.size <= len(stream), "Partial ART stream header")
+        uid, pid, tid, seq, sec, ns, n = header.unpack_from(stream, cursor)
+        stamp = sec*10**9+ns
+        start = cursor+header.size
+        body = stream[start:start+n]
+        check(0 < pid < 4194304 and 0 < tid < 4194304 and 0 < seq < 1 << 48
+              and (not prev or prev < seq <= prev+16) and sec and ns < 10**9
+              and (not high or high-1000000 <= stamp <= high+200000000)
+              and 4 <= n <= 4068 and len(body) == n and 2 <= body[0] <= 7
+              and body.endswith(b"\0") and body.count(b"\0") == 2, "Invalid ART log stream")
+        if cursor == first:
+            check((uid, pid, tid) == (1000, server, server) and FIRST_BOOT.fullmatch(body),
+                  "Foreign first-boot log")
+        if cursor == starts[0].end():
+            check((uid, pid, tid) == (1082, daemon, daemon) and body == b"\x04artd\0Starting artd\0"
+                  and seq == prev+1, "Missing same-boot ART daemon")
+        tag, msg = body[1:-1].split(b"\0", 1)
+        if tag in (b"artd", b"ArtService"):
+            target = art if tag == b"artd" else results
+            expected = (1082, daemon) if tag == b"artd" else (1000, server)
+            check((uid, pid) == expected, "Mixed ART process identities")
+            target.add((uid, pid, seq, body[0], msg))
+        seen.add(cursor)
+        prev, high, cursor = seq, max(high, stamp), start+n
+    check(decision in seen and starts[0].end() in seen, "Broken ART record chain")
+    return art, results
+
+
+def complete_evidence(mem, server, art, results):
+    try:
+        return accepted(server, art, results)
+    except ValueError as exc:
+        if str(exc) not in ("Incomplete ARM64 preopt evidence", "Missing package results"):
+            raise
+    daemons = {p for uid, p, _, _, msg in art if uid == 1082 and msg.startswith(b"GetBestInfo: ")}
+    check(len(daemons) == 1, "Missing or conflicting resident ART process")
+    early, reports = recover_art_prefix(mem, server, daemons.pop(), compressed_art_pages(mem))
+    check(bool(early & art), "No shared ART anchor")
+    merged = art | early | results | reports
+    check(len({row[2] for row in merged}) == len(merged), "Conflicting compressed ART records")
+    count = accepted(server, art | early, results | reports)
+    print(f"Verified earlier compressed log records against resident ART evidence for server {server}")
+    return count
+
+
 def verify(mem):
     decoder = ui["decoder"]
     nav["require_boot"](mem, decoder)
@@ -542,7 +674,7 @@ def verify(mem):
     results = set(entries(mem, b"ArtService", continuation=art_continuation))
     results.update(split_result_headers(mem, server))
     results.update(split_result_prefixes(mem, server))
-    count = accepted(server, artd_entries(mem, server), results)
+    count = complete_evidence(mem, server, set(artd_entries(mem, server)), results)
     print(f"PASS sensor HAL pid={sensor_pid} registered before system server lookup")
     print(f"PASS {count} up-to-date APEX APK pairs, Android skipped recompilation for all {count}")
     print("LIMIT no physical sensors or panel in this VM")

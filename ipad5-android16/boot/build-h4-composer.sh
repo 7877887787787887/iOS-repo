@@ -3,13 +3,18 @@
 set -euo pipefail
 umask 077
 export LC_ALL=C
+scanlines=0
+if [[ $# == 5 && $5 == --scanlines ]]; then
+    scanlines=1
+    set -- "$1" "$2" "$3" "$4" --revalidate
+fi
 revalidate=0
 if [[ $# == 5 && $5 == --revalidate ]]; then
     revalidate=1
     set -- "$1" "$2" "$3" "$4" --panel
 fi
 [[ $# == 4 || ($# == 5 && $5 =~ ^--(frame-timing|layer-timing|direct|cached|bars|home|transitions|keyboard|panel)$) ]] || {
-    echo "Usage: $0 AOSP FIXED_PAIR ALLOCATOR_BUILD NEW_OUTPUT [--frame-timing|--layer-timing|--direct|--cached|--bars|--home|--transitions|--keyboard|--panel|--revalidate]" >&2
+    echo "Usage: $0 AOSP FIXED_PAIR ALLOCATOR_BUILD NEW_OUTPUT [--frame-timing|--layer-timing|--direct|--cached|--bars|--home|--transitions|--keyboard|--panel|--revalidate|--scanlines]" >&2
     exit 2
 }
 b=$(dirname "$(realpath -e "$0")")
@@ -70,6 +75,9 @@ if [[ $# == 5 ]]; then
             (cd "$src"; git apply --no-index "$b/h4-composer-panel.patch")
             if (( revalidate )); then
                 (cd "$src"; git apply --no-index "$b/h4-composer-revalidate.patch")
+                if (( scanlines )); then
+                    (cd "$src"; git apply --no-index "$b/h4-composer-scanlines.patch")
+                fi
             fi
         fi
     fi
@@ -160,7 +168,9 @@ for f in orig composer; do
     readelf -Wl "$f" | awk '$1=="LOAD" {n++;if ($NF!="0x4000") exit 1} END{if(n<3)exit 1}'
 done
 cmp orig.needed composer.needed
-if (( revalidate )); then
+if (( scanlines )); then
+    echo '3c201abc7009f63d7705b746ff0a5fe2b3f58773c51d097205619443eeab8129  composer' | sha256sum -c -
+elif (( revalidate )); then
     echo '4a41211024d820647985171d1207c889027570268017aa205a201e952f0ab6be  composer' | sha256sum -c -
 elif [[ ${5-} == --panel ]]; then
     echo 'f2a76f4ebe66beeffb6b35d8028383c49533c8307aa38d85f85bd39dbad9fcfb  composer' | sha256sum -c -

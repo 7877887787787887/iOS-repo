@@ -1,0 +1,78 @@
+--- a/hwc2_device/h4-direct.inc
++++ b/hwc2_device/h4-direct.inc
+@@ -115,17 +115,28 @@
+     }
+     return;
+   }
++  // Every channel of a transparent block must be zero. Do not drop
++  // nonzero RGB from malformed premultiplied inputs with zero alpha.
++  const uint8x16_t order = {2,1,0,3,6,5,4,7,10,9,8,11,14,13,12,15};
++  const uint8x16_t mask = {3,3,3,3,7,7,7,7,11,11,11,11,15,15,15,15};
++  const auto solid = vreinterpretq_u8_u32(vdupq_n_u32(0xff000000));
+   for (unsigned i = 0; i < rows * kStride; i += 64) {
+-    auto pixel = vld4q_u8(app + i);
+-    if (bar) {
+-      auto top = vld4q_u8(bar + i);
+-      auto inverse = vmvnq_u8(top.val[3]);
+-      for (unsigned c = 0; c < 3; ++c)
+-        pixel.val[c] = Over(top.val[c], pixel.val[c], inverse);
+-    }
+-    std::swap(pixel.val[0], pixel.val[2]);
+-    pixel.val[3] = vdupq_n_u8(255);
+-    vst4q_u8(out + i, pixel);
++    auto data = vld1q_u8_x4(bar + i);
++    const auto& t = data.val;
++    const auto full = vandq_u8(vandq_u8(t[0], t[1]), vandq_u8(t[2], t[3]));
++    if (vminvq_u32(vreinterpretq_u32_u8(full)) < 0xff000000u) {
++      const auto bits = vorrq_u8(vorrq_u8(t[0], t[1]), vorrq_u8(t[2], t[3]));
++      const auto base = vld1q_u8_x4(app + i);
++      if (vmaxvq_u32(vreinterpretq_u32_u8(bits)) == 0) {
++        data = base;
++      } else {
++        for (int p = 0; p < 4; ++p)
++          data.val[p] = Over(t[p], base.val[p], vmvnq_u8(vqtbl1q_u8(t[p], mask)));
++      }
++    }
++    for (int p = 0; p < 4; ++p)
++      data.val[p] = vorrq_u8(vqtbl1q_u8(t[p], order), solid);
++    vst1q_u8_x4(out + i, data);
+   }
+ }
+
+--- a/hwc2_device/h4-wallpaper.inc
++++ b/hwc2_device/h4-wallpaper.inc
+@@ -78,17 +78,31 @@
+             unsigned taskbar_top = 1780) const {
+     const uint8x16_t order = {2,1,0,3,6,5,4,7,10,9,8,11,14,13,12,15};
+     const auto solid = vreinterpretq_u8_u32(vdupq_n_u32(0xff000000));
++    // Only reuse horizontal taps inside this draw and its read fence.
++    // Row pairs advance monotonically and consecutive rows have opposite parity.
++    alignas(64) uint8x16_t lines[2][kW/4];
++    unsigned valid[2] = {kWallHeight, kWallHeight};
++    auto fetch = [&](unsigned row) {
++      const auto slot = row & 1;
++      auto *line = lines[slot];
++      if (valid[slot] != row) {
++        const auto *src = wall + row * kWallStride;
++        for (unsigned i = 0; i < kW/4; ++i) line[i] = Horizontal(src, columns[i]);
++        valid[slot] = row;
++      }
++      return line;
++    };
+     for (unsigned y = 0; y < kH; ++y) {
+       const auto tap = Axis(top, bottom, y, kH, kWallHeight);
+-      const auto *row = wall + tap.first * kWallStride;
++      const auto *upper = fetch(tap.first);
++      const auto *lower = fetch(tap.first + 1);
+       const auto weight = vdupq_n_u8(tap.weight);
+       const uint8_t *bar = y < 48 ? status + y*kStride :
+                            taskbar && y >= taskbar_top ? taskbar + (y-taskbar_top)*kStride : nullptr;
+       const uint8_t *fg = overlay && y >= overlay_top ? overlay + (y-overlay_top)*kStride : nullptr;
+       for (unsigned i = 0; i < kW/4; ++i) {
+         const unsigned offset = y*kStride + i*16;
+-        auto bg = Interpolate(Horizontal(row, columns[i]),
+-                              Horizontal(row + kWallStride, columns[i]), weight);
++        auto bg = Interpolate(upper[i], lower[i], weight);
+         auto pixel = BlendHome(vld1q_u8(app + offset), bg);
+         if (fg) pixel = BlendHome(vld1q_u8(fg + i*16), pixel);
+         if (bar) pixel = BlendHome(vld1q_u8(bar + i*16), pixel);

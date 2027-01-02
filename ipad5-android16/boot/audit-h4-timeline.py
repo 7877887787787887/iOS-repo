@@ -39,6 +39,18 @@ def ms(duration):
     return round(duration / 1e6, 3)
 
 
+def draw_at_post(reader, pairs, post):
+    """Compare wall and thread clocks for one matched draw, never unrelated maxima."""
+    found = reader["match"](pairs, post)
+    if found is None:
+        return None
+    end, (_, _, _, _, _, draw, cpu, _) = found
+    # This difference includes blocking, scheduling and measurement error.
+    # These timestamps alone cannot attribute a stall to any one cause.
+    return dict(locked_ms=ms(draw), thread_cpu_ms=ms(cpu),
+                wall_minus_cpu_ms=ms(draw-cpu), unlock_to_post_ms=ms(post-end))
+
+
 def analyze(sample, frames, pid, canvas=None):
     # Each frame is the sequence, validation start, end of present, HWC
     # requested timestamp and VKMS flip from the verified direct route.
@@ -86,6 +98,8 @@ def analyze(sample, frames, pid, canvas=None):
                 raise ValueError("Reordered display timeline")
             if request-old_request > 25_000_000 or flip-old_flip > 25_000_000:
                 item = dict(seq=seq, request_ms=ms(request-old_request), flip_ms=ms(flip-old_flip))
+                if canvas and app is not None:
+                    item["draw"] = draw_at_post(reader, pairs, post)
                 # Compare with the *predicted* next wake using the observed
                 # offset. No wake event exists for the missed target.
                 if app is not None and request-old_request > 25_000_000:

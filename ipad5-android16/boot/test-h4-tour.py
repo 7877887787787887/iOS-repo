@@ -133,6 +133,21 @@ class FrameTimeline(unittest.TestCase):
             latch = wake + 150000
         return dict(display=d, surface=s), frames
 
+    def test_gap_draw_uses_only_the_matching_post_and_both_clocks(self):
+        sample, frames = self.example()
+        reader = runpy.run_path(str(Path(__file__).with_name("audit-h4-canvas-map.py")))
+        pairs = {s[8]-207000: (2*i+1, 1, False, True, 0, draw, cpu, 0)
+                 for i, (s, draw, cpu) in enumerate(zip(sample["surface"],
+                      (31000000, 20000000, 29906000), (25000000, 9000000, 13195000)))}
+        report = self.audit["analyze"](sample, frames, 1259, (reader, pairs, "hold"))
+        self.assertEqual(report["gaps"][0]["draw"], dict(
+            locked_ms=29.906, thread_cpu_ms=13.195, wall_minus_cpu_ms=16.711, unlock_to_post_ms=.207))
+        self.assertIsNone(self.audit["draw_at_post"](reader, pairs, 1))
+        post = sample["surface"][-1][8]
+        pairs[post-1] = pairs[post-207000]
+        with self.assertRaises(ValueError):
+            self.audit["draw_at_post"](reader, pairs, post)
+
     def test_linked_gap_uses_predicted_wake_and_prior_latch(self):
         sample, frames = self.example()
         report = self.audit["analyze"](sample, frames, 1259)

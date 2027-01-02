@@ -33,6 +33,9 @@ MAPS = {
              "6a3fcc9963a71bdd8817cbb9f02e950087e2ca45a8ad820abe0cb7cc3ddb76f7"),
 }
 TASKBAR = {
+    "scanlines": ("3c201abc7009f63d7705b746ff0a5fe2b3f58773c51d097205619443eeab8129",
+                  "b134756ab1df4a01906c56b24c74058b774e65750b07aeb038ab6466d3ed1d24",
+                  "2ae33b42b73bf1338fdb3e0ed2336d8567fdd30d3777245c7e176390a6b98db8"),
     "revalidate": ("4a41211024d820647985171d1207c889027570268017aa205a201e952f0ab6be",
                    "ccf0c55dbcd3ad772e9a00b31b9e3a7d05c7b57ba8dc35496b0f53c005255a40",
                    "85fcbfaec3206a88e31d5130d1d67c786b25f1420b716a3c1a54523fa43473b1"),
@@ -176,9 +179,9 @@ def build_formats(vendor, guest, allocator, output):
 
 def build_taskbar(profile, vendor, guest, composer, output):
     sizes = {"bars": 302856, "home": 319240, "transitions": 319240, "keyboard": 319240,
-             "panel": 319240, "revalidate": 319240}
+             "panel": 319240, "revalidate": 319240, "scanlines": 319240}
     source, prior, system = MAPS["hold"][1:], COMPOSERS["cached"][1], SYSTEM
-    if profile in ("keyboard", "panel", "revalidate"):
+    if profile in ("keyboard", "panel", "revalidate", "scanlines"):
         # The dock launcher was built on top of the transitions vendor.
         prior, source_vendor, _ = TASKBAR["transitions"]
         source, system = (source_vendor, DOCK_GUEST), DOCK_SYSTEM

@@ -56,6 +56,35 @@ int main() {
         }
         for (int i=0;i<64;++i) assert(out[i]==0xaa && out[64+n+i]==0xaa);
     }
+    // Exercise each 16-pixel block independently, including a single
+    // exception in every lane. Alpha zero alone cannot prove RGB is zero.
+    for (unsigned j=0;j<n;j+=64) {
+        auto *p=bar.data()+j;
+        const unsigned mode=(j/64)%6, lane=(j/384)%16;
+        if (mode<3) {
+            std::fill_n(p,64,0);
+            if (mode==1) p[4*lane+3]=1;
+            if (mode==2) p[4*lane+(lane%3)]=250;
+        } else {
+            for (unsigned k=0;k<16;k++) p[4*k+3]=255;
+            if (mode==4) p[4*lane+3]=254;
+            if (mode==5) p[4*lane+3]=0;
+        }
+    }
+    for (unsigned rows : {48u,234u,268u}) {
+        std::fill(out.begin(),out.end(),0xaa);
+        Paint(out.data()+64,app.data(),bar.data(),rows);
+        for (unsigned i=0;i<rows*kStride;i+=4) {
+            for (unsigned c=0;c<3;c++) {
+                int ref=bar[i+c]+(app[i+c]*(255-bar[i+3])+127)/255;
+                assert(out[64+i+2-c]==std::min(255,ref));
+            }
+            assert(out[64+i+3]==255);
+        }
+        for (unsigned i=0;i<64;++i) assert(out[i]==0xaa);
+        for (unsigned i=64+rows*kStride;i<out.size();++i) assert(out[i]==0xaa);
+    }
+    puts("PASS transparent, opaque and mixed bar blocks including invalid RGB and single-lane exceptions");
     puts("PASS ARM64 premultiplied blend, channel order, opacity and guard bytes");
 }
 CPP
