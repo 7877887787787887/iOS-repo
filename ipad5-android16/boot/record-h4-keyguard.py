@@ -23,6 +23,7 @@ GUESTS = {
     "82bf94fd44f2baafd4f91e5e29780c05699f3c02743653cc94311870b25b7213": "638",
     "326b1ed7ed8b77398817a1771e52bd068b339d830c607a429003287b5f0c731c": "639",
     "cd34a6844f25a4c43853aa072366c6358f06b139a26fe5ec078960684b042c12": "640",
+    "19f17ac84ba0257abd387f7f4875f9829775647b2d58569aa6c579625c2273a9": "641",
 }
 
 
@@ -92,7 +93,7 @@ def record(window, mem, stream, dest, origin, trial):
                         print("Rendered Home", home, flush=True)
             time.sleep(.002)
 
-    if trial == "640":
+    if trial in ("640", "641"):
         freq = runpy.run_path(str(HERE / "h4-vm-frequency.py"))
         khz = json.loads(Path("frequency.json").read_text())[0]
         until(3.7)
@@ -112,7 +113,10 @@ def record(window, mem, stream, dest, origin, trial):
         until(now() + .05)
     if locked is None:
         raise ValueError("No initial swipe prompt")
-    until(max(24., locked + 1.4))
+    # Both 250 and 750 ms proved too early on some cold boots. Retain
+    # the settling interval, but don't impose an unrelated 24 s floor.
+    # Check the prompt again before each swipe after enforcing boot.
+    until(locked + 1.4)
     for attempt in range(2):
         if not lock_screen(formats[-1], pixels[-1]):
             break
@@ -129,7 +133,7 @@ def record(window, mem, stream, dest, origin, trial):
         until(home + .5)
     data = dict(trial=trial, frames=frames, guest_ns=times, locked=locked, boot_checked=checked,
                 home=home, events=events, duration=now())
-    if trial == "640":
+    if trial in ("640", "641"):
         data.update(policy_khz=khz, policy_registered=registered)
     if home is None or not vk["launcher_sample"](formats[-1], pixels[-1]):
         tour["save_capture"](dest, data, pixels)

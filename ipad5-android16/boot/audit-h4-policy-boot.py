@@ -81,7 +81,7 @@ def merge(groups):
     for group in groups:
         for tag, row in group:
             if by_seq.setdefault(row[2], (tag, row)) != (tag, row):
-                raise ValueError("Conflicting retained sequence")
+                raise ValueError(f"Conflicting retained sequence {row[2]} for {tag!r}")
             tags[tag].add(row)
     return tags
 
@@ -99,6 +99,29 @@ def confirm(server, tags):
     return min(starts), end
 
 
+def service_start(mem, pos, name, server):
+    """Read an independent ActivityManager text entry during the binary event scan."""
+    marker = b"\x04ActivityManager\0Start proc "
+    head = mem[max(0, pos-len(marker)-8):pos]
+    prefix = re.search(re.escape(marker) + rb"[1-9][0-9]{0,6}:\Z", head)
+    if not prefix:
+        return None
+    begin = pos - len(prefix[0]) - HEADER.size
+    if begin < 0:
+        return None
+    fields = HEADER.unpack_from(mem, begin)
+    if fields[:2] != (1000, server) or not 0 < fields[-1] <= 4068:
+        return None
+    end = begin + HEADER.size + fields[-1]
+    block = mem[begin:end]
+    if len(block) != end - begin or not block.startswith(prefix[0]+name+b"/", HEADER.size):
+        return None
+    rows = list(logd["text_entries"](block, b"ActivityManager"))
+    if len(rows) != 1 or rows[0][:3] != (1000, server, fields[3]) or mem[begin:end] != block:
+        return None
+    return rows[0]
+
+
 def capture(mem, origin, now, sleep, ui):
     def elapsed():
         return now() - origin
@@ -111,7 +134,13 @@ def capture(mem, origin, now, sleep, ui):
 
     def sample(tag):
         rows = set(logd["text_entries"](mem, tag))
-        early.update((tag, row) for row in rows)
+        # Only keep the records being measured from the rotating live
+        # buffers. The stopped read below still checks every retained tag.
+        for row in rows:
+            if (tag == b"CpuMonitorService"
+                    or (tag == b"ActivityManager" and task in row[-1])
+                    or (tag == b"SystemUIBootTiming" and row[-1].startswith(b"StartServices took"))):
+                early.add((tag, row))
         return rows
 
     # Scan only until the relevant buffers rotate. The observer runs in
@@ -124,26 +153,41 @@ def capture(mem, origin, now, sleep, ui):
             server = starts.pop()
             print("Observed CPU monitor at", round(elapsed(), 3), flush=True)
             break
-    for due in (13.2, 15.0, 18.2):
-        sleep(max(0, due - elapsed()))
-        for uid, pid, _, _, _ in sample(b"ActivityManager"):
-            if uid == 1000:
-                if server is not None and server != pid:
-                    raise ValueError("Multiple live ActivityManager identities")
-                server = pid
+    def occurrence(pos):
+        row = service_start(mem, pos, task, server)
+        if row is not None:
+            early.add((b"ActivityManager", row))
+
+    sleep(max(0, 10.9 - elapsed()))
+    while elapsed() < 16:
+        if not server:
+            for uid, pid, _, _, _ in sample(b"ActivityManager"):
+                if uid == 1000:
+                    if server is not None and server != pid:
+                        raise ValueError("Multiple live ActivityManager identities")
+                    server = pid
         if server:
-            events.update(logd["process_events"](mem, server, task))
+            events.update(logd["process_events"](mem, server, task, on_occurrence=occurrence))
         if len(events) >= 2:
             print("Observed SystemUI start and bind at", round(elapsed(), 3), flush=True)
+            # The binary start may have arrived during the ActivityManager
+            # scan. Re-read the text independently before the buffer rotates.
+            sample(b"ActivityManager")
+            if not any(k == b"ActivityManager" and row[-1].startswith(b"Start proc ")
+                       for k, row in early):
+                for chunk in compressed(mem):
+                    early.update((k, row) for k, row in chunk
+                                 if k == b"ActivityManager" and task in row[-1])
             break
-    for due in (17.3, 19.2, 21.5):
+    for due in (14.3, 15.7, 16.6, 17.6, 19.2, 21.5):
         sleep(max(0, due - elapsed()))
         rows = sample(b"SystemUIBootTiming")
         if any(r[-1].startswith(b"StartServices took to complete: ") for r in rows):
             print("Observed SystemUI timing at", round(elapsed(), 3), flush=True)
             break
+    sleep(max(0, 19.05 - elapsed()))
     sample(b"CpuMonitorService")
-    for due in (26.7, 28.1):
+    for due in (24.3, 25.8, 27.2, 28.8):
         if not server:
             break
         sleep(max(0, due - elapsed()))

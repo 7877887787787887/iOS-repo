@@ -140,7 +140,9 @@ def record(window, stream, dest, *, first_launch=False, stock_drawer=False):
                     frames.append((t - start, seq))
             time.sleep(.003)
 
-    until(start + 1.7)
+    # The keyguard recorder already held the complete Home for 500 ms.
+    # Send the first real input promptly instead of adding a filming pause.
+    until(start + (.25 if first_launch and stock_drawer else 1.7))
     pairs = 3 if os.getenv("J72T_VM_REPEAT_SCROLL") == "1" else 1
     route = scroll_route(pairs)
     while route:
@@ -151,8 +153,9 @@ def record(window, stream, dest, *, first_launch=False, stock_drawer=False):
                 raise ValueError("No drawer preview")
             x = stock_settings_x(pixels[-1])
         if stock_drawer and label == "Files":
-            # Use the settled Downloads frame before the late color transition.
-            duration = 3.5
+            # Exercise the charger insertion and keep capturing until the
+            # wired charging overlay has cleared. Audit the final frame.
+            duration = 9.0
         stamp = time.monotonic()
         send([axis("x", x, 383), axis("y", y, 511), button(True)])
         points = [(stamp - start, x, y)]

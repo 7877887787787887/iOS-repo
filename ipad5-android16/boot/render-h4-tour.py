@@ -78,7 +78,11 @@ def timeline(events, duration):
         actions.insert(2, "Done")
     if [e[0] for e in events] != actions:
         raise ValueError("Unexpected H4 gestures")
-    starts = [0.0] + [e[1][0][0] - .35 for e in events] + [duration]
+    # A quick first swipe can precede the normal 350 ms caption lead.
+    # Preserve the input timestamps and keep the first title above zero.
+    lead = min(.35, events[0][1][0][0] / 2)
+    starts = [0.0] + [e[1][0][0] - (lead if i == 0 else .35)
+                      for i, e in enumerate(events)] + [duration]
     if not all(0 <= a < b < 59 for a, b in zip(starts, starts[1:])):
         raise ValueError("Unexpected gesture timing")
     captions = ["Tablet home screen", "Swipe up for apps", "Open Settings", "Scroll down",
@@ -210,7 +214,7 @@ def boot_timeline(boot):
 def keyguard_timeline(boot):
     """A visual diagnostic only. No claim about input focus or service identity."""
     duration = visual_timeline(boot)
-    if (boot["trial"] not in ("635", "638", "639", "640") or not 1 <= len(boot["events"]) <= 2
+    if (boot["trial"] not in ("635", "638", "639", "640", "641") or not 1 <= len(boot["events"]) <= 2
             or not any(t == boot["locked"] for t, _ in boot["frames"])
             or not 0 < boot["boot_checked"] < boot["home"]):
         raise ValueError("Missing keyguard evidence")

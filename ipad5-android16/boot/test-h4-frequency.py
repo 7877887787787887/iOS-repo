@@ -139,6 +139,22 @@ class PolicyGuest(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.audit["confirm"](830, self.audit["merge"]([records[::2]]))
 
+    def test_live_start_text_needs_a_real_system_server_record(self):
+        task = b"com.android.systemui"
+        msg = b"Start proc 1060:" + task + b"/u0a66 for service {com.android.systemui/.Test}"
+        body = b"\x04ActivityManager\0" + msg + b"\0"
+        check = self.audit["service_start"]
+        buf = bytes(80) + self.audit["HEADER"].pack(1000, 827, 828, 6628, 8, 10, len(body)) + body
+        pos = buf.index(task)
+        self.assertEqual(check(buf, pos, task, 827), (1000, 827, 6628, 4, msg))
+        self.assertIsNone(check(buf, pos, task, 828))
+        for data in (body, buf[:-1], buf.replace(b"1060", b"0000"), buf.replace(b"proc", b"test")):
+            self.assertIsNone(check(data, data.index(task), task, 827))
+        seen = []
+        rows = list(self.audit["logd"]["process_events"](buf, 827, task, on_occurrence=seen.append))
+        self.assertEqual(rows, [])
+        self.assertEqual(seen, [pos, buf.rindex(task)])
+
     def test_systemui_event_text_and_owner(self):
         component = b"{com.android.systemui/com.android.systemui.wallpapers.ImageWallpaper}"
         start = (21, 1041, 10067, b"service", component)

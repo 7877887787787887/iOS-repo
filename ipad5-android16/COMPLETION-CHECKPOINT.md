@@ -5,6 +5,7 @@ full boot under 30 seconds. The overall goal remains incomplete.
 
 | Requirement | Current evidence | Completion |
 | --- | --- | --- |
+| Default lock screen and charging | [Trial 641](boot/h4-motion641.md) Base E matched Home at 25.82 s and the app drawer at 27.43 s. Half B verified SystemUI start, bind and startup completion, plus Launcher focus by 27.43 s. Wired charging animation cleared in Files | Separate VM results. Two other runs exceeded 30 s. The half-duration settings remain optional |
 | CPU monitoring and cold boot | [VM 640](boot/h4-policy640.md) restores virtual CPU policy reporting. B matched Home at 26.58 s and the drawer at 29.38 s. G confirmed focus by 26.93 s and matched Home at 27.36 s. D needed 33.70 s | Two complete visual tours. G failed the final Files check. Startup logs incomplete and physical drivers unverified |
 | Cold boot with default keyguard | [VM 639](boot/h4-keyguard639.md) uses the 635 system image and two additional vendor overlays. Two fresh starts matched Home after a normal swipe at 26.91 and 26.95 s. Run B matched the drawer at 29.77 s | Visual VM result. Initial focus time and hardware behavior unverified |
 | System server graphics crash | Both 638 tours crashed in the SwiftShader path. Two 639 tours with app snapshots off returned to focused Home without a detected crash. Bluetooth starts off in both profiles | VM mitigation. Early service evidence incomplete |

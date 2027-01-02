@@ -350,6 +350,10 @@ class GuidedTour(unittest.TestCase):
         self.assertFalse(api["lock_screen"]("AR24", bytes(384*512*3)))
 
     def test_scroll_labels_follow_input(self):
+        fast = [("Apps", [(.25, 184, 392)], .41), *events[1:]]
+        starts, _ = render["timeline"](fast, 11)
+        self.assertEqual(starts[:2], [0., .125])
+        self.assertEqual(fast[0][1][0][0], .25)
         captions = render["guide"](events, 11)
         self.assertIn("PlayResY: 1200", captions)
         self.assertIn("J72t VM", captions)
@@ -375,8 +379,12 @@ class GuidedTour(unittest.TestCase):
         self.assertEqual(chapters.count("[CHAPTER]"), 10)
         self.assertIn("START=265\nEND=365\ntitle=Scroll down\n", chapters)
         self.assertTrue(chapters.endswith("START=865\nEND=1100\ntitle=Return home\n"))
+        # An early swipe now shortens the caption lead. The opening
+        # chapter must still survive rounding to centiseconds.
+        fast = render["chapters"]([("Apps", [(.351, 100, 150)], .4), *events[1:]], 11)
+        self.assertIn("START=0\nEND=18\n", fast)
         with self.assertRaises(ValueError):
-            render["chapters"]([("Apps", [(.351, 100, 150)], .4), *events[1:]], 11)
+            render["chapters"]([("Apps", [(.001, 100, 150)], .4), *events[1:]], 11)
 
     def test_guided_swipe_uses_recorded_points_only(self):
         swipe = ("Scroll down", [(1., 182, 397), (1.08, 182, 352), (1.15, 182, 310)], 1.2)
@@ -618,6 +626,18 @@ class TourAudit(unittest.TestCase):
             altered[0][column] = value
             with self.assertRaises(ValueError):
                 profile(*args, altered)
+
+    def test_files_must_return_to_the_full_downloads_view(self):
+        check = self.audit["settled_files"]
+        stable = [(1., False), (2., True)]
+        transient = stable + [(3., False), (3.4, False), (4.4, True)]
+        self.assertEqual(check(stable, 5.)["interruptions"], 0)
+        self.assertEqual(check(transient, 5.), dict(interruptions=1,
+                         longest_interruption_ms=1400., stable_before_exit_ms=600.))
+        for bad in ([], [(1., False)], transient[:-1], transient + [(4.6, False)],
+                    transient + [(4.6, False), (4.9, True)]):
+            with self.assertRaises(ValueError):
+                check(bad, 5.)
 
     def test_dense_swipe_timeline(self):
         self.assertEqual(render["FPS"], 60)

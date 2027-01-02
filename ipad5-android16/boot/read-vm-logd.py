@@ -688,13 +688,15 @@ def controller_records(mem, server, name):
     return events, manager
 
 
-def process_events(mem, server, name, *, split_service=None):
+def process_events(mem, server, name, *, split_service=None, on_occurrence=None):
     """Read user-zero am_proc_start and am_proc_bound from the actual system server."""
     if not re.fullmatch(rb"[a-z][a-z0-9_.]+", name) or not 0 < server < 4194304:
         raise ValueError("Invalid service identity")
     started = set()
     bound = set()
     for pos in literal_offsets(mem, name, HEADER.size + 21):
+        if on_occurrence is not None:
+            on_occurrence(pos)
         for tag, prefix in ((30010, 21), (30014, 26)):
             start = pos - prefix
             if start < HEADER.size:

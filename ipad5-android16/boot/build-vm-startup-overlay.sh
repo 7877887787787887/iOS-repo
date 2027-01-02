@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Trials 638 and 639. Add one static resource to a copy of the pinned VM input.
+# Apply a static resource overlay to a copy of the pinned VM input.
 # Keep the HAL, feature XML, SELinux, stored preferences and keyguard intact.
 set -euo pipefail
 umask 077
-[[ $# == 5 ]] || { echo "Usage: $0 AOSP TARGET_APK VENDOR_IMG NEW_DIR bluetooth|snapshots" >&2; exit 2; }
+[[ $# == 5 ]] || { echo "Usage: $0 AOSP TARGET_APK VENDOR_IMG NEW_DIR bluetooth|snapshots|motion" >&2; exit 2; }
 a=$(realpath -e "$1")
 apk=$(realpath -e "$2")
 vendor=$(realpath -e "$3")
@@ -25,13 +25,24 @@ case "$5" in
         id=0x01110140 entry=config_disableTaskSnapshots previous=false value=true
         expected=d7d10e166d3f89ad4b18057dc7aa43390100339f6ee80da5fd89dfc7e66f3f77
         ;;
+    motion)
+        verify "$apk" 81063a19f35cd1f39cd0e1016c58d9f24be8b6070888b957f44b39a104b79ce9
+        verify "$vendor" d7d10e166d3f89ad4b18057dc7aa43390100339f6ee80da5fd89dfc7e66f3f77
+        target=com.android.providers.settings name=motion file=J72tVmMotion.apk
+        expected=6b3eaccfc4e1213b2cacdc17e834ca4fea6268a25ed20e07e1e5e07d3ddf73a4
+        ;;
     *) echo "Unknown VM overlay" >&2; exit 2 ;;
 esac
 mkdir -m 700 -- "$4"
 cd -- "$4"
 aapt2 dump resources "$apk" >target.txt
 grep -F "Package name=$target " target.txt
-grep -A1 -F "resource $id bool/$entry" target.txt | grep -Fx "      () $previous"
+if [[ $5 == motion ]]; then
+    grep -A1 -F "resource 0x7f050001 fraction/def_window_animation_scale" target.txt | grep -Fx "      () 1.000000%"
+    grep -A1 -F "resource 0x7f050002 fraction/def_window_transition_scale" target.txt | grep -Fx "      () 1.000000%"
+else
+    grep -A1 -F "resource $id bool/$entry" target.txt | grep -Fx "      () $previous"
+fi
 mkdir -p res/values
 cat >AndroidManifest.xml <<XML
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
@@ -41,7 +52,16 @@ cat >AndroidManifest.xml <<XML
     <application android:hasCode="false"/>
 </manifest>
 XML
-printf '<resources><bool name="%s">%s</bool></resources>\n' "$entry" "$value" >res/values/config.xml
+if [[ $5 == motion ]]; then
+    cat >res/values/config.xml <<'XML'
+<resources>
+    <fraction name="def_window_animation_scale">50%</fraction>
+    <fraction name="def_window_transition_scale">50%</fraction>
+</resources>
+XML
+else
+    printf '<resources><bool name="%s">%s</bool></resources>\n' "$entry" "$value" >res/values/config.xml
+fi
 aapt2 compile --dir res -o res.zip
 aapt2 link --manifest AndroidManifest.xml -I "$a/prebuilts/sdk/36/public/android.jar" \
     --no-resource-deduping --no-resource-removal -o unsigned.apk res.zip
@@ -53,8 +73,15 @@ sign=(java -jar "$a/prebuilts/sdk/tools/linux/lib/apksigner.jar")
 "${sign[@]}" verify --print-certs "$file" |
     grep -Fx 'Signer #1 certificate SHA-256 digest: c8a2e9bccf597c2fb6dc66bee293fc13f2fc47ec77bc6b2b0d52c11f51192ab8'
 aapt2 dump resources "$file" >overlay.txt
-[[ $(grep -c '    resource ' overlay.txt) == 1 ]]
-grep -A1 -F "bool/$entry" overlay.txt | grep -Fx "      () $value"
+if [[ $5 == motion ]]; then
+    [[ $(grep -c '    resource ' overlay.txt) == 2 ]]
+    for entry in def_window_animation_scale def_window_transition_scale; do
+        grep -A1 -F "fraction/$entry" overlay.txt | grep -Fx "      () 0.500000%"
+    done
+else
+    [[ $(grep -c '    resource ' overlay.txt) == 1 ]]
+    grep -A1 -F "bool/$entry" overlay.txt | grep -Fx "      () $value"
+fi
 epoch=$(debugfs -R 'cat /build.prop' "$vendor" | sed -n 's/^ro\.vendor\.build\.date\.utc=//p')
 [[ $epoch =~ ^[1-9][0-9]{8,9}$ ]]
 export E2FSPROGS_FAKE_TIME=$epoch

@@ -131,6 +131,36 @@ def stock_apps(fmt, rgb, settings_x=168):
         return False
 
 
+def stock_downloads(fmt, rgb):
+    # Include the lower background reached by the wired charging ripple.
+    # Exclude the status and navigation bars, which animate independently.
+    return (checks["downloads"](fmt, rgb)
+            and hashlib.sha256(rgb[13*1152:484*1152]).hexdigest() ==
+            "5541aa53a34546219e5ec3765d72db685964cf692082a77a0665056e93987bdc")
+
+
+def settled_files(samples, stop):
+    """Report any interruptions after first paint and require a stable final view."""
+    first = changed = recovered = None
+    breaks = 0
+    longest = 0.
+    for stamp, matches in samples:
+        if matches:
+            if first is None:
+                first = recovered = stamp
+            if changed is not None:
+                longest = max(longest, stamp - changed)
+                changed = None
+                recovered = stamp
+        elif first is not None and changed is None:
+            changed = stamp
+            breaks += 1
+    if recovered is None or changed is not None or stop - recovered < .5:
+        raise ValueError("Downloads did not settle before leaving Files")
+    return dict(interruptions=breaks, longest_interruption_ms=round(longest * 1000, 1),
+                stable_before_exit_ms=round((stop - recovered) * 1000, 1))
+
+
 def audit(folder, *, stock_drawer=False):
     data = json.loads((folder / "tour.json").read_text())
     settings_x = data["events"][1][1][0][1] if stock_drawer else 168
@@ -166,7 +196,7 @@ def audit(folder, *, stock_drawer=False):
         return stock_apps(fmt, rgb, settings_x)
 
     tests = [home, drawer if stock_drawer else checks["drawer"], settings, None, settings, back,
-             checks["downloads"], back, checks["clock"], back]
+             stock_downloads if stock_drawer else checks["downloads"], back, checks["clock"], back]
     names = ["start", "drawer", "settings", "down", "up", "home1", "files", "home2", "clock", "home3"]
     pairs = data.get("scroll_pairs", 1)
     for index in range(2, pairs + 1):
@@ -187,6 +217,7 @@ def audit(folder, *, stock_drawer=False):
         indices = []
         previous = initial if name == "down" else (bottom if name == "up" else None)
         dark = count = 0
+        file_samples = []
         while cursor < len(frames) and frames[cursor][0] < stop:
             t, seq = frames[cursor]
             path = folder / f"{seq}.rgb"
@@ -209,6 +240,8 @@ def audit(folder, *, stock_drawer=False):
                     previous = key
             if test:
                 last = not blank and test("AR24", rgb)
+                if name == "files" and stock_drawer:
+                    file_samples.append((t, last))
                 if last and first is None:
                     first = t
             else:
@@ -216,6 +249,8 @@ def audit(folder, *, stock_drawer=False):
         if not last or (test and first is None):
             raise ValueError("Missing final screen for " + name)
         row = {"black_ms": round(dark * 1000, 1), "black_frames": count}
+        if file_samples:
+            row.update(settled_files(file_samples, stop))
         if first is not None:
             row["first_ms"] = round((first-start)*1000, 1)
         if name == "settings":
