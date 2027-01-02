@@ -1,7 +1,12 @@
 #!/usr/bin/env bash
-# Compare actual serial and optimized composer routines on an ARM64 host.
+# Compare the baseline and candidate composer routines on an ARM64 host.
 set -euo pipefail
 flags=()
+if [[ ${1:-} == --launch-rows ]]; then
+    flags+=(-DH4_LAUNCH_ROWS)
+    shift
+    set -- --bands "$@"
+fi
 if [[ ${1:-} == --shade ]]; then
     flags+=(-DH4_SHADE)
     shift
@@ -12,7 +17,7 @@ if [[ ${1:-} == --bands ]]; then
     shift
 fi
 if [[ $# != 2 ]]; then
-    echo "Usage: $0 [--bands|--shade] BASELINE_HWC2_DIRECTORY CANDIDATE_HWC2_DIRECTORY" >&2
+    echo "Usage: $0 [--bands|--shade|--launch-rows] BASELINE_HWC2_DIRECTORY CANDIDATE_HWC2_DIRECTORY" >&2
     exit 2
 fi
 tmp=$(mktemp -d)
@@ -20,7 +25,7 @@ trap 'rm -f "$tmp"/{check,check.cpp,baseline.inc,candidate.inc}; rmdir "$tmp"' E
 extract() {
     local src=$1
     sed -n '/^inline uint8x16_t Over(/,/^inline bool Wallpaper(/{ /^inline bool Wallpaper(/!p; }' "$src/h4-direct.inc" |
-        sed '/^#include "h4-wallpaper.inc"$/d'
+        sed '/^#include "h4-wallpaper.inc"$/d; /^#include "h4-still-rows.inc"$/d; /^#include "h4-scroll-tiles.inc"$/d'
     while IFS= read -r line || [[ -n $line ]]; do
         case "$line" in
             '#include "h4-scale.inc"') cat "$src/h4-scale.inc";echo ;;
@@ -34,6 +39,10 @@ extract "$2" > "$tmp/candidate.inc"
 if (( ${#flags[@]} )); then
     grep -q 'struct LaunchScale' "$tmp/baseline.inc"
     marker='worker.Run(rows)'
+    if [[ " ${flags[*]} " == *' -DH4_LAUNCH_ROWS '* ]]; then
+        grep -Fq "$marker" "$tmp/baseline.inc"
+        marker='DrawHomeBand<true>'
+    fi
 else
     marker='fetch(tap.first)'
 fi
@@ -122,6 +131,50 @@ int main() {
     }
     assert(shared);
     printf("PASS 32 exact scaled panels including paired layers, %u shared draws\n",shared);
+#endif
+#ifdef H4_LAUNCH_ROWS
+    // Compare opaque-background splash surfaces with small changed regions.
+    // Both painters read the same current pixels, never the previous frame.
+    std::vector<double> old_launch, new_launch;
+    const unsigned alphas[] = {0, 1, 37, 105, 153, 196, 243, 254};
+    for (unsigned frame=0;frame<32;++frame) {
+        const unsigned x=(frame*37)%193, y=(4*x+1)/3;
+        const float alpha=alphas[frame%8]/255.f;
+        assert(serial.Setup(x,y,kW-x,kH-y,alpha));
+        assert(parallel.Setup(x,y,kW-x,kH-y,alpha));
+        const auto& r=rects[frame%2];
+        assert(old.Setup(r[0],r[1],r[2],r[3]));
+        assert(current.Setup(r[0],r[1],r[2],r[3]));
+        for (unsigned i=0;i<n;i+=4) {
+            fg[i]=frame+27; fg[i+1]=128; fg[i+2]=246; fg[i+3]=255;
+        }
+        for (unsigned line=901;line<1147;++line)
+            fg[line*kStride+4*(643+frame)]^=0x7f;
+        for (unsigned line=0;line<2400;++line)
+            wall[line*8704+frame*91]^=128;
+        auto draw=[&](auto& painter, auto& target, auto& scale, auto& times) {
+            using Clock=std::chrono::steady_clock;
+            const auto start=Clock::now();
+            painter.Draw(target.data()+pad,wall.data(),app.data(),status.data(),
+                         frame%3 ? bar.data() : nullptr,fg.data(),0,
+                         frame%5 ? 1780 : 1814,&scale);
+            times.push_back(std::chrono::duration<double,std::milli>(Clock::now()-start).count());
+        };
+        if (frame%2) {
+            draw(old,a,serial,old_launch);
+            draw(current,b,parallel,new_launch);
+        } else {
+            draw(current,b,parallel,new_launch);
+            draw(old,a,serial,old_launch);
+        }
+        assert(a==b);
+        for (unsigned j=0;j<pad;++j) assert(b[j]==0xed && b[n+pad+j]==0xed);
+    }
+    std::sort(old_launch.begin(),old_launch.end());
+    std::sort(new_launch.begin(),new_launch.end());
+    printf("PASS 32 translucent launches, median %.3f -> %.3f ms, p95 %.3f -> %.3f ms\n",
+           (old_launch[15]+old_launch[16])/2,(new_launch[15]+new_launch[16])/2,
+           old_launch[30],new_launch[30]);
 #endif
 #ifdef H4_SHADE
     std::vector<uint8_t> transparent(n);

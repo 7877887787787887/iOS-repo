@@ -1,0 +1,448 @@
+{
+  "records": [
+    {
+      "run": "trace712a",
+      "archive_sha256": "579e5e8e8bbb62e686c312a2d29b712b6e8213fec3834d8eeff73ea1115baafb",
+      "combined_pass": false,
+      "boot_s": 19.9557,
+      "home_s": 27.0717,
+      "focus_s": 27.5319,
+      "drawer_s": 28.3604,
+      "icon_ms": {
+        "Settings": 78.611,
+        "Files": 41.713,
+        "Clock": 38.072
+      },
+      "layout_ms": {
+        "Settings": 1226.8,
+        "Files": 1238.3,
+        "Clock": 935.3
+      },
+      "first_scroll_ms": [
+        56.15,
+        84.25,
+        63.67,
+        63.54,
+        60.71,
+        59.18
+      ],
+      "tracking_ms": [
+        37.93,
+        65.88,
+        45.32,
+        45.1,
+        60.26,
+        42.16
+      ],
+      "swipe_max_gap_ms": [
+        20.6,
+        17.52,
+        20.75,
+        34.23,
+        33.72,
+        17.95
+      ],
+      "long_flips": 3,
+      "intervals": 185,
+      "late_submits": 0,
+      "scaled_non_unit_ns": [
+        11937741,
+        11752722,
+        13476926,
+        13608889,
+        12186574,
+        19312500,
+        11971851,
+        11690926,
+        17682037,
+        11493889,
+        18572944,
+        17029740,
+        13699074,
+        12892666,
+        17135315,
+        11797833,
+        17404926
+      ]
+    },
+    {
+      "run": "trace712b",
+      "archive_sha256": "a5bac4381f4cb63b07bed9704bb0af14b97e7f8851c63abeb120d4ca2516a157",
+      "combined_pass": true,
+      "boot_s": 19.8962,
+      "home_s": 27.2241,
+      "focus_s": 27.5109,
+      "drawer_s": 28.5115,
+      "icon_ms": {
+        "Settings": 70.226,
+        "Files": 37.88,
+        "Clock": 31.759
+      },
+      "layout_ms": {
+        "Settings": 1254.9,
+        "Files": 1199.7,
+        "Clock": 884.5
+      },
+      "first_scroll_ms": [
+        63.14,
+        59.27,
+        55.38,
+        53.35,
+        52.33,
+        67.29
+      ],
+      "tracking_ms": [
+        45.59,
+        42.52,
+        38.82,
+        54.09,
+        36.67,
+        49.2
+      ],
+      "swipe_max_gap_ms": [
+        19.25,
+        18.9,
+        33.46,
+        33.43,
+        18.69,
+        18.68
+      ],
+      "long_flips": 3,
+      "intervals": 186,
+      "late_submits": 0,
+      "scaled_non_unit_ns": [
+        15845112,
+        17929481,
+        11753889,
+        13646500,
+        12930926,
+        10966759,
+        12024667,
+        12296666,
+        12167296,
+        12624908,
+        13634556,
+        13586741,
+        12668444,
+        15409797,
+        13821481,
+        15389037,
+        12636925
+      ]
+    },
+    {
+      "run": "trace712c",
+      "archive_sha256": "c7d0b0bdece92ee50ab769603c1e06f31b7f8cec86e0a41eecbc31e8f213c389",
+      "combined_pass": false,
+      "boot_s": 19.717,
+      "home_s": 26.4681,
+      "focus_s": 27.5192,
+      "drawer_s": 27.832,
+      "icon_ms": {
+        "Settings": 70.549,
+        "Files": 57.125,
+        "Clock": 34.903
+      },
+      "layout_ms": {
+        "Settings": 1169.8,
+        "Files": 1168.6,
+        "Clock": 935.6
+      },
+      "first_scroll_ms": [
+        62.39,
+        62.54,
+        59.74,
+        59.09,
+        56.49,
+        54.19
+      ],
+      "tracking_ms": [
+        45.44,
+        44.82,
+        42.77,
+        42.53,
+        55.1,
+        39.96
+      ],
+      "swipe_max_gap_ms": [
+        18.23,
+        18.28,
+        19.54,
+        18.09,
+        33.7,
+        19.18
+      ],
+      "long_flips": 3,
+      "intervals": 183,
+      "late_submits": 0,
+      "scaled_non_unit_ns": [
+        20073407,
+        10985148,
+        11992611,
+        11941815,
+        11392629,
+        12725407,
+        21585260,
+        15234593,
+        11962315,
+        18521407,
+        10771018,
+        14057630,
+        11024685,
+        11771296,
+        16996278
+      ]
+    },
+    {
+      "run": "trace712d",
+      "archive_sha256": "af5db3784722a266d603b2f169586957a6753b26919e2efe5d6179d848e70282",
+      "combined_pass": false,
+      "boot_s": 19.9279,
+      "home_s": 27.4382,
+      "focus_s": 27.5548,
+      "drawer_s": 28.737,
+      "icon_ms": {
+        "Settings": 67.489,
+        "Files": 37.934,
+        "Clock": 34.936
+      },
+      "layout_ms": {
+        "Settings": 1065.4,
+        "Files": 1265.9,
+        "Clock": 1016.7
+      },
+      "first_scroll_ms": [
+        61.99,
+        59.26,
+        56.46,
+        55.97,
+        52.55,
+        71.23
+      ],
+      "tracking_ms": [
+        44.24,
+        43.73,
+        40.73,
+        42.42,
+        39.05,
+        52.79
+      ],
+      "swipe_max_gap_ms": [
+        18.28,
+        19.1,
+        33.54,
+        19.46,
+        31.47,
+        17.82
+      ],
+      "long_flips": 5,
+      "intervals": 183,
+      "late_submits": 0,
+      "scaled_non_unit_ns": [
+        11199815,
+        11429278,
+        19069778,
+        12630259,
+        15070185,
+        13824889,
+        22774315,
+        12459889,
+        18106518,
+        10515352,
+        18744185,
+        14082204,
+        12211000,
+        12563000,
+        14868518,
+        17245018,
+        11572704
+      ]
+    }
+  ],
+  "summary": {
+    "runs": 4,
+    "passed": 1,
+    "home_s": {
+      "n": 4,
+      "minimum": 26.4681,
+      "median": 27.1479,
+      "maximum": 27.4382,
+      "p95": 27.4382
+    },
+    "drawer_s": {
+      "n": 4,
+      "minimum": 27.832,
+      "median": 28.4359,
+      "maximum": 28.737,
+      "p95": 28.737
+    },
+    "icon_ms": {
+      "Settings": {
+        "n": 4,
+        "minimum": 67.489,
+        "median": 70.3875,
+        "maximum": 78.611,
+        "p95": 78.611
+      },
+      "Files": {
+        "n": 4,
+        "minimum": 37.88,
+        "median": 39.8235,
+        "maximum": 57.125,
+        "p95": 57.125
+      },
+      "Clock": {
+        "n": 4,
+        "minimum": 31.759,
+        "median": 34.9195,
+        "maximum": 38.072,
+        "p95": 38.072
+      }
+    },
+    "layout_ms": {
+      "Settings": {
+        "n": 4,
+        "minimum": 1065.4,
+        "median": 1198.3,
+        "maximum": 1254.9,
+        "p95": 1254.9
+      },
+      "Files": {
+        "n": 4,
+        "minimum": 1168.6,
+        "median": 1219.0,
+        "maximum": 1265.9,
+        "p95": 1265.9
+      },
+      "Clock": {
+        "n": 4,
+        "minimum": 884.5,
+        "median": 935.45,
+        "maximum": 1016.7,
+        "p95": 1016.7
+      }
+    },
+    "first_scroll_ms": {
+      "n": 24,
+      "minimum": 52.33,
+      "median": 59.265,
+      "maximum": 84.25,
+      "p95": 71.23
+    },
+    "tracking_ms": {
+      "n": 24,
+      "minimum": 36.67,
+      "median": 43.985,
+      "maximum": 65.88,
+      "p95": 60.26
+    },
+    "swipe_max_gap_ms": {
+      "n": 24,
+      "minimum": 17.52,
+      "median": 19.215,
+      "maximum": 34.23,
+      "p95": 33.72
+    },
+    "scaled_non_unit_ns": {
+      "n": 66,
+      "minimum": 10515352,
+      "median": 12911796.0,
+      "maximum": 22774315,
+      "p95": 19312500
+    },
+    "swipes_over_25ms": 7
+  },
+  "passed_only": {
+    "runs": 1,
+    "passed": 1,
+    "home_s": {
+      "n": 1,
+      "minimum": 27.2241,
+      "median": 27.2241,
+      "maximum": 27.2241,
+      "p95": 27.2241
+    },
+    "drawer_s": {
+      "n": 1,
+      "minimum": 28.5115,
+      "median": 28.5115,
+      "maximum": 28.5115,
+      "p95": 28.5115
+    },
+    "icon_ms": {
+      "Settings": {
+        "n": 1,
+        "minimum": 70.226,
+        "median": 70.226,
+        "maximum": 70.226,
+        "p95": 70.226
+      },
+      "Files": {
+        "n": 1,
+        "minimum": 37.88,
+        "median": 37.88,
+        "maximum": 37.88,
+        "p95": 37.88
+      },
+      "Clock": {
+        "n": 1,
+        "minimum": 31.759,
+        "median": 31.759,
+        "maximum": 31.759,
+        "p95": 31.759
+      }
+    },
+    "layout_ms": {
+      "Settings": {
+        "n": 1,
+        "minimum": 1254.9,
+        "median": 1254.9,
+        "maximum": 1254.9,
+        "p95": 1254.9
+      },
+      "Files": {
+        "n": 1,
+        "minimum": 1199.7,
+        "median": 1199.7,
+        "maximum": 1199.7,
+        "p95": 1199.7
+      },
+      "Clock": {
+        "n": 1,
+        "minimum": 884.5,
+        "median": 884.5,
+        "maximum": 884.5,
+        "p95": 884.5
+      }
+    },
+    "first_scroll_ms": {
+      "n": 6,
+      "minimum": 52.33,
+      "median": 57.325,
+      "maximum": 67.29,
+      "p95": 67.29
+    },
+    "tracking_ms": {
+      "n": 6,
+      "minimum": 36.67,
+      "median": 44.055,
+      "maximum": 54.09,
+      "p95": 54.09
+    },
+    "swipe_max_gap_ms": {
+      "n": 6,
+      "minimum": 18.68,
+      "median": 19.075,
+      "maximum": 33.46,
+      "p95": 33.46
+    },
+    "scaled_non_unit_ns": {
+      "n": 17,
+      "minimum": 10966759,
+      "median": 12930926,
+      "maximum": 17929481,
+      "p95": 17929481
+    },
+    "swipes_over_25ms": 2
+  }
+}

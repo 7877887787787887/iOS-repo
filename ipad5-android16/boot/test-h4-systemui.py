@@ -463,6 +463,43 @@ class SystemUI(unittest.TestCase):
                     good+good[:page],good+good[2*page:],good+event(b"leaving",101,b"reason=x")):
             self.assertFalse(check(bad,834,0,stopped=True))
 
+    def test_stopped_split_grant_header_needs_bracketing_activity_events(self):
+        page = 16384
+        channel = b"c88f8ec com.android.launcher3/com.android.launcher3.uioverrides.QuickstepLauncher"
+
+        def event(seq, action, reason, pid=835):
+            msg = b"Focus "+action+b" "+channel
+            data = probe["FOCUS_PREFIX"] + struct.pack("<I", len(msg)) + msg
+            data += struct.pack("<BI", 2, len(reason)) + reason
+            return header.pack(1000, pid, 935, seq, 19, 40_000_000, len(data)) + data
+
+        req = event(16826, b"request", b"reason=UpdateInputWindows")
+        def guest(cut=23, pid=835, token=45, ns=65_000_000, last=16871, delta=1):
+            before = struct.pack("<IBBBiBiBI", 30048, 3, 3, 0, 0, 0, 45, 2, 32)
+            before += b"com.android.deskclock/.DeskClock"
+            left = header.pack(1000, 835, 858, 16858, 19, 20_000_000, len(before)) + before
+            stop = struct.pack("<IBBBiBI", 30049, 3, 4, 0, token, 2, 31)
+            stop += b"com.android.deskclock.DeskClock"
+            stop += struct.pack("<BI", 2, 18)+b"STOP_ACTIVITY_ITEM"+struct.pack("<Bq", 1, delta)
+            right = header.pack(10057, 1963, 1963, last, 19, ns, len(stop)) + stop
+            grant = event(16865, b"entering", b"reason=Window became focusable. Previous reason: NOT_VISIBLE", pid)
+            return (req.ljust(page-cut-len(left), b"\0")+left+grant[:cut]
+                    +bytes(page)+grant[cut:]+right).ljust(3*page, b"\0")
+
+        check = probe["launcher_focused"]
+        for cut in range(20, 29):
+            self.assertTrue(check(guest(cut), 835, 0, stopped=True))
+            self.assertFalse(check(guest(cut), 835, 0))
+        good = guest()
+        for bad in (guest(19), guest(29), guest(pid=836), guest(token=44), guest(delta=-1),
+                    guest(ns=33_000_000), guest(ns=130_000_000), guest(last=16865),
+                    guest(last=17001), good.replace(b"c88f8ec", b"c88f8ea", 1),
+                    good.replace(b"STOP_ACTIVITY_ITEM", b"STOP_ACTIVITY_FAIL"),
+                    good.replace(b"NOT_VISIBLE", b"NOT_ALLOWED"),
+                    good+good[:page], good+good[2*page:], good[:2*page+195],
+                    good+event(16879, b"leaving", b"reason=x")):
+            self.assertFalse(check(bad, 835, 0, stopped=True))
+
     def test_split_grant_requires_unique_tail_and_next_log_header(self):
         page = 16384
         channel = b"4449572 com.android.launcher3/com.android.launcher3.uioverrides.QuickstepLauncher"

@@ -57,7 +57,8 @@ def main(tablet, launch, prime_package=None, allocator=None, diagnostic_profile=
                    'opaque-diagnostic': '49fc0969-555e3c7f',
                    'flat-fade-diagnostic': '49fc0969-4a1a9588', 'restore-diagnostic': '49fc0969-94df3315',
                    'bar-blend-diagnostic': '49fc0969-a895c436',
-                   'scroll-tiles-diagnostic': '49fc0969-14817490'}
+                   'scroll-tiles-diagnostic': '49fc0969-14817490',
+                   'launch-rows-diagnostic': '49fc0969-f3298813'}
     stages = []
 
     def exists(path):
@@ -175,9 +176,9 @@ def main(tablet, launch, prime_package=None, allocator=None, diagnostic_profile=
             raise AssertionError('Wrong package accepted')
         require(not calls, 'Remote access occurred before rejecting wrong package')
         if prime_package:
-            standalone = diagnostic_profile in ('panel-diagnostic', 'revalidate-diagnostic', 'bands-diagnostic', 'shade-diagnostic', 'lift-diagnostic', 'fade-diagnostic', 'rows-diagnostic', 'workspace-diagnostic', 'opaque-diagnostic', 'flat-fade-diagnostic', 'restore-diagnostic', 'bar-blend-diagnostic', 'scroll-tiles-diagnostic')
+            standalone = diagnostic_profile in ('panel-diagnostic', 'revalidate-diagnostic', 'bands-diagnostic', 'shade-diagnostic', 'lift-diagnostic', 'fade-diagnostic', 'rows-diagnostic', 'workspace-diagnostic', 'opaque-diagnostic', 'flat-fade-diagnostic', 'restore-diagnostic', 'bar-blend-diagnostic', 'scroll-tiles-diagnostic', 'launch-rows-diagnostic')
             extra = {} if standalone else dict(source=tablet, allocator=allocator)
-            if diagnostic_profile == "scroll-tiles-diagnostic":
+            if diagnostic_profile in ("scroll-tiles-diagnostic", "launch-rows-diagnostic"):
                 template = prime_package / "trial/s8003-j72t.dtb"
                 mock_fdt = template.read_bytes()
                 try:
@@ -223,7 +224,7 @@ def main(tablet, launch, prime_package=None, allocator=None, diagnostic_profile=
 
 if __name__ == '__main__':
     args = sys.argv[1:]
-    if args[:1] in (['--panel-diagnostic'], ['--revalidate-diagnostic'], ['--bands-diagnostic'], ['--shade-diagnostic'], ['--lift-diagnostic'], ['--fade-diagnostic'], ['--rows-diagnostic'], ['--workspace-diagnostic'], ['--opaque-diagnostic'], ['--flat-fade-diagnostic'], ['--restore-diagnostic'], ['--bar-blend-diagnostic'], ['--scroll-tiles-diagnostic']):
+    if args[:1] in (['--panel-diagnostic'], ['--revalidate-diagnostic'], ['--bands-diagnostic'], ['--shade-diagnostic'], ['--lift-diagnostic'], ['--fade-diagnostic'], ['--rows-diagnostic'], ['--workspace-diagnostic'], ['--opaque-diagnostic'], ['--flat-fade-diagnostic'], ['--restore-diagnostic'], ['--bar-blend-diagnostic'], ['--scroll-tiles-diagnostic'], ['--launch-rows-diagnostic']):
         if len(args) != 4:
             raise SystemExit(f'Expected {args[0]} TABLET321 LAUNCH104 PANEL_PACKAGE')
         main(*(Path(arg).resolve(strict=True) for arg in args[1:]), diagnostic_profile=args[0][2:])

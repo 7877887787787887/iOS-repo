@@ -1,0 +1,71 @@
+--- a/hwc2_device/h4-scale.inc
++++ b/hwc2_device/h4-scale.inc
+@@ -5,4 +5,5 @@
+   uint8x16_t opacity[kW / 4];
+   unsigned top, rows, start, end;
++  uint8_t plane;
+
+   bool Setup(int left, int y, int right, int bottom, float alpha) {
+@@ -15,4 +16,5 @@
+         aspect < -7 || aspect > 7) return false;
+     const uint8_t a = static_cast<uint8_t>(alpha*255.f + .5f);
++    plane = a;
+     top = y;
+     rows = height;
+@@ -66,6 +68,11 @@
+     }
+     if (!vmaxvq_u8(diff)) {
+-      for (unsigned i=start; i<end; ++i)
+-        vst1q_u8(out+i*16, Over(zero, flat, opacity[i]));
++      // Only the two edge groups can have partially covered lanes.
++      // Opacity is constant everywhere in between. Setup guarantees
++      // at least 1152 visible pixels, so the endpoints cannot coincide.
++      const auto fill = Over(zero, flat, vdupq_n_u8(plane));
++      vst1q_u8(out+start*16, Over(zero, flat, opacity[start]));
++      for (unsigned i=start+1; i<end-1; ++i) vst1q_u8(out+i*16, fill);
++      vst1q_u8(out+(end-1)*16, Over(zero, flat, opacity[end-1]));
+     } else for (unsigned i=start; i<end; ++i) {
+       auto color = Interpolate(Horizontal(row, columns[i]),
+--- a/hwc2_device/h4-wallpaper.inc
++++ b/hwc2_device/h4-wallpaper.inc
+@@ -112,10 +112,13 @@
+   // within this worker's band. A changed crop, a new draw or a different
+   // band always starts with a fresh read under the current input fences.
++  template<bool launch = false>
+   void DrawHomeBand(unsigned first, unsigned end, uint8_t *out, const uint8_t *wall,
+                     const uint8_t *app, const uint8_t *status, const uint8_t *taskbar,
+-                    unsigned taskbar_top) const {
++                    unsigned taskbar_top, const LaunchScale *scale = nullptr,
++                    const uint8_t *overlay = nullptr) const {
+     const uint8x16_t order = {2,1,0,3,6,5,4,7,10,9,8,11,14,13,12,15};
+     const auto solid = vreinterpretq_u8_u32(vdupq_n_u32(0xff000000));
+     alignas(64) uint8x16_t line[kW/4];
++    alignas(64) uint8_t scaled[launch ? kStride : 1];
+     unsigned previous = kWallHeight;
+     for (unsigned y = first; y < end; ++y) {
+@@ -125,4 +128,5 @@
+       const auto *bar = y < 48 ? status + y*kStride :
+                         taskbar && y >= taskbar_top ? taskbar + (y-taskbar_top)*kStride : nullptr;
++      const uint8_t *fg = launch ? scale->Row(scaled, overlay, y) : nullptr;
+       auto draw = [&](auto reuse) {
+         for (unsigned i = 0; i < kW/4; ++i) {
+@@ -133,4 +137,5 @@
+           const auto bg = Interpolate(a, b, weight);
+           auto pixel = BlendHome(vld1q_u8(app + offset), bg);
++          if (launch && fg) pixel = BlendHome(vld1q_u8(fg + 16*i), pixel);
+           if (bar) pixel = BlendHome(vld1q_u8(bar + 16*i), pixel);
+           vst1q_u8(out + offset, vorrq_u8(vqtbl1q_u8(pixel, order), solid));
+@@ -151,4 +156,13 @@
+       if (!overlay && !scale && !underlay) {
+         DrawHomeBand(first, end, out, wall, app, status, taskbar, taskbar_top);
++        return;
++      }
++      // A single translucent launch layer cannot hide the background.
++      // Reuse the wallpaper's horizontal taps across adjacent row pairs
++      // in this band. Keep paired restores and opaque launches on their
++      // original path, which can skip background sampling altogether.
++      if (scale && scale->plane < 255 && !underlay) {
++        DrawHomeBand<true>(first, end, out, wall, app, status, taskbar,
++                           taskbar_top, scale, overlay);
+         return;
+       }

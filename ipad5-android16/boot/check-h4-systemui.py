@@ -172,6 +172,81 @@ def split_focus_prefix(mem, server, after):
             yield seq, action, channels[0]
 
 
+def split_focus_header(mem, server, after):
+    """Join a stopped guest's split grant between two DeskClock stop events.
+
+    The previous page must contain the entire system server identity and
+    sequence. The next page must contain the entire grant. Link the pages
+    using the same activity token on both sides and ordered guest times.
+    """
+    page = 16384
+    action = b"Focus entering "
+    reason = b"reason=Window became focusable. Previous reason: NOT_VISIBLE"
+    suffix = struct.pack("<BI", 2, len(reason)) + reason
+    before = struct.pack("<IBBBiB", 30048, 3, 3, 0, 0, 0)
+    activity = b"com.android.deskclock/.DeskClock"
+    before_tail = struct.pack("<BI", 2, len(activity)) + activity
+    following = struct.pack("<IBBB", 30049, 3, 4, 0)
+    name = b"com.android.deskclock.DeskClock"
+    stop = b"STOP_ACTIVITY_ITEM"
+    after_body = (struct.pack("<BI", 2, len(name)) + name
+                  + struct.pack("<BI", 2, len(stop)) + stop)
+    first_size = len(before)+4+len(before_tail)
+    second_size = len(following)+4+len(after_body)+9
+    matches = {}
+    for pos in decoder["literal_offsets"](mem, FOCUS_PREFIX, 0, pattern=FOCUS):
+        base = pos - pos % page
+        remaining = pos - base
+        cut = HEADER.size - remaining
+        if not 20 <= cut <= 28:
+            continue
+        data = mem[base:base+512]
+        if len(data) < remaining+11 or data[remaining:remaining+7] != FOCUS_PREFIX:
+            continue
+        length = struct.unpack_from("<I", data, remaining+7)[0]
+        end = remaining+11+length
+        msg = data[remaining+11:end]
+        channel = msg[len(action):]
+        if (not msg.startswith(action) or not LAUNCHER.fullmatch(channel)
+                or data[end:end+len(suffix)] != suffix):
+            continue
+        offset = end+len(suffix)
+        if len(data) < offset+HEADER.size+second_size:
+            continue
+        owner, app, thread, last, sec, ns, width = HEADER.unpack_from(data, offset)
+        body = data[offset+HEADER.size:offset+HEADER.size+second_size]
+        token = body[len(following):len(following)+4]
+        if (not 10000 <= owner < 20000 or not 0 < app == thread < 4194304
+                or not after < last < 1 << 48 or not sec or ns >= 10**9
+                or width != second_size or token == bytes(4)
+                or not body.startswith(following+token+after_body+b"\x01")
+                or struct.unpack_from("<q", body, -8)[0] < 0):
+            continue
+        anchor = before + token + before_tail
+        candidates = []
+        for edge in range(page, len(mem)+1, page):
+            start = edge - cut
+            if edge-page == base or mem[start-first_size:start] != anchor:
+                continue
+            left = mem[start-first_size-HEADER.size:edge]
+            uid, pid, tid, first, s, n, size = HEADER.unpack_from(left)
+            fields = HEADER.unpack(left[-cut:]+data[:remaining])
+            u, p, t, seq, mid, nanos, count = fields
+            if ((uid, pid, size) != (1000, server, first_size) or (u, p, count) != (1000, server, offset-remaining)
+                    or not 0 < tid < 4194304 or not 0 < t < 4194304 or not s or not mid
+                    or n >= 10**9 or nanos >= 10**9 or not after < first < seq < last
+                    or last-first > 32 or not (s, n) <= (mid, nanos) <= (sec, ns)
+                    or (sec-s)*10**9 + ns-n > 100_000_000
+                    or left[HEADER.size:-cut] != anchor):
+                continue
+            candidates.append(seq)
+        if len(candidates) == 1:
+            matches.setdefault(candidates[0], []).append(channel)
+    for seq, channels in matches.items():
+        if len(channels) == 1:
+            yield seq, action, channels[0]
+
+
 def launcher_focused(mem, server, after, *, stopped=False):
     # Collapse duplicate log buffers, reject ambiguous sequence numbers.
     events = {}
@@ -179,6 +254,7 @@ def launcher_focused(mem, server, after, *, stopped=False):
         yield from focus_events(mem, server, after)
         if stopped:
             yield from split_focus_prefix(mem, server, after)
+            yield from split_focus_header(mem, server, after)
     for seq, action, channel in records():
         if events.setdefault(seq, (action, channel)) != (action, channel):
             return False

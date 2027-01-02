@@ -58,8 +58,8 @@ def swipes(data, history, recorded, frames):
     return result
 
 
-def launch_cost(data, history, audit, frames, saved):
-    """Validate only the matching three-plane expanded frames on the rapid route."""
+def launch_cost(data, history, audit, frames, saved, *, scaled_only=False):
+    """Measure direct launch frames on complete tap-to-layout intervals."""
     if data.get("rapid") is not True or data.get("short_trace"):
         raise ValueError("Expected rapid comparison")
     by_id = {row[0]: row for row in frames}
@@ -80,6 +80,10 @@ def launch_cost(data, history, audit, frames, saved):
             result[app] = None
             continue
         elapsed = []
+        # Layer flag bit zero is exact unit plane alpha. Non-unit can
+        # still round to 255 in the painter. This measures the whole
+        # class of submissions and never infers a per-pixel fast path.
+        scaled = {"unit": [], "non_unit": []}
         kept = 0
         for seq in seqs:
             _, order, begin, finish, client, present, done, _, layout, layers = by_id[seq]
@@ -87,17 +91,28 @@ def launch_cost(data, history, audit, frames, saved):
                     or composer["screen_layout"]([tuple(row) for row in layers]) != layout):
                 raise ValueError("Mismatched launch presentation")
             seen.add(order)
-            if layout != "premult_expanded":
+            if layout != ("scaled_launch" if scaled_only else "premult_expanded"):
                 continue
             count = saved[str(order)] if saved is not None else 0
             if (type(count) is not int or not 0 <= count <= 1732
                     or client or not 0 < begin <= finish <= present):
                 raise ValueError("Invalid direct launch timing")
+            if layout == "scaled_launch":
+                if count:
+                    raise ValueError("Unexpected row reuse during scaled launch")
+                flags = sorted(layers)[2][7]
+                scaled["unit" if flags & 1 else "non_unit"].append(present-begin)
+                continue
             elapsed.append(present-begin)
             kept += count
-        if not elapsed:
-            raise ValueError("No comparable frames during " + app)
-        result[app] = dict(frames=len(elapsed), retained_rows=kept, validate_to_present_ns=elapsed)
+        if scaled_only:
+            if not any(scaled.values()):
+                raise ValueError("No scaled frames during " + app)
+            result[app] = dict(scaled_validate_to_present_ns=scaled)
+        else:
+            if not elapsed:
+                raise ValueError("No comparable frames during " + app)
+            result[app] = dict(frames=len(elapsed), retained_rows=kept, validate_to_present_ns=elapsed)
     return result
 
 
@@ -134,8 +149,8 @@ def panel_cost(recorded, frames, tiles=None, saved=None, copies=None):
                 validate_to_present_ns=elapsed)
 
 
-def replay(path, *, launches=False, panels=False):
-    if launches and panels:
+def replay(path, *, launches=False, panels=False, scaled=False):
+    if sum((launches, panels, scaled)) > 1:
         raise ValueError("Choose one timing interval")
     with zipfile.ZipFile(path) as z:
         if len(z.namelist()) != len(set(z.namelist())):
@@ -148,24 +163,24 @@ def replay(path, *, launches=False, panels=False):
         recorded = read("tour-audit.log")
         layers = read("frames"+boot["trial"]+".log")
         if panels:
-            if boot["trial"] not in ("697", "698", "699", "700", "701", "702", "703", "704", "705", "707", "709", "710", "711") or data.get("rapid") is not True:
-                raise ValueError("Expected a rapid 697, 698, 699, 700, 701, 702, 703, 704, 705, 707, 709, 710 or 711 tour")
+            if boot["trial"] not in ("697", "698", "699", "700", "701", "702", "703", "704", "705", "707", "709", "710", "711", "712", "714") or data.get("rapid") is not True:
+                raise ValueError("Expected a rapid 697, 698, 699, 700, 701, 702, 703, 704, 705, 707, 709, 710, 711, 712 or 714 tour")
             counters = []
-            if boot["trial"] in ("699", "700", "701", "702", "703", "704", "705", "707", "709", "710", "711"):
+            if boot["trial"] in ("699", "700", "701", "702", "703", "704", "705", "707", "709", "710", "711", "712", "714"):
                 counters = [read(n) for n in ("scroll-tiles.json", "still-rows.json", "copy-release.json")]
-        if launches:
-            if boot["trial"] not in ("696", "697", "698", "699", "700", "701", "702", "703", "704", "705", "707", "709", "710", "711"):
-                raise ValueError("Expected 696, 697, 698, 699, 700, 701, 702, 703, 704, 705, 707, 709, 710 or 711")
-            saved = read("still-rows.json") if boot["trial"] in ("697", "698", "699", "700", "701", "702", "703", "704", "705", "707", "709", "710", "711") else None
+        if launches or scaled:
+            if boot["trial"] not in ("696", "697", "698", "699", "700", "701", "702", "703", "704", "705", "707", "709", "710", "711", "712", "714"):
+                raise ValueError("Expected 696, 697, 698, 699, 700, 701, 702, 703, 704, 705, 707, 709, 710, 711, 712 or 714")
+            saved = read("still-rows.json") if boot["trial"] in ("697", "698", "699", "700", "701", "702", "703", "704", "705", "707", "709", "710", "711", "712", "714") else None
     cold["link_frames"](boot, data, history)
     results = swipes(data, history, recorded, layers)
     if panels:
         return dict(archive=path.name, trial=boot["trial"], panels=panel_cost(recorded, layers, *counters))
     gaps = [item["refresh_gaps"] for item in results.values()]
     details = [g for item in results.values() for g in item["spacing"]["gaps"]]
-    if launches:
+    if launches or scaled:
         return dict(archive=path.name,trial=boot["trial"],
-                    launches=launch_cost(data,history,recorded,layers,saved))
+                    launches=launch_cost(data,history,recorded,layers,saved,scaled_only=scaled))
     return dict(archive=path.name, trial=boot["trial"], intervals=sum(g["intervals"] for g in gaps),
                 long_request=sum(len(g["requested"]) for g in gaps),
                 long_flip=sum(len(g["flip"]) for g in gaps),
@@ -186,5 +201,6 @@ if __name__ == "__main__":
     report = parser.add_mutually_exclusive_group()
     report.add_argument("--panels", action="store_true", help="Report Settings frame costs and tile counts")
     report.add_argument("--launches", action="store_true", help="Report expanded launch frame costs")
+    report.add_argument("--scaled", action="store_true", help="Report scaled launch costs by plane alpha")
     args = parser.parse_args()
-    print(json.dumps([replay(path,launches=args.launches,panels=args.panels) for path in args.logs], indent=2))
+    print(json.dumps([replay(path,launches=args.launches,panels=args.panels,scaled=args.scaled) for path in args.logs], indent=2))

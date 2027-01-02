@@ -190,10 +190,40 @@ class History(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Unexpected base"):
                 build["property_bytes"](invalid, p, api)
 
+    def test_launch_rows_only_changes_the_composer_on_the_711_pair(self):
+        p, parent = build["LAUNCH_ROWS"], build["PAIR_RESERVE"]
+        self.assertEqual(history["keyguard"]["GUESTS"][p.ramdisk], "712")
+        self.assertEqual(p.parent.guest, parent.ramdisk)
+        self.assertEqual(p.parent.vendor, parent.vendor)
+        self.assertEqual(p.target_system, parent.target_system)
+        self.assertNotEqual(build["DRIVERS"][p], build["DRIVERS"][build["SCROLL_TILES"]])
+        self.assertEqual(len({p.outer_block(n) for n in p.changes}), 71)
+        self.assertEqual(max(p.changes), 28890)
+        for n in (18, 21, 10609, 10750):
+            self.assertNotIn(n, p.changes)
+        for n in (28891, 28892, 32767):
+            with self.assertRaises(ValueError):
+                p.outer_block(n)
+
+    def test_pointer_rows_reuses_touch_guest_and_pins_both_extents(self):
+        p = build["POINTER_ROWS"]
+        self.assertEqual(history["keyguard"]["GUESTS"][p.ramdisk], "714")
+        self.assertEqual(p.parent, build["POINTER_EARLIER"].parent)
+        self.assertEqual(p.target_system, build["SETTINGS_POINTER"].target_system)
+        self.assertEqual(build["DRIVERS"][p], build["DRIVERS"][build["LAUNCH_ROWS"]])
+        self.assertEqual(len({p.outer_block(n) for n in p.changes}), 73)
+        self.assertEqual(set(p.changes) - set(build["POINTER_EARLIER"].changes),
+                         (set(build["LAUNCH_ROWS"].changes) - {28890}) | {28893})
+        self.assertEqual(p.outer_block(28893), build["SCROLL_TILES"].outer_block(28893))
+        self.assertEqual(p.outer_block(28893), 386929)
+        for n in (28891, 28892, 28894, 32767):
+            with self.assertRaises(ValueError):
+                p.outer_block(n)
+
     def test_log_buffers_stay_bound_to_the_correct_guest(self):
         with self.assertRaisesRegex(ValueError, "Unexpected VM log hook"):
             history["log_profile"]("709", iter([(2000, 42, 5, 4, b"resized")]), None)
-        for trial in ("699", "705", "707", "710", "711", "unknown"):
+        for trial in ("699", "705", "707", "710", "711", "712", "714", "unknown"):
             with self.assertRaisesRegex(ValueError, "Missing or ambiguous"):
                 history["log_profile"](trial, [], None)
 
@@ -314,6 +344,51 @@ class History(unittest.TestCase):
         del data["frames"][2]
         self.assertIsNone(report(saved)["Files"])
         self.assertIsNone(report(saved)["Clock"])
+
+    def test_scaled_launch_replay_separates_plane_alpha_and_rejects_bad_evidence(self):
+        check = history["load"]("replay-h4-spacing")["launch_cost"]
+        events = [(name, [[i+1., 10, 15]], i+1.04)
+                  for i, name in enumerate(("Settings", "Files", "Clock", "Home"))]
+        data = dict(rapid=True, events=events, frames=[[.9, 2], [1.02, 4], [1.06, 6],
+                                                     [1.1, 8], [2.1, 10], [3.1, 12]])
+        audit = {a: dict(first_ms=100.) for a in ("settings", "files", "clock")}
+        layer = lambda n,h,y: [n,196610,1536,h,875708993,6144,2,25,0,y,1536,y+h]
+        full = [layer(0,2048,0),layer(1,48,0),layer(2,268,1780)]
+        def launch(flags):
+            def plane(n, h, y):
+                return [n, (5 << 16) | 2, *layer(n,h,y)[2:]]
+            return [[0,(5 << 16) | 2,2160,2400,875708993,8704,2,59,0,0,1536,2048],
+                    plane(1,2048,0), [*plane(2,2048,0)[:7],flags,183,244,1353,1804],
+                    plane(3,48,0),plane(4,268,1780)]
+        frames = [[4,4,20,25,0,60,70,0,"scaled_launch",launch(26)],
+                  [6,6,73,77,0,110,120,0,"scaled_launch",launch(27)[::-1]]]
+        frames += [[n,n,100*n,100*n+5,0,100*n+20,100*n+28,0,"premult_expanded",full]
+                   for n in (8,10,12)]
+        # Later apps need complete scaled evidence too.
+        frames[-2][-2:] = ["scaled_launch", launch(26)]
+        frames[-1][-2:] = ["scaled_launch", launch(27)]
+        commits = [[r[0],0,r[5]+1] for r in frames]
+        saved = {str(r[1]):0 for r in frames}
+        def measured():
+            return check(data,commits,audit,frames,saved,scaled_only=True)["Settings"]
+        self.assertEqual(measured()["scaled_validate_to_present_ns"],
+                         {"unit": [37], "non_unit": [40]})
+        with self.assertRaisesRegex(ValueError, "No comparable frames during Files"):
+            check(data,commits,audit,frames,saved)
+        with self.assertRaisesRegex(ValueError, "No scaled frames during Settings"):
+            check(data,commits,audit,[[*r[:8],"premult_expanded",full]
+                  for r in frames],saved,scaled_only=True)
+        for index, value in ((4,1),(3,65),(8,"premult_expanded"),(9,launch(28))):
+            previous, frames[0][index] = frames[0][index], value
+            with self.assertRaises(ValueError):
+                measured()
+            frames[0][index] = previous
+        saved["4"] = 1
+        with self.assertRaises(ValueError):
+            measured()
+        saved["4"] = 0
+        del data["frames"][1]
+        self.assertIsNone(measured())
 
     def test_copy_release_is_bound_to_headroom_and_changes_only_the_driver(self):
         profile = build["COPY_RELEASE"]
@@ -891,6 +966,31 @@ class History(unittest.TestCase):
             with self.assertRaises(ValueError):
                 check(831,rows,events)
 
+    def test_empty_ring_trailer_needs_actual_uid_bytes_after_unique_reports(self):
+        header = history["decoder"]["HEADER"]
+        page = 16384
+        tag = b"\x04J72VmRings\0"
+        records = b""
+        for uid, pid, seq, _, line in self.samples():
+            payload = tag+line+b"\0"
+            records += header.pack(uid,pid,pid,seq,83,seq,len(payload))+payload
+
+        def guest(n=2, uid=2000, pid=42, seq=104, ns=104, text=b""):
+            payload = tag+text+b"\0"
+            end = header.pack(uid,pid,pid,seq,83,ns,len(payload))+payload
+            return (records+end[:n]).rjust(page,b"\0")+bytes(page)+end[n:]
+
+        def read(data):
+            return history["ring_writer"](history["ring_records"](data))
+        for n in range(1,5):
+            self.assertEqual(read(guest(n)), 42)
+        good = guest()
+        for bad in (guest(uid=0), guest(uid=2001), guest(pid=43), guest(seq=108), guest(ns=102),
+                    guest(ns=100000102), guest(text=b"failed"), good[:page]+good,
+                    good.replace(b"8 MiB",b"4 MiB",1)):
+            with self.assertRaises(ValueError):
+                read(bad)
+
     def test_split_log_ring_requires_unique_adjacent_reports(self):
         decoder = history["decoder"]
         def record(i, pid=42, seq=None, sec=80):
@@ -921,12 +1021,15 @@ class History(unittest.TestCase):
         def check(data):
             return history["window_scales"](data, "707")
         full = pair.replace(b"0.5", b"1.0")
-        for trial in ("709", "710", "711"):
+        for trial in ("709", "710", "711", "712"):
             self.assertEqual(history["window_scales"](full, trial),
                              dict(window_animation_scale=1., transition_animation_scale=1.))
             for invalid in (pair, full+first, full[:-1], full.replace(b"1.0", b"0.5", 1)):
                 with self.assertRaises(ValueError):
                     history["window_scales"](invalid, trial)
+        self.assertEqual(history["window_scales"](pair, "714"), check(pair))
+        with self.assertRaises(ValueError):
+            history["window_scales"](full, "714")
         self.assertEqual(check(pair+pair), dict(window_animation_scale=.5, transition_animation_scale=.5))
         for invalid in (first, pair[:-1], pair.replace(b"android", b"unknown"),
                         pair.replace(b"0.5", b"1.0", 1), pair+first.replace(b"0.5", b"0.0")):

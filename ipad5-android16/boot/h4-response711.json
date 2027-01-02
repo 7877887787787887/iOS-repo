@@ -1,0 +1,309 @@
+{
+  "records": [
+    {
+      "run": "trace711b",
+      "archive_sha256": "b2df89d6913f9fa15ae34bae90126c56495b1336e1c88bbfd2863395c9a62631",
+      "combined_pass": true,
+      "boot_s": 19.9798,
+      "home_s": 26.6466,
+      "focus_s": 27.5307,
+      "drawer_s": 27.8862,
+      "icon_ms": {
+        "Settings": 75.749,
+        "Files": 54.022,
+        "Clock": 28.746
+      },
+      "layout_ms": {
+        "Settings": 1275.5,
+        "Files": 1212.8,
+        "Clock": 810.7
+      },
+      "first_scroll_ms": [
+        53.9,
+        69.88,
+        69.22,
+        71.0,
+        68.14,
+        67.47
+      ],
+      "tracking_ms": [
+        36.6,
+        53.48,
+        52.49,
+        70.21,
+        51.35,
+        49.12
+      ],
+      "swipe_max_gap_ms": [
+        32.78,
+        17.22,
+        17.87,
+        33.94,
+        18.21,
+        17.99
+      ],
+      "long_flips": 5,
+      "intervals": 183,
+      "late_submits": 0,
+      "scaled_non_unit_ns": [
+        22873482,
+        18020741,
+        21711982,
+        12541926,
+        12056481,
+        11512704,
+        12034314,
+        14812741,
+        13214260,
+        14702426,
+        17660204,
+        13020982,
+        17355945
+      ]
+    },
+    {
+      "run": "trace711c",
+      "archive_sha256": "d9a325d4d831f829a16550a72cdcec0df0646114d27c89f8336c81dd58fa3056",
+      "combined_pass": true,
+      "boot_s": 19.9376,
+      "home_s": 28.1816,
+      "focus_s": 29.1132,
+      "drawer_s": 29.4573,
+      "icon_ms": {
+        "Settings": 63.536,
+        "Files": 38.013,
+        "Clock": 34.874
+      },
+      "layout_ms": {
+        "Settings": 1217.2,
+        "Files": null,
+        "Clock": 948.3
+      },
+      "first_scroll_ms": [
+        59.74,
+        57.04,
+        55.27,
+        54.5,
+        68.15,
+        67.31
+      ],
+      "tracking_ms": [
+        41.67,
+        42.0,
+        56.58,
+        37.05,
+        54.65,
+        50.84
+      ],
+      "swipe_max_gap_ms": [
+        18.74,
+        33.19,
+        33.08,
+        18.79,
+        18.29,
+        18.59
+      ],
+      "long_flips": 3,
+      "intervals": 185,
+      "late_submits": 0,
+      "scaled_non_unit_ns": [
+        15210963,
+        12965426,
+        22092370,
+        17741277,
+        22514889,
+        23713000,
+        15036519,
+        20343926,
+        11945722,
+        12126759
+      ]
+    }
+  ],
+  "summary": {
+    "runs": 2,
+    "passed": 2,
+    "home_s": {
+      "n": 2,
+      "minimum": 26.6466,
+      "median": 27.4141,
+      "maximum": 28.1816,
+      "p95": 28.1816
+    },
+    "drawer_s": {
+      "n": 2,
+      "minimum": 27.8862,
+      "median": 28.6717,
+      "maximum": 29.4573,
+      "p95": 29.4573
+    },
+    "icon_ms": {
+      "Settings": {
+        "n": 2,
+        "minimum": 63.536,
+        "median": 69.6425,
+        "maximum": 75.749,
+        "p95": 75.749
+      },
+      "Files": {
+        "n": 2,
+        "minimum": 38.013,
+        "median": 46.0175,
+        "maximum": 54.022,
+        "p95": 54.022
+      },
+      "Clock": {
+        "n": 2,
+        "minimum": 28.746,
+        "median": 31.81,
+        "maximum": 34.874,
+        "p95": 34.874
+      }
+    },
+    "layout_ms": {
+      "Settings": {
+        "n": 2,
+        "minimum": 1217.2,
+        "median": 1246.35,
+        "maximum": 1275.5,
+        "p95": 1275.5
+      },
+      "Files": {
+        "n": 1,
+        "minimum": 1212.8,
+        "median": 1212.8,
+        "maximum": 1212.8,
+        "p95": 1212.8
+      },
+      "Clock": {
+        "n": 2,
+        "minimum": 810.7,
+        "median": 879.5,
+        "maximum": 948.3,
+        "p95": 948.3
+      }
+    },
+    "first_scroll_ms": {
+      "n": 12,
+      "minimum": 53.9,
+      "median": 67.39,
+      "maximum": 71.0,
+      "p95": 71.0
+    },
+    "tracking_ms": {
+      "n": 12,
+      "minimum": 36.6,
+      "median": 51.095,
+      "maximum": 70.21,
+      "p95": 70.21
+    },
+    "swipe_max_gap_ms": {
+      "n": 12,
+      "minimum": 17.22,
+      "median": 18.665,
+      "maximum": 33.94,
+      "p95": 33.94
+    },
+    "scaled_non_unit_ns": {
+      "n": 23,
+      "minimum": 11512704,
+      "median": 15036519,
+      "maximum": 23713000,
+      "p95": 22873482
+    },
+    "swipes_over_25ms": 4
+  },
+  "passed_only": {
+    "runs": 2,
+    "passed": 2,
+    "home_s": {
+      "n": 2,
+      "minimum": 26.6466,
+      "median": 27.4141,
+      "maximum": 28.1816,
+      "p95": 28.1816
+    },
+    "drawer_s": {
+      "n": 2,
+      "minimum": 27.8862,
+      "median": 28.6717,
+      "maximum": 29.4573,
+      "p95": 29.4573
+    },
+    "icon_ms": {
+      "Settings": {
+        "n": 2,
+        "minimum": 63.536,
+        "median": 69.6425,
+        "maximum": 75.749,
+        "p95": 75.749
+      },
+      "Files": {
+        "n": 2,
+        "minimum": 38.013,
+        "median": 46.0175,
+        "maximum": 54.022,
+        "p95": 54.022
+      },
+      "Clock": {
+        "n": 2,
+        "minimum": 28.746,
+        "median": 31.81,
+        "maximum": 34.874,
+        "p95": 34.874
+      }
+    },
+    "layout_ms": {
+      "Settings": {
+        "n": 2,
+        "minimum": 1217.2,
+        "median": 1246.35,
+        "maximum": 1275.5,
+        "p95": 1275.5
+      },
+      "Files": {
+        "n": 1,
+        "minimum": 1212.8,
+        "median": 1212.8,
+        "maximum": 1212.8,
+        "p95": 1212.8
+      },
+      "Clock": {
+        "n": 2,
+        "minimum": 810.7,
+        "median": 879.5,
+        "maximum": 948.3,
+        "p95": 948.3
+      }
+    },
+    "first_scroll_ms": {
+      "n": 12,
+      "minimum": 53.9,
+      "median": 67.39,
+      "maximum": 71.0,
+      "p95": 71.0
+    },
+    "tracking_ms": {
+      "n": 12,
+      "minimum": 36.6,
+      "median": 51.095,
+      "maximum": 70.21,
+      "p95": 70.21
+    },
+    "swipe_max_gap_ms": {
+      "n": 12,
+      "minimum": 17.22,
+      "median": 18.665,
+      "maximum": 33.94,
+      "p95": 33.94
+    },
+    "scaled_non_unit_ns": {
+      "n": 23,
+      "minimum": 11512704,
+      "median": 15036519,
+      "maximum": 23713000,
+      "p95": 22873482
+    },
+    "swipes_over_25ms": 4
+  }
+}

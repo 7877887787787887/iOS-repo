@@ -675,7 +675,12 @@ def check_operating_points(blob):
     print("PASS native J72t template, two Twister cores, seven CPU and four GPU operating points")
 
 
-def diagnostic_export(startup, preopt=False, panel=False, revalidate=False, bands=False, shade=False, lift=False, fade=False, rows=False, workspace=False, opaque=False, flat_fade=False, restore=False, bar_blend=False, scroll_tiles=False):
+def diagnostic_export(startup, preopt=False, panel=False, revalidate=False, bands=False, shade=False, lift=False, fade=False, rows=False, workspace=False, opaque=False, flat_fade=False, restore=False, bar_blend=False, scroll_tiles=False, launch_rows=False):
+    if launch_rows:
+        require(not any((startup, preopt, panel, revalidate, bands, shade, lift, fade, rows,
+                         workspace, opaque, flat_fade, restore, bar_blend, scroll_tiles)),
+                "Cannot mix launch row profiles")
+        return runpy.run_path(str(HERE / "export-h4-launch-rows.py"))
     if scroll_tiles:
         require(not any((startup, preopt, panel, revalidate, bands, shade, lift, fade, rows,
                          workspace, opaque, flat_fade, restore, bar_blend)), "Cannot mix scroll tile profiles")
@@ -728,8 +733,8 @@ def diagnostic_export(startup, preopt=False, panel=False, revalidate=False, band
     return runpy.run_path(str(HERE / ("export-h4-startup.py" if startup else "export-h4-search.py")))
 
 
-def audit_search(archive, prebuilts, *, startup=False, preopt=False, panel=False, revalidate=False, bands=False, shade=False, lift=False, fade=False, rows=False, workspace=False, opaque=False, flat_fade=False, restore=False, bar_blend=False, scroll_tiles=False):
-    variant = diagnostic_export(startup, preopt, panel, revalidate, bands, shade, lift, fade, rows, workspace, opaque, flat_fade, restore, bar_blend, scroll_tiles)
+def audit_search(archive, prebuilts, *, startup=False, preopt=False, panel=False, revalidate=False, bands=False, shade=False, lift=False, fade=False, rows=False, workspace=False, opaque=False, flat_fade=False, restore=False, bar_blend=False, scroll_tiles=False, launch_rows=False):
+    variant = diagnostic_export(startup, preopt, panel, revalidate, bands, shade, lift, fade, rows, workspace, opaque, flat_fade, restore, bar_blend, scroll_tiles, launch_rows)
     require(shutil.disk_usage("/dev/shm").free > 4 << 30, "Insufficient memory for full archive audit")
     with tempfile.TemporaryDirectory(dir="/dev/shm", prefix="j72t-search-audit-") as tmp:
         root = Path(tmp)
@@ -745,22 +750,22 @@ def audit_search(archive, prebuilts, *, startup=False, preopt=False, panel=False
                     with source.open(info) as src, target.open("xb") as dest:
                         shutil.copyfileobj(src, dest, 4 << 20)
                     require(variant["images"]["digest"](target) == pin, "Changed archive member")
-        audit(root, prebuilts, search=not (startup or preopt or panel or revalidate or bands or shade or lift or fade or rows or workspace or opaque or flat_fade or restore or bar_blend or scroll_tiles), startup=startup,
-              preopt=preopt, panel=panel, revalidate=revalidate, bands=bands, shade=shade, lift=lift, fade=fade, rows=rows, workspace=workspace, opaque=opaque, flat_fade=flat_fade, restore=restore, bar_blend=bar_blend, scroll_tiles=scroll_tiles)
+        audit(root, prebuilts, search=not (startup or preopt or panel or revalidate or bands or shade or lift or fade or rows or workspace or opaque or flat_fade or restore or bar_blend or scroll_tiles or launch_rows), startup=startup,
+              preopt=preopt, panel=panel, revalidate=revalidate, bands=bands, shade=shade, lift=lift, fade=fade, rows=rows, workspace=workspace, opaque=opaque, flat_fade=flat_fade, restore=restore, bar_blend=bar_blend, scroll_tiles=scroll_tiles, launch_rows=launch_rows)
 
 
 def audit(package, prebuilts, *, tablet=False, codec=False, yuv_source=None, yuv_allocator=None,
-          search=False, startup=False, preopt=False, panel=False, revalidate=False, bands=False, shade=False, lift=False, fade=False, rows=False, workspace=False, opaque=False, flat_fade=False, restore=False, bar_blend=False, scroll_tiles=False):
+          search=False, startup=False, preopt=False, panel=False, revalidate=False, bands=False, shade=False, lift=False, fade=False, rows=False, workspace=False, opaque=False, flat_fade=False, restore=False, bar_blend=False, scroll_tiles=False, launch_rows=False):
     require((yuv_source is None) == (yuv_allocator is None),
             "YUV audit requires both tablet321 source and allocator")
     diagnostic = None
     extra_overlays = any((bands, shade, lift, fade, rows, workspace, opaque, flat_fade,
-                          restore, bar_blend, scroll_tiles))
+                          restore, bar_blend, scroll_tiles, launch_rows))
     check_display = panel or revalidate or extra_overlays
     if search or startup or preopt or check_display:
-        require(yuv_source is None and not tablet and sum((search, startup, preopt, panel, revalidate, bands, shade, lift, fade, rows, workspace, opaque, flat_fade, restore, bar_blend, scroll_tiles)) == 1,
+        require(yuv_source is None and not tablet and sum((search, startup, preopt, panel, revalidate, bands, shade, lift, fade, rows, workspace, opaque, flat_fade, restore, bar_blend, scroll_tiles, launch_rows)) == 1,
                 "Cannot mix diagnostic images")
-        updated = diagnostic_export(startup, preopt, panel, revalidate, bands, shade, lift, fade, rows, workspace, opaque, flat_fade, restore, bar_blend, scroll_tiles)
+        updated = diagnostic_export(startup, preopt, panel, revalidate, bands, shade, lift, fade, rows, workspace, opaque, flat_fade, restore, bar_blend, scroll_tiles, launch_rows)
         diagnostic = {name: updated[name] for name in ("INITRD", "PREINIT", "STAGE", "SYSTEM")}
         diagnostic["VENDOR"] = updated["VENDOR"] if preopt or check_display else updated["package"]["VENDOR"]
         diagnostic["LIST"] = updated["inventory"]()["trial/SHA256SUMS"][1]
@@ -786,7 +791,7 @@ def audit(package, prebuilts, *, tablet=False, codec=False, yuv_source=None, yuv
         require(not (trial / name).is_symlink() and d["sha"]((trial / name).read_bytes()) == pin,
                 "Wrong trial file " + name)
     check_operating_points(trial / "s8003-j72t.dtb")
-    if scroll_tiles:
+    if scroll_tiles or launch_rows:
         display = runpy.run_path(str(HERE / "check-h4-display-tree.py"))
         display["check"](trial / "s8003-j72t.dtb", runtime=False)
     check_dual_boot_arguments((trial / "required-args.txt").read_bytes())
@@ -826,7 +831,7 @@ if __name__ == "__main__":
     os.umask(0o077)
     if sys.argv[1:2] in (["--search-diagnostic"], ["--startup-diagnostic"], ["--preopt-diagnostic"],
                          ["--panel-diagnostic"], ["--revalidate-diagnostic"], ["--bands-diagnostic"], ["--shade-diagnostic"],
-                         ["--lift-diagnostic"], ["--fade-diagnostic"], ["--rows-diagnostic"], ["--workspace-diagnostic"], ["--opaque-diagnostic"], ["--flat-fade-diagnostic"], ["--restore-diagnostic"], ["--bar-blend-diagnostic"], ["--scroll-tiles-diagnostic"]):
+                         ["--lift-diagnostic"], ["--fade-diagnostic"], ["--rows-diagnostic"], ["--workspace-diagnostic"], ["--opaque-diagnostic"], ["--flat-fade-diagnostic"], ["--restore-diagnostic"], ["--bar-blend-diagnostic"], ["--scroll-tiles-diagnostic"], ["--launch-rows-diagnostic"]):
         if len(sys.argv) != 4:
             raise SystemExit("Expected " + sys.argv[1] + " ARCHIVE AOSP_PREBUILTS")
         audit_search(Path(sys.argv[2]), Path(sys.argv[3]), startup=sys.argv[1] == "--startup-diagnostic",
@@ -838,7 +843,8 @@ if __name__ == "__main__":
                      opaque=sys.argv[1] == "--opaque-diagnostic", flat_fade=sys.argv[1] == "--flat-fade-diagnostic",
                      restore=sys.argv[1] == "--restore-diagnostic",
                      bar_blend=sys.argv[1] == "--bar-blend-diagnostic",
-                     scroll_tiles=sys.argv[1] == "--scroll-tiles-diagnostic")
+                     scroll_tiles=sys.argv[1] == "--scroll-tiles-diagnostic",
+                     launch_rows=sys.argv[1] == "--launch-rows-diagnostic")
         sys.exit(0)
     if sys.argv[1:2] == ["--yuv-diagnostic"]:
         if len(sys.argv) != 6:

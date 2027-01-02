@@ -578,7 +578,7 @@ def power_entries(mem, server):
             yield row
 
 
-def text_entries(mem, tag, *, continuation=None, with_time=False):
+def text_entries(mem, tag, *, continuation=None, with_time=False, split_uid=None):
     # logd/SerializedLogEntry.h in the paired AOSP tree. Records can disappear
     # or cross non-contiguous guest pages. Absence cannot rule out an event.
     key = tag + b"\0"
@@ -614,6 +614,8 @@ def text_entries(mem, tag, *, continuation=None, with_time=False):
         if (len(payload) != length or HEADER.unpack_from(mem, start - HEADER.size) != fields or
                 payload[1:1 + len(key)] != key or not payload.endswith(b"\0")):
             continue
+        if split_uid is not None and start % 16384 < HEADER.size and not with_time:
+            uid = split_uid(mem, start, fields, payload)
         message = payload[1 + len(key):-1]
         # A stale copy can contain kernel pointers inside the text even
         # on one page. An impossible Android UID and embedded NULs cannot

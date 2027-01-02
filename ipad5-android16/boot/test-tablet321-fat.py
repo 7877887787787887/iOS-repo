@@ -33,7 +33,7 @@ def mount_field(field):
 def main(trial, profile="tablet321"):
     check(profile in ("tablet321", "prime-diagnostic", "display-diagnostic", "layers-diagnostic",
                       "yuv-diagnostic", "search-diagnostic", "startup-diagnostic", "preopt-diagnostic",
-                      "panel-diagnostic", "revalidate-diagnostic", "bands-diagnostic", "shade-diagnostic", "lift-diagnostic", "fade-diagnostic", "rows-diagnostic", "workspace-diagnostic", "opaque-diagnostic", "flat-fade-diagnostic", "restore-diagnostic", "bar-blend-diagnostic", "scroll-tiles-diagnostic"),
+                      "panel-diagnostic", "revalidate-diagnostic", "bands-diagnostic", "shade-diagnostic", "lift-diagnostic", "fade-diagnostic", "rows-diagnostic", "workspace-diagnostic", "opaque-diagnostic", "flat-fade-diagnostic", "restore-diagnostic", "bar-blend-diagnostic", "scroll-tiles-diagnostic", "launch-rows-diagnostic"),
           "Unknown test profile")
     check(os.geteuid() != 0 and WORK.parent == Path("/dev/shm")
           and WORK.name.startswith("j72t-bootcopy-") and WORK.resolve() == WORK,
@@ -89,6 +89,7 @@ def main(trial, profile="tablet321"):
                     "shade-diagnostic": ("dev-j72t-android-527ba329", "lock screen display trial"),
                     "opaque-diagnostic": ("dev-j72t-android-9f83a61d", "opaque taskbar display trial"),
                     "scroll-tiles-diagnostic": ("dev-j72t-android-1c95d6bb", "scroll tile display trial"),
+                    "launch-rows-diagnostic": ("dev-j72t-android-b0fac37a", "launch row display trial"),
                     "bar-blend-diagnostic": ("dev-j72t-android-aae2c13d", "status and taskbar display trial"),
                     "restore-diagnostic": ("dev-j72t-android-a3bfeee3", "app restore display trial"),
                     "flat-fade-diagnostic": ("dev-j72t-android-51b0adcf", "repeated-row display trial"),
@@ -190,6 +191,7 @@ if __name__ == "__main__":
                "preopt-diagnostic" if args[:1] == ["--preopt-diagnostic"] else
                "panel-diagnostic" if args[:1] == ["--panel-diagnostic"] else
                "scroll-tiles-diagnostic" if args[:1] == ["--scroll-tiles-diagnostic"] else
+               "launch-rows-diagnostic" if args[:1] == ["--launch-rows-diagnostic"] else
                "bar-blend-diagnostic" if args[:1] == ["--bar-blend-diagnostic"] else
                "restore-diagnostic" if args[:1] == ["--restore-diagnostic"] else
                "flat-fade-diagnostic" if args[:1] == ["--flat-fade-diagnostic"] else
@@ -204,5 +206,5 @@ if __name__ == "__main__":
     if profile != "tablet321":
         args = args[1:]
     if len(args) != 1:
-        raise SystemExit("Expected [--prime-diagnostic|--display-diagnostic|--layers-diagnostic|--yuv-diagnostic|--search-diagnostic|--startup-diagnostic|--preopt-diagnostic|--panel-diagnostic|--revalidate-diagnostic|--bands-diagnostic|--shade-diagnostic|--lift-diagnostic|--fade-diagnostic|--rows-diagnostic|--workspace-diagnostic|--opaque-diagnostic|--flat-fade-diagnostic|--restore-diagnostic|--bar-blend-diagnostic|--scroll-tiles-diagnostic] TRIAL")
+        raise SystemExit("Expected [--prime-diagnostic|--display-diagnostic|--layers-diagnostic|--yuv-diagnostic|--search-diagnostic|--startup-diagnostic|--preopt-diagnostic|--panel-diagnostic|--revalidate-diagnostic|--bands-diagnostic|--shade-diagnostic|--lift-diagnostic|--fade-diagnostic|--rows-diagnostic|--workspace-diagnostic|--opaque-diagnostic|--flat-fade-diagnostic|--restore-diagnostic|--bar-blend-diagnostic|--scroll-tiles-diagnostic|--launch-rows-diagnostic] TRIAL")
     main(Path(args[0]).resolve(strict=True), profile)

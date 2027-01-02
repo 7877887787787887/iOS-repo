@@ -1,4 +1,4 @@
-"""Validate and time the first Settings launch from the guest logs of trials 700, 702, 703, 704, 705 and 707."""
+"""Validate and time the first Settings launch from the guest logs of trials 700, 702, 703, 704, 705, 707 and 714."""
 import argparse
 import json
 from pathlib import Path
@@ -212,8 +212,8 @@ def audit(path, *, outer_only=False):
         if len(z.namelist()) != len(set(z.namelist())):
             raise ValueError("Duplicate trace file")
         boot = json.loads(z.read("tour.json"))
-        if boot["trial"] not in ("700", "702", "703", "704", "705", "707") or boot != json.loads(z.read("timing.log")):
-            raise ValueError("Expected trial 700, 702, 703, 704, 705 or 707")
+        if boot["trial"] not in ("700", "702", "703", "704", "705", "707", "714") or boot != json.loads(z.read("timing.log")):
+            raise ValueError("Expected trial 700, 702, 703, 704, 705, 707 or 714")
         proofs = [json.loads(line.removeprefix("PASS standard KVM tour "))
                   for line in z.read("history.log").decode().splitlines()
                   if line.startswith("PASS standard KVM tour ")]
@@ -231,8 +231,8 @@ def audit(path, *, outer_only=False):
             return out
         if not proofs:
             raise ValueError("Missing navigation audit")
-        if boot["trial"] in ("703", "704", "705", "707"):
-            return layout_decision(apps, dx, span, pointer=boot["trial"] in ("704", "705", "707"))
+        if boot["trial"] in ("703", "704", "705", "707", "714"):
+            return layout_decision(apps, dx, span, pointer=boot["trial"] in ("704", "705", "707", "714"))
         return analyze(apps, dx, span, views=boot["trial"] == "702")
 
 

@@ -55,6 +55,8 @@ class Profile(NamedTuple):
                 return VENDOR_BLOCK+n
             # Inode 14 maps the last logical block (32767) immediately
             # before its second extent. Never overwrite that block.
+            if self == POINTER_ROWS and n == 28893:
+                return 386929
             if self == SCROLL_TILES and n in (28892, 28893):
                 return 386927+(n-28891)
             if self == DEVICE_PAIR and 28891 <= n <= 28893:
@@ -459,6 +461,17 @@ PAIR_RESERVE = Profile(
     Parent("21f1e4227754acf33076eae878cfd145eb87d4a54604cb3580b459f108d8078b",
            458752, PAIR_HISTORY.ramdisk, PAIR_HISTORY.target_system, PAIR_HISTORY.vendor))
 
+# The 711 pair with only the launch-row HWC implementation replaced.
+# All changed vendor blocks are still in the first extent.
+LAUNCH_ROWS = Profile(
+    "6e2a604c152589e79b32ed5a913d264725ecc772e573c5cb95ad35a85da55f8d",
+    "a9c4d4b719b23361d012adb22fdf074165220a409b1a4a7bd7cb9b4a16701d13",
+    "d6da5bd07e80e9d5cb1e521b82c0f81f6f6c0e1177ac7d0965e1d3bf61d45e50",
+    (0, 8935, 8936, 8939, 8940, *range(8947, 8998), *range(28865, 28877),
+     28887, 28888, 28890),
+    Parent("deb5beeffa7ec4228052ef9f97bcd224258c9ad57218384f7ac1dae80132d9c9",
+           458752, PAIR_RESERVE.ramdisk, PAIR_RESERVE.target_system, PAIR_RESERVE.vendor))
+
 # Changed blocks in the system filesystem, including package and ART metadata.
 SETTINGS_RANGES = (
     (0, 1), (262157, 262157), (268893, 285553), (285556, 285557), (285559, 285560),
@@ -654,7 +667,20 @@ POINTER_EARLIER = Profile(
     "b73d954b62cc09c3a059ddd24fda73fb13a80a6e3006fb2296a3ec1e0ca501b4",
     POINTER_WORK.changes, POINTER_WORK.parent)
 
+# Trial 714 starts at the pinned 704 guest. This combines the 707
+# timing properties with the 712 composer. Block 28893 belongs to
+# the second vendor extent on this parent, unlike the 711 image.
+POINTER_ROWS = Profile(
+    "a3dcf928aa15f71f0d4bcb6ca298a944c4e97361f8831687d6686c414b6f8d70",
+    "89a89c699bab11d6740fcdfaed15091260d8e747756de771f5484a8506931502",
+    "c988a56c368ba25beee9f068d48327b1598c5d2dae30a11b1cf77a2d66c0fd69",
+    (0, 18, 8935, 8936, 8939, 8940, *range(8947, 8998), 10609,
+     *range(28865, 28877), 28887, 28888, 28893),
+    POINTER_EARLIER.parent)
+
 DRIVERS = {
+    POINTER_ROWS: "cc16ce63451c4c5719641b1f0d92de715b93bb0a7e1041e6cbdbfdf31299a8d8",
+    LAUNCH_ROWS: "cc16ce63451c4c5719641b1f0d92de715b93bb0a7e1041e6cbdbfdf31299a8d8",
     SCROLL_TILES: "58cadc4d677d0b22dc4ccf2c709f3e33d75fb92cac7777f45d7ae380dfd2edad",
     STILL_ROWS: "4c91a95c1476b01f7672bd70aa3f3b162bdc683a355b242396abdbf82b30a4e5",
     COPY_RELEASE: "8b08fe633d52bd561024b7b63f55977e13f354c035f2ce6fd1b18d3e741327e7",
@@ -986,6 +1012,11 @@ def install_direct(source, composer, output, profile=DIRECT):
         base, prior = QUICK.vendor, DRIVERS[OPAQUE]
     if profile == BAR_BLEND:
         base, prior = SYNC.vendor, DRIVERS[RESTORE]
+    if profile == POINTER_ROWS:
+        # install-shift --pointer-earlier must already have run.
+        base, prior = POINTER_EARLIER.vendor, DRIVERS[SCROLL_TILES]
+    if profile == LAUNCH_ROWS:
+        base, prior = PAIR_RESERVE.vendor, DRIVERS[SCROLL_TILES]
     if profile == SCROLL_TILES:
         base, prior = STILL_ROWS.vendor, DRIVERS[STILL_ROWS]
     if profile == STILL_ROWS:
@@ -1043,6 +1074,7 @@ if __name__ == "__main__":
                                   ("phase", PHASE), ("lead", LEAD), ("heap", HEAP), ("pool", POOL),
                                   ("parallel-fade", PARALLEL_FADE), ("flat-fade", FLAT_FADE), ("restore", RESTORE),
                                   ("copy-release", COPY_RELEASE), ("still-rows", STILL_ROWS),
+                                  ("pointer-rows", POINTER_ROWS), ("launch-rows", LAUNCH_ROWS),
                                   ("scroll-tiles", SCROLL_TILES), ("settings-timing", SETTINGS_TIMING),
                                   ("settings-image", SETTINGS_IMAGE), ("settings-views", SETTINGS_VIEWS),
                                   ("settings-layout", SETTINGS_LAYOUT), ("settings-pointer", SETTINGS_POINTER),
@@ -1075,6 +1107,7 @@ if __name__ == "__main__":
                                   ("lift", LIFT), ("tiles", TILES), ("rows", ROWS), ("opaque", OPAQUE),
                                   ("parallel-fade", PARALLEL_FADE), ("flat-fade", FLAT_FADE), ("restore", RESTORE),
                                   ("bar-blend", BAR_BLEND), ("copy-release", COPY_RELEASE), ("still-rows", STILL_ROWS),
+                                  ("pointer-rows", POINTER_ROWS), ("launch-rows", LAUNCH_ROWS),
                                   ("scroll-tiles", SCROLL_TILES)):
                 profiles.add_argument("--"+label, action="store_const", const=target, dest="profile")
         for arg in args:
