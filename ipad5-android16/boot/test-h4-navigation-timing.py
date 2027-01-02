@@ -84,12 +84,22 @@ class LaunchTest(unittest.TestCase):
                 timed(self.rows, 23000, 24000)
 
     def test_enforcing_boot_required(self):
-        records = [b'Run /j72t-preinit as init process', b'enforcing=1 old_enforcing=0',
-                   b'processing action (sys.boot_completed=1)']
-        observer['require_boot'](b'\n'.join(records), decoder)
+        records = [b'\xff\xff?Run /j72t-preinit as init process',
+                   b'\xff\xff?audit: type=1404 audit(2.336:3): enforcing=1 old_enforcing=0 auid=4294967295',
+                   b'\xff\xff?init: processing action (sys.boot_completed=1) from (/system/etc/init/)']
+        ring = b'\n'.join(records)
+        self.assertEqual(observer['require_boot'](ring, decoder), ring)
         for i in range(len(records)):
             with self.assertRaises(ValueError):
                 observer['require_boot'](b'\n'.join(records[:i] + records[i+1:]), decoder)
+        copy = b'<6>[    0.218863] ' + records[0][3:] + b'\0'
+        padded = copy + bytes(1000100) + ring
+        self.assertTrue(observer['require_boot'](padded, decoder).endswith(ring))
+        for bad in (ring + records[0], copy + ring[3:], ring.replace(b'enforcing=1', b'enforcing=0'),
+                    ring.replace(b'\xff\xff?init:', b'<14>init:'), b''.join(reversed(records)),
+                    records[0] + records[2] + records[1]):
+            with self.assertRaises(ValueError):
+                observer['require_boot'](bad, decoder)
 
 
 if __name__ == '__main__':

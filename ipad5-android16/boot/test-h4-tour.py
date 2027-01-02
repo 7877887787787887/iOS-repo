@@ -632,6 +632,12 @@ class TourAudit(unittest.TestCase):
         self.assertEqual(self.audit["timings"](data), list(range(11)))
         stock = dict(data, events=[rows[0], ("Settings", [(2., 168, 168)], 2.07), *rows[2:]])
         self.assertEqual(self.audit["timings"](stock, stock_drawer=True), list(range(11)))
+        self.assertEqual(self.audit["timings"](data, stock_drawer=True, settings_x=118), list(range(11)))
+        for col in (119, 169, None):
+            with self.assertRaises(ValueError):
+                self.audit["timings"](data, stock_drawer=True, settings_x=col)
+        with self.assertRaises(ValueError):
+            self.audit["timings"](stock, stock_drawer=True, settings_x=118)
         with self.assertRaises(ValueError):
             self.audit["timings"](data, stock_drawer=True)
         with self.assertRaises(ValueError):

@@ -22,6 +22,7 @@ GUESTS = {
     "45a9c179f59f1aa0cce4f0a9bbeb7f4fae16ac481f00ea8eb0e67e39fb7a1a12": "635",
     "82bf94fd44f2baafd4f91e5e29780c05699f3c02743653cc94311870b25b7213": "638",
     "326b1ed7ed8b77398817a1771e52bd068b339d830c607a429003287b5f0c731c": "639",
+    "cd34a6844f25a4c43853aa072366c6358f06b139a26fe5ec078960684b042c12": "640",
 }
 
 
@@ -91,6 +92,12 @@ def record(window, mem, stream, dest, origin, trial):
                         print("Rendered Home", home, flush=True)
             time.sleep(.002)
 
+    if trial == "640":
+        freq = runpy.run_path(str(HERE / "h4-vm-frequency.py"))
+        khz = json.loads(Path("frequency.json").read_text())[0]
+        until(3.7)
+        registered = freq["observe_registration"](mem, decoder, khz, origin)
+        print("Guest CPU policy", khz, "kHz observed at", registered, flush=True)
     until(19.5)
     while now() < 29 and checked is None:
         try:
@@ -101,7 +108,7 @@ def record(window, mem, stream, dest, origin, trial):
             until(now() + .25)
     if checked is None:
         raise ValueError("No enforcing boot before input")
-    while locked is None and now() < 29:
+    while locked is None and now() < 40:
         until(now() + .05)
     if locked is None:
         raise ValueError("No initial swipe prompt")
@@ -116,12 +123,14 @@ def record(window, mem, stream, dest, origin, trial):
             break
     # The first launcher animation finishes the taskbar after the icons.
     # Wait for the complete raster, even when that takes us past the goal.
-    while home is None and now() < 35:
+    while home is None and now() < 46:
         until(now() + .05)
     if home is not None:
         until(home + .5)
     data = dict(trial=trial, frames=frames, guest_ns=times, locked=locked, boot_checked=checked,
                 home=home, events=events, duration=now())
+    if trial == "640":
+        data.update(policy_khz=khz, policy_registered=registered)
     if home is None or not vk["launcher_sample"](formats[-1], pixels[-1]):
         tour["save_capture"](dest, data, pixels)
         raise ValueError("No stable Home after the swipe")

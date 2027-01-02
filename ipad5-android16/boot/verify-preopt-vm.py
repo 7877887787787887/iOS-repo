@@ -666,10 +666,9 @@ def complete_evidence(mem, server, art, results):
 
 def verify(mem):
     decoder = ui["decoder"]
-    nav["require_boot"](mem, decoder)
+    kernel = nav["require_boot"](mem, decoder)
     server = ui["service_record"](mem)[0]
-    anchor = next(decoder["literal_offsets"](mem, b"Run /j72t-preinit as init process", 0))
-    sensor_pid = registration(mem[max(0, anchor - 200000):anchor + 1000000], server)
+    sensor_pid = registration(kernel, server)
     entries = decoder["text_entries"]
     results = set(entries(mem, b"ArtService", continuation=art_continuation))
     results.update(split_result_headers(mem, server))

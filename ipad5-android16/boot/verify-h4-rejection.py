@@ -99,9 +99,7 @@ def verify(work, stage, capture=False):
             or report.count("PASS rendered Home, confirmed focus and sampled drawer target before 30 seconds") != 1):
         raise ValueError("Missing successful navigation run")
     with nav["guest_memory"](work) as mem:
-        nav["require_boot"](mem, log)
-        anchor = next(log["literal_offsets"](mem, b"Run /j72t-preinit as init process", 0))
-        kernel = mem[max(0, anchor-200000):anchor+1000000]
+        kernel = nav["require_boot"](mem, log)
         counts = log["drm_counts"](mem)
         messages = list(log["text_entries"](mem, b"drmhwc"))
         # The early log ring can wrap before the last of 22 navigation actions.

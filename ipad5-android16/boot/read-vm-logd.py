@@ -47,6 +47,31 @@ def literal_offsets(mem, key, start, end=None, *, pattern=None):
 
 
 HEADER = struct.Struct("<IIIQIIH")
+
+
+def boot_kernel(mem):
+    """Identify the kernel ring, excluding logd's timestamped preinit copy."""
+    # The 16 KiB J72t fixture uses the same printk record header suffix
+    # as its panel and frequency markers. A copy in logd may sort first
+    # in physical memory and live far from the rest of the boot records.
+    prefix = b"\xff\xff?"
+    marker = prefix + b"Run /j72t-preinit as init process"
+    anchors = literal_offsets(mem, marker, 0)
+    anchor = next(anchors, None)
+    if anchor is None or next(anchors, None) is not None:
+        raise ValueError("Expected one J72t kernel preinit record")
+    start = max(0, anchor - 200_000)
+    data = mem[start:anchor + 1_000_000]
+    if not data.startswith(marker, anchor-start):
+        raise ValueError("Unstable kernel preinit record")
+    enforcing = re.search(rb"\xff\xff\?audit: type=1404 audit\([^)]+\): enforcing=1 old_enforcing=0 ",
+                          data[anchor-start:])
+    if (enforcing is None or data.find(prefix + b"init: processing action (sys.boot_completed=1)",
+                                       anchor-start + enforcing.end()) < 0):
+        raise ValueError("Missing enforcing SELinux or Android boot completion before input")
+    return data
+
+
 TAGS = (b"DEBUG", b"RenderEngine", b"J72tHome", b"ArtService", b"SystemServer", b"AndroidRuntime", b"ActivityManager", b"ActivityTaskManager",
         b"android.hardware.graphics.allocator-service.minigbm", b"SurfaceFlinger", b"Zygote", b"BootAnimation", b"PackageManager", b"WindowManager",
         b"Watchdog", b"SystemUI", b"Launcher", b"SystemServerTiming", b"SystemServiceManager", b"PackageManagerService")

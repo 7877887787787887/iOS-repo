@@ -8,6 +8,7 @@ import mmap
 import os
 from pathlib import Path
 import re
+import runpy
 import struct
 import sys
 
@@ -171,14 +172,10 @@ def main():
     if info.st_uid != os.getuid() or info.st_size != 2 << 30:
         raise SystemExit("Expected the current user's 2 GiB VM RAM file")
     with path.open("rb") as stream, mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS_READ) as ram:
-        anchor = ram.find(b"Run /j72t-preinit as init process")
-        if anchor < 0:
-            raise SystemExit("Missing VM preinit")
-        log = ram[max(0, anchor - 200_000):anchor + 1_000_000]
-        if (b"J72t Android: image-mounts" not in log or
-            b"enforcing=1 old_enforcing=0" not in log or
-            b"processing action (sys.boot_completed=1)" not in log):
-            raise SystemExit("Missing enforcing SELinux or Android boot-complete evidence")
+        reader = runpy.run_path(str(Path(__file__).with_name("read-vm-logd.py")))
+        log = reader["boot_kernel"](ram)
+        if b"J72t Android: image-mounts" not in log:
+            raise SystemExit("Missing Android image mounts")
         start = log.find(b"init: starting service 'j72t_vm_mapper_probe'")
         if start < 0:
             raise SystemExit("Probe service did not start")

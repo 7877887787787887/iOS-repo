@@ -30,12 +30,7 @@ def guest_memory(work):
 
 
 def require_boot(ram, decoder):
-    anchor = next(decoder['literal_offsets'](ram, b'Run /j72t-preinit as init process', 0), None)
-    if anchor is None:
-        raise ValueError('No J72t preinit record')
-    kernel = ram[max(0, anchor - 200_000):anchor + 1_000_000]
-    if b'enforcing=1 old_enforcing=0' not in kernel or b'processing action (sys.boot_completed=1)' not in kernel:
-        raise ValueError('Missing enforcing SELinux or Android boot completion before input')
+    return decoder["boot_kernel"](ram)
 
 
 def timed_results(data, home_ms, focus_ms):

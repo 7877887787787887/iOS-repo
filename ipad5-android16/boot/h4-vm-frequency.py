@@ -68,6 +68,22 @@ def registered(log, khz):
     return True
 
 
+def observe_registration(mem, decoder, khz, origin):
+    """Check the live kernel marker before the kernel ring can wrap."""
+    marker = b"\xff\xff?J72VM fixed KVM policy "
+    while time.monotonic() - origin < 10:
+        offsets = list(decoder["literal_offsets"](mem, marker, 0))
+        if offsets:
+            if len(offsets) != 1:
+                raise ValueError("Ambiguous KVM policy marker")
+            pos = offsets[0]
+            data = mem[pos:pos+80]
+            if registered(data, khz) and mem[pos:pos+80] == data:
+                return time.monotonic() - origin
+        time.sleep(.1)
+    raise ValueError("Missing kernel policy registration during startup")
+
+
 def audit(ram, reader):
     server = reader["service"](ram)[0]
     return monitor(server, reader["entries"](ram, b"CpuMonitorService"),

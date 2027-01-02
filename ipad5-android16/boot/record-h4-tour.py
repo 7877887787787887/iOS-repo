@@ -146,8 +146,7 @@ def record(window, stream, dest, *, first_launch=False, stock_drawer=False):
     while route:
         label, x, y, end, hold, duration = route.pop(0)
         if stock_drawer and label == "Settings":
-            # Trial 635 shows the keyboard app in the drawer. Confirm the
-            # gear and its label before selecting the shifted Settings icon.
+            # The keyboard app is not present on every fresh boot.
             if not pixels:
                 raise ValueError("No drawer preview")
             x = stock_settings_x(pixels[-1])
@@ -189,10 +188,25 @@ def record(window, stream, dest, *, first_launch=False, stock_drawer=False):
     return start
 
 
+# Match the complete icon grid, then independently check the selected gear
+# and label. Layouts with and without the keyboard app differ by one column.
+STOCK_GRIDS = {
+    "73f622cad4858ce876abb4a6171d8b50cc917e30902d878bbb14a007b6f16ae1":
+        (168, "77771cd244107169a23ba949f1fd26e11d2fe86cd3d3e1b05b27839e4912a41b"),
+    "86c15a4cb4fcef9c1186463c93c8599ffae2be8b1c98fe6123863b21daa96519":
+        (118, "de5ee20f269c965a4ff17e941d0061fa04da16770a282a1f8eb9f06786495f72"),
+}
+
+
 def stock_settings_x(rgb):
     if len(rgb) != 384 * 512 * 3:
         raise ValueError("Invalid drawer frame")
-    tile = b"".join(rgb[(r*384+147)*3:(r*384+190)*3] for r in range(149, 199))
-    if hashlib.sha256(tile).hexdigest() != "77771cd244107169a23ba949f1fd26e11d2fe86cd3d3e1b05b27839e4912a41b":
+    grid = b"".join(rgb[(r*384+50)*3:(r*384+330)*3] for r in range(73, 194))
+    layout = STOCK_GRIDS.get(hashlib.sha256(grid).hexdigest())
+    if layout is None:
+        raise ValueError("Unrecognized stock app grid")
+    x, digest = layout
+    tile = b"".join(rgb[(r*384+x-21)*3:(r*384+x+22)*3] for r in range(149, 199))
+    if hashlib.sha256(tile).hexdigest() != digest:
         raise ValueError("Expected the 635 Settings tile")
-    return 168
+    return x

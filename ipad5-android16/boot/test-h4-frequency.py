@@ -61,5 +61,103 @@ class Frequency(unittest.TestCase):
                 check(88, cpu, registry)
 
 
+class PolicyGuest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        here = Path(__file__).parent
+        cls.guest = runpy.run_path(str(here / "h4-vm-policy-guest.py"))
+        cls.audit = runpy.run_path(str(here / "audit-h4-policy-boot.py"))
+
+    def test_load_once_only_before_touch(self):
+        hook = self.guest["TOUCH"]
+        module = bytes(range(256))
+        raw = self.guest["overlay"](b"begin\n" + hook + b"end", module)
+        self.assertEqual(len(raw) % 512, 0)
+        files, _ = self.guest["archive"]["entries"](raw)
+        self.assertEqual(files["j72t-preinit"], b"begin\n" + self.guest["COMMAND"] + hook + b"end")
+        self.assertEqual(files["j72t-vm-freq.ko"], module)
+        for script in (b"", hook*2, self.guest["COMMAND"] + hook):
+            with self.assertRaises(ValueError):
+                self.guest["overlay"](script, module)
+        with self.assertRaises(ValueError):
+            self.guest["build"](b"other-guest", module)
+
+    def test_only_complete_ordered_chunks(self):
+        tag = b"CpuMonitorService"
+        msg = b"Starting debug monitoring"
+
+        def record(seq):
+            body = b"\x04" + tag + b"\0" + msg + b"\0"
+            return self.audit["HEADER"].pack(1000, 830, 840, seq, 12, 900, len(body)) + body
+
+        sample = record(3) + record(7)
+        rows = self.audit["records"](sample)
+        self.assertEqual(rows, [(tag, (1000, 830, n, 4, msg)) for n in (3, 7)])
+        self.assertEqual(len(self.audit["merge"]([rows, rows])[tag]), 2)
+        for bad in (sample[:-1], sample + b"x", record(7)*2, sample + record(6)):
+            with self.assertRaises(ValueError):
+                self.audit["records"](bad)
+        with self.assertRaises(ValueError):
+            self.audit["merge"]([rows, [(tag, (1000, 829, 3, 4, msg))]])
+
+    def test_compressed_chunk_is_all_or_nothing(self):
+        import ctypes as c
+        try:
+            lib = c.CDLL("libzstd.so.1")
+        except OSError:
+            self.skipTest("Requires the Linux VM host zstd library")
+        lib.ZSTD_compress.argtypes = [c.c_void_p, c.c_size_t, c.c_char_p, c.c_size_t, c.c_int]
+        lib.ZSTD_compress.restype = c.c_size_t
+
+        def compress(raw):
+            out = c.create_string_buffer(70000)
+            count = lib.ZSTD_compress(out, len(out), raw, len(raw), 3)
+            self.assertLess(count, len(out))
+            return out.raw[:count]
+
+        header = self.audit["HEADER"]
+        payload = b"\x04CpuMonitorService\0Starting debug monitoring\0"
+        block = b"".join(header.pack(1000, 823, 823, i+1, 3, i, len(payload)) + payload
+                         for i in range(65000 // (len(payload) + header.size)))
+        result = list(self.audit["compressed"](b"prefix" + compress(block)))
+        self.assertEqual(result, [self.audit["records"](block)])
+        self.assertTrue(result[0])
+        for raw in [compress(block)[:-1], compress(block[:-1]), compress(block[:1024])]:
+            self.assertEqual(list(self.audit["compressed"](raw)), [])
+
+    def test_live_and_retained_cpu_must_agree(self):
+        records = [(b"ActivityManager", (1000, 830, 1, 4, b"am")),
+                   (b"CpuMonitorService", (1000, 830, 2, 4, b"Starting debug monitoring")),
+                   (b"CpuMonitorService", (1000, 830, 8, 4, b"Stopping periodic cpuset reading on boot complete"))]
+        tags = self.audit["merge"]([records])
+        self.assertEqual(self.audit["confirm"](830, tags), (2, 8))
+        for extra in ((b"ActivityManager", (1000, 831, 5, 4, b"am")),
+                      (b"CpuMonitorService", (1000, 830, 5, 6, b"Failed to initialize")),
+                      (b"SystemServiceRegistry", (1000, 830, 5, 6, b"No service published for: dropbox"))):
+            with self.assertRaises(ValueError):
+                self.audit["confirm"](830, self.audit["merge"]([records, [extra]]))
+        with self.assertRaises(ValueError):
+            self.audit["confirm"](830, self.audit["merge"]([records[::2]]))
+
+    def test_systemui_event_text_and_owner(self):
+        component = b"{com.android.systemui/com.android.systemui.wallpapers.ImageWallpaper}"
+        start = (21, 1041, 10067, b"service", component)
+        bound = (24, 1041, None, None, None)
+        data = [(b"ActivityManager", (1000, 830, 22, 4,
+                                     b"Start proc 1041:com.android.systemui/u0a67 for service " + component)),
+                (b"SystemUIBootTiming", (10067, 1041, 31, 2, b"StartServices took to complete: 1280ms"))]
+        check = self.audit["identity"]
+        tags = self.audit["merge"]([data])
+        self.assertEqual(check(830, [start, bound], tags), (1041, 21, 24, 31, 1280))
+        for bad in ([bound], [start], [start, (22, *bound[1:])], [start, (32, *bound[1:])],
+                    [(21, 1041, 10068, *start[3:]), bound], [start, bound, (25, *bound[1:])]):
+            with self.assertRaises(ValueError):
+                check(830, bad, tags)
+        for group in ([data[0]], [data[1]], [*data, (b"ActivityManager",
+                      (1000, 830, 32, 5, b"Process com.android.systemui has died"))]):
+            with self.assertRaises(ValueError):
+                check(830, [start, bound], self.audit["merge"]([group]))
+
+
 if __name__ == "__main__":
     unittest.main()

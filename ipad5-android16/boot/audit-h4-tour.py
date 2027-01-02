@@ -25,11 +25,13 @@ def black(rgb):
 DARK = bytes(int(i < 16) for i in range(256))
 
 
-def timings(data, *, stock_drawer=False):
+def timings(data, *, stock_drawer=False, settings_x=168):
     frames, events, duration = data["frames"], data["events"], data["duration"]
     route = recorder["scroll_route"](data.get("scroll_pairs", 1))
     if stock_drawer:
-        route[1] = ("Settings", 168, 168, 168, .07, 4.4)
+        if settings_x not in (118, 168):
+            raise ValueError("Unexpected Settings column")
+        route[1] = ("Settings", settings_x, 168, 168, .07, 4.4)
     if len(events) == len(route) + 1:
         route = route[:2] + [recorder["TIP_TAP"]] + route[2:]
     if (not 2 <= len(frames) <= 1600 or not 0 < duration < 59 or len(events) != len(route)
@@ -120,16 +122,19 @@ def commit_profile(rows, frames, stamps, first, last, switches=None):
     return report
 
 
-def stock_apps(fmt, rgb):
+def stock_apps(fmt, rgb, settings_x=168):
     if fmt != "AR24" or len(rgb) != size or checks["vk"]["striped_frame"](rgb):
         return False
-    tile = b"".join(rgb[(r*384+50)*3:(r*384+330)*3] for r in range(73, 194))
-    return hashlib.sha256(tile).hexdigest() == "73f622cad4858ce876abb4a6171d8b50cc917e30902d878bbb14a007b6f16ae1"
+    try:
+        return recorder["stock_settings_x"](rgb) == settings_x
+    except ValueError:
+        return False
 
 
 def audit(folder, *, stock_drawer=False):
     data = json.loads((folder / "tour.json").read_text())
-    times = timings(data, stock_drawer=stock_drawer)
+    settings_x = data["events"][1][1][0][1] if stock_drawer else 168
+    times = timings(data, stock_drawer=stock_drawer, settings_x=settings_x)
     trace = folder / "commits.json"
     history = None
     if trace.exists() or trace.is_symlink() or os.getenv("J72T_VM_PANEL_TIMING") == "1":
@@ -157,7 +162,10 @@ def audit(folder, *, stock_drawer=False):
         return home(fmt, rgb, after_stock_app=True)
 
     back = returned if stock_drawer else home
-    tests = [home, stock_apps if stock_drawer else checks["drawer"], settings, None, settings, back,
+    def drawer(fmt, rgb):
+        return stock_apps(fmt, rgb, settings_x)
+
+    tests = [home, drawer if stock_drawer else checks["drawer"], settings, None, settings, back,
              checks["downloads"], back, checks["clock"], back]
     names = ["start", "drawer", "settings", "down", "up", "home1", "files", "home2", "clock", "home3"]
     pairs = data.get("scroll_pairs", 1)

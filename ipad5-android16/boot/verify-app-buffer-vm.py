@@ -32,15 +32,10 @@ info = path.stat()
 if info.st_uid != os.getuid() or info.st_size != 2 << 30:
     raise SystemExit("Expected the current user's 2 GiB VM RAM file")
 with path.open('rb') as stream, mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS_READ) as ram:
-    anchor = ram.find(b'Run /j72t-preinit as init process')
-    if anchor < 0:
-        raise SystemExit('Missing VM preinit')
-    kernel = ram[max(0, anchor - 200_000):anchor + 1_000_000]
-    if b'enforcing=1 old_enforcing=0' not in kernel or b'processing action (sys.boot_completed=1)' not in kernel:
-        raise SystemExit('Missing enforcing SELinux or boot-complete evidence')
+    reader = runpy.run_path(str(Path(__file__).with_name("read-vm-logd.py")))
+    kernel = reader["boot_kernel"](ram)
     if layers and b'Initialized adbe 1.0.0 for vkms on minor ' not in kernel:
         raise SystemExit('Missing virtual ADBE DRM driver initialization')
-    reader = runpy.run_path(str(Path(__file__).with_name("read-vm-logd.py")))
     for fields, body in reader["app_entries"](ram, b"J72AppBuffer"):
         match = MARKER.fullmatch(body)
         if not match:
