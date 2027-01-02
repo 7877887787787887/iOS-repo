@@ -378,6 +378,7 @@ def routes(records, commits, layers, profile):
         "wallpaper_status", "wallpaper_overlay", "above_status_compact",
         "below_status_compact", "above_status_expanded", "below_status_expanded"}
     known["keyboard"] = known["transitions"] | {"home_compact", "keyboard", "keyboard_slide"}
+    known["probe690"] = known["keyboard"] | {"raised_opaque", "home_clipped"}
     if (profile not in known or not commits or len(commits) > 1024 or
             set(records) != set(range(1, len(commits)+1)) or set(records) != set(layers)):
         raise ValueError("Incomplete composer history")
@@ -400,7 +401,7 @@ def routes(records, commits, layers, profile):
             direct.add(name)
         label = name + ("_client" if target else "_direct")
         durations.setdefault(label, []).append(present-start)
-    transition_tour = profile in ("transitions", "keyboard")
+    transition_tour = profile in ("transitions", "keyboard", "probe690")
     required = known["home"] | {"premult_expanded"} if transition_tour else known[profile]
     if not required.issubset(direct):
         raise ValueError("One or more expected direct paths were never exercised")
@@ -560,7 +561,7 @@ if __name__ == "__main__":
     args = argparse.ArgumentParser(description=__doc__)
     args.add_argument("ram", type=Path)
     args.add_argument("tour", type=Path)
-    args.add_argument("--routes", choices=("cached", "bars", "home", "transitions", "keyboard"))
+    args.add_argument("--routes", choices=("cached", "bars", "home", "transitions", "keyboard", "probe690"))
     mode = args.add_mutually_exclusive_group()
     mode.add_argument("--driver", action="store_true", help="Require SwiftShader timings on an unsuspended guest")
     mode.add_argument("--direct", action="store_true", help="Require direct composition of every swipe frame")
@@ -570,7 +571,7 @@ if __name__ == "__main__":
             del os.environ[var]
     for name in ("TABLET_STYLE", "LAUNCHER_CANVAS", "APP_CANVAS", "PANEL_TIMING", "CLOCK_CANVAS"):
         os.environ["J72T_VM_"+name] = "1"
-    if parsed.routes in ("home", "transitions", "keyboard"):
+    if parsed.routes in ("home", "transitions", "keyboard", "probe690"):
         os.environ["J72T_VM_HOME_COMPOSER"] = "1"
     print(json.dumps(audit(parsed.ram.absolute(), parsed.tour, parsed.driver, parsed.direct,
                            profile=parsed.routes), indent=2))

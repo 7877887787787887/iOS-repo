@@ -644,6 +644,18 @@ class TourAudit(unittest.TestCase):
         self.assertEqual(stats["home_compact_direct"]["frames"], 1)
         with self.assertRaisesRegex(ValueError, "Unexpected direct"):
             check(history, timeline, images, "transitions")
+        probe = {**images, 12: profile([main, status, (b"AB24", 234, 1780, 2)]),
+                 13: profile([wall, app, status, (b"AB24", 268, 1796, 2)])}
+        stats = check(history, timeline, probe, "probe690")
+        self.assertEqual(stats["raised_opaque_direct"]["frames"], 1)
+        self.assertEqual(stats["home_clipped_direct"]["frames"], 1)
+        with self.assertRaisesRegex(ValueError, "Unexpected direct"):
+            check(history, timeline, probe, "keyboard")
+        for i in (12, 13):
+            broken = list(probe[i][-1])
+            broken[9] += 1
+            with self.assertRaisesRegex(ValueError, "Unexpected direct"):
+                check(history, timeline, {**probe, i: probe[i][:-1]+[tuple(broken)]}, "probe690")
         for field, value in ((0, 3), (3, 1999), (5, 6152), (6, 1), (9, 47), (9, 2048), (11, 2047)):
             malformed = images[11].copy()
             ime = list(malformed[2])

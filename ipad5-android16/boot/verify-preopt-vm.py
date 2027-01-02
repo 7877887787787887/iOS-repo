@@ -120,26 +120,45 @@ def final_art_tail(mem, start, fields, first):
     low = start//16384*16384
     if skip <= low+header.size or mem[skip+header.size:stop] != ART_SKIP:
         return None
-    begin = mem.rfind(prefix, max(low+header.size, skip-512), skip)
+    # A second system_server worker can finish an unrelated system APK
+    # between the daemon's verdict and its skip. Account for that slot
+    # only with the entire intervening record on this same page.
+    decision = header.unpack_from(mem, skip)
+    verdict_end = skip
+    sibling = None
+    if previous_art_result(mem, skip, server, decision):
+        pos = mem.rfind(RESULT_PREFIX, max(low+header.size, skip-640), skip)
+        if pos < 0:
+            return None
+        verdict_end = pos-header.size
+        sibling = header.unpack_from(mem, verdict_end)
+        if (sibling[2] in (server, worker) or not re.fullmatch(
+                rb"\[packageName = [a-zA-Z0-9_.]+\] DexContainerFileDexoptResult\{"
+                rb"dexContainerFile=/system/(?:priv-)?app/([A-Za-z0-9_]+?)/\1\.apk, "
+                rb"primaryAbi=true, abi=arm64-v8a, actualCompilerFilter=verify, status=SKIPPED, "
+                rb"dex2oatWallTimeMillis=0, dex2oatCpuTimeMillis=0, sizeBytes=0, "
+                rb"sizeBeforeBytes=0, extendedStatusFlags=\[\]\}\0", mem[pos+len(RESULT_PREFIX):skip])):
+            return None
+    begin = mem.rfind(prefix, max(low+header.size, verdict_end-512), verdict_end)
     if begin < 0:
         return None
     anchor = begin-header.size
     before = mem[anchor:start+len(first)]
     info = header.unpack_from(mem, anchor)
-    decision = header.unpack_from(mem, skip)
     def stamp(row):
         return row[4]*10**9 + row[5]
     if (info[0] != 1082 or not 0 < info[1] < 4194304 or not 0 < info[2] < 4194304
-            or info[:3] != decision[:3] or (info[3], decision[3]) != (seq-2, seq-1)
+            or info[:3] != decision[:3] or (info[3], decision[3]) != (seq-2-int(sibling is not None), seq-1)
+            or (sibling is not None and not stamp(info) <= stamp(sibling) <= stamp(decision))
             or info[5] >= 10**9 or decision[5] >= 10**9
             or not stamp(info) <= stamp(decision) <= stamp(fields)
-            or info[6] != skip-begin or decision[6] != len(ART_SKIP)
+            or info[6] != verdict_end-begin or decision[6] != len(ART_SKIP)
             or header.unpack_from(mem, stop) != fields):
         return None
     expected = {prefix + (pre["OAT"] + pre["encoded"](path) + ".odex").encode()
                 + b") is kOatUpToDate with filter 'verify' executable 'false'\0": path.encode()
                 for path in pre["locations"]()}
-    path = expected.get(bytes(mem[begin:skip]))
+    path = expected.get(bytes(mem[begin:verdict_end]))
     if not path:
         return None
     # logd sequence numbers are global across buffers. Match three complete

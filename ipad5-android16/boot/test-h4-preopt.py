@@ -132,6 +132,20 @@ class Preopt(unittest.TestCase):
         fields = header.unpack_from(mem, start-header.size)
         check = vm["art_continuation"]
         self.assertEqual(check(mem, start, fields), result)
+        other = (vm["RESULT_PREFIX"] + b"[packageName = com.android.captiveportallogin] "
+                 b"DexContainerFileDexoptResult{dexContainerFile=/system/app/CaptivePortalLogin/"
+                 b"CaptivePortalLogin.apk, primaryAbi=true, abi=arm64-v8a, actualCompilerFilter=verify, "
+                 b"status=SKIPPED, dex2oatWallTimeMillis=0, dex2oatCpuTimeMillis=0, sizeBytes=0, "
+                 b"sizeBeforeBytes=0, extendedStatusFlags=[]}\0")
+        for pid, tid, order, data, expected in (
+                (851, 980, 5501, other, result), (851, 979, 5501, other, None),
+                (852, 980, 5501, other, None), (851, 980, 5500, other, None),
+                (851, 980, 5501, other.replace(b"SKIPPED", b"FAILED"), None)):
+            interleaved = (entry(1082, 981, 994, 5500, info) + entry(1000, pid, tid, order, data)
+                           + head[header.size+len(info):])
+            pages = bytearray(mem)
+            pages[16384-len(interleaved):16384] = interleaved
+            self.assertEqual(check(pages, start, fields), expected)
         warning = b"\x05HWUI\0Image decoding logging dropped!\0"
         # Another guest split the final record after the first six
         # bytes of its tag. No adjacent ART daemon entry was available.

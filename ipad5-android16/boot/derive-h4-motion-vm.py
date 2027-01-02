@@ -333,6 +333,34 @@ RESTORE = Profile(
     (0, 8935, 8936, *range(8939, 8998), *range(28865, 28876), 28887),
     Parent("01d8abcf3911ea6dabfdb9d892fbc84f33b6f2b629459d59f36222f5827127b0",
            524288, QUICK.ramdisk, QUICK.target_system, QUICK.vendor))
+# Isolate display scheduling from rendering and heap changes. At 60 Hz
+# the paired offsets leave one full period for the app. Moving only the
+# app 3 ms earlier gives it 3 ms more before SurfaceFlinger wakes.
+RESTORE_PARENT = Parent(
+    "4562c8baa5d292ade4ca92bf0c9a12d2b937c15910d138d5605d3da1cd0a1acd", 851968,
+    RESTORE.ramdisk, RESTORE.target_system, RESTORE.vendor)
+SYNC = Profile(
+    "89e7c182c734d8337b33f48395523e713a225f3475f6459d3e3c0872431ab784",
+    "b91345192f36f262e9ff2492ee40fb3f64b55206affd1647b1030ee57fac6c30",
+    "8e92d63aee88fa4fa56ff4f778694eb75c303af889213698c67242092511d922",
+    SHIFT.changes, RESTORE_PARENT)
+BUDGET = Profile(
+    "f9c319457a4e66bad26086897253fe8c52bd12e4bc7dfb6ac7f72be20539c917",
+    "b7213d949a92a25acf296d582a3f3d806ef82240548007dfdf56e10bfb4a9cf0",
+    "8da59967d60a68893aa46bdcecafcef313624b009bc1531d29b569e77cc8532c",
+    SHIFT.changes, RESTORE_PARENT)
+# Alternate VM-only parent with boot-time SPHAL and ordinary-app tests.
+# It keeps its original system, display timing and mapper. Never use this
+# vendor or ramdisk in the device exporter.
+PROBE_RESTORE = Profile(
+    "f56ff9e74ab0bd49bf608951da9a78c1082da0bc0e28675acae5a31b2d8c33a3",
+    "8f0d99ccc86ef42faf6f80e52a23465fe2c2c618530c2aa8b218c8d4fa994136",
+    "c8ce3cdb3880decd9aba0ddd3bbffbdd262ffaa9c7f27e85bddad436e55a91fb",
+    (0, 1, 2, 9, *range(8935, 9000), 10609, 10740, *range(14838, 14845), 14871, 14872, 14873),
+    Parent("a0454fb7790c8670ae95ed63df21e28a738f98caffe7b4dba5d0f327638e6382", 983040,
+           "2ae33b42b73bf1338fdb3e0ed2336d8567fdd30d3777245c7e176390a6b98db8",
+           "79c61830ab6c9886c16eb14ffc728a9cd2b6a95ef1bd7e916780afee2949a2ee",
+           "b134756ab1df4a01906c56b24c74058b774e65750b07aeb038ab6466d3ed1d24"))
 DRIVERS = {
     RESTORE: "b91e13ece81375a9d595f2e1cce46a301d18282eb30484316d877b8e4e6ef13d",
     FLAT_FADE: "75e0dcea331a474e3b13ac9b9fefd80ef51eba5aca784e0bde5ba7b034af7164",
@@ -446,6 +474,35 @@ def verify(disk, profile=MOTION):
                     subprocess.run(["e2fsck", "-fn", f"/proc/self/fd/{fd}"], pass_fds=[fd], check=True)
 
 
+def probe_restore(disk, guest, composer, output):
+    """Build a private 637 VM overlay with only the 686 composer swapped in."""
+    profile = PROBE_RESTORE
+    driver = composer.read_bytes()
+    check(driver, DRIVERS[RESTORE])
+    if not disk.is_file() or disk.stat().st_size != profile.parent.size:
+        raise ValueError("Expected the diagnostic overlay")
+    check(disk.read_bytes(), profile.parent.disk)
+    check(guest, profile.parent.guest)
+    edit = runpy.run_path(str(Path(__file__).with_name("responsive-images.py")))
+    with tempfile.TemporaryDirectory(dir="/dev/shm") as folder:
+        vendor = Path(folder) / "vendor.img"
+        with os.fdopen(os.memfd_create("probe"), "w+b") as outer:
+            fds = (outer.fileno(),)
+            stage = Path(f"/proc/self/fd/{outer.fileno()}")
+            read_image(disk.resolve(strict=True), OFFSET, 2 << 30, stage, pass_fds=fds)
+            with vendor.open("xb") as stream:
+                subprocess.run(["debugfs", "-R", "cat <14>", stage],
+                               pass_fds=fds, stdout=stream, check=True)
+        before = vendor.read_bytes()
+        check(before, profile.parent.vendor)
+        edit["update"](vendor, "/bin/hw/android.hardware.composer.hwc3-service.drm",
+                       "hal_graphics_composer_default_exec",
+                       "3c201abc7009f63d7705b746ff0a5fe2b3f58773c51d097205619443eeab8129",
+                       lambda _: driver, mode="0755")
+        blocks = pack(before, vendor.read_bytes(), profile)
+    derive(disk, guest, blocks, output, profile)
+
+
 def files_clusters(disk, blocks):
     """Allocate the missing tail of inode 13 on a disposable, memory-only copy."""
     check(blocks, FILES.delta)
@@ -516,14 +573,21 @@ def derive(disk, guest, blocks, out, profile=MOTION):
 
 
 def install_shift(source, output, profile=SHIFT):
-    """Change one app or compositor phase offset on a pinned VM vendor image."""
+    """Change app or compositor phase offsets on a pinned VM vendor image."""
     api = runpy.run_path(str(Path(__file__).with_name("h4-vm-pacing.py")))
-    if profile not in (SHIFT, PHASE, LEAD):
+    if profile not in (SHIFT, PHASE, LEAD, SYNC, BUDGET):
         raise ValueError("Unexpected phase profile")
     install_properties(source, output, profile, api)
 
 
 def property_bytes(props, profile, offsets):
+    if profile in (SYNC, BUDGET):
+        suffix = b"".join(f"{k}={v}\n".encode() for k, v in HEAP_PROPS.items())
+        original = props.removesuffix(suffix)
+        if props == original or property_bytes(original, HEAP, offsets) != props:
+            raise ValueError("Expected the original tablet heap settings")
+        phases = offsets["sync" if profile == SYNC else "budget"]
+        return props + b"".join(f"{k}={v}\n".encode() for k, v in phases.items())
     if profile in (HEAP, POOL):
         changes = HEAP_PROPS if profile == HEAP else POOL_PROPS
     elif profile in (SHIFT, PHASE, LEAD):
@@ -545,6 +609,8 @@ def install_properties(source, output, profile, api):
         props = tools["debug"](stage, "cat /build.prop")
         changed = property_bytes(props, profile, api["OFFSETS"])
         pin = "2ed6f3b7c1afe38f23787e4db22d36b46401f507b17dff9d171dd317c3710c3d"
+        if profile in (SYNC, BUDGET):
+            pin = "a03ece622e291e92041146cf3835ff316552681f839147258086f5bbff91ee20"
         tools["replace"](stage, "/build.prop", pin, changed,
                          b"object_r:vendor_file:s0", same_blocks=True)
         subprocess.run(["e2fsck", "-fn", stage], check=True, capture_output=True)
@@ -606,6 +672,7 @@ if __name__ == "__main__":
     for mode, args in (("pack", ("before", "after", "output")),
                        ("history", ("before", "output")),
                        ("derive", ("disk", "guest", "blocks", "output")),
+                       ("probe-restore", ("disk", "guest", "composer", "output")),
                        ("install-direct", ("source", "composer", "output")),
                        ("install-reuse", ("source", "mapper", "output")),
                        ("install-heap", ("source", "output")),
@@ -623,12 +690,14 @@ if __name__ == "__main__":
                                   ("wall", WALL), ("plain", PLAIN), ("opaque", OPAQUE),
                                   ("phase", PHASE), ("lead", LEAD), ("heap", HEAP), ("pool", POOL),
                                   ("parallel-fade", PARALLEL_FADE), ("flat-fade", FLAT_FADE), ("restore", RESTORE),
-                                  ("files", FILES), ("quick", QUICK)):
+                                  ("files", FILES), ("quick", QUICK), ("sync", SYNC), ("budget", BUDGET)):
                 profiles.add_argument("--"+label, action="store_const", const=target, dest="profile")
         if mode == "install-shift":
             profiles = command.add_mutually_exclusive_group()
             command.set_defaults(profile=SHIFT)
             profiles.add_argument("--phase", dest="profile", action="store_const", const=PHASE)
+            profiles.add_argument("--sync", dest="profile", action="store_const", const=SYNC)
+            profiles.add_argument("--budget", dest="profile", action="store_const", const=BUDGET)
             profiles.add_argument("--lead", dest="profile", action="store_const", const=LEAD)
         if mode == "install-reuse":
             profiles = command.add_mutually_exclusive_group()
@@ -646,7 +715,9 @@ if __name__ == "__main__":
             command.add_argument(arg, type=Path)
     ns = parser.parse_args()
     selected = getattr(ns, "profile", None) or MOTION
-    if ns.mode in ("install-heap", "install-pool"):
+    if ns.mode == "probe-restore":
+        probe_restore(ns.disk, ns.guest.read_bytes(), ns.composer, ns.output)
+    elif ns.mode in ("install-heap", "install-pool"):
         api = runpy.run_path(str(Path(__file__).with_name("h4-vm-pacing.py")))
         install_properties(ns.source, ns.output, HEAP if ns.mode == "install-heap" else POOL, api)
     elif ns.mode == "install-shift":

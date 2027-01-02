@@ -67,10 +67,15 @@ COMPOSERS = {
     "cached": (302856, "557adfb99c7cfe478db31f0b7025ed2fb233d7c34822a70194d5ade86e7788f5"),
 }
 OFFSETS = {
+    "sync": {"ro.surface_flinger.vsync_sf_event_phase_offset_ns": "7000000",
+             "ro.surface_flinger.vsync_event_phase_offset_ns": "7000000"},
+    "budget": {"ro.surface_flinger.vsync_sf_event_phase_offset_ns": "7000000",
+               "ro.surface_flinger.vsync_event_phase_offset_ns": "4000000"},
     "shift": {"ro.surface_flinger.vsync_sf_event_phase_offset_ns": "4000000"},
     "lead": {"ro.surface_flinger.vsync_event_phase_offset_ns": "-2000000"},
 }
-COMPOSERS.update({key: COMPOSERS["cached"] for key in OFFSETS})
+# The original image builder predates the two restore-only timing profiles.
+COMPOSERS.update({key: COMPOSERS["cached"] for key in ("shift", "lead")})
 SETTINGS = {
     "control": {},
     **{key: {} for key in COMPOSERS},
@@ -78,7 +83,7 @@ SETTINGS = {
     "duration": {"debug.sf.use_phase_offsets_as_durations": "true", "debug.sf.late.sf.duration": "30000000"},
     "pace": {"debug.sf.enable_gl_backpressure": "false"},
     "phase": {"ro.surface_flinger.vsync_sf_event_phase_offset_ns": "8000000"},
-    **OFFSETS,
+    **{key: OFFSETS[key] for key in ("shift", "lead")},
 }
 # SHA-256 of the standalone vendor image and matching timed guest ramdisk.
 PINS = {
@@ -273,7 +278,8 @@ def confirm(mem, key, value):
 
 
 def confirm_properties(mem, profile):
-    for key, value in SETTINGS[profile].items():
+    settings = OFFSETS[profile] if profile in OFFSETS else SETTINGS[profile]
+    for key, value in settings.items():
         confirm(mem, key.encode(), value.encode())
     for name in (b"surfaceflinger", b"vendor.hwcomposer-3"):
         confirm(mem, b"init.svc." + name, b"running")

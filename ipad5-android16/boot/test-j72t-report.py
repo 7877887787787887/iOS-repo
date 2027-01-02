@@ -338,6 +338,15 @@ class ExitScan(unittest.TestCase):
                     entry(start.replace(b".Settings", b".FallbackHome") + b"1s", tag, 4)):
             self.assertEqual(list(read(bad)), [])
 
+    def test_damaged_single_page_timing_copy(self):
+        tag = b"SystemServerTiming"
+        body = b"OnBootPhase_500_com.android.server.locales.LocaleManagerService"
+        corrupt = entry(b"On\xff\x00\x00" + body[5:], tag, 2, uid=0xffff0000)
+        valid = entry(body, tag, 2)
+        conflict = entry(body+b" changed", tag, 2)
+        rows = list(decoder["text_entries"](corrupt + valid + conflict, tag))
+        self.assertEqual([r[-1] for r in rows], [body, body+b" changed"])
+
     def test_retained_display_phase(self):
         detect = decoder["last_display_event"]
         tag = b"SystemServerTiming"

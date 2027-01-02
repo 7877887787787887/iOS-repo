@@ -9,6 +9,36 @@ build = runpy.run_path(str(HERE/"derive-h4-motion-vm.py"))
 
 
 class History(unittest.TestCase):
+    def test_probe_parent_is_distinct_from_device_and_timing_tests(self):
+        p = build["PROBE_RESTORE"]
+        self.assertNotIn(p, build["DRIVERS"])
+        self.assertEqual(p.parent.system, p.target_system)
+        self.assertNotEqual(p.target_system, build["RESTORE"].target_system)
+        self.assertNotEqual(p.vendor, build["RESTORE"].vendor)
+        self.assertEqual(len({p.outer_block(i) for i in p.changes}), 81)
+        self.assertNotIn(p.ramdisk, history["keyguard"]["GUESTS"])
+        with self.assertRaisesRegex(ValueError, "Unexpected VM"):
+            build["pack"](b"invalid", b"data", p)
+
+    def test_paired_offsets_keep_the_restored_driver_and_original_heap(self):
+        tools = history["load"]("h4-vm-pacing")
+        update = build["property_bytes"]
+        offsets = tools["OFFSETS"]
+        heap = update(b"base\n", build["HEAP"], offsets)
+        for name, app, trial in (("sync", 7, "687"), ("budget", 4, "688")):
+            profile = build[name.upper()]
+            self.assertNotIn(name, tools["SETTINGS"])
+            self.assertEqual(profile.parent.vendor, build["RESTORE"].vendor)
+            self.assertEqual(profile.parent.guest, build["RESTORE"].ramdisk)
+            self.assertEqual(profile.changes, (18, 10609))
+            self.assertEqual(history["keyguard"]["GUESTS"][profile.ramdisk], trial)
+            changed = update(heap, profile, offsets)
+            self.assertEqual(changed, heap+b"ro.surface_flinger.vsync_sf_event_phase_offset_ns=7000000\n"
+                             +f"ro.surface_flinger.vsync_event_phase_offset_ns={app}000000\n".encode())
+            for bad in (changed, b"base\n", heap[:-1], b"ro.surface_flinger.vsync_event_phase_offset_ns=1\n"+heap):
+                with self.assertRaises(ValueError):
+                    update(bad, profile, offsets)
+
     def test_restored_app_preserves_system_and_needs_a_matched_present(self):
         p = build["RESTORE"]
         self.assertEqual(p.parent.vendor, build["QUICK"].vendor)

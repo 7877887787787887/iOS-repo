@@ -615,6 +615,11 @@ def text_entries(mem, tag, *, continuation=None, with_time=False):
                 payload[1:1 + len(key)] != key or not payload.endswith(b"\0")):
             continue
         message = payload[1 + len(key):-1]
+        # A stale copy can contain kernel pointers inside the text even
+        # on one page. An impossible Android UID and embedded NULs cannot
+        # identify a second timing writer. Keep valid conflicting entries.
+        if tag == b"SystemServerTiming" and uid > 0x7fffffff and b"\0" in message:
+            continue
         # Logd text has one terminal NUL. At a 16 KiB crossing a physical
         # scan can concatenate an unrelated page and end on a stray zero.
         # Reject the broken candidate. Keep all complete copies for merge.
