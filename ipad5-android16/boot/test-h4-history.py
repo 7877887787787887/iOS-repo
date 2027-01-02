@@ -220,10 +220,18 @@ class History(unittest.TestCase):
             with self.assertRaises(ValueError):
                 p.outer_block(n)
 
+    def test_standalone_guest_is_distinct_and_rejects_other_inputs(self):
+        standalone = runpy.run_path(str(HERE/"build-h4-standalone.py"))
+        self.assertEqual(history["keyguard"]["GUESTS"][
+            "70a7351f70fa93ca14fa991577b65d7302ed041e48a9a863cb1fbb10fbd2ca97"], "715")
+        self.assertNotEqual(standalone["volume"], standalone["partition"])
+        with self.assertRaises(ValueError):
+            standalone["guest_bytes"](b"wrong guest")
+
     def test_log_buffers_stay_bound_to_the_correct_guest(self):
         with self.assertRaisesRegex(ValueError, "Unexpected VM log hook"):
             history["log_profile"]("709", iter([(2000, 42, 5, 4, b"resized")]), None)
-        for trial in ("699", "705", "707", "710", "711", "712", "714", "unknown"):
+        for trial in ("699", "705", "707", "710", "711", "712", "714", "715", "unknown"):
             with self.assertRaisesRegex(ValueError, "Missing or ambiguous"):
                 history["log_profile"](trial, [], None)
 
@@ -1028,6 +1036,7 @@ class History(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     history["window_scales"](invalid, trial)
         self.assertEqual(history["window_scales"](pair, "714"), check(pair))
+        self.assertEqual(history["window_scales"](pair, "715"), check(pair))
         with self.assertRaises(ValueError):
             history["window_scales"](full, "714")
         self.assertEqual(check(pair+pair), dict(window_animation_scale=.5, transition_animation_scale=.5))

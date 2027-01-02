@@ -163,15 +163,15 @@ def replay(path, *, launches=False, panels=False, scaled=False):
         recorded = read("tour-audit.log")
         layers = read("frames"+boot["trial"]+".log")
         if panels:
-            if boot["trial"] not in ("697", "698", "699", "700", "701", "702", "703", "704", "705", "707", "709", "710", "711", "712", "714") or data.get("rapid") is not True:
-                raise ValueError("Expected a rapid 697, 698, 699, 700, 701, 702, 703, 704, 705, 707, 709, 710, 711, 712 or 714 tour")
+            if boot["trial"] not in ("697", "698", "699", "700", "701", "702", "703", "704", "705", "707", "709", "710", "711", "712", "714", "715") or data.get("rapid") is not True:
+                raise ValueError("Expected a rapid 697, 698, 699, 700, 701, 702, 703, 704, 705, 707, 709, 710, 711, 712, 714 or 715 tour")
             counters = []
-            if boot["trial"] in ("699", "700", "701", "702", "703", "704", "705", "707", "709", "710", "711", "712", "714"):
+            if boot["trial"] in ("699", "700", "701", "702", "703", "704", "705", "707", "709", "710", "711", "712", "714", "715"):
                 counters = [read(n) for n in ("scroll-tiles.json", "still-rows.json", "copy-release.json")]
         if launches or scaled:
-            if boot["trial"] not in ("696", "697", "698", "699", "700", "701", "702", "703", "704", "705", "707", "709", "710", "711", "712", "714"):
-                raise ValueError("Expected 696, 697, 698, 699, 700, 701, 702, 703, 704, 705, 707, 709, 710, 711, 712 or 714")
-            saved = read("still-rows.json") if boot["trial"] in ("697", "698", "699", "700", "701", "702", "703", "704", "705", "707", "709", "710", "711", "712", "714") else None
+            if boot["trial"] not in ("696", "697", "698", "699", "700", "701", "702", "703", "704", "705", "707", "709", "710", "711", "712", "714", "715"):
+                raise ValueError("Expected 696, 697, 698, 699, 700, 701, 702, 703, 704, 705, 707, 709, 710, 711, 712, 714 or 715")
+            saved = read("still-rows.json") if boot["trial"] in ("697", "698", "699", "700", "701", "702", "703", "704", "705", "707", "709", "710", "711", "712", "714", "715") else None
     cold["link_frames"](boot, data, history)
     results = swipes(data, history, recorded, layers)
     if panels:

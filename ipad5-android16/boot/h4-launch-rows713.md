@@ -151,6 +151,39 @@ The desktop cannot supply ARM64 KVM timing.
 | 714 VM patch | `89a89c699bab11d6740fcdfaed15091260d8e747756de771f5484a8506931502` |
 | 714 VM guest | `c988a56c368ba25beee9f068d48327b1598c5d2dae30a11b1cf77a2d66c0fd69` |
 
+## 715 independent VM disk
+
+The 714 QCOW2 route requires the original 704 backing chain on the
+ARM64 host. As a second route, 715 uses the exact 714 system and vendor
+bytes on a new sparse raw disk. The guest adds one final CPIO entry to
+bind the synthetic filesystem UUID. A different guest digest identifies
+715 in the recorder and all motion checks. Keep results separate from
+714 since a flat disk can affect I/O latency.
+
+Run on a Linux filesystem that supports sparse files. Allow roughly
+3 GiB transient disk space and 4 GiB free RAM for readback. The script
+creates files in a fresh directory and never mounts a volume.
+
+```sh
+python3 -IB "$BOOT/build-h4-standalone.py" "$SYSTEM704" vendor714.img "$GUEST714" independent715
+```
+
+The desktop build produced a 120 GiB logical disk with about 1.5 GiB
+allocated. GPT partition 3 starts at sector 94799872 and has 155199488
+sectors. The checks read the ext4 UUID at byte 1128 and read both nested
+images by the exact directory and file names in the pinned guest.
+All three ext4 filesystems passed read-only checks twice. A swapped
+system and stale vendor were rejected before creating a disk. The
+updated host suite passed 689 tests in 39 groups. Guest SHA-256 is
+`70a7351f70fa93ca14fa991577b65d7302ed041e48a9a863cb1fbb10fbd2ca97`.
+
+Preserve sparse allocation when copying disk1. Use the raw snapshot
+route in test-staged-nvme.sh, the matching VM kernel, six auxiliary
+namespaces and the regular two-core 2 GiB KVM options. Replace only
+the root prefix of the VM command line with root-args. It is not a
+complete command line. This is a disk and initramfs fixture. It does
+not supply the kernel or prove boot, latency, or physical NVMe support.
+
 ## Reproduce
 
 Use private inputs, fresh output directories and the exact upstream
