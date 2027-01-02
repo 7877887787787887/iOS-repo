@@ -8,9 +8,11 @@ No physical boot, panel output, touch interaction or recovery is claimed.
 
 ## Display and startup changes
 
-The Apple display controller checks pitch and whether the scanout buffer
-is reachable in its DMA window. Framebuffer registration alone does not
-prove either. Trial 633 builds on the [keyboard compositor](h4-keyboard632.md)
+The bundled Apple H4 driver's atomic check validates plane geometry,
+stride, aligned start offset, visible byte range and object size. Memory
+mapping and page table allocation happen later in `h4_plane_prepare_fb`
+on the real commit. A successful test cannot guarantee those operations.
+Trial 633 builds on the [keyboard compositor](h4-keyboard632.md)
 and tests the direct plan through DRM atomic TEST_ONLY before accepting
 device composition. A failed test drops the proposed plan and allows the
 existing BGRA client path for that frame. The real present retains the

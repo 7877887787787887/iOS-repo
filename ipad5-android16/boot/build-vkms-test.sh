@@ -7,7 +7,12 @@ saved=$(realpath "${2:?saved development kernel directory}")
 dest=$(realpath -m "${3:?new directory for vkms.ko}")
 panel_metadata=0
 panel_timing=0
+fault=
 timing_args=()
+if [[ $# == 4 && ( $4 == --j72t-h4-reject-check || $4 == --j72t-h4-reject-prepare ) ]]; then
+    fault=${4##*-}
+    set -- "$1" "$2" "$3" --j72t-h4-panel-timing
+fi
 if [[ $# == 4 && $4 == --j72t-h4-prefetch ]]; then
     timing_args=(--prefetch)
     set -- "$1" "$2" "$3" --j72t-h4-panel-timing
@@ -39,6 +44,14 @@ make -s -C "$src" O="$out" -j6 olddefconfig modules_prepare
 cmp "$saved/.config" "$out/.config"
 cp "$saved/Module.symvers" "$out/"
 cp -a "$src/drivers/gpu/drm/vkms" "$out/vkms"
+if [[ -n $fault ]]; then
+    # The test-only discriminator depends on prepare_signaling in this tree.
+    (cd "$src/drivers/gpu/drm"; sha256sum -c - <<'CHECK'
+ab391b227e093bcf0925bc6bd66c9820d77b9f5d9d87ef3ec77363dfeaa89b34  drm_atomic_uapi.c
+4abb67fee0fb38b68790c343dd22507625dafbc9e8b72c3a1d33577843befc42  vkms/vkms_plane.c
+CHECK
+    )
+fi
 if [[ ${4:-} == --j72t* ]]; then
     # Expose only the tablet panel mode. A command-line mode alone leaves
     # the standard landscape preferred mode visible to Android's composer.
@@ -140,6 +153,16 @@ if (( panel_metadata )); then
 fi
 if (( panel_timing )); then
     python3 -IB "$(dirname "$(realpath "$0")")/vkms-timing.py" "$out/vkms" "${timing_args[@]}"
+fi
+if [[ -n $fault ]]; then
+    cp "$(dirname "$(realpath "$0")")/vkms-reject.h" "$out/vkms/"
+    sed -i -e "/^#include \"vkms_drv.h\"/a #define J72VM_REJECT_${fault^^} 1\n#include \"vkms-reject.h\"" \
+        -e '/^static int vkms_plane_atomic_check(/,/^}/s/true, true);/false, false);/' \
+        -e '/^static int vkms_plane_atomic_check(/,/^}/s/^\treturn 0;$/\treturn j72vm_check(new_plane_state, crtc_state);/' \
+        -e '/^static int vkms_prepare_fb(/,/^}/s/^\tshadow_plane_state =/\tif (j72vm_reject_prepare(fb))\n\t\treturn -ENOMEM;\n\n\tshadow_plane_state =/' \
+        "$out/vkms/vkms_plane.c"
+    grep -q 'return j72vm_check(' "$out/vkms/vkms_plane.c"
+    grep -q 'if (j72vm_reject_prepare(' "$out/vkms/vkms_plane.c"
 fi
 make -s -C "$src" O="$out" M="$out/vkms" CONFIG_DRM_VKMS=m -j6 modules
 mkdir "$dest"

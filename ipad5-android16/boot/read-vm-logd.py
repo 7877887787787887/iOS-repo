@@ -310,6 +310,65 @@ def buffer_header(mem, edge, length, end, suffix, following):
                 yield fields
 
 
+def split_import_payload(mem, pos, fields):
+    """The final app import can end on a different physical page than its tag."""
+    page = 16384
+    uid, pid, tid, seq, sec, ns, size = fields
+    edge = pos - pos % page + page
+    remaining = pos + size - edge
+    suffix = b" uid=" + str(uid).encode() + b"\0"
+    marker = b"\x04J72AppPvrImport\0"
+    prior = b"\x04J72AppPvrBridge\0PASS app ICD mapper lookup valid and wrong-pitch rejected" + suffix
+    before = pos - 2*HEADER.size - len(prior)
+    if (not 10000 <= uid < 100000 or not 0 < pid == tid < 4194304 or not sec
+            or not 0 < remaining < size <= 160 or before < edge-page
+            or not mem[pos:edge].startswith(marker)):
+        raise ValueError("Invalid split import payload")
+    previous = HEADER.unpack_from(mem, before)
+    delta = (sec-previous[4])*10**9 + ns-previous[5]
+    head = mem[before:edge]
+    if (previous[:4] != (uid, pid, tid, seq-1) or previous[5] >= 10**9
+            or not 0 <= delta <= 250_000_000 or previous[6] != len(prior)
+            or not head.startswith(HEADER.pack(*previous) + prior + HEADER.pack(*fields))):
+        raise ValueError("Missing mapper before split import payload")
+    matches = []
+    for base in range(0, len(mem)-remaining-HEADER.size, page):
+        end = base + remaining
+        if base == edge-page or mem[end-1] != 0:
+            continue
+        # logd can skip sequence numbers between buffers. Require three
+        # successive text records with plausible timestamps at this offset.
+        cursor = end
+        last, stamp = seq, sec*10**9 + ns
+        limit = min(base+page, len(mem))
+        for i in range(3):
+            if cursor + HEADER.size > limit:
+                break
+            _, p, t, order, s, n, width = HEADER.unpack_from(mem, cursor)
+            cursor += HEADER.size
+            now = s*10**9 + n
+            if (not 0 < p < 4194304 or not 0 < t < 4194304 or n >= 10**9
+                    or not 0 < order-last <= (64 if i == 0 else 1)
+                    or not 0 <= now-stamp <= 250_000_000
+                    or not 4 <= width <= 4068 or cursor + width > limit):
+                break
+            other = mem[cursor:cursor+width]
+            if not (2 <= other[0] <= 7 and b"\0" in other[2:-1] and other[-1] == 0):
+                break
+            cursor += width
+            last, stamp = order, now
+        else:
+            matches.append((base, mem[base:cursor]))
+    if len(matches) != 1:
+        raise ValueError("Unconfirmed split import payload")
+    base, tail = matches[0]
+    body = head[pos-before:] + tail[:remaining]
+    if (body.count(b"\0") != 2 or not body.isascii() or not body.endswith(suffix)
+            or mem[before:edge] != head or mem[base:base+len(tail)] != tail):
+        raise ValueError("Invalid split import payload")
+    return body
+
+
 def app_entries(mem, name):
     """Read ordinary app buffer and import results, including split logd headers."""
     page = 16384
@@ -328,7 +387,10 @@ def app_entries(mem, name):
             _, pid, tid, seq, _, ns, n = fields
             if (0 < pid < 4194304 and 0 < tid < 4194304 and 0 < seq < 1 << 48
                     and ns < 10**9 and len(tag)+2 <= n <= 4068):
-                body = mem[pos:pos+n]
+                if name == b"J72AppPvrImport" and pos+n > edge+page:
+                    body = split_import_payload(mem, pos, fields)
+                else:
+                    body = mem[pos:pos+n]
                 if len(body) == n and body.endswith(b"\0") and HEADER.unpack_from(mem, pos-HEADER.size) == fields:
                     yield fields, body
             continue

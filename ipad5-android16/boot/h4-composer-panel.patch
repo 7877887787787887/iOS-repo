@@ -32,8 +32,8 @@
 -      return {};
 +    auto frame = direct_->Compose(*GetPipe().device, GetOrderLayersByZPos());
 +    if (frame) {
-+      // A valid framebuffer ID alone does not establish that the iBoot
-+      // pitch and the pipe's DMA address window allow this allocation.
++      // Check geometry, pitch and buffer bounds before accepting layers.
++      // The real commit still has to prepare the display mapping.
 +      AtomicCommitArgs candidate{};
 +      candidate.composition = DrmKmsPlan::CreateDrmKmsPlan(GetPipe(), {*frame}, std::nullopt);
 +      candidate.color_matrix = identity_color_matrix_;

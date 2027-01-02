@@ -41,6 +41,38 @@ def fixture(mode):
 
 
 class PitchVerifier(unittest.TestCase):
+    def test_import_payload_crossing_page_needs_unique_evidence(self):
+        data = runpy.run_path(str(Path(__file__).with_name("read-vm-logd.py")))
+        read = lambda buf: list(data["app_entries"](buf, b"J72AppPvrImport"))
+        bridge, result = (b"\x04" + tag.encode() + b"\0" + msg.encode() + b"\0"
+                          for _, _, _, _, tag, msg in fixture("bind")[-2:])
+        page = 16384
+
+        def item(seq, body, ns=5):
+            return header.pack(10045, 24, 24, seq, 123, ns, len(body)) + body
+
+        neighbors = b"".join(item(i, b"\x04Service\0event\0") for i in (18, 19, 20))
+        for cut in (len(b"\x04J72AppPvrImport\0"), 31, len(result)-1):
+            front = item(14, bridge) + item(15, result)[:header.size+cut]
+            back = result[cut:] + neighbors
+            mem = bytearray(4*page)
+            mem[page-len(front):page] = front
+            # A misleading physical neighbour with a NUL in the right place.
+            mem[page:page+len(result)-cut] = b"\x99"*(len(result)-cut-1) + b"\0"
+            mem[2*page:2*page+len(back)] = back
+            self.assertEqual(read(mem), [(header.unpack_from(item(15, result)), result)])
+            changed = mem.copy()
+            changed[page-cut+18 if cut > 18 else 2*page+18-cut] = ord("X")
+            self.assertNotEqual(read(changed)[0][1], result)
+            for offset in (page-len(front), 2*page+len(result)-cut-1, 2*page+len(back)-1):
+                bad = mem.copy()
+                bad[offset] ^= 1
+                with self.assertRaisesRegex(ValueError, "split import payload"):
+                    read(bad)
+            mem[3*page:3*page+len(back)] = back
+            with self.assertRaisesRegex(ValueError, "split import payload"):
+                read(mem)
+
     def test_split_buffer_header_requires_same_uid_and_both_neighbors(self):
         reader = runpy.run_path(str(Path(__file__).with_name("read-vm-logd.py")))
         previous = b"\x03System\0diagnostic event\0"

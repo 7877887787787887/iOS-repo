@@ -1,0 +1,34 @@
+--- a/hwc2_device/HwcDisplay.h
++++ b/hwc2_device/HwcDisplay.h
+@@ -119,6 +119,8 @@
+                                 std::vector<ReleaseFence> &out_release_fences)
+       -> bool;
+ 
++  bool HasPreparedH4Frame() const { return prepared_.has_value(); }
++
+   auto GetFrontendPrivateData() -> std::shared_ptr<FrontendDisplayBase> {
+     return frontend_private_data_;
+   }
+--- a/hwc3/ComposerClient.cpp
++++ b/hwc3/ComposerClient.cpp
+@@ -829,5 +829,6 @@
+ 
+     ::android::SharedFd present_fence;
+     std::vector<HwcDisplay::ReleaseFence> release_fences;
++    const bool prepared_h4 = display->HasPreparedH4Frame();
+     const int64_t before_present = primary ? now() : 0;
+     bool ret = display->PresentStagedComposition(hwc3_display
+@@ -851,6 +852,13 @@
+     }
+ 
+     if (!ret) {
++      // A failed prepared frame consumes its plan. A following present-only
++      // command must not import the previously validated device layers.
++      if (prepared_h4) {
++        hwc3_display->must_validate = true;
++        cmd_result_writer_->AddError(hwc3::Error::kNotValidated);
++        return;
++      }
+       cmd_result_writer_->AddError(hwc3::Error::kBadDisplay);
+       return;
+     }

@@ -12,6 +12,12 @@ PREFETCH = "8d42e61591bf8ed02fd31708f6dff7d30b802f49f3f8be27057bb190af915593"
 TIMED_PANEL = "86e86c34e6b9a4f76a0b401fa1ff9d8dca2f3806facba2d85ecdac1a0f83af02"
 ORIGINAL = "ad08da87c17c9432e673c81bd472b041ed0f77a23221190abb1a4066ba08d1eb"
 PANEL = "7dedc9e40ba491a9304557bda4ac8d4a93f5437a4bfd8aeefd5898b2b7899452"
+PANEL633_GUEST = "665eeeace5f9dbd9a2b5a756b003f0e057c30407849a96599a5298e1677fe3df"
+RETRY634_GUEST = "85fcbfaec3206a88e31d5130d1d67c786b25f1420b716a3c1a54523fa43473b1"
+REJECTIONS = {
+    "check": "8a0bd9281ac8d8c79d9005fd8fc73c5cc9451c56408e79157b9a1e7240525bf2",
+    "prepare": "db7b79f5a3723580f20f559bf414579101b17d05c303735d3dc0decd6aa17e91",
+}
 
 
 audio = runpy.run_path(str(Path(__file__).with_name("check-h4-pcm.py")))
@@ -27,6 +33,19 @@ def replace_driver(blob, module, *, sync=False):
         panel = PREFETCH
     if sha256(module).hexdigest() != (audio["SYNC_MODULE"] if sync else panel):
         raise ValueError("Unrecognized replacement driver")
+    return _replace_module(blob, module, target, old)
+
+
+def rejection_guest(blob, module, stage):
+    """Build an isolated negative test from a pinned panel VM boot fixture."""
+    if sha256(blob).hexdigest() not in (PANEL633_GUEST, RETRY634_GUEST):
+        raise ValueError("Expected a known panel VM initramfs")
+    if REJECTIONS.get(stage) != sha256(module).hexdigest():
+        raise ValueError("Unexpected VKMS rejection module")
+    return _replace_module(blob, module, b"vkms.ko", TIMED_PANEL)
+
+
+def _replace_module(blob, module, target, old):
     stream = zlib.decompressobj(31)
     stream.decompress(blob)
     if not stream.eof or not stream.unused_data:
