@@ -54,11 +54,39 @@ def check(server, events, manager, receiver):
     return pid, start, bound, last
 
 
+def cleanup_broadcast(mem, start, fields):
+    """Join a split BOOT_COMPLETED payload to a unique adjacent deletion result."""
+    uid, pid, tid, seq, sec, ns, length = fields
+    first = b"\x04extservices\0" + STEPS[0][1] + b"\0"
+    following = b"\x03extservices\0" + STEPS[1][1] + b"\0"
+    edge = (start//16384+1)*16384
+    head = mem[start:edge]
+    if (not 10000 <= uid < 100000 or tid != pid or length != len(first)
+            or not len(first)-32 <= len(head) < len(first) or head != first[:len(head)]):
+        return None
+    h = ui["decoder"]["HEADER"]
+    tail = length-len(head)
+    candidates = []
+    for pos in ui["decoder"]["literal_offsets"](mem, following, tail+h.size):
+        page = pos-tail-h.size
+        if page % 16384 or page == edge-16384:
+            continue
+        entry = h.unpack_from(mem, page+tail)
+        payload = head + mem[page:page+tail]
+        if (entry[:4] == (uid, pid, tid, seq+1) and entry[5] < 10**9
+                and 0 <= (entry[4]-sec)*10**9+entry[5]-ns <= 100_000_000
+                and entry[-1] == len(following) and payload == first
+                and mem[start:edge] == head and mem[page:pos+len(following)] ==
+                payload[-tail:]+h.pack(*entry)+following):
+            candidates.append(payload)
+    return candidates[0] if len(candidates) == 1 else None
+
+
 def cleanup_entries(mem):
     """Read an intact receiver payload even when its log header crosses a 16K page."""
     decoder = ui["decoder"]
     header = decoder["HEADER"]
-    rows = list(decoder["text_entries"](mem, b"extservices"))
+    rows = list(decoder["text_entries"](mem, b"extservices", continuation=cleanup_broadcast))
     # Use only the page containing the matching BOOT_COMPLETED log. Walk
     # actual serialized entries up to the cut, then require the next record
     # after a split result to corroborate its sequence and time.

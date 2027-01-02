@@ -279,6 +279,33 @@ class ExitScan(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Conflicting launch"):
             read(launch+row(100, start, 3000000)+draw, 225)
 
+    def test_files_first_and_reopen_logs_are_separate(self):
+        def row(i, message):
+            label = b"ActivityTaskManager"
+            buf = b"\x04"+label+b"\0"+message+b"\0"
+            return decoder["HEADER"].pack(1000, 825, 828, i, 450, i*1000000, len(buf))+buf
+        launcher = b"START u0 {cat=[android.intent.category.LAUNCHER] cmp="
+        open_files = launcher+b"com.android.documentsui/.LauncherActivity} result code=0"
+        files = b"START u0 {cmp=com.android.documentsui/.files.FilesActivity} result code="
+        screen = b"Displayed com.android.documentsui/.files.FilesActivity for user 0: +3ms"
+        clock = launcher+b"com.android.deskclock/.DeskClock} result code="
+        clock_screen = b"Displayed com.android.deskclock/.DeskClock for user 0: +2ms"
+        events = [open_files, files+b"0", screen, clock+b"0", clock_screen,
+                  open_files, files+b"2", screen, clock+b"2"]
+        def encode(seq):
+            return b"".join(row(i, event) for i, event in enumerate(seq, 1))
+        read = decoder["launch_spans"]
+        data = encode(events)
+        self.assertNotIn("Files", read(data, 825))
+        spans = read(data, 825, reopen=True)
+        self.assertEqual(spans["Files"]["start_seq"], 1)
+        self.assertEqual(spans["Reopen Files"]["display_seq"], 8)
+        self.assertEqual(spans["Reopen Files"]["start_to_redirect_ms"], 1)
+        for bad in [events[:-1], events+[open_files], events[:6]+events[7:],
+                    events[:6]+[screen, files+b"2", clock+b"2"]]:
+            with self.assertRaises(ValueError):
+                read(encode(bad), 825, reopen=True)
+
     def test_files_redirect_is_not_a_second_launcher_start(self):
         tag = b"ActivityTaskManager"
         launch = entry(b"START u0 {cat=[android.intent.category.LAUNCHER] cmp=com.android.documentsui/.LauncherActivity} result code=0", tag, 4, seq=100)

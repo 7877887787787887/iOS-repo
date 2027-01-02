@@ -3,7 +3,7 @@
 # Keep the HAL, feature XML, SELinux, stored preferences and keyguard intact.
 set -euo pipefail
 umask 077
-[[ $# == 5 ]] || { echo "Usage: $0 AOSP TARGET_APK VENDOR_IMG NEW_DIR bluetooth|snapshots|motion|launch|half|fade|fade-only" >&2; exit 2; }
+[[ $# == 5 ]] || { echo "Usage: $0 AOSP TARGET_APK VENDOR_IMG NEW_DIR bluetooth|snapshots|motion|launch|half|quick|fade|fade-only" >&2; exit 2; }
 boot=$(dirname "$(realpath -e "$0")")
 a=$(realpath -e "$1")
 apk=$(realpath -e "$2")
@@ -26,9 +26,12 @@ case "$5" in
         id=0x01110140 entry=config_disableTaskSnapshots previous=false value=true
         expected=d7d10e166d3f89ad4b18057dc7aa43390100339f6ee80da5fd89dfc7e66f3f77
         ;;
-    motion|half)
+    motion|half|quick)
         verify "$apk" 81063a19f35cd1f39cd0e1016c58d9f24be8b6070888b957f44b39a104b79ce9
-        if [[ $5 == half ]]; then
+        if [[ $5 == quick ]]; then
+            verify "$vendor" 57576d113164130efbbe2ff435606c1f9fd9533bea59642e950e2ccd164b62b4
+            expected=cc2d2be29f10b61e91767e559310f620274f1d978ff88dd3af5dfcf1b8ecca90
+        elif [[ $5 == half ]]; then
             verify "$vendor" c1e936222416152ca690bdf9c14b3a5276e494aea1e27aeecff413989e507454
             expected=f65700d90d2768dea0cea02dfcb5aad3c4bfe6cfb8769af17dbf1c36218ed5d9
         else

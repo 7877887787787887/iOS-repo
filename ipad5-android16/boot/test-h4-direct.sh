@@ -42,6 +42,9 @@ if grep -q '^#include "h4-wallpaper.inc"' "$inc"; then
     if grep -q 'status == 1, opacity' "$inc"; then
         echo '#define H4_TEST_LAUNCH' >>"$tmp/check.cpp"
     fi
+    if grep -q 'lower_scaler' "$inc"; then
+        echo '#define H4_TEST_RESTORE' >>"$tmp/check.cpp"
+    fi
     if grep -q 'J72Flat frame' "$inc"; then
         echo '#define H4_TEST_FLAT_FADE' >>"$tmp/check.cpp"
     fi

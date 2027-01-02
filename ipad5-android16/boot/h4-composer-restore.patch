@@ -1,0 +1,75 @@
+--- a/hwc2_device/h4-direct.inc
++++ b/hwc2_device/h4-direct.inc
+@@ -170,7 +170,8 @@
+   const auto *b = layer.TraceBuffer();
+   const auto& pi = layer.GetLayerData().pi;
+   const bool rgba = !behind && (z || opaque_rgba || black_base);
+-  const bool premult = !behind && (z || black_base);
++  const bool restore = behind && scale && z == 2 && layer.TraceBlend() == BufferBlendMode::kPreMult;
++  const bool premult = restore || (!behind && (z || black_base));
+   if (layer.GetSfType() != HWC2::Composition::Device || layer.GetZOrder() != z ||
+       !b || b->width != kW || b->height != height || b->pitches[0] != kStride ||
+       b->modifiers[0] || b->offsets[0] || b->prime_fds[0] < 0 ||
+@@ -212,7 +213,7 @@
+   std::array<h4::Target, 3> targets{};
+   h4::HomePainter painter{};
+   unsigned band_frames = 0;
+-  h4::LaunchScale scaler{};
++  h4::LaunchScale scaler{}, lower_scaler{};
+   bool disabled = false;
+
+   std::shared_ptr<LayerData> Compose(DrmDevice& drm, const std::vector<HwcLayer*>& layers) {
+@@ -254,8 +255,7 @@
+         if (count == 6) {
+           const auto& low = layers[2]->GetLayerData().pi;
+           const auto& high = layers[3]->GetLayerData().pi;
+-          if (low.alpha != 1.f || high.alpha != 1.f ||
+-              !h4::Layout(*layers[2], 2, 0, h4::kH, false, false, false, nullptr, &scaler, true) ||
++          if (!h4::Layout(*layers[2], 2, 0, h4::kH, false, false, false, nullptr, &lower_scaler, true) ||
+               !h4::Layout(*layers[3], 3, 0, h4::kH, false, false, false, nullptr, &scaler)) return {};
+           const auto& a = *low.display_frame.i_rect;
+           const auto& b = *high.display_frame.i_rect;
+@@ -354,7 +354,8 @@
+           painter.Draw(out, base, input[1]->ptr, input[status]->ptr,
+                                 count == 3 ? nullptr : input[count-1]->ptr,
+                                 count >= 5 ? input[status-1]->ptr : nullptr, overlay_top, taskbar_top, scale,
+-                                count == 6 ? input[2]->ptr : nullptr);
++                                count == 6 ? input[2]->ptr : nullptr,
++                                count == 6 ? &lower_scaler : nullptr);
+       if (taken && taken < 32 && (++band_frames % 32) == 1)
+         ALOGI("J72Bands shared frame %u helper bands %u", band_frames, taken);
+     } else if (overlay) {
+--- a/hwc2_device/h4-wallpaper.inc
++++ b/hwc2_device/h4-wallpaper.inc
+@@ -146,7 +146,7 @@
+             const uint8_t *status, const uint8_t *taskbar,
+             const uint8_t *overlay = nullptr, unsigned overlay_top = 0,
+             unsigned taskbar_top = 1780, const LaunchScale *scale = nullptr,
+-            const uint8_t *underlay = nullptr) const {
++            const uint8_t *underlay = nullptr, const LaunchScale *lower_scale = nullptr) const {
+     auto rows = [&](unsigned first, unsigned end) {
+       if (!overlay && !scale && !underlay) {
+         DrawHomeBand(first, end, out, wall, app, status, taskbar, taskbar_top);
+@@ -164,15 +164,17 @@
+                              taskbar && y >= taskbar_top ? taskbar + (y-taskbar_top)*kStride : nullptr;
+         const uint8_t *fg = scale ? scale->Row(scaled, overlay, y) :
+                             overlay && y >= overlay_top ? overlay + (y-overlay_top)*kStride : nullptr;
+-        // When the app arrives during its splash, both have the same crop
+-        // and destination. The XBGR app contributes opaque RGB in that box.
+-        const auto *lower = underlay && fg ? scale->Row(under, underlay, y) : nullptr;
++        // The restored app and splash share geometry but fade independently.
++        const auto *lo = lower_scale ? lower_scale : scale;
++        const auto *lower = underlay && fg ? lo->Row(under, underlay, y) : nullptr;
+         for (unsigned i = 0; i < kW/4; ++i) {
+           const unsigned offset = y*kStride + i*16;
+           auto pixel = fg ? vld1q_u8(fg + i*16) : vdupq_n_u8(0);
+           if (lower && i >= scale->start && i < scale->end) {
+-            const auto a = vandq_u8(solid, scale->opacity[i]);
+-            pixel = BlendHome(pixel, vorrq_u8(vld1q_u8(lower + i*16), a));
++            // Row has premultiplied RGB. Replace the undefined X byte with
++            // the app's plane alpha, including zero in the edge padding.
++            const auto app_pixel = vbslq_u8(solid, lo->opacity[i], vld1q_u8(lower + i*16));
++            pixel = BlendHome(pixel, app_pixel);
+           }
+           // Only discard the wallpaper and launcher when every lane is opaque.
+           if (!scale || !fg || vminvq_u32(vreinterpretq_u32_u8(pixel)) < 0xff000000u) {

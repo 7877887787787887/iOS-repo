@@ -597,6 +597,11 @@ def text_entries(mem, tag, *, continuation=None, with_time=False):
         # system UID. Do not turn a damaged header into a second writer.
         if tag == b"SystemServerTiming" and start % 16384 < HEADER.size and uid != 1000:
             continue
+        # A split artd header can borrow both UID and PID from a
+        # different physical page. Keep intact conflicting records.
+        # Never substitute a writer for the missing bytes.
+        if tag == b"artd" and start % 16384 < HEADER.size and uid != 1082:
+            continue
         repair = codec_continuation if tag == b"J72Codec" else continuation
         if tag == b"J72AppPvrBridge" and payload[:1] == b"\x04" and continuation is None:
             repair = bridge_continuation
@@ -954,7 +959,7 @@ APP_WINDOWS = {b"com.android.settings/.Settings": "Settings",
 DISPLAYED = re.compile(rb"Displayed (\S+) for user 0: \+(?:([1-9]\d?)s)?(?:([1-9]\d{0,2})ms)?")
 
 
-def launch_spans(mem, server):
+def launch_spans(mem, server, *, reopen=False):
     """Interval between this boot's launcher START and first matching Displayed log.
 
     The server logs the launch after processing the request. Its timestamp
@@ -972,12 +977,17 @@ def launch_spans(mem, server):
                 displayed = DISPLAYED.fullmatch(msg)
                 if displayed and (displayed[2] or displayed[3]):
                     kind, name = "display", APP_WINDOWS.get(displayed[1])
-                elif msg.startswith(b"START u0 {") and msg.endswith(b" result code=0"):
+                elif msg.startswith(b"START u0 {") and (msg.endswith(b" result code=0") or
+                        (reopen and msg.endswith(b" result code=2"))):
                     cmp = re.findall(rb"[{ ]cmp=([^ }]+)(?=[ }])", msg)
                     if len(cmp) != 1:
                         continue
                     name = windows.get(cmp[0])
-                    if b"cat=[android.intent.category.LAUNCHER]" in msg:
+                    if msg.endswith(b" result code=2"):
+                        if cmp[0] == b"com.android.documentsui/.files.FilesActivity" or (
+                                name == "Clock" and b"cat=[android.intent.category.LAUNCHER]" in msg):
+                            kind = "restore"
+                    elif b"cat=[android.intent.category.LAUNCHER]" in msg:
                         if name != "Files" or cmp[0].endswith(b"/.LauncherActivity"):
                             kind = "start"
                     elif cmp[0] == b"com.android.documentsui/.files.FilesActivity":
@@ -992,6 +1002,24 @@ def launch_spans(mem, server):
                 if seen.setdefault(seq, row) != row:
                     raise ValueError("Conflicting launch log sequence")
                 route[name].setdefault(kind, set()).add((seq, stamp))
+    if reopen:
+        # A second tap on Files starts its launcher again, then brings the
+        # existing task to front. Clock is singleTask and can resume with
+        # no second Displayed event. Do not count either as a fresh launch.
+        files, clock = route["Files"], route["Clock"]
+        if (any(len(files.get(k, ())) != count for k, count in
+                (("start", 2), ("display", 2), ("redirect", 1), ("restore", 1)))
+                or any(len(clock.get(k, ())) != 1 for k in ("start", "restore", "display"))):
+            raise ValueError("Incomplete recent activity sequence")
+        f1, f2 = sorted(files["start"])
+        d1, d2 = sorted(files["display"])
+        c1, c2 = next(iter(clock["start"])), next(iter(clock["restore"]))
+        chain = (f1, next(iter(files["redirect"])), d1, c1, next(iter(clock["display"])),
+                 f2, next(iter(files["restore"])), d2, c2)
+        if not all(a < b and t < u for (a, t), (b, u) in zip(chain, chain[1:])):
+            raise ValueError("Reordered recent activity sequence")
+        files.update(start={f1}, display={d1})
+        route["Reopen Files"] = dict(start={f2}, display={d2}, redirect=files["restore"])
     result = {}
     for name, rows in route.items():
         if len(rows.get("start", ())) != 1 or len(rows.get("display", ())) != 1:

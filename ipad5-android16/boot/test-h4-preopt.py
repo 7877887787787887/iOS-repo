@@ -13,6 +13,20 @@ pre = vm["pre"]
 
 
 class Preopt(unittest.TestCase):
+    def test_split_arts_writer_cannot_claim_a_second_identity(self):
+        d = vm["ui"]["decoder"]
+        data = b"\x04artd\0GetBestInfo: BookmarkProvider\0"
+        def entry(uid, pid):
+            return d["HEADER"].pack(uid, pid, 960, 4047, 42, 12345, len(data)) + data
+        real = entry(1082, 955)
+        torn = entry(0, 768)
+        pad = bytes(16384-5)
+        read = lambda m: list(d["text_entries"](m, b"artd"))
+        self.assertEqual(read(pad+torn), [])
+        self.assertEqual(read(pad+torn+real), read(real))
+        self.assertEqual(len(read(torn+real)), 2)
+        self.assertEqual(len(read(pad+entry(1082, 956)+real)), 2)
+
     def test_split_art_service_zero_tail_is_not_a_second_record(self):
         d = vm["ui"]["decoder"]
         prefix = b"\x04ArtService\0Dexopt "
@@ -30,6 +44,10 @@ class Preopt(unittest.TestCase):
         prior = (1082, 956, 4100, 4, b"GetBestInfo: earlier")
         live = 841, {daemon, prior}, {result}
         self.assertEqual(join(841, live, {daemon}, {result}), live[1:])
+        with self.assertRaisesRegex(ValueError, "sequence 4100") as problem:
+            join(841, live, {daemon, (*prior[:4], b"private payload")}, {result})
+        self.assertNotIn("private payload", str(problem.exception))
+        self.assertIn("(1082, 956, 4, 15, False, True)", str(problem.exception))
         for server, art, records in ((842, {daemon}, {result}), (841, set(), {result}),
                                      (841, {daemon}, set()),
                                      (841, {daemon, (*prior[:4], b"conflict")}, {result})):

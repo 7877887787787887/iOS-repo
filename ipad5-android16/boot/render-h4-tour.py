@@ -50,6 +50,11 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 
 
 def timeline(events, duration):
+    if [e[0] for e in events] == ["Reopen Files", "Home", "Reopen Clock", "Home"]:
+        starts = [0.] + [points[0][0] for _, points, _ in events] + [duration]
+        if not all(0 <= a < b < 59 for a, b in zip(starts, starts[1:])):
+            raise ValueError("Unexpected recent app timeline")
+        return starts, ["Tablet home screen", "Reopen Files", "Return home", "Reopen Clock", "Return home"]
     if [e[0] for e in events[:2]] == ["Apps", "Focus"]:
         # Use one chapter per edit, preserving the individual key markers.
         groups = [("Apps", 1, "Swipe up for apps"), ("Focus", 1, "Show the keyboard"),
@@ -219,7 +224,7 @@ def boot_timeline(boot):
 def keyguard_timeline(boot):
     """A visual diagnostic only. No claim about input focus or service identity."""
     duration = visual_timeline(boot)
-    if (boot["trial"] not in ("635", "638", "639", "640", "641", "642", "646", "647", "648", "649", "650", "651", "652", "654", "656", "658", "659", "660", "661", "662", "664", "665", "667", "668", "669", "670", "671", "673", "675", "676", "677", "678", "679", "681") or not 1 <= len(boot["events"]) <= 2
+    if (boot["trial"] not in ("635", "638", "639", "640", "641", "642", "646", "647", "648", "649", "650", "651", "652", "654", "656", "658", "659", "660", "661", "662", "664", "665", "667", "668", "669", "670", "671", "673", "675", "676", "677", "678", "679", "681", "683", "685", "686") or not 1 <= len(boot["events"]) <= 2
             or not any(t == boot["locked"] for t, _ in boot["frames"])
             or not 0 < boot["boot_checked"] < boot["home"]):
         raise ValueError("Missing keyguard evidence")

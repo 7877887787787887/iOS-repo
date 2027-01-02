@@ -14,6 +14,26 @@ events = [(action, [(t, 100, 150)], t + .08) for t, action in enumerate(actions,
 
 
 class VideoCadence(unittest.TestCase):
+    def test_recent_app_route_and_commit_continuity(self):
+        audit = runpy.run_path(str(Path(__file__).with_name("audit-h4-reopen.py")))
+        first = dict(frames=[[0., 2]], guest_ns=[130])
+        commits = [[i*2, 0x31544b56, i*100+1, i*100+2, i*100+30, i*100+32, i*100+34]
+                   for i in range(1, 7)]
+        actions = audit["tour"]["recorder"]["REOPEN"]
+        rows = [(name, [(t,x,y)], t+.04)
+                for t,(name,x,y,_,_,_) in enumerate(actions,1)]
+        data = dict(frames=[[i-.5,i*2+2] for i in range(1,6)], events=rows,
+                    guest_ns=[r[4] for r in commits[1:]], quick_contacts=True,
+                    reopen=True, duration=5.)
+        times = audit["timings"](data, first, commits, commits[:1])
+        self.assertEqual(times[1:], render["timeline"](rows, 5.)[0][1:])
+        for change in (dict(events=rows[:-1]), dict(events=rows[::-1]), dict(reopen=False),
+                       dict(guest_ns=[1,2,3,4,5]), dict(frames=data["frames"][1:])):
+            with self.assertRaises(ValueError):
+                audit["timings"]({**data, **change}, first, commits, commits[:1])
+        with self.assertRaises(ValueError):
+            audit["timings"](data, first, commits, commits[1:])
+
     def test_short_taps_keep_the_same_targets_and_launch_windows(self):
         recorder = runpy.run_path(str(Path(__file__).with_name("record-h4-tour.py")))
         old = recorder["scroll_route"](3)

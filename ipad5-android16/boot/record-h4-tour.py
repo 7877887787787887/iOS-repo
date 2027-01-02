@@ -29,6 +29,15 @@ TIP_TAP = ("Done", 261, 448, 448, .07, 2.5)
 RETRY_APPS = ("Retry apps", *TOUR[0][1:])
 
 
+# Separate from the cold route so a fast reopen can never replace first-launch timing.
+REOPEN = [
+    ("Reopen Files", 221, 391, 391, .04, 1.8),
+    ("Home", 302, 498, 498, .04, 1.0),
+    ("Reopen Clock", 57, 44, 44, .04, 1.8),
+    ("Home", 302, 498, 498, .04, 1.2),
+]
+
+
 def scroll_route(pairs):
     if type(pairs) is not int or pairs not in (1, 3):
         raise ValueError("Expected one or three scroll pairs")
@@ -112,7 +121,7 @@ def save_capture(dest, data, pixels):
         json.dump(data, file)
 
 
-def record(window, stream, dest, *, first_launch=False, stock_drawer=False, charger_until=None):
+def record(window, stream, dest, *, first_launch=False, stock_drawer=False, charger_until=None, reopen=False):
     # SD storage can pause for seconds. Keep the original 1600-frame cap
     # (900 MiB of RGB at most), and write only after the last input.
     frames, events, pixels, guest_times = [], [], [], []
@@ -154,7 +163,10 @@ def record(window, stream, dest, *, first_launch=False, stock_drawer=False, char
                     pixels.append(sample[-1])
                     guest_times.append(round(sample[3] * 1e9))
                     frames.append((t - start, seq))
-            time.sleep(.003)
+            # Restoring a task can issue two previews only 1.1 ms apart.
+            # Poll the extra six-second capture more often. Preserve the
+            # original cadence and missed-frame counts for the cold tour.
+            time.sleep(.00035 if reopen else .003)
 
     # The keyguard recorder already held the complete Home for 500 ms.
     # Send the first real input promptly instead of adding a filming pause.
@@ -166,6 +178,10 @@ def record(window, stream, dest, *, first_launch=False, stock_drawer=False, char
         if sample_timing or not (first_launch and stock_drawer):
             raise ValueError("Quick contacts require the stock cold tour without FrameTimeline")
         route = quick_contacts(route)
+    if reopen:
+        if not quick or pairs != 3 or sample_launch or charger_until is not None:
+            raise ValueError("Reopening requires the six-swipe quick tour and a separate capture")
+        route = REOPEN.copy()
     while route:
         label, x, y, end, hold, duration = route.pop(0)
         if stock_drawer and label == "Settings":
@@ -193,6 +209,9 @@ def record(window, stream, dest, *, first_launch=False, stock_drawer=False, char
                 # The VM inserts USB on a boot-relative timer. An earlier
                 # Home must not end the observation mid-ripple.
                 duration = max(duration, charger_until - time.monotonic())
+        if reopen and label.startswith("Reopen ") and (not pixels or not
+                vk["launcher_sample"]("AR24", pixels[-1], after_stock_app=True)):
+            raise ValueError("Expected Home before reopening an app")
         stamp = time.monotonic()
         send([axis("x", x, 383), axis("y", y, 511), button(True)])
         down_ack.append(time.monotonic() - start)
@@ -236,7 +255,9 @@ def record(window, stream, dest, *, first_launch=False, stock_drawer=False, char
     data["down_ack"] = down_ack
     if quick:
         data["quick_contacts"] = True
-    if pairs != 1:
+    if reopen:
+        data["reopen"] = True
+    elif pairs != 1:
         data["scroll_pairs"] = pairs
     if launch_timeline:
         data["launch_timeline"] = launch_timeline

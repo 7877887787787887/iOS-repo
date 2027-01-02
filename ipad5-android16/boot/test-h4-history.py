@@ -9,6 +9,80 @@ build = runpy.run_path(str(HERE/"derive-h4-motion-vm.py"))
 
 
 class History(unittest.TestCase):
+    def test_restored_app_preserves_system_and_needs_a_matched_present(self):
+        p = build["RESTORE"]
+        self.assertEqual(p.parent.vendor, build["QUICK"].vendor)
+        self.assertEqual(p.target_system, build["HEAP"].target_system)
+        self.assertEqual(len({p.outer_block(n) for n in p.changes}), 74)
+        self.assertEqual(history["keyguard"]["GUESTS"][p.ramdisk], "686")
+        comp = history["load"]("audit-h4-composer")
+        layers = [(0,393218,2160,2400,875708993,8704,2,59,0,0,1536,2048),
+                  (1,393218,1536,2048,875708993,6144,2,25,0,0,1536,2048),
+                  (2,393218,1536,2048,875709016,6144,2,26,148,198,1388,1850),
+                  (3,393218,1536,2048,875708993,6144,2,26,148,198,1388,1850),
+                  (4,393218,1536,48,875708993,6144,2,25,0,0,1536,48),
+                  (5,393218,1536,268,875708993,6144,2,25,0,1780,1536,2048)]
+        data = {"frames": [[0, 6], [.02, 8]]}
+        records = {43: (1, 5, 6, 8, 10, 0), 44: (11, 5000, 0, 7011, 7012, 0)}
+        commits = [[n, 0x31544b56, *([t]*5)] for n, t in ((6, 9), (8, 7011))]
+        def audit():
+            return comp["restore_frames"](records, commits, {43: layers, 44: layers}, data)
+        self.assertEqual(audit(), {"client_ms": [0.0], "direct_ms": [.007],
+                                   "all_client_frames": 1, "submissions": 2})
+        layers[3] = (*layers[3][:-1], 1849)
+        self.assertEqual(audit()["direct_ms"], [])
+        records[45] = records[44]
+        with self.assertRaises(ValueError):
+            audit()
+        del records[45]
+        commits.pop()
+        with self.assertRaises(ValueError):
+            audit()
+
+    def test_quick_transition_comparison_is_independent_of_files(self):
+        p = build["QUICK"]
+        self.assertEqual(p.parent, build["FILES"].parent)
+        self.assertEqual(p.target_system, build["HEAP"].target_system)
+        self.assertNotEqual(p.target_system, build["FILES"].target_system)
+        self.assertNotEqual(p.vendor, p.parent.vendor)
+        self.assertEqual(p.changes, build["HALF"].changes)
+        self.assertEqual(history["keyguard"]["GUESTS"][p.ramdisk], "685")
+        self.assertEqual(p.outer_block(28891), 386927)
+        with self.assertRaises(ValueError):
+            p.outer_block(28902)
+
+    def test_files_system_update_is_scoped(self):
+        p = build["FILES"]
+        self.assertEqual(p.parent.guest, build["HEAP"].ramdisk)
+        self.assertEqual(p.vendor, build["HEAP"].vendor)
+        self.assertNotEqual(p.target_system, p.parent.system)
+        self.assertNotIn(p, build["DRIVERS"])
+        self.assertEqual(history["keyguard"]["GUESTS"][p.ramdisk], "683")
+        self.assertEqual(len(p.changes), 2064)
+        self.assertEqual(len({p.outer_block(n) for n in p.changes}), len(p.changes))
+        self.assertEqual(p.outer_block(334615), 387696)
+        self.assertEqual(p.outer_block(336660), 391701)
+        for n in (-1, 2, 183198, 196622, 327681, 334611, 336661):
+            with self.assertRaises(ValueError):
+                p.outer_block(n)
+        with self.assertRaises(ValueError):
+            build["files_clusters"](None, b"bad delta")
+
+    def test_files_speed_is_prior_to_the_launcher_request(self):
+        info = b"GetBestInfo: odex next to the dex file ("
+        app = b"/system/priv-app/DocumentsUI/oat/arm64/DocumentsUI.odex"
+        msg = info + app + b") is kOatUpToDate with filter 'speed' executable 'false'"
+        row = (1082, 966, 3722, 4, msg)
+        other = (1082, 966, 3500, 4, info+b"/system/framework/oat/arm64/apex@foo.odex)")
+        span = dict(start_seq=15011, display_seq=15155)
+        check = history["files_speed"]
+        self.assertEqual(check([row, other, row], span)["selection_seq"], 3722)
+        for change in ([row], [other], [row, other, (*row[:4], msg.replace(b"speed", b"verify"))],
+                       [other, (1082, 967, *row[2:])], [other, (1082, 966, 15200, 4, msg)],
+                       [other, row, (1082, 966, 3723, 4, b"Running dex2oat: "+app)]):
+            with self.assertRaises(ValueError):
+                check(change, span)
+
     def test_vm_mapper_stays_out_of_device_package(self):
         baseline, mapped = build["LIFT"], build["REUSE"]
         self.assertEqual(mapped.parent.guest, baseline.ramdisk)

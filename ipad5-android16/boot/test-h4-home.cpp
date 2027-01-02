@@ -219,11 +219,15 @@ static void check_home() {
     assert(!scale.Setup(100,4,1436,2044,1));
     for(float a : {-0.1f, 1.1f, std::numeric_limits<float>::quiet_NaN()})
         assert(!scale.Setup(0,0,1536,2048,a));
-    struct Case { unsigned x,y; float opacity; bool flat=false, lower=false; };
+    struct Case { unsigned x,y; float opacity; bool flat=false, lower=false; float low_alpha=1.f; };
     const auto original=fg;
     for (Case s : {Case{192,256,0.f}, {183,244,.39f}, {10,13,1.f}, {1,1,.92f}, {0,0,.5f}
 #ifdef H4_TEST_SOLID
                    ,{3,4,1.f,false,true}, {1,2,1.f,true,true}, {183,244,.47f,true}, {6,8,1.f,true}
+#endif
+#ifdef H4_TEST_RESTORE
+                   ,{148,198,.5f,true,true,.5f}, {183,244,.2f,false,true,.8f},
+                    {1,1,.8f,true,true,0.f}, {0,0,0.f,false,true,1.f}
 #endif
                   }) {
         if (s.flat) {
@@ -235,10 +239,16 @@ static void check_home() {
             fg[1800*kStride+5]=3;
         }
         assert(scale.Setup(s.x,s.y,kW-s.x,kH-s.y,s.opacity));
+#ifdef H4_TEST_RESTORE
+        LaunchScale low_scale{};
+        assert(low_scale.Setup(s.x,s.y,kW-s.x,kH-s.y,s.low_alpha));
+#endif
         std::fill(out.begin(),out.end(),0xcd);
         const auto start=std::chrono::steady_clock::now();
         paint.Draw(out.data()+64,wall.data(),app.data(),status.data(),taskbar.data(),
-#ifdef H4_TEST_SOLID
+#ifdef H4_TEST_RESTORE
+                   fg.data(),0,1780,&scale,s.lower?original.data():nullptr,&low_scale);
+#elif defined(H4_TEST_SOLID)
                    fg.data(),0,1780,&scale,s.lower?original.data():nullptr);
 #else
                    fg.data(),0,1780,&scale);
@@ -268,7 +278,8 @@ static void check_home() {
                     return p[c]+bg*(255-p[3])/255.;
                 };
                 double v=over(app.data()+off,wall[y*kWallStride+4*x+c]);
-                v=src[c]+(covered?lower[c]:v)*(255-src[3])/255.;
+                if (covered) v=lower[c]*s.low_alpha+v*(1.-s.low_alpha);
+                v=src[c]+v*(255-src[3])/255.;
                 if (y<48) v=over(status.data()+off,v);
                 if (y>=1780) v=over(taskbar.data()+(off-1780*kStride),v);
                 worst=std::max(worst,std::abs(int(std::lround(v))-out[64+off+2-c]));

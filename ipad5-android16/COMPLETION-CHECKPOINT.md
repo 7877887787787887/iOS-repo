@@ -5,6 +5,7 @@ full boot under 30 seconds. The overall goal remains incomplete.
 
 | Requirement | Current evidence | Completion |
 | --- | --- | --- |
+| VM 683 to 686 | [Tap and scroll checks](boot/h4-restore686.md) recorded Home in 26.62 to 27.52 s across three 686 cold boots. Clock reopened in 321 to 349 ms. A and C passed the combined audit. B had conflicting ART records. | The VM compositor handled all 12 matching restore frames directly. Seven of 18 swipes still had a gap over 25 ms. Physical performance remains unverified. |
 | VM 678 to 681 and app response | [Launch and scroll tests](boot/h4-launch682.md) measured four 681 Home times from 26.09 to 27.50 s. A and D passed the full audit. B and C recovered individual records only. | Median fade work dropped 16 percent. Settings and Files took longer to appear. Keep 677 as reference. |
 | Device diagnostic 682 | [Package checks](boot/h4-launch682.md#device-diagnostic-682) verified matching rebuilds, signatures, isolation and simulated rollback. | Optional offline build. Physical boot and drivers are unverified. |
 | Tap delay and scroll timing | [VM 675 through 677](boot/h4-cadence677.md) compared two phase offsets and the AOSP tablet heap targets. All three 677 runs passed with Home in 26.70 to 27.89 s and drawer in 28.06 to 29.21 s. Fifteen of 18 swipes stayed within 25 ms between changes, compared with five of 12 on 673. Median time to first motion was 67 ms. | Scrolling improved in this sample. App starts still take about a second. VM only. This experiment used 674 as its device reference. |

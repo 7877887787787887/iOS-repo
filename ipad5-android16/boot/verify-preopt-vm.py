@@ -805,7 +805,17 @@ def join_art(server, early, art, results):
     check(server == initial, "ART server changed")
     check(bool(art & daemon) and bool(results & reports), "No shared live ART anchors")
     combined = daemon | art | results | reports
-    check(len(combined) == len({r[2] for r in combined}), "Conflicting live ART records")
+    if len(combined) != len({r[2] for r in combined}):
+        # Live pages can disappear before the stopped audit. Retain writer
+        # identity and payload lengths for the first conflict, never app text.
+        by_sequence = {}
+        for row in combined:
+            by_sequence.setdefault(row[2], []).append(row)
+        seq = min(i for i, group in by_sequence.items() if len(group) > 1)
+        evidence = sorted((r[0], r[1], r[3], len(r[-1]), r in daemon or r in reports,
+                           r in art or r in results) for r in by_sequence[seq])
+        raise ValueError(f"Conflicting live ART records at sequence {seq} "
+                         f"(uid,pid,level,bytes,earlier,later) {evidence}")
     return art | daemon, results | reports
 
 

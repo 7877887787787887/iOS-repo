@@ -2,6 +2,7 @@
 import argparse
 import gzip
 import hashlib
+import mmap
 import os
 from pathlib import Path
 import runpy
@@ -54,9 +55,14 @@ class Profile(NamedTuple):
                 return VENDOR_BLOCK+n
             # Inode 14 maps the last logical block (32767) immediately
             # before its second extent. Never overwrite that block.
-            if self == HALF and 28891 <= n <= 28901:
+            if self in (HALF, QUICK) and 28891 <= n <= 28901:
                 return 386927+(n-28891)
             raise ValueError("Unexpected vendor extent")
+        if self is FILES:
+            for lo, hi, physical in FILES_EXTENTS:
+                if lo <= n <= hi:
+                    return physical + n - lo
+            raise ValueError("Unexpected Files system extent")
         if self is PRESS_TRACE or self is WALL or self is PLAIN:
             # Inode 13 in the pinned 665 overlay. Only the extents needed
             # by Launcher3 and the associated filesystem metadata.
@@ -303,7 +309,32 @@ FLAT_FADE = Profile(
     "ab0ac43889534664339565667718c52612002800ab1c4afe9b36407de13850c8",
     (0, 9, 8935, 8936, 8939, 8940, *range(8946, 8998), *range(28865, 28877), 28887, 28888),
     PARALLEL_FADE.parent)
+# Files is the first system-only update that extends the sparse outer
+# inode. These four allocations belong to this exact parent disk.
+FILES_EXTENTS = (
+    (0, 1, 8488), (183187, 183197, 192447), (196621, 196621, 205881),
+    (327680, 327680, 353830), (334612, 334678, 387693),
+    (334679, 334732, 388089), (334733, 334843, 388544), (334844, 336660, 389885))
+FILES = Profile(
+    HEAP.vendor, "58f6f3e122910320c426bc6a12fd8f0ca6e7c5e475e1c2d7616b18e4222ba542",
+    "fa007786983495322083af353374daf7a57ebdd783e843fe391756fa121fe038",
+    tuple(n for lo, hi, _ in FILES_EXTENTS for n in range(lo, hi + 1)),
+    PARALLEL_FADE.parent, "0c20dde6cb529373d51ea7c0d8699569157f4d87a95737d6fbb736ac4883ea5b")
+# Same resource overlay as HALF, applied to the unmodified 677 system.
+QUICK = Profile(
+    "cc2d2be29f10b61e91767e559310f620274f1d978ff88dd3af5dfcf1b8ecca90",
+    "77c966862e741c24044803c87675d045c8874b8948865dce6a3899abb522d12e",
+    "81c2342ab1f2d9e23c34eac96bd5c970ea291df06f195f103af5fdcd2defdf61",
+    HALF.changes, PARALLEL_FADE.parent)
+RESTORE = Profile(
+    "1dcd19479b2c916610d38a2a26f2402cefa06e1e6a39a2fc0622d2dee7892d63",
+    "4c749f9ed6729b404ca3175174eb285f972fc6300b449b080ce26ab37b275c3f",
+    "6624e6c4867467e7c0e2dd64b2aa338f3fc158ffc1dd7cd30187c1cd2682479e",
+    (0, 8935, 8936, *range(8939, 8998), *range(28865, 28876), 28887),
+    Parent("01d8abcf3911ea6dabfdb9d892fbc84f33b6f2b629459d59f36222f5827127b0",
+           524288, QUICK.ramdisk, QUICK.target_system, QUICK.vendor))
 DRIVERS = {
+    RESTORE: "b91e13ece81375a9d595f2e1cce46a301d18282eb30484316d877b8e4e6ef13d",
     FLAT_FADE: "75e0dcea331a474e3b13ac9b9fefd80ef51eba5aca784e0bde5ba7b034af7164",
     PARALLEL_FADE: "d5ec9da3e59c2b1cb68338c96c822360e9148933d9ec7863c1df05b6507ba82c",
     OPAQUE: "8d2837eae047c972f9121e87f8f0a39fce3a0d4d4ab1bf90df92d5fd03f10874",
@@ -415,6 +446,33 @@ def verify(disk, profile=MOTION):
                     subprocess.run(["e2fsck", "-fn", f"/proc/self/fd/{fd}"], pass_fds=[fd], check=True)
 
 
+def files_clusters(disk, blocks):
+    """Allocate the missing tail of inode 13 on a disposable, memory-only copy."""
+    check(blocks, FILES.delta)
+    with os.fdopen(os.memfd_create("files"), "w+b") as outer:
+        fds = (outer.fileno(),)
+        path = Path(f"/proc/self/fd/{outer.fileno()}")
+        read_image(disk, OFFSET, 2 << 30, path, pass_fds=fds)
+        with mmap.mmap(outer.fileno(), 0) as buf:
+            starts = range(0, len(buf), CLUSTER)
+            before = [hashlib.sha256(buf[i:i+CLUSTER]).digest() for i in starts]
+            # Preserve the existing inode, labels, and position of vendor.img.
+            needed = range(334615, 336661)
+            commands = "set_current_time @1798420000\n" + "".join(
+                f"bmap -a <13> {n}\n" for n in needed)
+            proc = subprocess.run(["debugfs", "-w", "-f", "-", path], pass_fds=fds,
+                                  input=commands.encode(), capture_output=True, check=True)
+            allocated = [int(line) for line in proc.stdout.splitlines() if line.isdigit()]
+            if allocated != [FILES.outer_block(n) for n in needed]:
+                raise ValueError("Unexpected allocation in private VM system inode")
+            for j, n in enumerate(FILES.changes):
+                pos = FILES.outer_block(n) * B
+                buf[pos:pos+B] = blocks[j*B:j*B+B]
+            # Include filesystem metadata in the overlay along with the new code.
+            return {OFFSET+i: buf[i:i+CLUSTER] for i, old in zip(starts, before, strict=True)
+                    if hashlib.sha256(buf[i:i+CLUSTER]).digest() != old}
+
+
 def derive(disk, guest, blocks, out, profile=MOTION):
     disk = disk.resolve(strict=True)
     if not disk.is_file() or disk.stat().st_size != profile.parent.size:
@@ -425,15 +483,18 @@ def derive(disk, guest, blocks, out, profile=MOTION):
     out.mkdir(mode=0o700)
     with tempfile.TemporaryDirectory(dir=out) as scratch:
         tmp = Path(scratch).absolute()
-        changes = {}
-        for j, n in enumerate(profile.changes):
-            pos = OFFSET + profile.outer_block(n) * B
-            base = pos // CLUSTER * CLUSTER
-            if base not in changes:
-                path = tmp / str(base)
-                read_image(disk, base, CLUSTER, path)
-                changes[base] = bytearray(path.read_bytes())
-            changes[base][pos-base:pos-base+B] = blocks[j*B:j*B+B]
+        if profile is FILES:
+            changes = files_clusters(disk, blocks)
+        else:
+            changes = {}
+            for j, n in enumerate(profile.changes):
+                pos = OFFSET + profile.outer_block(n) * B
+                base = pos // CLUSTER * CLUSTER
+                if base not in changes:
+                    path = tmp / str(base)
+                    read_image(disk, base, CLUSTER, path)
+                    changes[base] = bytearray(path.read_bytes())
+                changes[base][pos-base:pos-base+B] = blocks[j*B:j*B+B]
         # A sparse logical disk, never a physical block device.
         delta = tmp / "delta"
         with delta.open("xb") as f:
@@ -520,6 +581,8 @@ def install_direct(source, composer, output, profile=DIRECT):
         base, prior = ROWS.vendor, DRIVERS[ROWS]
     if profile in (PARALLEL_FADE, FLAT_FADE):
         base, prior = HEAP.vendor, DRIVERS[OPAQUE]
+    if profile == RESTORE:
+        base, prior = QUICK.vendor, DRIVERS[OPAQUE]
     check(original, base)
     data = composer.read_bytes()
     check(data, DRIVERS[profile])
@@ -559,7 +622,8 @@ if __name__ == "__main__":
                                   ("home-map", HOME_MAP), ("home-hold", HOME_HOLD),
                                   ("wall", WALL), ("plain", PLAIN), ("opaque", OPAQUE),
                                   ("phase", PHASE), ("lead", LEAD), ("heap", HEAP), ("pool", POOL),
-                                  ("parallel-fade", PARALLEL_FADE), ("flat-fade", FLAT_FADE)):
+                                  ("parallel-fade", PARALLEL_FADE), ("flat-fade", FLAT_FADE), ("restore", RESTORE),
+                                  ("files", FILES), ("quick", QUICK)):
                 profiles.add_argument("--"+label, action="store_const", const=target, dest="profile")
         if mode == "install-shift":
             profiles = command.add_mutually_exclusive_group()
@@ -576,7 +640,7 @@ if __name__ == "__main__":
             command.set_defaults(profile=DIRECT)
             for label, target in (("scale", SCALE), ("solid", SOLID), ("bands", BANDS), ("shade", SHADE),
                                   ("lift", LIFT), ("tiles", TILES), ("rows", ROWS), ("opaque", OPAQUE),
-                                  ("parallel-fade", PARALLEL_FADE), ("flat-fade", FLAT_FADE)):
+                                  ("parallel-fade", PARALLEL_FADE), ("flat-fade", FLAT_FADE), ("restore", RESTORE)):
                 profiles.add_argument("--"+label, action="store_const", const=target, dest="profile")
         for arg in args:
             command.add_argument(arg, type=Path)

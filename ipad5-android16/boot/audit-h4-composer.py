@@ -168,6 +168,11 @@ def screen_layout(rows):
             base = [plane(0, 2400, wall=True), plane(1, 2048)]
             if order == [*base, (*plane(2, 2048)[:7], *rect), plane(3, 48), plane(4, 268, 1780)]:
                 return "scaled_launch"
+            if (len(order) == 6 and len(order[3]) == 12 and order[3][7] in (26, 27)
+                    and order == [*base, (*plane(2, 2048, rgbx=True)[:7], *rect),
+                                  (*plane(3, 2048)[:7], order[3][7], *rect[1:]),
+                                  plane(4, 48), plane(5, 268, 1780)]):
+                return "restored_pair"
             if flags == 27 and order == [*base, (*plane(2, 2048, opaque=True, rgbx=True)[:7], *rect),
                                          (*plane(3, 2048)[:7], *rect), plane(4, 48), plane(5, 268, 1780)]:
                 return "paired_launch"
@@ -198,6 +203,37 @@ def screen_layout(rows):
             if order == sorted([bottom, fade, plane(3-z, 48), plane(3, height, y)]):
                 return "fade_" + suffix
     return "other"
+
+
+def restore_frames(records, commits, layers, data):
+    """Measure paired restore work without treating a layer match as a direct present."""
+    first, last = data["frames"][0][1], data["frames"][-1][1]
+    seen = set()
+    result = {"direct_ms": [], "client_ms": [], "all_client_frames": 0}
+    expected = first
+    for row in commits:
+        if not first <= row[0] <= last:
+            continue
+        if (len(row) != 7 or row[0] != expected or row[1] != 0x31544b56
+                or any(type(t) is not int or t <= 0 for t in row)
+                or sorted(row[2:]) != list(row[2:])):
+            raise ValueError("Invalid restore submission")
+        expected += 2
+        matches = [(k, r) for k, r in records.items() if r[3] <= row[2] <= r[4]]
+        if len(matches) != 1:
+            raise ValueError("Missing or ambiguous restore present")
+        key, (start, end, target, present, _, _) = matches[0]
+        if (key in seen or not 0 < start <= end <= present
+                or (target and not end <= target <= present)):
+            raise ValueError("Invalid restore interval")
+        seen.add(key)
+        result["all_client_frames"] += bool(target)
+        if screen_layout(layers.get(key, [])) == "restored_pair":
+            result["client_ms" if target else "direct_ms"].append(round((present-start)/1e6, 3))
+    if expected != last + 2 or not seen:
+        raise ValueError("Incomplete restore history")
+    result["submissions"] = len(seen)
+    return result
 
 
 def shade_frames(records, commits, layers, boot, *, require_direct=True):

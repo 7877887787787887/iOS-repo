@@ -26,6 +26,26 @@ def event(seq, start, pid=1477, server=834, nsec=11, extra=b""):
 
 
 class Cleanup(unittest.TestCase):
+    def test_reassemble_initial_cleanup_only_with_the_next_matching_result(self):
+        def entry(i, seq, pid=1399, ns=900, success=True):
+            priority, msg = probe["STEPS"][i]
+            if not success:
+                msg = msg.replace(b"true", b"fail")
+            data = bytes([priority])+b"extservices\0"+msg+b"\0"
+            return decoder["HEADER"].pack(10085,pid,pid,seq,55,ns,len(data))+data
+        first = entry(0, 12561)
+        for tail in (1, 19, 32):
+            def read(next_entry, repeat=False):
+                head = first[:-tail].rjust(16384, b"x")
+                right = (first[-tail:]+next_entry).ljust(16384, b"x")
+                data = head + bytes([255])*16384 + right + (right if repeat else b"")
+                return [r[3:] for r in probe["cleanup_entries"](data)]
+            self.assertIn(probe["STEPS"][0], read(entry(1,12562)))
+            for bad in (entry(1,12563), entry(1,12562,pid=1001), entry(1,12562,ns=200000000),
+                        entry(1,12562,success=False)):
+                self.assertNotIn(probe["STEPS"][0], read(bad))
+            self.assertNotIn(probe["STEPS"][0], read(entry(1,12562), repeat=True))
+
     def test_split_ext_start_needs_both_slow_operation_neighbors(self):
         def row(seq, msg):
             return decoder["HEADER"].pack(1000,830,846,seq,111,seq*100,len(msg))+msg
