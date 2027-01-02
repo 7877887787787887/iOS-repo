@@ -121,7 +121,14 @@ def guide(events, duration, boot=None):
         home = boot["home"]
         result += cue(0, first, r"\an5\pos(384,528)\fs54\b1\c&HFFFFFF&", "Starting Android 16")
         result += cue(0, first, r"\an5\pos(384,600)\fs30\c&HE1DBCB&", "Waiting for the first display frame")
-        result += cue(0, home, r"\pos(30,1111)\b1\fs43\c&HFFFFFF&", "Cold boot")
+        style = r"\pos(30,1111)\b1\fs43\c&HFFFFFF&"
+        if "locked" in boot:
+            swipe = boot["events"][0][1][0][0]
+            result += cue(0, boot["locked"], style, "Cold boot")
+            result += cue(boot["locked"], swipe, style, "Lock screen")
+            result += cue(swipe, home, style, "Swipe up")
+        else:
+            result += cue(0, home, style, "Cold boot")
         result += cue(home, offset, r"\pos(30,1111)\b1\fs43\c&HFFFFFF&", f"Home visible at {home:.2f} s")
         for k in range(math.ceil(offset * 10)):
             a, b = k / 10, min(offset, (k+1) / 10)
@@ -182,10 +189,10 @@ def wide_guide(events, duration):
     return result
 
 
-def boot_timeline(boot):
+def visual_timeline(boot):
     frames = boot["frames"]
     if (not 1 <= len(frames) <= 600 or not 0 < frames[0][0] <= boot["home"]
-            <= boot["focus"] <= boot["duration"] <= 65
+            <= boot["duration"] <= 65
             or not any(t == boot["home"] for t, _ in frames)
             or not all(0 < t <= boot["duration"] and type(seq) is int and seq > 0 and not seq % 2
                        for t, seq in frames)
@@ -194,11 +201,39 @@ def boot_timeline(boot):
     return boot["duration"]
 
 
-def render(folder, output, clean, guided=False, wide=False, cold=False):
+def boot_timeline(boot):
+    if not boot["home"] <= boot["focus"] <= boot["duration"]:
+        raise ValueError("Missing focus confirmation after Home")
+    return visual_timeline(boot)
+
+
+def keyguard_timeline(boot):
+    """A visual diagnostic only. No claim about input focus or service identity."""
+    duration = visual_timeline(boot)
+    if (boot["trial"] not in ("635", "638", "639") or not 1 <= len(boot["events"]) <= 2
+            or not any(t == boot["locked"] for t, _ in boot["frames"])
+            or not 0 < boot["boot_checked"] < boot["home"]):
+        raise ValueError("Missing keyguard evidence")
+    previous = max(boot["locked"], boot["boot_checked"])
+    for name, points, release in boot["events"]:
+        if (name != "Swipe" or len(points) != 21
+                or not previous < points[0][0] < points[-1][0] < release < boot["home"]
+                or not all(x == 192 and y == 410 - i*16 for i, (_, x, y) in enumerate(points))
+                or not all(a[0] < b[0] for a, b in zip(points, points[1:]))):
+            raise ValueError("Unexpected lock screen input")
+        previous = release
+    return duration
+
+
+def render(folder, output, clean, guided=False, wide=False, cold=False, keyguard=False):
+    if keyguard and cold:
+        raise ValueError("Select a single boot recording type")
+    cold = cold or keyguard
     if cold and (clean or wide):
         raise ValueError("Cold boot uses the portrait guide")
     boot = json.loads((folder / "tour.json").read_text()) if cold else None
-    offset = boot_timeline(boot) if cold else 0.
+    timeline_check = keyguard_timeline if keyguard else boot_timeline
+    offset = timeline_check(boot) if cold else 0.
     if cold:
         folder = folder / "tour"
         guided = True
@@ -213,7 +248,10 @@ def render(folder, output, clean, guided=False, wide=False, cold=False):
     with tempfile.TemporaryDirectory() as tmp:
         filters = "scale=768:1024:flags=lanczos"
         if not clean:
-            (Path(tmp) / "touch.ass").write_text(markers(data["events"], trails=guided, offset=offset))
+            touches = markers(data["events"], trails=guided, offset=offset)
+            if keyguard:
+                touches += markers(boot["events"], trails=True)[len(markers([])):]
+            (Path(tmp) / "touch.ass").write_text(touches)
             filters += ",ass=touch.ass"
         metadata = []
         if guided:
@@ -257,9 +295,10 @@ if __name__ == "__main__":
     parser.add_argument("output", type=Path)
     parser.add_argument("--clean", action="store_true")
     parser.add_argument("--boot", action="store_true", help="Include the recorded cold boot before navigation")
+    parser.add_argument("--keyguard", action="store_true", help="Show the first-boot swipe in a visual diagnostic")
     parser.add_argument("--guided", action="store_true", help="Caption each gesture outside the screen")
     parser.add_argument("--wide", action="store_true", help="Show gesture and chapter cues next to the tablet")
     args = parser.parse_args()
     if args.wide and args.clean:
         parser.error("--wide includes touch markers and cannot be combined with --clean")
-    render(args.folder, args.output, args.clean, args.guided, args.wide, args.boot)
+    render(args.folder, args.output, args.clean, args.guided, args.wide, args.boot, args.keyguard)

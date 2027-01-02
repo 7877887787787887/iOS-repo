@@ -69,7 +69,7 @@ def tablet_digest(standard, canvas):
     return canvas if os.getenv("J72T_VM_LAUNCHER_CANVAS") == "1" else standard
 
 
-def launcher_sample(fmt, rgb):
+def launcher_sample(fmt, rgb, *, after_stock_app=False):
     """Heuristic for the fixed portrait VM image, alongside the logd activity event."""
     if fmt != "AR24" or len(rgb) != WIDTH * HEIGHT * 3:
         return False
@@ -92,7 +92,7 @@ def launcher_sample(fmt, rgb):
                     "a129807ec58355f4058180a64b52d880b300a7e9566c9d53f5881f653da2af0a")
                 and region(89, 377, 296, 419) == tablet_digest(
                     "b44847e70d70960f28bcbff4d094297718e20c219da703bd75e39a3cfcac917d",
-                    canvas_app_row())
+                    HOME_COMPOSER_ROW if after_stock_app else canvas_app_row())
                 and count(32, 24, 85, 40, white) > 100
                 and count(260, 452, 84, 15, white) > 55
                 and count(83, 444, 27, 28, lambda r, g, b: g > r + 50) > 110

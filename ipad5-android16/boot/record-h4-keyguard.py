@@ -1,0 +1,170 @@
+"""Film the default lock screen in a new, credential-free H4 snapshot.
+
+This visual test is separate from the SystemUI identity and focus audit.
+It sends only ordinary USB tablet gestures. It never changes guest settings.
+"""
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import runpy
+import socket
+import sys
+import time
+
+HERE = Path(__file__).resolve().parent
+tour = runpy.run_path(str(HERE / "record-h4-tour.py"))
+vk, command = tour["vk"], tour["command"]
+nav = runpy.run_path(str(HERE / "test-h4-prime-navigation.py"))
+decoder = runpy.run_path(str(HERE / "read-vm-logd.py"))
+GUESTS = {
+    "45a9c179f59f1aa0cce4f0a9bbeb7f4fae16ac481f00ea8eb0e67e39fb7a1a12": "635",
+    "82bf94fd44f2baafd4f91e5e29780c05699f3c02743653cc94311870b25b7213": "638",
+    "326b1ed7ed8b77398817a1771e52bd068b339d830c607a429003287b5f0c731c": "639",
+}
+
+
+def lock_screen(fmt, rgb):
+    # Two rectangles on the fixed first-boot clock and the swipe prompt.
+    # The small icon between them may animate independently.
+    def digest(x, y, right, bottom):
+        return hashlib.sha256(b"".join(rgb[(r*384+x)*3:(r*384+right)*3]
+                                       for r in range(y, bottom))).hexdigest()
+
+    return (fmt == "AR24" and len(rgb) == 384 * 512 * 3
+            and digest(130, 477, 250, 491) == "e748e6870d1eedf0cfab924f467ff48d73607a64228eb38105ea7e3c0486cbe7"
+            and digest(125, 185, 265, 359) == "3f145ab4ab51471c8d22ba86a4d042f04d7b8c2ab07745d6be16c5e71f31aae0")
+
+
+def swipe(stream, now, until):
+    def send(*events):
+        command(stream, "input-send-event", events=events)
+
+    def key(down):
+        return dict(type="btn", data=dict(button="left", down=down))
+
+    def pos(axis, value, maximum):
+        return dict(type="abs", data=dict(axis=axis, value=round(value * 32767 / maximum)))
+
+    start = now()
+    points = [(start, 192, 410)]
+    send(pos("x", 192, 383), pos("y", 410, 511), key(True))
+    try:
+        for step in range(1, 21):
+            until(start + .015 * step)
+            y = 410 - step * 16
+            points.append((now(), 192, y))
+            send(pos("y", y, 511))
+        until(start + .315)
+    finally:
+        send(key(False))
+    return ("Swipe", points, now())
+
+
+def record(window, mem, stream, dest, origin, trial):
+    frames, pixels, times, events, formats = [], [], [], [], []
+    locked = checked = home = None
+
+    def now():
+        return time.monotonic() - origin
+
+    def until(target):
+        nonlocal locked, home
+        while now() < target:
+            seq = int.from_bytes(window[:4], "little")
+            if seq and not seq & 1 and (not frames or seq > frames[-1][1]):
+                frame = vk["sample"](window)
+                if frame:
+                    seq, _, fmt, guest, rgb = frame
+                    stamp = now()
+                    if len(frames) >= 600 or (frames and seq*2 <= frames[-1][1]):
+                        raise ValueError("Unexpected preview sequence")
+                    frames.append((stamp, seq*2))
+                    times.append(round(guest * 1e9))
+                    pixels.append(rgb)
+                    formats.append(fmt)
+                    if locked is None and lock_screen(fmt, rgb):
+                        locked = stamp
+                    if events and home is None and vk["launcher_sample"](fmt, rgb):
+                        home = stamp
+                        print("Rendered Home", home, flush=True)
+            time.sleep(.002)
+
+    until(19.5)
+    while now() < 29 and checked is None:
+        try:
+            nav["require_boot"](mem, decoder)
+            checked = now()
+            print("Enforcing boot confirmed", checked, flush=True)
+        except ValueError:
+            until(now() + .25)
+    if checked is None:
+        raise ValueError("No enforcing boot before input")
+    while locked is None and now() < 29:
+        until(now() + .05)
+    if locked is None:
+        raise ValueError("No initial swipe prompt")
+    until(max(24., locked + 1.4))
+    for attempt in range(2):
+        if not lock_screen(formats[-1], pixels[-1]):
+            break
+        print("Swipe", attempt+1, now(), flush=True)
+        events.append(swipe(stream, now, until))
+        until(now() + 2.1)
+        if home is not None or not lock_screen(formats[-1], pixels[-1]):
+            break
+    # The first launcher animation finishes the taskbar after the icons.
+    # Wait for the complete raster, even when that takes us past the goal.
+    while home is None and now() < 35:
+        until(now() + .05)
+    if home is not None:
+        until(home + .5)
+    data = dict(trial=trial, frames=frames, guest_ns=times, locked=locked, boot_checked=checked,
+                home=home, events=events, duration=now())
+    if home is None or not vk["launcher_sample"](formats[-1], pixels[-1]):
+        tour["save_capture"](dest, data, pixels)
+        raise ValueError("No stable Home after the swipe")
+    output = dest / "tour"
+    output.mkdir(mode=0o700)
+    start = tour["record"](window, stream, output, first_launch=True, stock_drawer=True)
+    data["duration"] = start - origin
+    tour["save_capture"](dest, data, pixels)
+    tour["save_timing"](output, lambda offset, size: mem[offset:offset + size])
+    print("Tour recorded. Review the frames and run the separate exit checks.", flush=True)
+
+
+def main(origin, dest):
+    work = Path.cwd()
+    if (not 0 <= time.monotonic() - origin < 5 or work.parent != Path("/dev/shm")
+            or not re.fullmatch(r"j72t-staged-[a-zA-Z0-9]{8}", work.name)
+            or work.stat().st_uid != os.getuid() or work.stat().st_mode & 0o077
+            or not all((work / name).is_file() for name in
+                       ("adbe-preview", "input-enabled", "touch-enabled", "preview-enabled", "h4-selftest"))):
+        raise ValueError("Expected a newly launched private H4 guest")
+    trial = GUESTS[hashlib.sha256((work / "guest.gz").read_bytes()).hexdigest()]
+    endpoint = work / "state.sock"
+    while not endpoint.exists() and time.monotonic() - origin < 5:
+        time.sleep(.01)
+    if endpoint.is_symlink() or not endpoint.is_socket() or endpoint.stat().st_uid != os.getuid():
+        raise ValueError("Invalid private QMP socket")
+    dest.mkdir(mode=0o700)
+    os.environ.pop("J72T_VM_HOME_COMPOSER", None)
+    for name in ("TABLET_STYLE", "LAUNCHER_CANVAS", "APP_CANVAS", "CLOCK_CANVAS"):
+        os.environ["J72T_VM_" + name] = "1"
+    with nav["guest_memory"](work) as mem, socket.socket(socket.AF_UNIX) as sock:
+        sock.settimeout(5)
+        sock.connect(str(endpoint))
+        with sock.makefile("rwb", buffering=0) as stream:
+            if "QMP" not in json.loads(stream.readline()):
+                raise ValueError("Invalid QMP greeting")
+            command(stream, "qmp_capabilities")
+            if not command(stream, "query-status")["running"]:
+                raise ValueError("Guest stopped")
+            with memoryview(mem)[vk["OFFSET"]:vk["OFFSET"] + vk["SIZE"]] as window:
+                record(window, mem, stream, dest, origin, trial)
+
+
+if __name__ == "__main__":
+    os.umask(0o077)
+    main(int(sys.argv[1])/1e9, Path(sys.argv[2]))

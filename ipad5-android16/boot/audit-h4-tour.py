@@ -25,9 +25,11 @@ def black(rgb):
 DARK = bytes(int(i < 16) for i in range(256))
 
 
-def timings(data):
+def timings(data, *, stock_drawer=False):
     frames, events, duration = data["frames"], data["events"], data["duration"]
     route = recorder["scroll_route"](data.get("scroll_pairs", 1))
+    if stock_drawer:
+        route[1] = ("Settings", 168, 168, 168, .07, 4.4)
     if len(events) == len(route) + 1:
         route = route[:2] + [recorder["TIP_TAP"]] + route[2:]
     if (not 2 <= len(frames) <= 1600 or not 0 < duration < 59 or len(events) != len(route)
@@ -118,9 +120,16 @@ def commit_profile(rows, frames, stamps, first, last, switches=None):
     return report
 
 
-def audit(folder):
+def stock_apps(fmt, rgb):
+    if fmt != "AR24" or len(rgb) != size or checks["vk"]["striped_frame"](rgb):
+        return False
+    tile = b"".join(rgb[(r*384+50)*3:(r*384+330)*3] for r in range(73, 194))
+    return hashlib.sha256(tile).hexdigest() == "73f622cad4858ce876abb4a6171d8b50cc917e30902d878bbb14a007b6f16ae1"
+
+
+def audit(folder, *, stock_drawer=False):
     data = json.loads((folder / "tour.json").read_text())
-    times = timings(data)
+    times = timings(data, stock_drawer=stock_drawer)
     trace = folder / "commits.json"
     history = None
     if trace.exists() or trace.is_symlink() or os.getenv("J72T_VM_PANEL_TIMING") == "1":
@@ -142,8 +151,14 @@ def audit(folder):
             raise ValueError("Missing scheduler data")
     home = checks["vk"]["launcher_sample"]
     settings = checks["settings_uncovered"]
-    tests = [home, checks["drawer"], settings, None, settings, home,
-             checks["downloads"], home, checks["clock"], home]
+    # With keyguard the initial row uses the canvas raster. Returning from
+    # an app switches to the H4 wallpaper raster. Pin the two phases separately.
+    def returned(fmt, rgb):
+        return home(fmt, rgb, after_stock_app=True)
+
+    back = returned if stock_drawer else home
+    tests = [home, stock_apps if stock_drawer else checks["drawer"], settings, None, settings, back,
+             checks["downloads"], back, checks["clock"], back]
     names = ["start", "drawer", "settings", "down", "up", "home1", "files", "home2", "clock", "home3"]
     pairs = data.get("scroll_pairs", 1)
     for index in range(2, pairs + 1):
@@ -230,7 +245,10 @@ if __name__ == "__main__":
     parser.add_argument("--require-clear", action="store_true")
     parser.add_argument("--clock-canvas", action="store_true")
     parser.add_argument("--home-composer", action="store_true")
+    parser.add_argument("--stock-drawer", action="store_true", help="Check the trial 635 drawer and Settings tap")
     args = parser.parse_args()
+    if args.home_composer and args.stock_drawer:
+        parser.error("The stock drawer requires canvas on the first Home frame")
     require_switches = os.getenv("J72T_VM_PREFETCH") == "1"
     require_timing = os.getenv("J72T_VM_PANEL_TIMING") == "1"
     for k in list(os.environ):
@@ -245,7 +263,7 @@ if __name__ == "__main__":
         os.environ["J72T_VM_PANEL_TIMING"] = "1"
     if args.clock_canvas:
         os.environ["J72T_VM_CLOCK_CANVAS"] = "1"
-    result = audit(args.folder)
+    result = audit(args.folder, stock_drawer=args.stock_drawer)
     print(json.dumps(result, indent=2))
     if args.require_clear and any(row["black_frames"] for row in result.values()):
         raise SystemExit("Black preview during navigation")

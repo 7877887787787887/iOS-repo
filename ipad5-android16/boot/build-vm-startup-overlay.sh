@@ -1,0 +1,84 @@
+#!/usr/bin/env bash
+# Trials 638 and 639. Add one static resource to a copy of the pinned VM input.
+# Keep the HAL, feature XML, SELinux, stored preferences and keyguard intact.
+set -euo pipefail
+umask 077
+[[ $# == 5 ]] || { echo "Usage: $0 AOSP TARGET_APK VENDOR_IMG NEW_DIR bluetooth|snapshots" >&2; exit 2; }
+a=$(realpath -e "$1")
+apk=$(realpath -e "$2")
+vendor=$(realpath -e "$3")
+export PATH="$a/prebuilts/jdk/jdk21/linux-x86/bin:$a/prebuilts/sdk/tools/linux/bin:/usr/sbin:/usr/bin:/bin"
+export LC_ALL=C TZ=UTC
+verify() { [[ $(sha256sum < "$1" | cut -d' ' -f1) == "$2" ]]; }
+case "$5" in
+    bluetooth)
+        verify "$apk" 81063a19f35cd1f39cd0e1016c58d9f24be8b6070888b957f44b39a104b79ce9
+        verify "$vendor" 9f69a6a3b8aca5838a63645e578eb71a43d576995ef61baddadfabbd927d6117
+        target=com.android.providers.settings name=bluetoothdefaults file=J72tVmBluetoothDefaults.apk
+        id=0x7f02000e entry=def_bluetooth_on previous=true value=false
+        expected=a8e100fa4d7e56785f078d3168d235a548d4e919ce936fb9ffb5c3dc25583ca7
+        ;;
+    snapshots)
+        verify "$apk" b7f26f2c1e0b3833bcc51dc1f4fb02d843a52e5177b6adc29e8353adc267bff4
+        verify "$vendor" a8e100fa4d7e56785f078d3168d235a548d4e919ce936fb9ffb5c3dc25583ca7
+        target=android name=snapshots file=J72tVmSnapshots.apk
+        id=0x01110140 entry=config_disableTaskSnapshots previous=false value=true
+        expected=d7d10e166d3f89ad4b18057dc7aa43390100339f6ee80da5fd89dfc7e66f3f77
+        ;;
+    *) echo "Unknown VM overlay" >&2; exit 2 ;;
+esac
+mkdir -m 700 -- "$4"
+cd -- "$4"
+aapt2 dump resources "$apk" >target.txt
+grep -F "Package name=$target " target.txt
+grep -A1 -F "resource $id bool/$entry" target.txt | grep -Fx "      () $previous"
+mkdir -p res/values
+cat >AndroidManifest.xml <<XML
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="org.j72t.vm.$name" android:versionCode="1">
+    <uses-sdk android:minSdkVersion="36" android:targetSdkVersion="36"/>
+    <overlay android:targetPackage="$target" android:isStatic="true" android:priority="11"/>
+    <application android:hasCode="false"/>
+</manifest>
+XML
+printf '<resources><bool name="%s">%s</bool></resources>\n' "$entry" "$value" >res/values/config.xml
+aapt2 compile --dir res -o res.zip
+aapt2 link --manifest AndroidManifest.xml -I "$a/prebuilts/sdk/36/public/android.jar" \
+    --no-resource-deduping --no-resource-removal -o unsigned.apk res.zip
+key=$a/build/make/target/product/security/platform
+sign=(java -jar "$a/prebuilts/sdk/tools/linux/lib/apksigner.jar")
+"${sign[@]}" sign --key "$key.pk8" --cert "$key.x509.pem" --v1-signing-enabled false \
+    --v2-signing-enabled true --v3-signing-enabled false --v4-signing-enabled false \
+    --out "$file" unsigned.apk
+"${sign[@]}" verify --print-certs "$file" |
+    grep -Fx 'Signer #1 certificate SHA-256 digest: c8a2e9bccf597c2fb6dc66bee293fc13f2fc47ec77bc6b2b0d52c11f51192ab8'
+aapt2 dump resources "$file" >overlay.txt
+[[ $(grep -c '    resource ' overlay.txt) == 1 ]]
+grep -A1 -F "bool/$entry" overlay.txt | grep -Fx "      () $value"
+epoch=$(debugfs -R 'cat /build.prop' "$vendor" | sed -n 's/^ro\.vendor\.build\.date\.utc=//p')
+[[ $epoch =~ ^[1-9][0-9]{8,9}$ ]]
+export E2FSPROGS_FAKE_TIME=$epoch
+cp -- "$vendor" vm-vendor.img
+printf 'u:object_r:vendor_overlay_file:s0\0' > label
+write_fs() { debugfs -w -R "$1" vm-vendor.img; }
+read_fs() { debugfs -R "$1" vm-vendor.img; }
+metadata() {
+    local path=$1 mode=$2 field
+    write_fs "sif $path mode $mode"
+    for field in uid gid; do write_fs "sif $path $field 0"; done
+    for field in atime mtime ctime crtime; do write_fs "sif $path $field @$epoch"; done
+    write_fs "ea_set -f label $path security.selinux"
+    read_fs "ea_get -f /dev/stdout $path security.selinux" | cmp - label
+}
+if [[ $5 == bluetooth ]]; then
+    write_fs 'mkdir /overlay'
+else
+    read_fs 'stat /overlay/J72tVmBluetoothDefaults.apk' | grep -F 'Type: regular'
+fi
+write_fs "write $file /overlay/$file"
+metadata /overlay 040755
+metadata "/overlay/$file" 0100644
+read_fs "cat /overlay/$file" | cmp - "$file"
+e2fsck -fn vm-vendor.img
+verify vm-vendor.img "$expected"
+sha256sum "$file" vm-vendor.img

@@ -104,7 +104,7 @@ def save_capture(dest, data, pixels):
         json.dump(data, file)
 
 
-def record(window, stream, dest, *, first_launch=False):
+def record(window, stream, dest, *, first_launch=False, stock_drawer=False):
     # SD storage can pause for seconds. Keep the original 1600-frame cap
     # (900 MiB of RGB at most), and write only after the last input.
     frames, events, pixels, guest_times = [], [], [], []
@@ -145,6 +145,15 @@ def record(window, stream, dest, *, first_launch=False):
     route = scroll_route(pairs)
     while route:
         label, x, y, end, hold, duration = route.pop(0)
+        if stock_drawer and label == "Settings":
+            # Trial 635 shows the keyboard app in the drawer. Confirm the
+            # gear and its label before selecting the shifted Settings icon.
+            if not pixels:
+                raise ValueError("No drawer preview")
+            x = stock_settings_x(pixels[-1])
+        if stock_drawer and label == "Files":
+            # Use the settled Downloads frame before the late color transition.
+            duration = 3.5
         stamp = time.monotonic()
         send([axis("x", x, 383), axis("y", y, 511), button(True)])
         points = [(stamp - start, x, y)]
@@ -178,3 +187,12 @@ def record(window, stream, dest, *, first_launch=False):
     skipped = sum((b-a)//2 - 1 for (_, a), (_, b) in zip(frames, frames[1:]))
     print(f"VM buffered tour frames={len(frames)} skipped={skipped}", flush=True)
     return start
+
+
+def stock_settings_x(rgb):
+    if len(rgb) != 384 * 512 * 3:
+        raise ValueError("Invalid drawer frame")
+    tile = b"".join(rgb[(r*384+147)*3:(r*384+190)*3] for r in range(149, 199))
+    if hashlib.sha256(tile).hexdigest() != "77771cd244107169a23ba949f1fd26e11d2fe86cd3d3e1b05b27839e4912a41b":
+        raise ValueError("Expected the 635 Settings tile")
+    return 168

@@ -316,6 +316,39 @@ class GuidedTour(unittest.TestCase):
             with self.assertRaises(ValueError):
                 render["boot_timeline"](bad)
 
+    def test_first_boot_visual_record_is_separate_from_focus(self):
+        points = [(24 + n * .015, 192, 410 - 16*n) for n in range(21)]
+        swipe = ("Swipe", points, 24.315)
+        boot = dict(trial="638", duration=27., locked=22., boot_checked=19.8,
+                    home=26.5, frames=[(7, 2), (22., 4), (26.5, 6)], events=[swipe])
+        self.assertEqual(render["keyguard_timeline"](boot), 27.)
+        self.assertIn("Lock screen", render["guide"](events, 11, boot))
+        with self.assertRaises(KeyError):
+            render["boot_timeline"](boot)
+        for bad in (dict(boot, events=[]), dict(boot, locked=21.),
+                    dict(boot, boot_checked=24.1), dict(boot, events=[swipe, swipe]),
+                    dict(boot, events=[("Swipe", points[:-1], 24.315)]),
+                    dict(boot, events=[("Swipe", points, 27.)]), dict(boot, home=26.)):
+            with self.assertRaises(ValueError):
+                render["keyguard_timeline"](bad)
+
+    def test_keyguard_swipe_releases_on_capture_error(self):
+        api = runpy.run_path(str(Path(__file__).with_name("record-h4-keyguard.py")))
+        calls = []
+
+        def capture(_, name, events):
+            self.assertEqual(name, "input-send-event")
+            calls.extend(events)
+
+        def broken(_):
+            raise RuntimeError("capture stopped")
+
+        with patch.dict(api["swipe"].__globals__, command=capture):
+            with self.assertRaisesRegex(RuntimeError, "capture stopped"):
+                api["swipe"](None, lambda: 24., broken)
+        self.assertEqual([e["data"]["down"] for e in calls if e["type"] == "btn"], [True, False])
+        self.assertFalse(api["lock_screen"]("AR24", bytes(384*512*3)))
+
     def test_scroll_labels_follow_input(self):
         captions = render["guide"](events, 11)
         self.assertIn("PlayResY: 1200", captions)
@@ -597,6 +630,14 @@ class TourAudit(unittest.TestCase):
             rows.append((name, path, k + hold))
         data = dict(duration=10, frames=[[0., 2], [9.9, 4]], events=rows)
         self.assertEqual(self.audit["timings"](data), list(range(11)))
+        stock = dict(data, events=[rows[0], ("Settings", [(2., 168, 168)], 2.07), *rows[2:]])
+        self.assertEqual(self.audit["timings"](stock, stock_drawer=True), list(range(11)))
+        with self.assertRaises(ValueError):
+            self.audit["timings"](data, stock_drawer=True)
+        with self.assertRaises(ValueError):
+            self.audit["timings"](stock)
+        with self.assertRaises(ValueError):
+            self.audit["recorder"]["stock_settings_x"](bytes(self.audit["size"]))
         route = self.audit["recorder"]["scroll_route"]
         self.assertEqual(route(1), self.audit["tour"])
         self.assertEqual(route(3)[2:8], self.audit["tour"][2:4] * 3)

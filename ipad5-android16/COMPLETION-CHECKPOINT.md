@@ -5,6 +5,8 @@ full boot under 30 seconds. The overall goal remains incomplete.
 
 | Requirement | Current evidence | Completion |
 | --- | --- | --- |
+| Cold boot with default keyguard | [VM 639](boot/h4-keyguard639.md) uses the 635 system image and two additional vendor overlays. Two fresh starts matched Home after a normal swipe at 26.91 and 26.95 s. Run B matched the drawer at 29.77 s | Visual VM result. Initial focus time and hardware behavior unverified |
+| System server graphics crash | Both 638 tours crashed in the SwiftShader path. Two 639 tours with app snapshots off returned to focused Home without a detected crash. Bluetooth starts off in both profiles | VM mitigation. Early service evidence incomplete |
 | VM reaches interactive Android within 30 seconds | Three [trial 637](boot/h4-scanlines637.md) cold runs reached Home at 18.48–18.92 s, confirmed enforcing boot completion by 19.26 s and Launcher focus by 20.15 s. The drawer appeared by 22.72 s | Demonstrated in the VM |
 | Virtual display recovery | After a forced preparation failure, trial 634 required fresh validation and passed 22 actions. The next submission took 525 ms after cleanup. The previous build retried without validation | Tested in the VM. Physical behavior remains unknown |
 | VM navigation remains functional | Trial 637 matched 22 of 22 targets and returned to focused Home with the same SystemUI. The median match took 528.4 ms. Trial 633 had a separate keyboard run | Demonstrated in the VM |

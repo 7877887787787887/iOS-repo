@@ -9,6 +9,7 @@ c++ -std=c++17 -Wall -Wextra -Werror test-h4-panel-check.cpp -o "$tmp/test-panel
 c++ -std=c++17 -Wall -Wextra -Werror test-pvr-mapper5-wait.cpp -o "$tmp/test-mapper-wait"
 "$tmp/test-mapper-wait"
 bash -n build-pvr-mapper5-declared.sh
+bash -n build-vm-startup-overlay.sh
 cc -std=gnu11 -Wall -Werror -pthread test-h4-output.c -o "$tmp/test-output"
 "$tmp/test-output"
 for script in build-vm-fence.sh test-android-ipc.sh ipc-init.sh build-h4-output.sh build-h4-scan.sh build-h4-monopipe.sh build-h4-tap.sh build-h4-composer.sh build-h4-video-probe.sh build-h4-panel.sh build-h4-allocator.sh build-pvr-vendor.sh test-h4-pcm-position.sh test-staged-nvme.sh test-h4-kvm.sh run-h4-reduced-motion.sh build-vm-touch.sh sample-h4-power.sh sample-h4-ui.sh sample-h4-lights.sh sample-h4-sleep.sh; do
