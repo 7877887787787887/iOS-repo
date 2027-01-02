@@ -15,6 +15,7 @@ STANDALONE = {
     "panel-diagnostic": "export-h4-panel.py",
     "revalidate-diagnostic": "export-h4-revalidate.py",
     "bands-diagnostic": "export-h4-bands.py",
+    "shade-diagnostic": "export-h4-shade.py",
 }
 DIAGNOSTICS = {
     "prime-diagnostic": "h4-prime-diagnostic-package.py",
@@ -119,7 +120,7 @@ if __name__ == "__main__":
     if profile != "launch104":
         args = args[1:]
     if len(args) != (4 if profile in DIAGNOSTICS else 2):
-        raise SystemExit("Expected [--codec-tablet|--panel-diagnostic|--revalidate-diagnostic|--bands-diagnostic] PACKAGE LIVE_DIR or " +
+        raise SystemExit("Expected [--codec-tablet|--panel-diagnostic|--revalidate-diagnostic|--bands-diagnostic|--shade-diagnostic] PACKAGE LIVE_DIR or " +
                          "|".join("--" + key for key in DIAGNOSTICS) + " CANDIDATE TABLET321 ALLOCATOR LIVE_DIR")
     try:
         if profile in DIAGNOSTICS:

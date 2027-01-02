@@ -32,16 +32,23 @@ GUESTS = {
     "10c499db8350ed0bb03156319d255e65bf3d482883c55f631f6c77389f457369": "650",
     "ec9247685efd523952f17af7d2e7fce82e14660523da40076e47c6f17cba9f57": "651",
     "10c7c7827610443d71e57ab8acfc95351f0c5b6ea26d25e0c55dac7cd47c0ef3": "652",
+    "45b1c78c0ce032afb2179109dc464fc1c69a060a4d39d20f7ca043cd2b835f6e": "654",
 }
 
 
-def lock_screen(fmt, rgb):
+def lock_screen(fmt, rgb, trial=None):
     # Two rectangles on the fixed first-boot clock and the swipe prompt.
     # The small icon between them may animate independently.
     def digest(x, y, right, bottom):
         return hashlib.sha256(b"".join(rgb[(r*384+x)*3:(r*384+right)*3]
                                        for r in range(y, bottom))).hexdigest()
 
+    # The direct painter uses integer premultiplied blending. Its clock and
+    # prompt have a different raster from the SwiftShader client target.
+    if trial == "654":
+        return (fmt == "AR24" and len(rgb) == 384 * 512 * 3
+                and digest(130, 477, 250, 491) == "d61cec06cc030ef415ec85c41772cb22a6f07ab8c121ae099051ce0bc2f529fb"
+                and digest(125, 185, 265, 359) == "473a1517c8fbb25d548a514b42af61a259de64d51f5461362fd33e6843bda7ac")
     return (fmt == "AR24" and len(rgb) == 384 * 512 * 3
             and digest(130, 477, 250, 491) == "e748e6870d1eedf0cfab924f467ff48d73607a64228eb38105ea7e3c0486cbe7"
             and digest(125, 185, 265, 359) == "3f145ab4ab51471c8d22ba86a4d042f04d7b8c2ab07745d6be16c5e71f31aae0")
@@ -94,14 +101,14 @@ def record(window, mem, stream, dest, origin, trial):
                     times.append(round(guest * 1e9))
                     pixels.append(rgb)
                     formats.append(fmt)
-                    if locked is None and lock_screen(fmt, rgb):
+                    if locked is None and lock_screen(fmt, rgb, trial):
                         locked = stamp
                     if events and home is None and vk["launcher_sample"](fmt, rgb):
                         home = stamp
                         print("Rendered Home", home, flush=True)
             time.sleep(.002)
 
-    if trial in ("640", "641", "642", "646", "647", "648", "649", "650", "651", "652"):
+    if trial in ("640", "641", "642", "646", "647", "648", "649", "650", "651", "652", "654"):
         freq = runpy.run_path(str(HERE / "h4-vm-frequency.py"))
         khz = json.loads(Path("frequency.json").read_text())[0]
         until(3.7)
@@ -126,12 +133,19 @@ def record(window, mem, stream, dest, origin, trial):
     # Check the prompt again before each swipe after enforcing boot.
     until(locked + 1.4)
     for attempt in range(2):
-        if not lock_screen(formats[-1], pixels[-1]):
+        if not lock_screen(formats[-1], pixels[-1], trial):
             break
         print("Swipe", attempt+1, now(), flush=True)
         events.append(swipe(stream, now, until))
-        until(now() + 2.1)
-        if home is not None or not lock_screen(formats[-1], pixels[-1]):
+        deadline = now() + 2.1
+        if trial == "654":
+            # Keep the full retry timeout on a missed swipe. A matched
+            # Home still has to remain ready through the settling hold.
+            while home is None and now() < deadline:
+                until(min(deadline, now() + .01))
+        else:
+            until(deadline)
+        if home is not None or not lock_screen(formats[-1], pixels[-1], trial):
             break
     # The first launcher animation finishes the taskbar after the icons.
     # Wait for the complete raster, even when that takes us past the goal.
@@ -139,11 +153,11 @@ def record(window, mem, stream, dest, origin, trial):
         until(now() + .05)
     if home is not None:
         # Keep the extra wait visible on the recording and in the deadline.
-        wait = .95 if trial in ("646", "647", "648", "649", "650", "651", "652") and os.environ.get("J72T_VM_SETTLE_HOME") == "1" else .5
+        wait = .95 if trial in ("646", "647", "648", "649", "650", "651", "652", "654") and os.environ.get("J72T_VM_SETTLE_HOME") == "1" else .5
         until(home + wait)
     data = dict(trial=trial, frames=frames, guest_ns=times, locked=locked, boot_checked=checked,
                 home=home, events=events, duration=now())
-    if trial in ("640", "641", "642", "646", "647", "648", "649", "650", "651", "652"):
+    if trial in ("640", "641", "642", "646", "647", "648", "649", "650", "651", "652", "654"):
         data.update(policy_khz=khz, policy_registered=registered)
     if home is None or not vk["launcher_sample"](formats[-1], pixels[-1]):
         tour["save_capture"](dest, data, pixels)
@@ -151,7 +165,8 @@ def record(window, mem, stream, dest, origin, trial):
     output = dest / "tour"
     output.mkdir(mode=0o700)
     try:
-        start = tour["record"](window, stream, output, first_launch=True, stock_drawer=True)
+        start = tour["record"](window, stream, output, first_launch=True, stock_drawer=True,
+                               charger_until=origin+56.5 if trial == "654" else None)
     except ValueError:
         data["incomplete"] = True
         tour["save_capture"](dest, data, pixels)
@@ -178,7 +193,7 @@ def main(origin, dest):
         raise ValueError("Invalid private QMP socket")
     dest.mkdir(mode=0o700)
     os.environ.pop("J72T_VM_HOME_COMPOSER", None)
-    if trial in ("648", "649", "650", "651", "652"):
+    if trial in ("648", "649", "650", "651", "652", "654"):
         os.environ["J72T_VM_HOME_COMPOSER"] = "1"
     for name in ("TABLET_STYLE", "LAUNCHER_CANVAS", "APP_CANVAS", "CLOCK_CANVAS"):
         os.environ["J72T_VM_" + name] = "1"

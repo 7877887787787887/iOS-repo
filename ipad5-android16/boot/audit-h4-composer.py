@@ -101,6 +101,16 @@ def screen_layout(rows):
                 0, y, 1536, 2048 if wall else y+height)
 
     order = sorted(rows)
+    if len(order) in (3, 4, 5):
+        z = 2 if len(order) == 5 else 1
+        stack = [plane(0, 2400, wall=True)]
+        if z == 2:
+            stack.append(plane(1, 2048))
+        stack.extend((plane(z, 48), plane(z+1, 2048)))
+        if order == stack or (order[:-1] == stack and order[-1] in (
+                plane(z+2, 234, 1814), plane(z+2, 252, 1796),
+                (*plane(z+2, 252, 1814)[:-1], 2048))):
+            return "shade_app" if z == 2 else "shade"
     if direct_layout(rows):
         return "compact"
     if order == [plane(0, 2048, opaque=True)]:
@@ -163,6 +173,45 @@ def screen_layout(rows):
             if order == sorted([bottom, fade, plane(3-z, 48), plane(3, height, y)]):
                 return "fade_" + suffix
     return "other"
+
+
+def shade_frames(records, commits, layers, boot, *, require_direct=True):
+    """Join the visible swipe prompt and pre-Home shade stack to the actual presents."""
+    locked, = [seq for t,seq in boot["frames"] if t == boot["locked"]]
+    home, = [seq for t,seq in boot["frames"] if t == boot["home"]]
+    if not 0 < locked < home:
+        raise ValueError("Invalid keyguard sequence")
+    intervals, seen, direct = [], set(), set()
+    foreground = 0
+    previous = 0
+    for row in commits:
+        if (len(row) != 7 or row[1] != 0x31544b56 or not previous < row[0]
+                or row[0] % 2 or any(type(t) is not int or t <= 0 for t in row)
+                or sorted(row[2:]) != list(row[2:])):
+            raise ValueError("Invalid shade submission")
+        previous = row[0]
+        if row[0] >= home:
+            break
+        hits = [(k,v) for k,v in records.items() if v[3] <= row[2] <= v[4]]
+        if len(hits) != 1:
+            raise ValueError("Missing or ambiguous early present")
+        key, (start,end,target,present,_,_) = hits[0]
+        if (key in seen or not 0 < start <= end <= present or
+                (target and not end <= target <= present)):
+            raise ValueError("Invalid early presentation interval")
+        seen.add(key)
+        layout = screen_layout(layers.get(key, []))
+        if layout not in ("shade", "shade_app"):
+            continue
+        intervals.append(present-start)
+        if not target:
+            direct.add(row[0])
+            foreground += int(layout == "shade_app")
+    if not intervals or (require_direct and (locked not in direct or len(direct) < 2)):
+        raise ValueError("Missing direct composition of the visible lock prompt")
+    return dict(samples=len(intervals), direct=len(direct), with_app=foreground,
+                median_ms=round(statistics.median(intervals)/1e6, 2),
+                total_ms=round(sum(intervals)/1e6, 2), worst_ms=round(max(intervals)/1e6, 2))
 
 
 def launch_frames(records, commits, layers, data, *, require_scale=False):

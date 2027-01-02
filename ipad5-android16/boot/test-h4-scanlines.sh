@@ -2,12 +2,17 @@
 # Compare actual serial and optimized composer routines on an ARM64 host.
 set -euo pipefail
 flags=()
+if [[ ${1:-} == --shade ]]; then
+    flags+=(-DH4_SHADE)
+    shift
+    set -- --bands "$@"
+fi
 if [[ ${1:-} == --bands ]]; then
     flags+=(-DH4_BANDS -pthread)
     shift
 fi
 if [[ $# != 2 ]]; then
-    echo "Usage: $0 [--bands] BASELINE_HWC2_DIRECTORY CANDIDATE_HWC2_DIRECTORY" >&2
+    echo "Usage: $0 [--bands|--shade] BASELINE_HWC2_DIRECTORY CANDIDATE_HWC2_DIRECTORY" >&2
     exit 2
 fi
 tmp=$(mktemp -d)
@@ -117,6 +122,42 @@ int main() {
     }
     assert(shared);
     printf("PASS 32 exact scaled panels including paired layers, %u shared draws\n",shared);
+#endif
+#ifdef H4_SHADE
+    std::vector<uint8_t> transparent(n);
+    // Generate wallpaper, optional lower app and status with the serial painter.
+    // Independently layer the shade and bottom bar in scalar BGRA order.
+    auto over=[](unsigned bg, const uint8_t* layer, unsigned channel) {
+        return std::min(255u,layer[2-channel]+(bg*(255-layer[3])+127)/255);
+    };
+    for (unsigned i=0;i<n;i+=64) {
+        for (unsigned j=3;j<16;j+=4) fg[i+j]=255;
+        std::fill_n(fg.data()+i+16,16,0);
+        fg[i+47]=254;
+    }
+    unsigned locks=0;
+    for (unsigned i=0;i<15;++i) {
+        auto& r=rects[i%5];
+        assert(old.Setup(r[0],r[1],r[2],r[3]));
+        assert(current.Setup(r[0],r[1],r[2],r[3]));
+        unsigned y0=i%3==0?kH:i%3==1?1796:1814;
+        auto* lower=i%2 && y0!=kH?app.data():nullptr;
+        old.Draw(a.data()+pad,wall.data(),lower?lower:transparent.data(),status.data(),nullptr);
+        for (unsigned off=0;off<n;off+=4) {
+            for (unsigned ch=0;ch<3;++ch) {
+                auto pixel=over(a[pad+off+ch],fg.data()+off,ch);
+                if (off>=y0*kStride) pixel=over(pixel,bar.data()+(off-y0*kStride),ch);
+                a[pad+off+ch]=pixel;
+            }
+        }
+        auto taken=current.DrawShade(b.data()+pad,wall.data(),lower,status.data(),
+                                     fg.data(),y0==kH?nullptr:bar.data(),y0);
+        if (taken && taken<32) ++locks;
+        assert(a==b);
+        for (unsigned j=0;j<pad;++j) assert(b[j]==0xed && b[n+pad+j]==0xed);
+    }
+    assert(locks);
+    printf("PASS 15 exact shade panels, %u shared draws\n",locks);
 #endif
     for (unsigned rows : {48u,234u,268u}) {
         for (unsigned i=0;i<rows*kStride;i+=64) {

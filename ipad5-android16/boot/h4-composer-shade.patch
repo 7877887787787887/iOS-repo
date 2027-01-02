@@ -1,0 +1,146 @@
+--- a/hwc2_device/h4-wallpaper.inc
++++ b/hwc2_device/h4-wallpaper.inc
+@@ -78,4 +78,35 @@
+   }
+ 
++  // A full-panel premultiplied shade above status. Preserve the order
++  // wallpaper, optional app, status, shade, optional bottom bar.
++  unsigned DrawShade(uint8_t *out, const uint8_t *wall, const uint8_t *app,
++                     const uint8_t *status, const uint8_t *shade,
++                     const uint8_t *bar, unsigned bar_top) const {
++    auto rows = [&](unsigned first, unsigned end) {
++      const uint8x16_t order = {2,1,0,3,6,5,4,7,10,9,8,11,14,13,12,15};
++      const auto solid = vreinterpretq_u8_u32(vdupq_n_u32(0xff000000));
++      for (unsigned y = first; y < end; ++y) {
++        const auto tap = Axis(top, bottom, y, kH, kWallHeight);
++        const auto *row = wall + tap.first * kWallStride;
++        const auto weight = vdupq_n_u8(tap.weight);
++        const auto *task = bar && y >= bar_top ? bar + (y-bar_top)*kStride : nullptr;
++        for (unsigned i = 0; i < kW/4; ++i) {
++          const unsigned offset = y*kStride + i*16;
++          auto pixel = vld1q_u8(shade + offset);
++          if (vminvq_u32(vreinterpretq_u32_u8(pixel)) < 0xff000000u) {
++            auto bg = Interpolate(Horizontal(row, columns[i]),
++                                  Horizontal(row + kWallStride, columns[i]), weight);
++            if (app) bg = BlendHome(vld1q_u8(app + offset), bg);
++            if (y < 48) bg = BlendHome(vld1q_u8(status + offset), bg);
++            pixel = BlendHome(pixel, bg);
++          }
++          if (task) pixel = BlendHome(vld1q_u8(task + i*16), pixel);
++          vst1q_u8(out + offset, vorrq_u8(vqtbl1q_u8(pixel, order), solid));
++        }
++      }
++    };
++    return worker.Run(rows);
++  }
++
+   unsigned Draw(uint8_t *out, const uint8_t *wall, const uint8_t *app,
+             const uint8_t *status, const uint8_t *taskbar,
+--- a/hwc2_device/h4-direct.inc
++++ b/hwc2_device/h4-direct.inc
+@@ -210,5 +210,5 @@
+     const bool overlay = !wall && count == 4;
+     unsigned bottom = 0;
+-    bool raised = false;
++    bool raised = false, shade = false;
+     uint8_t opacity = 255;
+     unsigned status = 1, overlay_top = 0, taskbar_top = 1780;
+@@ -216,36 +216,56 @@
+       if (!h4::Layout(*layers[0], 0, 0, h4::kH, true)) return {};
+     } else if (wall) {
+-      status = count >= 5 ? count-2 : 2;
+-      if (!h4::Layout(*layers[1], 1, 0, h4::kH) ||
+-          !h4::Layout(*layers[status], status, 0, 48)) return {};
+-      if (count == 6) {
+-        const auto& low = layers[2]->GetLayerData().pi;
+-        const auto& high = layers[3]->GetLayerData().pi;
+-        if (low.alpha != 1.f || high.alpha != 1.f ||
+-            !h4::Layout(*layers[2], 2, 0, h4::kH, false, false, false, nullptr, &scaler, true) ||
+-            !h4::Layout(*layers[3], 3, 0, h4::kH, false, false, false, nullptr, &scaler)) return {};
+-        const auto& a = *low.display_frame.i_rect;
+-        const auto& b = *high.display_frame.i_rect;
+-        if (a.left != b.left || a.top != b.top || a.right != b.right || a.bottom != b.bottom)
+-          return {};
+-        scale = &scaler;
+-      }
+-      if (count == 5 && !h4::Layout(*layers[2], 2, 0, h4::kH)) {
+-        if (h4::Layout(*layers[2], 2, 48, 2000)) overlay_top = 48;
+-        else if (h4::Layout(*layers[2], 2, 48, 2000, false, false, true))
+-          overlay_top = layers[2]->GetLayerData().pi.display_frame.i_rect->top;
+-        else if (h4::Layout(*layers[2], 2, 0, h4::kH, false, false, false, nullptr, &scaler))
++      // The lock screen places status *below* a full-panel surface.
++      // Exactly one optional app may sit between wallpaper and status.
++      const unsigned z = count == 5 ? 2 : 1;
++      if (count <= 5 && (z == 1 || h4::Layout(*layers[1], 1, 0, h4::kH)) &&
++          h4::Layout(*layers[z], z, 0, 48) &&
++          h4::Layout(*layers[z+1], z+1, 0, h4::kH)) {
++        status = z;
++        shade = true;
++        if (count != 3) {
++          auto& bar = *layers.back();
++          unsigned last = count-1;
++          if (h4::Layout(bar, last, 1796, 252)) taskbar_top = 1796;
++          else if (h4::Layout(bar, last, 1814, 234) ||
++                   (h4::Layout(bar, last, 1814, 252, false, false, true) &&
++                    bar.GetLayerData().pi.display_frame.i_rect->top == 1814))
++            taskbar_top = 1814;
++          else return {};
++        }
++      } else {
++        status = count >= 5 ? count-2 : 2;
++        if (!h4::Layout(*layers[1], 1, 0, h4::kH) ||
++            !h4::Layout(*layers[status], status, 0, 48)) return {};
++        if (count == 6) {
++          const auto& low = layers[2]->GetLayerData().pi;
++          const auto& high = layers[3]->GetLayerData().pi;
++          if (low.alpha != 1.f || high.alpha != 1.f ||
++              !h4::Layout(*layers[2], 2, 0, h4::kH, false, false, false, nullptr, &scaler, true) ||
++              !h4::Layout(*layers[3], 3, 0, h4::kH, false, false, false, nullptr, &scaler)) return {};
++          const auto& a = *low.display_frame.i_rect;
++          const auto& b = *high.display_frame.i_rect;
++          if (a.left != b.left || a.top != b.top || a.right != b.right || a.bottom != b.bottom)
++            return {};
+           scale = &scaler;
+-        else return {};
+-      }
+-      if (count != 3 && !h4::Layout(*layers.back(), count-1, 1780, 268)) {
+-        if (count != 4) return {};
+-        if (h4::Layout(*layers.back(), 3, 1814, 234)) taskbar_top = 1814;
+-        else if (h4::Layout(*layers.back(), 3, 1796, 252)) taskbar_top = 1796;
+-        else if (h4::Layout(*layers.back(), 3, 1780, 268, false, false, true)) {
+-          // The expanded bar is clipped to its first 252 or 234 rows.
+-          taskbar_top = layers.back()->GetLayerData().pi.display_frame.i_rect->top;
+-          if (taskbar_top != 1796 && taskbar_top != 1814) return {};
+-        } else return {};
++        }
++        if (count == 5 && !h4::Layout(*layers[2], 2, 0, h4::kH)) {
++          if (h4::Layout(*layers[2], 2, 48, 2000)) overlay_top = 48;
++          else if (h4::Layout(*layers[2], 2, 48, 2000, false, false, true))
++            overlay_top = layers[2]->GetLayerData().pi.display_frame.i_rect->top;
++          else if (h4::Layout(*layers[2], 2, 0, h4::kH, false, false, false, nullptr, &scaler))
++            scale = &scaler;
++          else return {};
++        }
++        if (count != 3 && !h4::Layout(*layers.back(), count-1, 1780, 268)) {
++          if (count != 4) return {};
++          if (h4::Layout(*layers.back(), 3, 1814, 234)) taskbar_top = 1814;
++          else if (h4::Layout(*layers.back(), 3, 1796, 252)) taskbar_top = 1796;
++          else if (h4::Layout(*layers.back(), 3, 1780, 268, false, false, true)) {
++            // The expanded bar is clipped to its first 252 or 234 rows.
++            taskbar_top = layers.back()->GetLayerData().pi.display_frame.i_rect->top;
++            if (taskbar_top != 1796 && taskbar_top != 1814) return {};
++          } else return {};
++        }
+       }
+     } else {
+@@ -312,5 +332,9 @@
+     const auto *base = input[0]->ptr;
+     if (wall) {
+-      auto taken = painter.Draw(out, base, input[1]->ptr, input[status]->ptr,
++      auto taken = shade ?
++          painter.DrawShade(out, base, status == 2 ? input[1]->ptr : nullptr,
++                            input[status]->ptr, input[status+1]->ptr,
++                            count == 3 ? nullptr : input[count-1]->ptr, taskbar_top) :
++          painter.Draw(out, base, input[1]->ptr, input[status]->ptr,
+                                 count == 3 ? nullptr : input[count-1]->ptr,
+                                 count >= 5 ? input[status-1]->ptr : nullptr, overlay_top, taskbar_top, scale,

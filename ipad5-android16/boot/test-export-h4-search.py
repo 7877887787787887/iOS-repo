@@ -14,9 +14,29 @@ startup = runpy.run_path(str(Path(__file__).with_name("export-h4-startup.py")))
 panel = runpy.run_path(str(Path(__file__).with_name("export-h4-panel.py")))
 retry = runpy.run_path(str(Path(__file__).with_name("export-h4-revalidate.py")))
 bands = runpy.run_path(str(Path(__file__).with_name("export-h4-bands.py")))
+shade = runpy.run_path(str(Path(__file__).with_name("export-h4-shade.py")))
 
 
 class SearchPackage(unittest.TestCase):
+    def test_shade_preserves_kernel_system_and_recovery(self):
+        old, new = bands["inventory"](), shade["inventory"]()
+        self.assertEqual(list(old), list(new))
+        self.assertEqual({k for k in old if old[k] != new[k]},
+                         {"pair/vendor.img", "trial/initrd", "trial/images.sha256", "trial/SHA256SUMS"})
+        self.assertEqual(shade["STAGE"], "j72t-android-stage-d191ed72-6ab927ca")
+        self.assertEqual(new["trial/initrd"], (14934847, shade["INITRD"]))
+        self.assertEqual(new["trial/SHA256SUMS"], (470, shade["LIST"]))
+        self.assertEqual(new["pair/vendor.img"], (134217728, shade["VENDOR"]))
+        self.assertNotEqual(shade["VENDOR"], shade["vm"]["SHADE"].vendor)
+        self.assertNotEqual(shade["COMPOSER"], bands["COMPOSER"])
+        with tempfile.TemporaryDirectory() as tmp:
+            candidate = Path(tmp) / "wrong.zip"
+            with zipfile.ZipFile(candidate, "x") as z:
+                for name in old:
+                    z.writestr(bands["PREFIX"] + name, b"")
+            with self.assertRaisesRegex(ValueError, "archive inventory"):
+                shade["verify"](candidate)
+
     def test_bands_binds_device_images_to_the_original_boot_files(self):
         old, new = retry["inventory"](), bands["inventory"]()
         self.assertEqual(list(old), list(new))

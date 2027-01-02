@@ -12,6 +12,16 @@ pre = vm["pre"]
 
 
 class Preopt(unittest.TestCase):
+    def test_split_art_service_zero_tail_is_not_a_second_record(self):
+        d = vm["ui"]["decoder"]
+        prefix = b"\x04ArtService\0Dexopt "
+        body = prefix + b"result: one\0"
+        header = d["HEADER"].pack(1000, 835, 973, 3972, 21, 500, len(body))
+        start = bytes(16384-len(header)-len(prefix)) + header
+        self.assertFalse(list(d["text_entries"](start+prefix+bytes(12), b"ArtService")))
+        rows = list(d["text_entries"](start+body+header+prefix+b"result: two\0", b"ArtService"))
+        self.assertEqual([r[-1] for r in rows], [b"Dexopt result: one", b"Dexopt result: two"])
+
     def test_live_and_retained_art_require_two_consistent_anchors(self):
         join = vm["join_art"]
         daemon = (1082, 956, 4117, 4, b"GetBestInfo: one")

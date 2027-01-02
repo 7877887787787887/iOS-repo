@@ -52,11 +52,12 @@ def verify(archive):
     search["verify"](archive, prefix=PREFIX, inventory=inventory, validate=check_trial)
 
 
-def remove_vm_log_hook(vendor):
-    """Restore the device init file in a verified private 652 image copy."""
+def remove_vm_log_hook(vendor, *, profile=vm["BANDS"]):
+    """Restore the device init file in a verified private VM image copy."""
+    check(profile in (vm["BANDS"], vm["SHADE"]), "Unsupported diagnostic profile")
     path = "/etc/init/init.j72s.memory.rc"
     check(vendor.is_file() and not vendor.is_symlink() and vendor.stat().st_nlink == 1
-          and images["digest"](vendor) == vm["BANDS"].vendor, "Expected private VM vendor")
+          and images["digest"](vendor) == profile.vendor, "Expected private VM vendor")
     old = tools["debug"](vendor, "cat "+path)
     suffix = b"\n" + (HERE / "h4-history.rc").read_bytes().replace(b"\r\n",b"\n")
     check(old.endswith(suffix) and len(old) < 4096, "Unknown VM log setup")
@@ -74,11 +75,11 @@ def remove_vm_log_hook(vendor):
           "Wrong init content or SELinux label")
 
 
-def check_extracted(root):
+def check_extracted(root, *, composer=COMPOSER):
     vendor = root / "vendor"
     system = root / "system/system"
     expected = {
-        vendor / prior["prior"]["HWC"][1:]: COMPOSER,
+        vendor / prior["prior"]["HWC"][1:]: composer,
         vendor / "etc/init/init.j72s.memory.rc": RC,
         vendor / "build.prop": prior["prior"]["UPDATED"],
         system / "product/app/LatinIME/LatinIME.apk":
@@ -97,20 +98,27 @@ def check_extracted(root):
     print("PASS compositor, memory policy, build properties, keyboard, launcher and resource overlays")
 
 
-def build(source, system_image, vendor_image, output):
+def assemble_device(source, system_image, vendor_image, output, *, profile,
+                    vendor_digest, prefix, inventory, rebind, verify):
     def edit_pair(system, vendor):
         for current, replacement, target in ((system, system_image, SYSTEM),
-                                             (vendor, vendor_image, vm["BANDS"].vendor)):
+                                             (vendor, vendor_image, profile.vendor)):
             check(replacement.is_file() and not replacement.is_symlink()
                   and replacement.stat().st_size == current.stat().st_size,
                   "Unexpected input image type or size")
             shutil.copyfile(replacement, current)
             check(images["digest"](current) == target, "Wrong image content")
-        remove_vm_log_hook(vendor)
-        check(images["digest"](vendor) == VENDOR, "Unexpected vendor after restoring init")
+        remove_vm_log_hook(vendor, profile=profile)
+        check(images["digest"](vendor) == vendor_digest, "Unexpected vendor after restoring init")
 
-    search["assemble"](source, output, {}, prior=prior, prefix=PREFIX, inventory=inventory,
+    search["assemble"](source, output, {}, prior=prior, prefix=prefix, inventory=inventory,
                        rebind=rebind, verify=verify, edit_pair=edit_pair)
+
+
+def build(source, system_image, vendor_image, output):
+    assemble_device(source, system_image, vendor_image, output, profile=vm["BANDS"],
+                    vendor_digest=VENDOR, prefix=PREFIX, inventory=inventory,
+                    rebind=rebind, verify=verify)
 
 
 if __name__ == "__main__":

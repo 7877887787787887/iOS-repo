@@ -91,8 +91,25 @@ def observe(origin, *, retain=False):
             early.update((b"SystemUIBootTiming", r)
                          for r in decoder["text_entries"](mem, b"SystemUIBootTiming")
                          if r[-1].startswith(b"StartServices took"))
-            art = load("verify-preopt-vm")["observe_art"](mem, initial)
+            preopt = load("verify-preopt-vm")
+            art = preopt["observe_art"](mem, initial)
             print("Early ART daemon and APEX records", len(art[1]), len(art[2]), flush=True)
+            try:
+                count = preopt["accepted"](*art)
+                print("Live ART pairs verified", count, flush=True)
+            except ValueError as exc:
+                if str(exc) not in ("Incomplete ARM64 preopt evidence", "Missing package results"):
+                    raise
+                # Record which evidence needs recovery at exit. Keep the
+                # same strict joined-record check even on a live pass.
+                print("Live ART observation", exc, flush=True)
+                pre = preopt["pre"]
+                for name in pre["locations"]():
+                    path = (pre["OAT"]+pre["encoded"](name)+".odex").encode()
+                    codes = [r[2] for r in art[1] if path in r[-1]]
+                    results = [r[2] for r in art[2] if name.encode() in r[-1]]
+                    if not codes or not results:
+                        print("Incomplete live pair", name, codes, results, flush=True)
         time.sleep(max(0, 21.1 - elapsed()))
         ids = {r[1] for r in decoder["text_entries"](mem, b"ActivityManager") if r[0] == 1000}
         if len(ids) != 1:
@@ -112,11 +129,11 @@ def observe(origin, *, retain=False):
 
 
 def timing(boot, data, rows, focus):
-    if boot["trial"] in ("651", "652"):
+    if boot["trial"] in ("651", "652", "654"):
         targets = [points for name, points, _ in data["events"] if name == "Settings"]
         if len(targets) != 1 or len(targets[0]) != 1 or targets[0][0][1:] != [118, 168]:
             raise ValueError("Settings shifted in the system keyboard grid")
-    if (boot["trial"] not in ("642", "646", "647", "648", "649", "650", "651", "652") or not 0 < boot["policy_registered"] < 10
+    if (boot["trial"] not in ("642", "646", "647", "648", "649", "650", "651", "652", "654") or not 0 < boot["policy_registered"] < 10
             or not 0 < boot["boot_checked"] < boot["home"] < 30
             or not boot["events"][-1][2] < focus < 30):
         raise ValueError("Incomplete sub-30-second boot or focus evidence")
@@ -158,7 +175,10 @@ def audit(path, folder, trial, evidence=None):
     history = json.loads((sub/"commits.json").read_text())
     load("render-h4-tour")["keyguard_timeline"](boot)
     cold["link_frames"](boot, data, history)
-    for key, test in (("locked", keyguard["lock_screen"]), ("home", keyguard["vk"]["launcher_sample"])):
+    def prompt(fmt, rgb):
+        return keyguard["lock_screen"](fmt, rgb, trial)
+
+    for key, test in (("locked", prompt), ("home", keyguard["vk"]["launcher_sample"])):
         seq, = [s for t, s in boot["frames"] if t == boot[key]]
         pixel = folder / f"{seq}.rgb"
         if (pixel.is_symlink() or not pixel.is_file() or pixel.stat().st_size != 384*512*3
@@ -169,7 +189,7 @@ def audit(path, folder, trial, evidence=None):
     # The stock 635-based system has no diagnostic PowerVR probe APKs.
     rows = json.loads(subprocess.check_output(
         [sys.executable, "-IB", HERE/"audit-h4-tour.py", "--stock-drawer", "--clock-canvas",
-         "--require-clear", *(["--launch-composer"] if trial in ("648", "649", "650", "651", "652") else []), sub],
+         "--require-clear", *(["--launch-composer"] if trial in ("648", "649", "650", "651", "652", "654") else []), sub],
         env=dict(os.environ, J72T_VM_PANEL_TIMING="1")))
     report = timing(boot, data, rows, focus)
     comp = load("audit-h4-composer")
@@ -186,13 +206,15 @@ def audit(path, folder, trial, evidence=None):
                                  decoder["text_entries"](mem, b"lowmemorykiller"))
         print("PASS Permission Controller PID, bind, LMKD PID, monitors and later kills", *info)
         entries, layers = comp["entries"](mem), comp["layouts"](mem)
-        if trial == "652":
+        if trial == "654":
+            report["shade"] = comp["shade_frames"](entries, history, layers, boot)
+        if trial in ("652", "654"):
             pid, total = band_work(decoder["text_entries"](mem,b"drmhwc"))
             load("h4-vm-pacing")["confirm"](mem, b"init.svc_debug_pid.vendor.hwcomposer-3", str(pid).encode())
             report["shared_draws_min"] = total
-        if trial in ("648", "649", "650", "651", "652"):
+        if trial in ("648", "649", "650", "651", "652", "654"):
             report["launch"] = comp["launch_frames"](entries, history, layers, data,
-                                                    require_scale=trial in ("649", "650", "651", "652"))
+                                                    require_scale=trial in ("649", "650", "651", "652", "654"))
         pairs = data.get("scroll_pairs", 1)
         if type(pairs) is not int or pairs not in (1, 3):
             raise ValueError("Unexpected scroll count")
@@ -227,8 +249,8 @@ if __name__ == "__main__":
             or not (work/"h4-selftest").is_file()):
         raise ValueError("Expected private VM")
     trial = keyguard["GUESTS"].get(hashlib.sha256((work/"guest.gz").read_bytes()).hexdigest())
-    if trial not in ("642", "646", "647", "648", "649", "650", "651", "652"):
-        raise ValueError("Expected trial 642, 646, 647, 648, 649, 650, 651 or 652")
+    if trial not in ("642", "646", "647", "648", "649", "650", "651", "652", "654"):
+        raise ValueError("Expected trial 642, 646, 647, 648, 649, 650, 651, 652 or 654")
     evidence = None
     if args.observe_ns is not None:
         origin = args.observe_ns / 1e9
@@ -249,7 +271,7 @@ if __name__ == "__main__":
         print("CPU policy kHz", first[0], "verified residency seconds", seconds, "samples", first, last)
     if args.check or args.follow:
         os.environ.pop("J72T_VM_HOME_COMPOSER", None)
-        if trial in ("648", "649", "650", "651", "652"):
+        if trial in ("648", "649", "650", "651", "652", "654"):
             os.environ["J72T_VM_HOME_COMPOSER"] = "1"
         os.environ.update(J72T_VM_TABLET_STYLE="1", J72T_VM_LAUNCHER_CANVAS="1")
         audit(work/"ram", args.check or args.follow, trial, evidence)

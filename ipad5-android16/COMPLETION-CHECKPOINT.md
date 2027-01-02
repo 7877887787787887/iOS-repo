@@ -1,10 +1,12 @@
 # J72t Android completion checkpoint
 
-Reviewed January 1, 2027 against the goal of working VM and drivers with
+Reviewed January 2, 2027 against the goal of working VM and drivers with
 full boot under 30 seconds. The overall goal remains incomplete.
 
 | Requirement | Current evidence | Completion |
 | --- | --- | --- |
+| Lock screen, tap response and scrolling | [VM 654](boot/h4-shade655.md) passed three combined runs with Home at 24.30 to 25.26 s and drawer at 25.60 to 26.57 s. First local changes took 50 to 82 ms. F captured all 631 navigation previews | Three of eight 654 attempts passed the complete audit. Settings took 1.44 to 1.73 s on passing runs. One swipe gap reached 34.64 ms |
+| J72t package 655 | [Offline validation](boot/h4-shade655.md) passed repeat generation, package checks, 156 mixed-profile rejection tests and simulated FAT rollback | Uninstalled. Physical panel, PowerVR, input, power, boot time and recovery remain open |
 | Tap latency and scrolling | [652 and 653](boot/h4-bands653.md) reduced over-budget compositor intervals from 41/700 to 38/1737 on the original gestures. Short-press run H reached Home in 27.45 s and the drawer at 28.65 s. Six swipes gave 57.88 to 59.84 visible changes/s | D and H passed the full VM audit out of eight runs. Settings still took 1.83 s to appear in H. One swipe had a 32.35 ms gap |
 | J72t diagnostic archive | [653](boot/h4-bands653.md) built identically twice. Package, graphics policy, isolation, simulated preflight and disposable FAT rollback checks passed | Offline only. Physical display, acceleration, touch, recovery and time to Home remain unverified |
 | App launches and drawer stability | [VM 651](boot/h4-grid651.md) reached Home in 27.55 to 29.25 s on three cold starts. All nine taps opened the intended apps. A and C passed the full checks with the drawer at 29.22 and 29.64 s | B opened the drawer at 30.94 s. Median first response was 56 to 79 ms by app. 41 of 700 sampled launch submissions exceeded the 60 Hz budget. Physical timing remains open |

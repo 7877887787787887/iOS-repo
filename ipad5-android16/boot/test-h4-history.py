@@ -40,7 +40,8 @@ class History(unittest.TestCase):
         for version, profile in (("641", build["MOTION"]), ("642", build["HISTORY"]),
                                  ("647", build["LAUNCH"]), ("648", build["DIRECT"]),
                                  ("649", build["SCALE"]), ("650", build["SOLID"]),
-                                 ("651", build["GRID"]), ("652", build["BANDS"])):
+                                 ("651", build["GRID"]), ("652", build["BANDS"]),
+                                 ("654", build["SHADE"])):
             self.assertEqual(history["keyguard"]["GUESTS"][profile.ramdisk], version)
             self.assertEqual(tuple(sorted(set(profile.changes))), profile.changes)
             with self.assertRaisesRegex(ValueError, "Unexpected VM input"):
@@ -53,6 +54,33 @@ class History(unittest.TestCase):
             self.assertEqual(profile.parent.vendor, build["HISTORY"].vendor)
             with self.assertRaises(ValueError):
                 build["ramdisk"](b"wrong", profile)
+
+    def test_lock_prompt_must_have_a_matching_direct_present(self):
+        api = history["load"]("audit-h4-composer")
+        def plane(z,h,y=0):
+            return (z, 4 << 16 | 2, 2160 if not z else 1536,h,
+                    int.from_bytes(b"AB24", "little"),8704 if not z else 6144,2,
+                    59 if not z else 25,0,y,1536,min(y+h,2048))
+        lock = [plane(0,2400),plane(1,48),plane(2,2048),plane(3,252,1796)]
+        layout = api["screen_layout"]
+        self.assertEqual(layout(lock), "shade")
+        self.assertEqual(layout(lock[:-1]+[plane(3,252,1814)]), "shade")
+        self.assertEqual(layout(lock[:-1]+[plane(3,252,1813)]), "other")
+        self.assertEqual(layout(lock[:-1]+[plane(3,234,1814)]), "shade")
+        show = [(v[0],5 << 16 | 2,*v[2:]) for v in
+                [lock[0],plane(1,2048),plane(2,48),plane(3,2048),plane(4,252,1796)]]
+        self.assertEqual(layout(show), "shade_app")
+        boot = dict(frames=[[1.,2],[2.,4],[3.,6]],locked=1.,home=3.)
+        trace = [[2*n,0x31544b56,*(100*n+j for j in range(5))] for n in range(1,4)]
+        records = {n: (100*n-20,100*n-10,0,100*n-5,100*n+5,0) for n in (1,2)}
+        check = api["shade_frames"]
+        layers = {1:lock, 2:show}
+        self.assertEqual(check(records, trace, layers, boot)["with_app"], 1)
+        for bad in ({**records, 1:(80,90,91,95,105,0)}, {**records, 5:records[1]}, {1:records[1]}):
+            with self.assertRaises(ValueError):
+                check(bad, trace, layers, boot)
+        with self.assertRaises(ValueError):
+            check(records, trace, {1:lock,2:lock[:-1]}, boot)
 
     def test_new_paths_require_matching_geometry_and_direct_submissions(self):
         composer = history["load"]("audit-h4-composer")

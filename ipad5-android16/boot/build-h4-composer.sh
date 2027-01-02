@@ -3,6 +3,11 @@
 set -euo pipefail
 umask 077
 export LC_ALL=C
+shade=0
+if [[ $# == 5 && $5 == --shade ]]; then
+    shade=1
+    set -- "$1" "$2" "$3" "$4" --bands
+fi
 bands=0
 if [[ $# == 5 && $5 == --bands ]]; then
     bands=1
@@ -34,7 +39,7 @@ if [[ $# == 5 && $5 == --revalidate ]]; then
     set -- "$1" "$2" "$3" "$4" --panel
 fi
 [[ $# == 4 || ($# == 5 && $5 =~ ^--(frame-timing|layer-timing|direct|cached|bars|home|transitions|keyboard|panel)$) ]] || {
-    echo "Usage: $0 AOSP FIXED_PAIR ALLOCATOR_BUILD NEW_OUTPUT [--frame-timing|--layer-timing|--direct|--cached|--bars|--home|--transitions|--keyboard|--panel|--revalidate|--scanlines|--launch|--scale|--solid|--bands]" >&2
+    echo "Usage: $0 AOSP FIXED_PAIR ALLOCATOR_BUILD NEW_OUTPUT [--frame-timing|--layer-timing|--direct|--cached|--bars|--home|--transitions|--keyboard|--panel|--revalidate|--scanlines|--launch|--scale|--solid|--bands|--shade]" >&2
     exit 2
 }
 b=$(dirname "$(realpath -e "$0")")
@@ -105,6 +110,9 @@ if [[ $# == 5 ]]; then
                             if (( bands )); then
                                 cp "$b/h4-bands.inc" "$src/hwc2_device/"
                                 (cd "$src"; git apply --no-index "$b/h4-composer-bands.patch")
+                                if (( shade )); then
+                                    (cd "$src"; git apply --no-index "$b/h4-composer-shade.patch")
+                                fi
                             fi
                         fi
                     fi
@@ -202,7 +210,9 @@ for f in orig composer; do
     readelf -Wl "$f" | awk '$1=="LOAD" {n++;if ($NF!="0x4000") exit 1} END{if(n<3)exit 1}'
 done
 cmp orig.needed composer.needed
-if (( bands )); then
+if (( shade )); then
+    echo '7566c917454b84239afc31665fc524bb927ea273742dab5101349558aa6ba615  composer' | sha256sum -c -
+elif (( bands )); then
     echo 'fd3ace71549c723324ca46cb55a215a50c15456476f209a06c73dc5b4afe4558  composer' | sha256sum -c -
 elif (( solid )); then
     echo '0f41c883f150534b7bebd3c9b0312bde02ccd9053a23910e1f1d1af95cacffb5  composer' | sha256sum -c -

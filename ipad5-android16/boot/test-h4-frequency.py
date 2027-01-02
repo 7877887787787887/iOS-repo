@@ -100,6 +100,21 @@ class PolicyGuest(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.audit["merge"]([rows, [(tag, (1000, 829, 3, 4, msg))]])
 
+    def test_timing_header_crosses_physical_page(self):
+        reader = self.audit["logd"]["text_entries"]
+        tag = b"SystemServerTiming"
+        body = b"\x02" + tag + b"\0OnBootPhase_480_com.android.server.lights.LightsService took to complete: 0ms\0"
+        def sample(uid, pid, split=True):
+            header = self.audit["HEADER"].pack(uid, pid, 831, 4713, 1798142392, 211941795, len(body))
+            return list(reader(bytes(16379 if split else 64)+header+body,tag))
+        for uid,pid in ((1902736160,885), (201329679,770)):
+            self.assertFalse(sample(uid,pid))
+            self.assertEqual(len(sample(uid,pid,False)),1)
+        valid = [(tag,r) for r in sample(1000,831)]
+        self.assertEqual(len(valid),1)
+        with self.assertRaisesRegex(ValueError, "Conflicting retained sequence"):
+            self.audit["merge"]([valid,[(tag,r) for r in sample(1000,832)]])
+
     def test_timing_message_crosses_physical_page(self):
         tag = b"SystemServerTiming"
         prefix = b"\x04" + tag + b"\0OnBootPhase_520_com.and"

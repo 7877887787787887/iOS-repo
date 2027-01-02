@@ -592,6 +592,11 @@ def text_entries(mem, tag, *, continuation=None):
                 and len(key) + 2 <= length <= 4068 and start + length <= len(mem)):
             continue
         payload = mem[start:start + length]
+        # A split header can borrow its UID and part of the PID from an
+        # unrelated physical page. SystemServerTiming comes from Android's
+        # system UID. Do not turn a damaged header into a second writer.
+        if tag == b"SystemServerTiming" and start % 16384 < HEADER.size and uid != 1000:
+            continue
         repair = codec_continuation if tag == b"J72Codec" else continuation
         if tag == b"J72AppPvrBridge" and payload[:1] == b"\x04" and continuation is None:
             repair = bridge_continuation
@@ -608,7 +613,7 @@ def text_entries(mem, tag, *, continuation=None):
         # Logd text has one terminal NUL. At a 16 KiB crossing a physical
         # scan can concatenate an unrelated page and end on a stray zero.
         # Reject the broken candidate. Keep all complete copies for merge.
-        if (tag == b"SystemServerTiming" and start // 16384 != (start+length-1) // 16384
+        if (tag in (b"SystemServerTiming", b"ArtService") and start // 16384 != (start+length-1) // 16384
                 and b"\0" in message):
             continue
         yield uid, pid, seq, payload[0], message

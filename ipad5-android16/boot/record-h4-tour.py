@@ -112,7 +112,7 @@ def save_capture(dest, data, pixels):
         json.dump(data, file)
 
 
-def record(window, stream, dest, *, first_launch=False, stock_drawer=False):
+def record(window, stream, dest, *, first_launch=False, stock_drawer=False, charger_until=None):
     # SD storage can pause for seconds. Keep the original 1600-frame cap
     # (900 MiB of RGB at most), and write only after the last input.
     frames, events, pixels, guest_times = [], [], [], []
@@ -181,6 +181,10 @@ def record(window, stream, dest, *, first_launch=False, stock_drawer=False):
             # Exercise the charger insertion and keep capturing until the
             # wired charging overlay has cleared. Audit the final frame.
             duration = 9.0
+            if charger_until is not None:
+                # The VM inserts USB on a boot-relative timer. An earlier
+                # Home must not end the observation mid-ripple.
+                duration = max(duration, charger_until - time.monotonic())
         stamp = time.monotonic()
         send([axis("x", x, 383), axis("y", y, 511), button(True)])
         points = [(stamp - start, x, y)]

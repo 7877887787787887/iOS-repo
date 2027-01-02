@@ -104,7 +104,13 @@ BANDS = Profile(
     (0, 1, 2, 9, *range(8935, 8998), *range(28865, 28877), 28887, 28888),
     Parent("d0927710674135a4d5e293f9fa3a430abce0a6360828476efefa9f961b73e222", 917504,
            GRID.ramdisk, GRID.system, GRID.vendor))
+SHADE = Profile(
+    "a0bc5a5c45ecae49e7c23386c2b1d8fc77d9e07b3d6f5108eeddfb0f6168dd74",
+    "27fb9ce00e6fec68ee61158f782bb128eb7faacd16abac700e79018abbc3384f",
+    "45b1c78c0ce032afb2179109dc464fc1c69a060a4d39d20f7ca043cd2b835f6e",
+    BANDS.changes, BANDS.parent)
 DRIVERS = {
+    SHADE: "7566c917454b84239afc31665fc524bb927ea273742dab5101349558aa6ba615",
     BANDS: "fd3ace71549c723324ca46cb55a215a50c15456476f209a06c73dc5b4afe4558",
     SOLID: "0f41c883f150534b7bebd3c9b0312bde02ccd9053a23910e1f1d1af95cacffb5",
     DIRECT: "b749cfb5cce35a00de6178809fb7f77a9186f38020814805b1aed803ef07e86b",
@@ -280,12 +286,12 @@ if __name__ == "__main__":
         if mode in ("pack", "derive"):
             profiles = command.add_mutually_exclusive_group()
             for label, target in (("history", HISTORY), ("launch", LAUNCH), ("direct", DIRECT), ("scale", SCALE),
-                                  ("solid", SOLID), ("grid", GRID), ("bands", BANDS)):
+                                  ("solid", SOLID), ("grid", GRID), ("bands", BANDS), ("shade", SHADE)):
                 profiles.add_argument("--"+label, action="store_const", const=target, dest="profile")
         if mode == "install-direct":
             profiles = command.add_mutually_exclusive_group()
             command.set_defaults(profile=DIRECT)
-            for label, target in (("scale", SCALE), ("solid", SOLID), ("bands", BANDS)):
+            for label, target in (("scale", SCALE), ("solid", SOLID), ("bands", BANDS), ("shade", SHADE)):
                 profiles.add_argument("--"+label, action="store_const", const=target, dest="profile")
         for arg in args:
             command.add_argument(arg, type=Path)
