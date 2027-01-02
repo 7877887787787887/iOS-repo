@@ -33,7 +33,7 @@ def mount_field(field):
 def main(trial, profile="tablet321"):
     check(profile in ("tablet321", "prime-diagnostic", "display-diagnostic", "layers-diagnostic",
                       "yuv-diagnostic", "search-diagnostic", "startup-diagnostic", "preopt-diagnostic",
-                      "panel-diagnostic", "revalidate-diagnostic", "bands-diagnostic", "shade-diagnostic"),
+                      "panel-diagnostic", "revalidate-diagnostic", "bands-diagnostic", "shade-diagnostic", "lift-diagnostic"),
           "Unknown test profile")
     check(os.geteuid() != 0 and WORK.parent == Path("/dev/shm")
           and WORK.name.startswith("j72t-bootcopy-") and WORK.resolve() == WORK,
@@ -86,7 +86,8 @@ def main(trial, profile="tablet321"):
                     "panel-diagnostic": ("dev-j72t-android-6e61bb14", "panel diagnostic trial"),
                     "revalidate-diagnostic": ("dev-j72t-android-bbb83152", "display revalidation trial"),
                     "bands-diagnostic": ("dev-j72t-android-438bfb88", "dual CPU display trial"),
-                    "shade-diagnostic": ("dev-j72t-android-527ba329", "lock screen display trial")}[profile]
+                    "shade-diagnostic": ("dev-j72t-android-527ba329", "lock screen display trial"),
+                    "lift-diagnostic": ("dev-j72t-android-44260bc1", "raised taskbar display trial")}[profile]
         check(tag == expected[0] and expected[1] in entry_text, "Wrong diagnostic entry")
     changed = dict(files)
     changed["initrd"] = changed["initrd"][:-1] + bytes([changed["initrd"][-1] ^ 1])
@@ -180,11 +181,12 @@ if __name__ == "__main__":
                "startup-diagnostic" if args[:1] == ["--startup-diagnostic"] else
                "preopt-diagnostic" if args[:1] == ["--preopt-diagnostic"] else
                "panel-diagnostic" if args[:1] == ["--panel-diagnostic"] else
+               "lift-diagnostic" if args[:1] == ["--lift-diagnostic"] else
                "shade-diagnostic" if args[:1] == ["--shade-diagnostic"] else
                "bands-diagnostic" if args[:1] == ["--bands-diagnostic"] else
                "revalidate-diagnostic" if args[:1] == ["--revalidate-diagnostic"] else "tablet321")
     if profile != "tablet321":
         args = args[1:]
     if len(args) != 1:
-        raise SystemExit("Expected [--prime-diagnostic|--display-diagnostic|--layers-diagnostic|--yuv-diagnostic|--search-diagnostic|--startup-diagnostic|--preopt-diagnostic|--panel-diagnostic|--revalidate-diagnostic|--bands-diagnostic|--shade-diagnostic] TRIAL")
+        raise SystemExit("Expected [--prime-diagnostic|--display-diagnostic|--layers-diagnostic|--yuv-diagnostic|--search-diagnostic|--startup-diagnostic|--preopt-diagnostic|--panel-diagnostic|--revalidate-diagnostic|--bands-diagnostic|--shade-diagnostic|--lift-diagnostic] TRIAL")
     main(Path(args[0]).resolve(strict=True), profile)

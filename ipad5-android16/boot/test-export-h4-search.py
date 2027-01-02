@@ -15,9 +15,37 @@ panel = runpy.run_path(str(Path(__file__).with_name("export-h4-panel.py")))
 retry = runpy.run_path(str(Path(__file__).with_name("export-h4-revalidate.py")))
 bands = runpy.run_path(str(Path(__file__).with_name("export-h4-bands.py")))
 shade = runpy.run_path(str(Path(__file__).with_name("export-h4-shade.py")))
+lift = runpy.run_path(str(Path(__file__).with_name("export-h4-lift.py")))
 
 
 class SearchPackage(unittest.TestCase):
+    def test_lift_cannot_mix_with_another_display_profile(self):
+        audit = runpy.run_path(str(Path(__file__).with_name("audit-h4-package.py")))
+        selected = audit["diagnostic_export"](False, lift=True)
+        self.assertEqual(selected["COMPOSER"], lift["vm"]["DRIVERS"][lift["vm"]["LIFT"]])
+        for key in ("startup", "preopt", "panel", "revalidate", "bands", "shade"):
+            with self.assertRaisesRegex(ValueError, "Cannot mix lift"):
+                audit["diagnostic_export"](**{"startup": False, "lift": True, key: True})
+
+    def test_lift_preserves_kernel_system_and_recovery(self):
+        old, new = shade["inventory"](), lift["inventory"]()
+        self.assertEqual(list(old), list(new))
+        self.assertEqual({k for k in old if old[k] != new[k]},
+                         {"pair/vendor.img", "trial/initrd", "trial/images.sha256", "trial/SHA256SUMS"})
+        self.assertEqual(lift["STAGE"], "j72t-android-stage-d191ed72-e1a6fa3a")
+        self.assertEqual(new["trial/initrd"], (14934861, lift["INITRD"]))
+        self.assertEqual(new["trial/SHA256SUMS"], (470, lift["LIST"]))
+        self.assertEqual(new["pair/vendor.img"], (134217728, lift["VENDOR"]))
+        self.assertNotEqual(lift["VENDOR"], lift["vm"]["LIFT"].vendor)
+        self.assertNotEqual(lift["COMPOSER"], shade["COMPOSER"])
+        with tempfile.TemporaryDirectory() as tmp:
+            candidate = Path(tmp) / "wrong.zip"
+            with zipfile.ZipFile(candidate, "x") as z:
+                for name in old:
+                    z.writestr(shade["PREFIX"] + name, b"")
+            with self.assertRaisesRegex(ValueError, "archive inventory"):
+                lift["verify"](candidate)
+
     def test_shade_preserves_kernel_system_and_recovery(self):
         old, new = bands["inventory"](), shade["inventory"]()
         self.assertEqual(list(old), list(new))

@@ -54,7 +54,7 @@ def verify(archive):
 
 def remove_vm_log_hook(vendor, *, profile=vm["BANDS"]):
     """Restore the device init file in a verified private VM image copy."""
-    check(profile in (vm["BANDS"], vm["SHADE"]), "Unsupported diagnostic profile")
+    check(profile in (vm["BANDS"], vm["SHADE"], vm["LIFT"]), "Unsupported diagnostic profile")
     path = "/etc/init/init.j72s.memory.rc"
     check(vendor.is_file() and not vendor.is_symlink() and vendor.stat().st_nlink == 1
           and images["digest"](vendor) == profile.vendor, "Expected private VM vendor")

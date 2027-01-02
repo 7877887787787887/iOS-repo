@@ -5,6 +5,7 @@ full boot under 30 seconds. The overall goal remains incomplete.
 
 | Requirement | Current evidence | Completion |
 | --- | --- | --- |
+| J72t diagnostic 657 | [Device archive](boot/h4-lift657.md) includes the 656 composer. Two builds matched, all 182 cross-profile substitutions were rejected, and disposable FAT rollback passed | Offline only. The physical screen, touch, PowerVR, power, recovery and boot time still need hardware tests |
 | Scroll pacing and raised taskbar | [VM 656 C](boot/h4-lift656.md) passed the full checks with Home at 24.70 s and drawer at 25.92 s. Raised taskbar took 3.56 ms. Five swipes showed 59.52 to 59.68 changes/s | First swipe showed 54.67 changes/s with three delayed presentation requests. A and B failed the original log checks. This driver has only been tested in the VM and in ARM64 pixel comparisons |
 | Lock screen, tap response and scrolling | [VM 654](boot/h4-shade655.md) passed three combined runs with Home at 24.30 to 25.26 s and drawer at 25.60 to 26.57 s. First local changes took 50 to 82 ms. F captured all 631 navigation previews | Three of eight 654 attempts passed the complete audit. Settings took 1.44 to 1.73 s on passing runs. One swipe gap reached 34.64 ms |
 | J72t package 655 | [Offline validation](boot/h4-shade655.md) passed repeat generation, package checks, 156 mixed-profile rejection tests and simulated FAT rollback | Uninstalled. Physical panel, PowerVR, input, power, boot time and recovery remain open |
