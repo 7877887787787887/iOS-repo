@@ -101,6 +101,20 @@ class CanvasMap(unittest.TestCase):
                 self.api["pair"](bad, 101)
         self.assertEqual(self.api["pair"]([a, b, (3, *a[1:])], 101)[1], [3])
 
+    def test_settings_draws_use_guest_clock_and_exclude_preceding_unlock(self):
+        measure = self.api["window_draws"]
+        rows = [(2, 0, 100), (4, 0, 200), (6, 0, 300)]
+        window = dict(first_sequence=2, last_sequence=6, commits=3)
+        one = (1, 7, False, True, 5, 30, 8, 10)
+        two = (3, 8, False, True, 5, 20, 8, 10)
+        self.assertEqual(measure({100:one, 150:one, 300:two}, rows, window)["draws"], 2)
+        for bad in ({160:one}, {150:two, 270:one}, {150:one, 260:(3,8,False,False,*two[4:])}):
+            with self.assertRaisesRegex(ValueError, "Canvas activity"):
+                measure(bad, rows, window)
+        for bad in (rows[:2], rows+rows[:1], [rows[0], (4,0,100), rows[2]]):
+            with self.assertRaisesRegex(ValueError, "Canvas window"):
+                measure({150:one, 260:two}, bad, window)
+
     def test_duplicate_surface_needs_unique_unlock(self):
         pairs, _ = self.api["pair"](self.events(), 101)
         row = [101, 1000] + [0]*6 + [21201000, 0, 4, 0, 0]

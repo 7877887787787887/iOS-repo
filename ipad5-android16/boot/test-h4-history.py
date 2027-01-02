@@ -9,6 +9,23 @@ build = runpy.run_path(str(HERE/"derive-h4-motion-vm.py"))
 
 
 class History(unittest.TestCase):
+    def test_vm_mapper_stays_out_of_device_package(self):
+        baseline, mapped = build["LIFT"], build["REUSE"]
+        self.assertEqual(mapped.parent.guest, baseline.ramdisk)
+        self.assertEqual(mapped.parent.vendor, baseline.vendor)
+        self.assertEqual(mapped.target_system, baseline.target_system)
+        self.assertNotEqual(mapped.vendor, baseline.vendor)
+        self.assertNotIn(mapped, build["DRIVERS"])
+        device = history["load"]("export-h4-bands")
+        with self.assertRaisesRegex(ValueError, "Unsupported diagnostic profile"):
+            device["remove_vm_log_hook"](None, profile=mapped)
+        shifted = build["SHIFT"]
+        self.assertEqual(shifted.parent.guest, mapped.ramdisk)
+        self.assertEqual(shifted.parent.vendor, mapped.vendor)
+        self.assertEqual(shifted.target_system, mapped.target_system)
+        with self.assertRaisesRegex(ValueError, "Unsupported diagnostic profile"):
+            device["remove_vm_log_hook"](None, profile=shifted)
+
     def test_shared_draws(self):
         def record(frame, count=14, pid=684):
             msg = f"J72Bands shared frame {frame} helper bands {count}"
@@ -41,7 +58,8 @@ class History(unittest.TestCase):
                                  ("647", build["LAUNCH"]), ("648", build["DIRECT"]),
                                  ("649", build["SCALE"]), ("650", build["SOLID"]),
                                  ("651", build["GRID"]), ("652", build["BANDS"]),
-                                 ("654", build["SHADE"]), ("656", build["LIFT"])):
+                                 ("654", build["SHADE"]), ("656", build["LIFT"]),
+                                 ("658", build["REUSE"]), ("659", build["SHIFT"])):
             self.assertEqual(history["keyguard"]["GUESTS"][profile.ramdisk], version)
             self.assertEqual(tuple(sorted(set(profile.changes))), profile.changes)
             with self.assertRaisesRegex(ValueError, "Unexpected VM input"):

@@ -68,6 +68,26 @@ class Feedback(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "No matching app layout"):
             compare["app_screens"](Blank())
 
+    def test_response_windows_retain_stall_and_reject_capture_loss(self):
+        class Sample:
+            times = [.4, 1.04, 1.06, 1.74, 2., 3.6]
+            stamps = [round(t*1e9) for t in times]
+            seq = [2, 4, 6, 8, 10, 12]
+        event = dict(t=1., response=.04, screen=1., missed=0, screen_missed=0)
+        sample = Sample()
+        window = compare["response_window"](sample, event)
+        self.assertEqual(len(window), 180)
+        self.assertEqual(sorted(set(window)), [0,1,2,3,4])
+        self.assertEqual(window[:33], [0]*33)
+        self.assertEqual(window[36:74], [2]*38)
+        self.assertEqual(window[-1], 4)
+        for bad in (dict(screen=2.5), dict(screen_missed=1), dict(missed=1)):
+            with self.assertRaises(ValueError):
+                compare["response_window"](sample, dict(event, **bad))
+        sample.seq = [2, 4, 6, 10, 12, 14]
+        with self.assertRaises(ValueError):
+            compare["response_window"](sample, event)
+
 
 if __name__ == "__main__":
     unittest.main()

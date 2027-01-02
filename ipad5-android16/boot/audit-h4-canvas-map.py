@@ -76,6 +76,31 @@ def pair(records, pid):
     return pairs, partial
 
 
+def window_draws(pairs, history, window):
+    """Measure Settings unlocks between the first and last DRM submissions.
+
+    The clocks share a guest time base. Only the separate FrameTimeline
+    audit can attribute one particular unlock to a given displayed frame.
+    """
+    first, last = window["first_sequence"], window["last_sequence"]
+    if not 0 < first < last or first % 2 or last % 2:
+        raise ValueError("Invalid Canvas measurement window")
+    submits = {r[0]: r[2] for r in history}
+    stamps = [submits.get(seq, 0) for seq in range(first, last+1, 2)]
+    if (len(submits) != len(history) or len(stamps) != window["commits"]
+            or stamps != sorted(set(stamps)) or stamps[0] <= 0):
+        raise ValueError("Incomplete Canvas window history")
+    draws = [row for end, row in sorted(pairs.items()) if stamps[0] < end <= stamps[-1]]
+    if (len(draws)*10 < 9*(len(stamps)-1) or not all(r[3] for r in draws)
+            or any(a[0] >= b[0] for a, b in zip(draws, draws[1:]))):
+        raise ValueError("Insufficient or unretained Canvas activity during motion")
+    return dict(draws=len(draws), buffers=len({r[1] for r in draws}),
+                fresh=sum(int(r[2]) for r in draws),
+                median_draw_ms=round(statistics.median(r[5] for r in draws)/1e6, 3),
+                median_cpu_ms=round(statistics.median(r[6] for r in draws)/1e6, 3),
+                worst_draw_ms=round(max(r[5] for r in draws)/1e6, 3))
+
+
 def match(pairs, post):
     near = [(end, entry) for end, entry in pairs.items() if 0 <= post-end <= MAX_DELAY]
     if len(near) > 1:

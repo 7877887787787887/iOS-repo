@@ -153,9 +153,10 @@ def final_art_tail(mem, start, fields, first):
         if page == low or mem[page+tail-1] != 0:
             continue
         pos, prev = page+tail, fields
-        # A system_server GC may complete between the last package result
-        # and the three main-thread startup markers. Keep all three anchors.
+        # One known GC or graphics log may interleave. Neither is an ART
+        # verdict. Keep all three main-thread anchors and the same clock bound.
         gc = header.unpack_from(mem, pos)
+        warning = b"\x05HWUI\0Image decoding logging dropped!\0"
         if (gc[:2] == (1000, server) and 0 < gc[2] < 4194304 and gc[2] != server
                 and seq < gc[3] < seq+128 and gc[5] < 10**9
                 and stamp(fields) <= stamp(gc) <= stamp(info)+200000000 and 100 < gc[6] < 400):
@@ -165,6 +166,13 @@ def final_art_tail(mem, start, fields, first):
                             rb"[0-9]+% free, [0-9]+[KM]?B/[0-9]+[KM]?B, paused [0-9.,ums]+ "
                             rb"total [0-9]+(?:\.[0-9]+)?ms\0", mem[pos+header.size:end]):
                 pos, prev = end, gc
+        elif (gc[0] == 1003 and 0 < gc[1] < 4194304 and 0 < gc[2] < 4194304
+              and gc[1] not in (server, info[1]) and gc[2] != gc[1]
+              and seq < gc[3] < seq+128 and gc[5] < 10**9
+              and stamp(fields) <= stamp(gc) <= stamp(info)+200000000
+              and gc[6] == len(warning)
+              and mem[pos+header.size:pos+header.size+len(warning)] == warning):
+            pos, prev = pos+header.size+len(warning), gc
         for marker in markers:
             end = pos+header.size+len(marker)
             if end > len(mem) or mem[pos+header.size:end] != marker:

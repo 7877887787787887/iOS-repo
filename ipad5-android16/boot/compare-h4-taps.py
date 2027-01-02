@@ -32,6 +32,7 @@ class Capture:
         self.path = path
         data = json.loads(self.read("tour.json"))
         frames = data["frames"]
+        self.stamps = data.get("guest_ns", [])
         self.times = [t for t, seq in frames]
         self.seq = [seq for t, seq in frames]
         if (data.get("incomplete") or not 2 <= len(frames) <= 1600
@@ -98,6 +99,73 @@ def app_screens(capture):
             raise ValueError("No matching app layout in comparison interval for " + app)
 
 
+def response_window(cap, event):
+    """Show half a second before contact and 2.5 s after, on a 60 Hz clock."""
+    start = event["t"] - .5
+    stop = start + 3
+    first = bisect.bisect_right(cap.times, start) - 1
+    end = bisect.bisect_left(cap.times, stop)
+    if (first < 0 or end == len(cap.times) or len(cap.times) != len(cap.stamps)
+            or not 0 <= event["response"] <= event["screen"] <= 2.4
+            or event["missed"] or event["screen_missed"]
+            or any(cap.seq[i] != cap.seq[i-1]+2 for i in range(first+1, end+1))):
+        raise ValueError("Need continuous input-to-screen coverage and a settled app")
+    # Carry the last pre-roll image forward. Retain every transition from
+    # contact through the first matching screen, including real stalls.
+    api = runpy.run_path(str(Path(__file__).with_name("render-h4-tour.py")))
+    frames = [(cap.times[i]-start, cap.seq[i]) for i in range(first+1, end)]
+    slots = api["paced_slots"](frames, cap.stamps[first+1:end])
+    return [first+bisect.bisect_right(slots, i) for i in range(3*RATE)]
+
+
+def response_video(cap, output):
+    """Three real-time launch excerpts with timings from unannotated samples."""
+    from PIL import Image, ImageDraw, ImageFont
+
+    windows = {app: response_window(cap, cap.metrics[app]) for app in APPS}
+    def font(size, weight="Bold"):
+        return ImageFont.truetype(f"/usr/share/fonts/truetype/noto/NotoSans-{weight}.ttf", size)
+    title, small, value = font(38), font(23, "Medium"), font(36)
+    white, mint, dim = "#f6f9ff", "#71ebc5", "#b1c4da"
+    args = ["ffmpeg", "-nostdin", "-loglevel", "error", "-n", "-f", "rawvideo", "-pix_fmt", "rgb24",
+            "-s", "768x1248", "-r", str(RATE), "-i", "-", "-an", "-c:v", "libx264", "-threads", "3",
+            "-preset", "veryfast", "-crf", "14", "-pix_fmt", "yuv420p", "-movflags", "+faststart", output]
+    with subprocess.Popen(args, stdin=subprocess.PIPE) as ff:
+        for number, app in enumerate(APPS, 1):
+            e = cap.metrics[app]
+            base = Image.new("RGB", (768, 1248), "#101b2b")
+            d = ImageDraw.Draw(base)
+            d.text((28, 37), app, font=title, fill=white, anchor="lm")
+            d.text((740, 37), f"J72t VM    /    1×    /    {number} of 3", font=small, fill=dim, anchor="rm")
+            for x, label in zip((28, 273, 513), ("From tap", "First change", "App screen")):
+                d.text((x, 1135), label, font=small, fill=dim, anchor="lm")
+            previous = None
+            for i, index in enumerate(windows[app]):
+                if index != previous:
+                    screen = Image.frombytes("RGB", (384,512), cap.frame(index)).resize(
+                        (768,1024), Image.Resampling.LANCZOS)
+                    previous = index
+                frame = base.copy()
+                frame.paste(screen, (0, 76))
+                pen = ImageDraw.Draw(frame)
+                elapsed = i / RATE - .5
+                if 0 <= elapsed < e["release"]-e["t"]:
+                    x, y = 2*e["x"], 76+2*e["y"]
+                    pen.ellipse((x-40, y-40, x+40, y+40), outline="#0084ff", width=6)
+                clock = "Ready" if elapsed < 0 else f"{elapsed:.2f} s"
+                pen.text((28,1184), clock, font=value, fill=white, anchor="lm")
+                for x, key in ((273, "response"), (513, "screen")):
+                    shown = cap.times[index] >= e["t"] + e[key] - 1e-8
+                    text = f'{e[key]*1000:.0f} ms' if key == "response" else f'{e[key]:.2f} s'
+                    pen.text((x,1184), text if shown else "—", font=value, fill=mint, anchor="lm")
+                pen.rectangle((28,1222,740,1226), fill="#344b63")
+                pen.rectangle((28,1222,28+round(712*(i+1)/(3*RATE)),1226), fill=mint)
+                ff.stdin.write(frame.tobytes())
+        ff.stdin.close()
+        if ff.wait():
+            raise RuntimeError("Response encoding failed")
+
+
 def render(captures, output, *, screens=False):
     from PIL import Image, ImageDraw, ImageFont
 
@@ -160,8 +228,13 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("input", type=Path, nargs="+")
     parser.add_argument("--compare", type=Path)
+    parser.add_argument("--responses", type=Path, help="Export three real-time first launches from one tour")
     parser.add_argument("--screens", action="store_true", help="Time matching stock app layouts")
     args = parser.parse_args()
+    if args.responses:
+        if args.compare or len(args.input) != 1:
+            parser.error("--responses needs a single recording")
+        args.screens = True
     captures = [Capture(path) for path in args.input]
     if args.screens:
         os.environ.update(J72T_VM_TABLET_STYLE="1", J72T_VM_LAUNCHER_CANVAS="1",
@@ -174,6 +247,8 @@ if __name__ == "__main__":
     for path, cap in zip(args.input, captures):
         print(path.name, json.dumps({k: {"ms": round(v["response"]*1000, 2), "missed": v["missed"]}
                                     for k,v in cap.metrics.items()}), flush=True)
+    if args.responses:
+        response_video(captures[0], args.responses)
     if args.compare:
         if len(captures) != 2 or any(v["missed"] for c in captures for v in c.metrics.values()):
             parser.error("Need two captures with every preview recorded through feedback")

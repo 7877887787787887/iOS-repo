@@ -114,6 +114,22 @@ LIFT = Profile(
     "6bb4b6619cff62c98739a48e6badf25b0cd389d2953e03346b06008f8071671d",
     "e33465b7de941a89a74c1d1d18e28a133ef53a36ea5afb701e61d9e6c8990203",
     BANDS.changes, BANDS.parent)
+# This experiment changes only the VM mapping library. Its parent retains
+# the 656 composer. No device exporter accepts this profile.
+REUSE = Profile(
+    "f187275cf93ca5512cf7029bc192544ebc302ecae1465ef6fe486089cc6fa2d2",
+    "56f31ef4c5d71b367e46a5d88c032bd2466ded38cba98818a19ee2b1afd04373",
+    "a1cd8d4d50adeb0d5c8fd156e6c3595f0ff293adfdb8d2095661ca33d4aff72e",
+    (0, 33, 8998, 8999, *range(20158, 20180)),
+    Parent("68df08f80d6f161e755f83f04ea6ea8a4d23ebf85282c2ddad9d5548cc8c0dfd", 851968,
+           LIFT.ramdisk, LIFT.target_system, LIFT.vendor))
+SHIFT = Profile(
+    "c1e936222416152ca690bdf9c14b3a5276e494aea1e27aeecff413989e507454",
+    "cbd6c0c97f11fd9b7492bd1fcc0879be9814915feacf06512475ce99e1a8e47a",
+    "fbfa863b952a9ce8db82cb2bf36f5b495709f22d5f40750ab1ece09b75108392",
+    (18, 10609),
+    Parent("afd42b420da0c2dd4e63417c55d346eb237e34488cdcb3345a4b006e6c0d9234", 655360,
+           REUSE.ramdisk, REUSE.target_system, REUSE.vendor))
 DRIVERS = {
     LIFT: "e0def58f344993978cbda96e6db97a4452ae93ceaa851f68067559cfc07068b9",
     SHADE: "7566c917454b84239afc31665fc524bb927ea273742dab5101349558aa6ba615",
@@ -260,6 +276,43 @@ def derive(disk, guest, blocks, out, profile=MOTION):
     (out / "guest.gz").write_bytes(initrd)
 
 
+def install_shift(source, output):
+    """Shift only SurfaceFlinger's phase on the VM reuse profile."""
+    api = runpy.run_path(str(Path(__file__).with_name("h4-vm-pacing.py")))
+    tools = api["tools"]
+    original = tools["verified"](source, 134217728, REUSE.vendor)
+    with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
+        stage = Path(tmp) / "vendor.img"
+        stage.write_bytes(original)
+        props = tools["debug"](stage, "cat /build.prop")
+        key = b"ro.surface_flinger.vsync_sf_event_phase_offset_ns"
+        if not props.endswith(b"\n") or key in props:
+            raise ValueError("Unexpected base settings")
+        pin = "2ed6f3b7c1afe38f23787e4db22d36b46401f507b17dff9d171dd317c3710c3d"
+        tools["replace"](stage, "/build.prop", pin, props+key+b"=4000000\n",
+                         b"object_r:vendor_file:s0", same_blocks=True)
+        subprocess.run(["e2fsck", "-fn", stage], check=True, capture_output=True)
+        check(stage.read_bytes(), SHIFT.vendor)
+        os.link(stage, output)
+
+
+def install_reuse(source, mapper, output):
+    """Apply the previously measured VM-only allocator to a private copy."""
+    tool = runpy.run_path(str(Path(__file__).with_name("h4-vm-pacing.py")))
+    edit = runpy.run_path(str(Path(__file__).with_name("responsive-images.py")))
+    data = tool["tools"]["verified"](mapper, 104960, tool["MAPS"]["hold"][0])
+    original = tool["tools"]["verified"](source, 134217728, LIFT.vendor)
+    with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
+        stage = Path(tmp) / "vendor.img"
+        stage.write_bytes(original)
+        edit["update"](stage, "/lib64/libminigbm_gralloc.so", "same_process_hal_file",
+                       "39004be8a1b4ae322118236a7a8a516f3048aea8956a9f106e7f1f807261c9a6",
+                       lambda _: data, mode="0644")
+        subprocess.run(["e2fsck", "-fn", stage], check=True, capture_output=True)
+        check(stage.read_bytes(), REUSE.vendor)
+        os.link(stage, output)
+
+
 def install_direct(source, composer, output, profile=DIRECT):
     """Install a pinned driver into a private copy of the 647 vendor."""
     edit = runpy.run_path(str(Path(__file__).with_name("responsive-images.py")))
@@ -287,13 +340,15 @@ if __name__ == "__main__":
     for mode, args in (("pack", ("before", "after", "output")),
                        ("history", ("before", "output")),
                        ("derive", ("disk", "guest", "blocks", "output")),
-                       ("install-direct", ("source", "composer", "output"))):
+                       ("install-direct", ("source", "composer", "output")),
+                       ("install-reuse", ("source", "mapper", "output")),
+                       ("install-shift", ("source", "output"))):
         command = commands.add_parser(mode)
         if mode in ("pack", "derive"):
             profiles = command.add_mutually_exclusive_group()
             for label, target in (("history", HISTORY), ("launch", LAUNCH), ("direct", DIRECT), ("scale", SCALE),
                                   ("solid", SOLID), ("grid", GRID), ("bands", BANDS), ("shade", SHADE),
-                                  ("lift", LIFT)):
+                                  ("lift", LIFT), ("reuse", REUSE), ("shift", SHIFT)):
                 profiles.add_argument("--"+label, action="store_const", const=target, dest="profile")
         if mode == "install-direct":
             profiles = command.add_mutually_exclusive_group()
@@ -305,7 +360,11 @@ if __name__ == "__main__":
             command.add_argument(arg, type=Path)
     ns = parser.parse_args()
     selected = getattr(ns, "profile", None) or MOTION
-    if ns.mode == "install-direct":
+    if ns.mode == "install-shift":
+        install_shift(ns.source, ns.output)
+    elif ns.mode == "install-reuse":
+        install_reuse(ns.source, ns.mapper, ns.output)
+    elif ns.mode == "install-direct":
         install_direct(ns.source, ns.composer, ns.output, selected)
     elif ns.mode in ("pack", "history"):
         packed = (history_blocks(ns.before) if ns.mode == "history" else

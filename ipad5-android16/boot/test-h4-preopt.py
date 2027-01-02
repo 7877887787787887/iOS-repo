@@ -113,6 +113,26 @@ class Preopt(unittest.TestCase):
         fields = header.unpack_from(mem, start-header.size)
         check = vm["art_continuation"]
         self.assertEqual(check(mem, start, fields), result)
+        warning = b"\x05HWUI\0Image decoding logging dropped!\0"
+        # The observed split bisected the APEX directory name, before
+        # either the APK name or its SKIPPED result was available.
+        short = result.index(b"devicelock/", result.index(b"/apex/")) + 8
+        prefix = head[:len(head)-cut+short]
+        for uid, pid, tid, seq, body, expected in (
+                (1003, 808, 818, 5523, warning, result),
+                (1000, 808, 818, 5523, warning, None),
+                (1003, 851, 818, 5523, warning, None),
+                (1003, 808, 808, 5523, warning, None),
+                (1003, 808, 818, 5533, warning, None),
+                (1003, 808, 818, 5503, warning, None),
+                (1003, 808, 818, 5523, warning.replace(b"dropped", b"ignored"), None)):
+            fragment = result[short:] + entry(uid, pid, tid, seq, body) + tail[len(result)-cut:]
+            test = bytearray(65536)
+            test[16384-len(prefix):16384] = prefix
+            test[32768:32768+len(fragment)] = fragment
+            self.assertEqual(check(test, 16384-short, fields), expected)
+            test[49152:49152+len(fragment)] = fragment
+            self.assertIsNone(check(test, 16384-short, fields))
         gc = (b"\x04system_server\0Background concurrent mark compact GC freed 30MB AllocSpace bytes, "
               b"203(11MB) LOS objects, 44% free, 10MB/18MB, paused 657us,1.144ms total 117.823ms\0")
         for pid, tid, seq, message, expected in (
