@@ -3,6 +3,7 @@ import argparse
 import bisect
 import json
 import os
+import re
 from pathlib import Path
 import runpy
 import subprocess
@@ -97,6 +98,67 @@ def app_screens(capture):
                 break
         else:
             raise ValueError("No matching app layout in comparison interval for " + app)
+
+
+def feedback_phase(event, frame_ns, commits, records, ack=None):
+    """Match the actual changing preview to a unique guest presentation.
+
+    Host contact and QMP times stay separate from all guest intervals.
+    The preview precedes flip and does not measure physical scanout.
+    """
+    if event["missed"]:
+        raise ValueError("Missing previews before touch feedback")
+    seq = event["seq"]
+    candidates = [r for r in commits if r[0] == seq]
+    if len(candidates) != 1:
+        raise ValueError("Missing or ambiguous feedback commit")
+    commit = candidates[0]
+    if (len(commit) != 7 or commit[1] != 0x31544b56 or commit[4] != frame_ns
+            or any(type(t) is not int or t <= 0 for t in commit[2:])
+            or commit[2:] != sorted(commit[2:])):
+        raise ValueError("Invalid feedback timestamps")
+    submission = commit[2]
+    matches = [r for r in records if r[5] <= submission <= r[6]]
+    if len(matches) != 1 or matches[0][0] != seq:
+        raise ValueError("Missing or ambiguous composer interval")
+    _, _, begin, end, target, present, _, _, route, layers = matches[0]
+    layout = runpy.run_path(str(Path(__file__).with_name("audit-h4-composer.py")))["screen_layout"]
+    if (not 0 < begin <= end <= present or target or route != "home"
+            or layout([tuple(layer) for layer in layers]) != route):
+        raise ValueError("Expected direct Home composition")
+    report = dict(seq=seq, contact_to_preview_ms=round(event["response"]*1000, 3),
+                  validate_to_present_ms=round((present-begin)/1e6, 3),
+                  validate_to_copy_end_ms=round((commit[5]-begin)/1e6, 3),
+                  submit_to_flip_ms=round((commit[6]-submission)/1e6, 3))
+    if ack is not None:
+        if not event["t"] <= ack <= event["release"]:
+            raise ValueError("Invalid input acknowledgement")
+        report["qmp_round_trip_ms"] = round((ack-event["t"])*1000, 3)
+    return report
+
+
+def feedback_phases(cap, logs):
+    data = json.loads(cap.read("tour.json"))
+    with zipfile.ZipFile(logs) as bundle:
+        if data != json.loads(bundle.read("tour/tour.json")):
+            raise ValueError("Recording and logs belong to different runs")
+        names = [n for n in bundle.namelist() if re.fullmatch(r"frames[0-9]+[.]log", n)]
+        if len(names) != 1:
+            raise ValueError("Expected one composer history")
+        records = json.loads(bundle.read(names[0]))
+        commits = json.loads(bundle.read("tour/commits.json"))
+    acks = data.get("down_ack")
+    if acks is not None and len(acks) != len(data["events"]):
+        raise ValueError("Incomplete input acknowledgements")
+    if len(cap.stamps) != len(cap.seq):
+        raise ValueError("Missing preview clock")
+    phases = {}
+    for i, (name, _, _) in enumerate(data["events"]):
+        if name in cap.metrics:
+            e = cap.metrics[name]
+            stamp = cap.stamps[cap.seq.index(e["seq"])]
+            phases[name] = feedback_phase(e, stamp, commits, records, None if acks is None else acks[i])
+    return phases
 
 
 def response_window(cap, event):
@@ -228,6 +290,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("input", type=Path, nargs="+")
     parser.add_argument("--compare", type=Path)
+    parser.add_argument("--phases", type=Path, help="Join first feedback to the matching private logs ZIP")
     parser.add_argument("--responses", type=Path, help="Export three real-time first launches from one tour")
     parser.add_argument("--screens", action="store_true", help="Time matching stock app layouts")
     args = parser.parse_args()
@@ -236,6 +299,10 @@ if __name__ == "__main__":
             parser.error("--responses needs a single recording")
         args.screens = True
     captures = [Capture(path) for path in args.input]
+    if args.phases:
+        if len(captures) != 1:
+            parser.error("--phases needs a single recording")
+        print("Feedback intervals", json.dumps(feedback_phases(captures[0], args.phases)))
     if args.screens:
         os.environ.update(J72T_VM_TABLET_STYLE="1", J72T_VM_LAUNCHER_CANVAS="1",
                           J72T_VM_APP_CANVAS="1", J72T_VM_CLOCK_CANVAS="1")

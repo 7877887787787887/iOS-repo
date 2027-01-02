@@ -1,0 +1,50 @@
+--- a/hwc2_device/h4-wallpaper.inc
++++ b/hwc2_device/h4-wallpaper.inc
+@@ -109,4 +109,38 @@
+   }
+ 
++  // Reuse the previous lower scanline as the next upper scanline only
++  // within this worker's band. A changed crop, a new draw or a different
++  // band always starts with a fresh read under the current input fences.
++  void DrawHomeBand(unsigned first, unsigned end, uint8_t *out, const uint8_t *wall,
++                    const uint8_t *app, const uint8_t *status, const uint8_t *taskbar,
++                    unsigned taskbar_top) const {
++    const uint8x16_t order = {2,1,0,3,6,5,4,7,10,9,8,11,14,13,12,15};
++    const auto solid = vreinterpretq_u8_u32(vdupq_n_u32(0xff000000));
++    alignas(64) uint8x16_t line[kW/4];
++    unsigned previous = kWallHeight;
++    for (unsigned y = first; y < end; ++y) {
++      const auto tap = Axis(top, bottom, y, kH, kWallHeight);
++      const auto *row = wall + tap.first * kWallStride;
++      const auto weight = vdupq_n_u8(tap.weight);
++      const auto *bar = y < 48 ? status + y*kStride :
++                        taskbar && y >= taskbar_top ? taskbar + (y-taskbar_top)*kStride : nullptr;
++      auto draw = [&](auto reuse) {
++        for (unsigned i = 0; i < kW/4; ++i) {
++          const unsigned offset = y*kStride + 16*i;
++          const auto a = reuse ? line[i] : Horizontal(row, columns[i]);
++          const auto b = Horizontal(row + kWallStride, columns[i]);
++          line[i] = b;
++          const auto bg = Interpolate(a, b, weight);
++          auto pixel = BlendHome(vld1q_u8(app + offset), bg);
++          if (bar) pixel = BlendHome(vld1q_u8(bar + 16*i), pixel);
++          vst1q_u8(out + offset, vorrq_u8(vqtbl1q_u8(pixel, order), solid));
++        }
++      };
++      if (tap.first == previous) draw(std::true_type{});
++      else draw(std::false_type{});
++      previous = tap.first + 1;
++    }
++  }
++
+   unsigned Draw(uint8_t *out, const uint8_t *wall, const uint8_t *app,
+             const uint8_t *status, const uint8_t *taskbar,
+@@ -115,4 +149,8 @@
+             const uint8_t *underlay = nullptr) const {
+     auto rows = [&](unsigned first, unsigned end) {
++      if (!overlay && !scale && !underlay) {
++        DrawHomeBand(first, end, out, wall, app, status, taskbar, taskbar_top);
++        return;
++      }
+       alignas(16) uint8_t under[kStride];
+       alignas(16) uint8_t scaled[kStride];

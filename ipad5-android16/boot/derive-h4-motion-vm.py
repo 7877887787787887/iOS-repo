@@ -156,7 +156,22 @@ FADE_ONLY = Profile(
     "5d27c746deda3da8b853c5ad6b550824c8046831579c94ed3bcbf5557178109e",
     FADE.delta, "65c8b811c89ad636d5a67fb774893349fa1818949554010de63ec97615476098",
     FADE.changes, REUSE.parent)
+TILES = Profile(
+    "6455adefeabd60263b53d129d549d4899116c17ac2fab7fb5da5dcbe82e8faf1",
+    "b5cd53c90f2499767fb5f346eef72c5c36ffadb257c784803ad177c0f7af04bb",
+    "508b9641a738277e5a7d3f23fce343024482286d648a44b065b2785a115edc23",
+    (0, 8935, 8936, 8939, 8940, *range(8947, 8998), *range(28865, 28876), 28887),
+    Parent("16dec3c08a8808d2c0df174f941914efc9e70e76bf16bc27f2f492d0e71b686a", 393216,
+           FADE_ONLY.ramdisk, FADE_ONLY.target_system, FADE_ONLY.vendor))
+ROWS = Profile(
+    "1165564a349b0358558551b9da7a47d557a1fb63370d32fd1d6482493316e805",
+    "6892fe7bd8dca56b592b4fb49a48a4c0b7b70e5ceb79f74436f0423c364d3393",
+    "851ee9a86c1ab8a31fe27413775a9db160e3f43aba3fcb382d511e6573d887df",
+    (0, 9, 8935, 8936, 8939, 8940, *range(8947, 8998), *range(28865, 28877), 28887, 28888),
+    TILES.parent)
 DRIVERS = {
+    ROWS: "372a55e059c8ec2c6feed181c439358d30511b1775e396ad3dcd0db64cd056f1",
+    TILES: "ca3111eb8d58cc7854f138d91247de3463688004262c449628bf5f9810c82ebb",
     LIFT: "e0def58f344993978cbda96e6db97a4452ae93ceaa851f68067559cfc07068b9",
     SHADE: "7566c917454b84239afc31665fc524bb927ea273742dab5101349558aa6ba615",
     BANDS: "fd3ace71549c723324ca46cb55a215a50c15456476f209a06c73dc5b4afe4558",
@@ -340,20 +355,23 @@ def install_reuse(source, mapper, output):
 
 
 def install_direct(source, composer, output, profile=DIRECT):
-    """Install a pinned driver into a private copy of the 647 vendor."""
+    """Install a pinned driver into a private copy of the corresponding vendor."""
     edit = runpy.run_path(str(Path(__file__).with_name("responsive-images.py")))
     original = source.read_bytes()
-    check(original, LAUNCH.vendor)
+    base = FADE_ONLY.vendor if profile in (TILES, ROWS) else LAUNCH.vendor
+    prior = DRIVERS[LIFT] if profile in (TILES, ROWS) else (
+        "4a41211024d820647985171d1207c889027570268017aa205a201e952f0ab6be")
+    check(original, base)
     data = composer.read_bytes()
     check(data, DRIVERS[profile])
     with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
         stage = Path(tmp) / "vendor.img"
         stage.write_bytes(original)
         del original
-        check(stage.read_bytes(), LAUNCH.vendor)
+        check(stage.read_bytes(), base)
         edit["update"](stage, "/bin/hw/android.hardware.composer.hwc3-service.drm",
                        "hal_graphics_composer_default_exec",
-                       "4a41211024d820647985171d1207c889027570268017aa205a201e952f0ab6be",
+                       prior,
                        lambda _: data, mode="0755")
         check(stage.read_bytes(), profile.vendor)
         os.link(stage, output)
@@ -375,13 +393,14 @@ if __name__ == "__main__":
             for label, target in (("history", HISTORY), ("launch", LAUNCH), ("direct", DIRECT), ("scale", SCALE),
                                   ("solid", SOLID), ("grid", GRID), ("bands", BANDS), ("shade", SHADE),
                                   ("lift", LIFT), ("reuse", REUSE), ("shift", SHIFT),
-                                  ("half", HALF), ("fade", FADE), ("fade-only", FADE_ONLY)):
+                                  ("half", HALF), ("fade", FADE), ("fade-only", FADE_ONLY),
+                                  ("tiles", TILES), ("rows", ROWS)):
                 profiles.add_argument("--"+label, action="store_const", const=target, dest="profile")
         if mode == "install-direct":
             profiles = command.add_mutually_exclusive_group()
             command.set_defaults(profile=DIRECT)
             for label, target in (("scale", SCALE), ("solid", SOLID), ("bands", BANDS), ("shade", SHADE),
-                                  ("lift", LIFT)):
+                                  ("lift", LIFT), ("tiles", TILES), ("rows", ROWS)):
                 profiles.add_argument("--"+label, action="store_const", const=target, dest="profile")
         for arg in args:
             command.add_argument(arg, type=Path)

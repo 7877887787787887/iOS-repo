@@ -19,6 +19,30 @@ lift = runpy.run_path(str(Path(__file__).with_name("export-h4-lift.py")))
 
 
 class SearchPackage(unittest.TestCase):
+    def test_rows_change_only_device_composer_and_bindings(self):
+        audit = runpy.run_path(str(Path(__file__).with_name("audit-h4-package.py")))
+        rows = audit["diagnostic_export"](False, rows=True)
+        fade = rows["prior"]
+        self.assertEqual(rows["COMPOSER"], rows["vm"]["DRIVERS"][rows["vm"]["ROWS"]])
+        self.assertNotEqual(rows["COMPOSER"], fade["COMPOSER"])
+        self.assertEqual(rows["OVERLAYS"], fade["OVERLAYS"])
+        self.assertEqual(rows["STAGE"], "j72t-android-stage-d191ed72-b239f383")
+        self.assertNotEqual(rows["VENDOR"], rows["vm"]["ROWS"].vendor)
+        old, new = fade["inventory"](), rows["inventory"]()
+        self.assertEqual(list(old), list(new))
+        self.assertEqual({k for k in old if old[k] != new[k]},
+                         {"pair/vendor.img", "trial/initrd", "trial/images.sha256", "trial/SHA256SUMS"})
+        for key in ("startup", "preopt", "panel", "revalidate", "bands", "shade", "lift", "fade"):
+            with self.assertRaisesRegex(ValueError, "Cannot mix row"):
+                audit["diagnostic_export"](**{"startup": False, "rows": True, key: True})
+        with tempfile.TemporaryDirectory() as tmp:
+            hwc = Path(tmp) / "composer"
+            hwc.write_bytes(bytes(319256))
+            out = Path(tmp) / "bad.zip"
+            with self.assertRaises(ValueError):
+                rows["build"](None, hwc, out)
+            self.assertFalse(out.exists())
+
     def test_fade_cannot_mix_with_other_profiles(self):
         audit = runpy.run_path(str(Path(__file__).with_name("audit-h4-package.py")))
         fade = audit["diagnostic_export"](False, fade=True)

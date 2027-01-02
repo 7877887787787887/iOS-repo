@@ -72,6 +72,20 @@ class History(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Unsupported diagnostic profile"):
             history["load"]("export-h4-bands")["remove_vm_log_hook"](None, profile=isolated)
 
+    def test_tiles_change_only_composer_on_fade_baseline(self):
+        tiles, base = build["TILES"], build["FADE_ONLY"]
+        rows = build["ROWS"]
+        self.assertEqual(rows.parent, tiles.parent)
+        self.assertNotEqual(build["DRIVERS"][rows], build["DRIVERS"][tiles])
+        self.assertTrue(set(rows.changes).isdisjoint(base.changes))
+        self.assertEqual(tiles.parent.guest, base.ramdisk)
+        self.assertEqual(tiles.parent.vendor, base.vendor)
+        self.assertEqual(tiles.target_system, base.target_system)
+        self.assertTrue(set(tiles.changes).isdisjoint(base.changes))
+        self.assertNotEqual(build["DRIVERS"][tiles], build["DRIVERS"][build["LIFT"]])
+        with self.assertRaisesRegex(ValueError, "Unsupported diagnostic profile"):
+            history["load"]("export-h4-bands")["remove_vm_log_hook"](None, profile=tiles)
+
     def test_keyboard_grid_pins_and_extent(self):
         grid, solid = build["GRID"], build["SOLID"]
         self.assertEqual(grid.parent.guest, solid.ramdisk)
@@ -95,7 +109,8 @@ class History(unittest.TestCase):
                                  ("654", build["SHADE"]), ("656", build["LIFT"]),
                                  ("658", build["REUSE"]), ("659", build["SHIFT"]),
                                  ("660", build["HALF"]), ("661", build["FADE"]),
-                                 ("662", build["FADE_ONLY"])):
+                                 ("662", build["FADE_ONLY"]), ("664", build["TILES"]),
+                                 ("665", build["ROWS"])):
             self.assertEqual(history["keyguard"]["GUESTS"][profile.ramdisk], version)
             self.assertEqual(tuple(sorted(set(profile.changes))), profile.changes)
             with self.assertRaisesRegex(ValueError, "Unexpected VM input"):

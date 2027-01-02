@@ -3,6 +3,16 @@
 set -euo pipefail
 umask 077
 export LC_ALL=C
+rows=0
+if [[ $# == 5 && $5 == --rows ]]; then
+    rows=1
+    set -- "$1" "$2" "$3" "$4" --lift
+fi
+tiles=0
+if [[ $# == 5 && $5 == --tiles ]]; then
+    tiles=1
+    set -- "$1" "$2" "$3" "$4" --lift
+fi
 lift=0
 if [[ $# == 5 && $5 == --lift ]]; then
     lift=1
@@ -44,7 +54,7 @@ if [[ $# == 5 && $5 == --revalidate ]]; then
     set -- "$1" "$2" "$3" "$4" --panel
 fi
 [[ $# == 4 || ($# == 5 && $5 =~ ^--(frame-timing|layer-timing|direct|cached|bars|home|transitions|keyboard|panel)$) ]] || {
-    echo "Usage: $0 AOSP FIXED_PAIR ALLOCATOR_BUILD NEW_OUTPUT [--frame-timing|--layer-timing|--direct|--cached|--bars|--home|--transitions|--keyboard|--panel|--revalidate|--scanlines|--launch|--scale|--solid|--bands|--shade|--lift]" >&2
+    echo "Usage: $0 AOSP FIXED_PAIR ALLOCATOR_BUILD NEW_OUTPUT [--frame-timing|--layer-timing|--direct|--cached|--bars|--home|--transitions|--keyboard|--panel|--revalidate|--scanlines|--launch|--scale|--solid|--bands|--shade|--lift|--tiles|--rows]" >&2
     exit 2
 }
 b=$(dirname "$(realpath -e "$0")")
@@ -119,6 +129,11 @@ if [[ $# == 5 ]]; then
                                     (cd "$src"; git apply --no-index "$b/h4-composer-shade.patch")
                                     if (( lift )); then
                                         (cd "$src"; git apply --no-index "$b/h4-composer-lift.patch")
+                                        if (( tiles )); then
+                                            (cd "$src"; git apply --no-index "$b/h4-composer-tiles.patch")
+                                        elif (( rows )); then
+                                            (cd "$src"; git apply --no-index "$b/h4-composer-rows.patch")
+                                        fi
                                     fi
                                 fi
                             fi
@@ -218,7 +233,11 @@ for f in orig composer; do
     readelf -Wl "$f" | awk '$1=="LOAD" {n++;if ($NF!="0x4000") exit 1} END{if(n<3)exit 1}'
 done
 cmp orig.needed composer.needed
-if (( lift )); then
+if (( rows )); then
+    echo '372a55e059c8ec2c6feed181c439358d30511b1775e396ad3dcd0db64cd056f1  composer' | sha256sum -c -
+elif (( tiles )); then
+    echo 'ca3111eb8d58cc7854f138d91247de3463688004262c449628bf5f9810c82ebb  composer' | sha256sum -c -
+elif (( lift )); then
     echo 'e0def58f344993978cbda96e6db97a4452ae93ceaa851f68067559cfc07068b9  composer' | sha256sum -c -
 elif (( shade )); then
     echo '7566c917454b84239afc31665fc524bb927ea273742dab5101349558aa6ba615  composer' | sha256sum -c -

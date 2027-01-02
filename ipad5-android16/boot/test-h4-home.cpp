@@ -59,6 +59,23 @@ static void check_home() {
         const auto start=std::chrono::steady_clock::now();
         paint.Draw(out.data()+64,wall.data(),app.data(),status.data(),taskbar.data());
         const auto elapsed=std::chrono::steady_clock::now()-start;
+#ifdef H4_TEST_HOME_BAND
+        // Recompute from both source rows, independently of band and row reuse.
+        // A transparent foreground forces the original transition path.
+        std::vector<uint8_t> transparent(kH*kStride), reference(out.size(),0xcd);
+        paint.Draw(reference.data()+64,wall.data(),app.data(),status.data(),taskbar.data(),
+                   transparent.data());
+        assert(out == reference);
+        // Same addresses, new wallpaper contents. No frame may use stale rows.
+        for (auto& byte : wall) byte ^= 51;
+        paint.Draw(out.data()+64,wall.data(),app.data(),status.data(),nullptr);
+        paint.Draw(reference.data()+64,wall.data(),app.data(),status.data(),nullptr,
+                   transparent.data());
+        assert(out == reference);
+        for (auto& byte : wall) byte ^= 51;
+        paint.Draw(out.data()+64,wall.data(),app.data(),status.data(),taskbar.data());
+        puts("PASS identical Home pixels and guards including changed input and absent taskbar");
+#endif
         int worst=0;
         for(unsigned y=0;y<kH;y++) {
             const double sy=std::clamp(s[1]+(y+.5)*(s[3]-s[1])/kH-.5,0.,2399.);

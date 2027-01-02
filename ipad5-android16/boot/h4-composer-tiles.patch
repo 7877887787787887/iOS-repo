@@ -1,0 +1,56 @@
+--- a/hwc2_device/h4-wallpaper.inc
++++ b/hwc2_device/h4-wallpaper.inc
+@@ -109,4 +109,44 @@
+   }
+ 
++  // No launch overlay. Keep just two horizontal rows of one 128-pixel
++  // tile. Scratch belongs to this band, while all source fences are held.
++  void DrawHomeBand(unsigned first, unsigned end, uint8_t *out, const uint8_t *wall,
++                    const uint8_t *app, const uint8_t *status, const uint8_t *taskbar,
++                    unsigned taskbar_top) const {
++    constexpr unsigned n = 32;  // four RGBA pixels per vector
++    static_assert(kW % (4 * n) == 0);
++    const uint8x16_t order = {2,1,0,3,6,5,4,7,10,9,8,11,14,13,12,15};
++    const auto solid = vreinterpretq_u8_u32(vdupq_n_u32(0xff000000));
++    for (unsigned col = 0; col < kW / 4; col += n) {
++      alignas(64) uint8x16_t lines[2][n];
++      unsigned valid[2] = {kWallHeight, kWallHeight};
++      auto fetch = [&](unsigned row) {
++        auto slot = row & 1;
++        auto *dst = lines[slot];
++        if (valid[slot] != row) {
++          const auto *src = wall + row * kWallStride;
++          for (unsigned j = 0; j < n; ++j)
++            dst[j] = Horizontal(src, columns[col + j]);
++          valid[slot] = row;
++        }
++        return dst;
++      };
++      for (unsigned y = first; y < end; ++y) {
++        const auto tap = Axis(top, bottom, y, kH, kWallHeight);
++        const auto *a = fetch(tap.first);
++        const auto *b = fetch(tap.first + 1);
++        const auto weight = vdupq_n_u8(tap.weight);
++        const auto *bar = y < 48 ? status + y*kStride :
++                          taskbar && y >= taskbar_top ? taskbar + (y-taskbar_top)*kStride : nullptr;
++        for (unsigned j = 0; j < n; ++j) {
++          const unsigned x = (col + j) * 16, offset = y*kStride + x;
++          auto pixel = BlendHome(vld1q_u8(app + offset), Interpolate(a[j], b[j], weight));
++          if (bar) pixel = BlendHome(vld1q_u8(bar + x), pixel);
++          vst1q_u8(out + offset, vorrq_u8(vqtbl1q_u8(pixel, order), solid));
++        }
++      }
++    }
++  }
++
+   unsigned Draw(uint8_t *out, const uint8_t *wall, const uint8_t *app,
+             const uint8_t *status, const uint8_t *taskbar,
+@@ -115,4 +155,8 @@
+             const uint8_t *underlay = nullptr) const {
+     auto rows = [&](unsigned first, unsigned end) {
++      if (!overlay && !scale && !underlay) {
++        DrawHomeBand(first, end, out, wall, app, status, taskbar, taskbar_top);
++        return;
++      }
+       alignas(16) uint8_t under[kStride];
+       alignas(16) uint8_t scaled[kStride];

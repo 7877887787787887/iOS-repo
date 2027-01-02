@@ -47,6 +47,29 @@ class Feedback(unittest.TestCase):
         with self.assertRaises(ValueError):
             change(before, after, 8, 10)
 
+    def test_first_feedback_requires_the_same_submission_and_home_pixels(self):
+        def plane(z, height, y=0):
+            return [z, 262146, 2160 if not z else 1536, height, 875708993,
+                    8704 if not z else 6144, 2, 59 if not z else 25, 0, y, 1536, min(2048,y+height)]
+        layers = [plane(0,2400), plane(1,2048), plane(2,48), plane(3,268,1780)]
+        event = dict(t=1., release=1.04, response=.05, seq=8, missed=0)
+        commit = [8,0x31544b56,15000000,15100000,15200000,15900000,18000000]
+        row = [8,11,5000000,13900000,0,14000000,15300000,18000000,"home",layers]
+        call = compare["feedback_phase"]
+        result = call(event,15200000,[commit],[row],1.001)
+        self.assertEqual(result,dict(seq=8, contact_to_preview_ms=50, validate_to_present_ms=9,
+                                     validate_to_copy_end_ms=10.9, submit_to_flip_ms=3, qmp_round_trip_ms=1))
+        for bad in (dict(event,missed=1),dict(event,seq=10)):
+            with self.assertRaises(ValueError):
+                call(bad,15200000,[commit],[row])
+        for stamps, commits, records, ack in (
+                (1,[commit],[row],None), (15200000,[commit,commit],[row],None),
+                (15200000,[commit],[row,row],None), (15200000,[commit],[row],1.06),
+                (15200000,[commit],[row[:-1]+[layers[:-1]]],None),
+                (15200000,[commit],[row[:4]+[14000000]+row[5:]],None)):
+            with self.assertRaises(ValueError):
+                call(event,stamps,commits,records,ack)
+
     def test_launch_gaps_include_waits_and_record_missed_samples(self):
         class Tour:
             times = [0.2, 1.05, 1.1, 1.7, 2.]

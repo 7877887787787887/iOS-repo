@@ -116,6 +116,7 @@ def record(window, stream, dest, *, first_launch=False, stock_drawer=False, char
     # SD storage can pause for seconds. Keep the original 1600-frame cap
     # (900 MiB of RGB at most), and write only after the last input.
     frames, events, pixels, guest_times = [], [], [], []
+    down_ack = []
     sample_timing = None
     timeline = []
     if os.getenv("J72T_VM_FRAME_TIMELINE") == "1":
@@ -187,6 +188,7 @@ def record(window, stream, dest, *, first_launch=False, stock_drawer=False, char
                 duration = max(duration, charger_until - time.monotonic())
         stamp = time.monotonic()
         send([axis("x", x, 383), axis("y", y, 511), button(True)])
+        down_ack.append(time.monotonic() - start)
         points = [(stamp - start, x, y)]
         try:
             if end != y:
@@ -210,6 +212,7 @@ def record(window, stream, dest, *, first_launch=False, stock_drawer=False, char
         if first_launch and label == "Settings" and pixels and taskbar_tip(pixels[-1]):
             route.insert(0, TIP_TAP)
     data = dict(duration=time.monotonic() - start, frames=frames, events=events, guest_ns=guest_times)
+    data["down_ack"] = down_ack
     if quick:
         data["quick_contacts"] = True
     if pairs != 1:
