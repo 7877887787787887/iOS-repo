@@ -5,6 +5,7 @@ full boot under 30 seconds. The overall goal remains incomplete.
 
 | Requirement | Current evidence | Completion |
 | --- | --- | --- |
+| Device display package | [708](boot/h4-scroll708.md) reproduced the ZIP byte for byte. Three-buffer ARM64 pixel tests passed. Median synthetic drawing fell from 4.630 to 2.523 ms. | Offline checks reject missing framebuffer data and NVMe overlap. Physical display, touch and recovery remain unverified. |
 | VM drag and tap response | [705 to 707](boot/h4-travel707.md) tested two compositor timing profiles. 705 C reached Home in 26.69 s with 34.71 ms estimated drag delay. The decoded video had no stationary ticks during the six sampled mid-drag windows. | Five large jumps remained. App launch delays, two incomplete combined audits and variable scroll gaps rule out a sustained 60 fps claim. |
 | VM tile compositor and graphics | [706 A](boot/h4-travel707.md#separate-graphics-guest-706-a) passed tile reuse on all 192 swipe frames, EGL and YUV readback, service checks and PowerVR library probes. | Separate unlocked guest. The VM has no physical GPU. |
 | VM Settings touch and recording | [704 C and D](boot/h4-pointer704.md) passed cold navigation with Home at 27.05 and 27.39 s. Median first list motion fell from 65.27 to 51.39 ms across 12 swipes per pair. | Four swipes still had gaps over 25 ms. Recorder and guest both changed. Physical latency remains unmeasured. |

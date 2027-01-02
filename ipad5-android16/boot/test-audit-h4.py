@@ -302,6 +302,21 @@ class Package(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Link loop"):
             audit["links"](self.root)
 
+    def test_runtime_target_report_checks_the_exact_link(self):
+        for name in ("system", "vendor", "apex"):
+            (self.root / name).mkdir()
+        cache = self.root / "system/cache"
+        cache.symlink_to("/data/cache")
+        with redirect_stdout(io.StringIO()) as logged:
+            self.assertEqual(audit["links"](self.root), {"/cache": ("/data/cache", "/data")})
+            self.assertIn("first missing path /data", logged.getvalue())
+            (self.root / "system/data/cache").mkdir(parents=True)
+            self.assertEqual(audit["links"](self.root), {})
+        cache.unlink()
+        cache.symlink_to("/data/elsewhere")
+        with self.assertRaisesRegex(ValueError, "Unresolved link"):
+            audit["links"](self.root)
+
     def test_unmatched_abi(self):
         p = self.root / "test.apk"
         for abi in ("armeabi-v7a", "x86", "../"):

@@ -19,6 +19,26 @@ lift = runpy.run_path(str(Path(__file__).with_name("export-h4-lift.py")))
 
 
 class SearchPackage(unittest.TestCase):
+    def test_scroll_tiles_only_changes_driver_and_bindings(self):
+        export = runpy.run_path(str(Path(__file__).with_name("audit-h4-package.py")))["diagnostic_export"]
+        device = export(False, scroll_tiles=True)
+        vm = device["vm"]
+        self.assertEqual(device["COMPOSER"], vm["DRIVERS"][vm["SCROLL_TILES"]])
+        self.assertNotEqual(device["VENDOR"], vm["SCROLL_TILES"].vendor)
+        self.assertNotEqual(device["VENDOR"], vm["PROBE_TILES"].vendor)
+        self.assertNotEqual(device["SYSTEM"], vm["PROBE_TILES"].target_system)
+        self.assertNotEqual(device["INITRD"], vm["POINTER_WORK"].ramdisk)
+        self.assertEqual(device["STAGE"], "j72t-android-stage-49fc0969-14817490")
+        prior = export(False, bar_blend=True)
+        self.assertEqual(device["OVERLAYS"], prior["OVERLAYS"])
+        before, after = prior["inventory"](), device["inventory"]()
+        self.assertEqual(before.keys(), after.keys())
+        self.assertEqual({k for k in before if before[k] != after[k]},
+                         {"pair/vendor.img", "trial/initrd", "trial/images.sha256", "trial/SHA256SUMS"})
+        for other in ("bar_blend", "restore", "opaque", "flat_fade", "startup", "panel"):
+            with self.assertRaisesRegex(ValueError, "Cannot mix scroll tile"):
+                export(scroll_tiles=True, **{"startup": False, other: True})
+
     def test_bar_blend_only_changes_driver_and_bindings(self):
         export = runpy.run_path(str(Path(__file__).with_name("audit-h4-package.py")))["diagnostic_export"]
         device = export(False, bar_blend=True)

@@ -56,7 +56,8 @@ def main(tablet, launch, prime_package=None, allocator=None, diagnostic_profile=
                    'workspace-diagnostic': '49fc0969-b239f383',
                    'opaque-diagnostic': '49fc0969-555e3c7f',
                    'flat-fade-diagnostic': '49fc0969-4a1a9588', 'restore-diagnostic': '49fc0969-94df3315',
-                   'bar-blend-diagnostic': '49fc0969-a895c436'}
+                   'bar-blend-diagnostic': '49fc0969-a895c436',
+                   'scroll-tiles-diagnostic': '49fc0969-14817490'}
     stages = []
 
     def exists(path):
@@ -150,13 +151,14 @@ def main(tablet, launch, prime_package=None, allocator=None, diagnostic_profile=
     code = globals_['c']
     calls = []
     identity = (root + '\n').encode()
+    mock_fdt = b'simulated FDT'
 
     def remote(command, payload=b''):
         calls.append((command, payload))
         if command == 'cat /proc/sys/kernel/random/boot_id':
             return identity
         if command == 'sudo -n cat /sys/firmware/fdt':
-            return b'simulated FDT'
+            return mock_fdt
         return b'PASS simulated remote check\n'
 
     with patch.dict(globals_, {'remote': remote}), patch.dict(code, {'boot_properties': lambda _: {}}):
@@ -173,8 +175,25 @@ def main(tablet, launch, prime_package=None, allocator=None, diagnostic_profile=
             raise AssertionError('Wrong package accepted')
         require(not calls, 'Remote access occurred before rejecting wrong package')
         if prime_package:
-            standalone = diagnostic_profile in ('panel-diagnostic', 'revalidate-diagnostic', 'bands-diagnostic', 'shade-diagnostic', 'lift-diagnostic', 'fade-diagnostic', 'rows-diagnostic', 'workspace-diagnostic', 'opaque-diagnostic', 'flat-fade-diagnostic', 'restore-diagnostic', 'bar-blend-diagnostic')
+            standalone = diagnostic_profile in ('panel-diagnostic', 'revalidate-diagnostic', 'bands-diagnostic', 'shade-diagnostic', 'lift-diagnostic', 'fade-diagnostic', 'rows-diagnostic', 'workspace-diagnostic', 'opaque-diagnostic', 'flat-fade-diagnostic', 'restore-diagnostic', 'bar-blend-diagnostic', 'scroll-tiles-diagnostic')
             extra = {} if standalone else dict(source=tablet, allocator=allocator)
+            if diagnostic_profile == "scroll-tiles-diagnostic":
+                template = prime_package / "trial/s8003-j72t.dtb"
+                mock_fdt = template.read_bytes()
+                try:
+                    with contextlib.redirect_stdout(io.StringIO()):
+                        probe(prime_package, '/run/j72t-display-test/panel7/trial', diagnostic_profile)
+                except ValueError as exc:
+                    require('enabled boot framebuffer' in str(exc), 'Wrong framebuffer rejection')
+                else:
+                    raise AssertionError('Accepted template as a live display')
+                require([cmd for cmd, _ in calls] == ['cat /proc/sys/kernel/random/boot_id',
+                                                       'sudo -n cat /sys/firmware/fdt'],
+                        'Preflight continued past missing runtime framebuffer')
+                calls.clear()
+                fixtures = runpy.run_path(str(HERE / "test-h4-display-tree.py"))
+                mock_fdt = fixtures["synthetic"](template)
+                print('PASS rejected template as live FDT before simulated storage check or staging')
             with contextlib.redirect_stdout(io.StringIO()):
                 probe(prime_package, '/run/j72t-display-test/panel7/trial', diagnostic_profile, **extra)
             require(any(('--simulate-' + diagnostic_profile) in command for command, _ in calls), 'Wrong diagnostic dispatch')
@@ -204,7 +223,7 @@ def main(tablet, launch, prime_package=None, allocator=None, diagnostic_profile=
 
 if __name__ == '__main__':
     args = sys.argv[1:]
-    if args[:1] in (['--panel-diagnostic'], ['--revalidate-diagnostic'], ['--bands-diagnostic'], ['--shade-diagnostic'], ['--lift-diagnostic'], ['--fade-diagnostic'], ['--rows-diagnostic'], ['--workspace-diagnostic'], ['--opaque-diagnostic'], ['--flat-fade-diagnostic'], ['--restore-diagnostic'], ['--bar-blend-diagnostic']):
+    if args[:1] in (['--panel-diagnostic'], ['--revalidate-diagnostic'], ['--bands-diagnostic'], ['--shade-diagnostic'], ['--lift-diagnostic'], ['--fade-diagnostic'], ['--rows-diagnostic'], ['--workspace-diagnostic'], ['--opaque-diagnostic'], ['--flat-fade-diagnostic'], ['--restore-diagnostic'], ['--bar-blend-diagnostic'], ['--scroll-tiles-diagnostic']):
         if len(args) != 4:
             raise SystemExit(f'Expected {args[0]} TABLET321 LAUNCH104 PANEL_PACKAGE')
         main(*(Path(arg).resolve(strict=True) for arg in args[1:]), diagnostic_profile=args[0][2:])

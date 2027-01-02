@@ -68,4 +68,37 @@ static void check_scroll_tiles() {
   for (unsigned i=0; i<base.size(); ++i) base[i] = uint8_t(i/5+i*3);
   verify(0);
   verify(0);
+
+  // Exercise three independently owned outputs, with non-cyclic selection.
+  // A splash invalidates tile state only on the target that it overwrites.
+  struct Target {
+    std::vector<uint8_t> image;
+    std::vector<uint32_t> colors;
+    bool valid = false;
+    Target() : image(kStride*kH+128, 0xcd), colors((1814-48)*12) {}
+  } targets[3];
+  auto panel = [&](int slot, bool splash, unsigned expected) {
+    auto &target = targets[slot];
+    auto *dest = target.image.data()+64;
+    std::fill(base.begin(),base.end(),splash ? 0x33 : 0x50+slot);
+    status[17] ^= 0x32;
+    task[39] ^= 0x15;
+    reference();
+    if (splash) {
+      PaintBars(dest,base.data(),status.data(),task.data(),234,false);
+    } else {
+      assert(PaintScroll(dest,base.data(),status.data(),task.data(),
+                         target.colors.data(),target.valid) == expected);
+    }
+    target.valid = !splash;
+    assert(target.image == want);
+  };
+  for (int slot : {0,1,2}) panel(slot,false,0);
+  for (int slot : {1,0,2,0}) panel(slot,false,total);
+  panel(1,true,0);
+  panel(2,false,total);
+  panel(1,false,0);
+  panel(0,false,total);
+  panel(1,false,total);
+  puts("PASS independent tile history across three targets and a splash overwrite");
 }
