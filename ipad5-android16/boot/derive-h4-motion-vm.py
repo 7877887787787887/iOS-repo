@@ -57,7 +57,7 @@ class Profile(NamedTuple):
             if self == HALF and 28891 <= n <= 28901:
                 return 386927+(n-28891)
             raise ValueError("Unexpected vendor extent")
-        if self is PRESS_TRACE:
+        if self is PRESS_TRACE or self is WALL or self is PLAIN:
             # Inode 13 in the pinned 665 overlay. Only the extents needed
             # by Launcher3 and the associated filesystem metadata.
             if n in PRESS_BLOCKS:
@@ -194,7 +194,74 @@ PRESS_TRACE = Profile(
     Parent("6256ed66a84146c7c21277d9ca07ed646d66ec595c82052cec840af79e2d093d", 851968,
            ROWS.ramdisk, ROWS.target_system, ROWS.vendor),
     "714a03b9dd8cbf7d8b7205058b8d2ace7ead1aca1382995e7e3f26f5c18e6fe4")
+HOME_PARENT = Parent(
+    "0da99e0a592708b2c853ab897cf148c9e7cb68794349dc08c8c854f4af19273a", 31391744,
+    PRESS_TRACE.ramdisk, PRESS_TRACE.target_system, PRESS_TRACE.vendor)
+HOME_MAP = Profile(
+    "f974c3ce488ee8787caa709c3cc5ba24e27a9ecc8e20f99fbe3df4167a1cbd23",
+    "437ddf85bd739fc29f5896dffff916cbddc1dd47a8a1d3b57f1905df85d71bc1",
+    "99ae0248cb5866e0499030b616fc95bca4168ed38d324a6b59ec935ce833d8f8",
+    (0, 33, 8998, 8999, *range(20158, 20180)), HOME_PARENT)
+HOME_HOLD = Profile(
+    "93d8c4f1790df247d446bf71a6711a48c99128c66b9b2ee94c6c15cdbb6a4e7c",
+    "88456d53f347b11fd31bd71b33e2a171382dae3c0974c96ba3be6203876e89da",
+    "d7cd06ac747dfc1c9bfa822af441f6ca8efcde4d0f71796bde794808f3469c86",
+    HOME_MAP.changes, HOME_PARENT)
+HOME_MAPPERS = {
+    HOME_MAP: "155eb82b26b5f0c85a959b89d594fc96292a6e6c357fb0ae0f00af2d5382919e",
+    HOME_HOLD: "cac743b54436a593ce65c596d1ef1d0c32981c07cc6ff04ced1ce02abf4cb0d1",
+}
+WALL_RANGES = (
+    (262156, 262157), (266596, 266605), (266680, 266681), (266687, 266688), (266753, 266754),
+    (266773, 266774), (266805, 266806), (315186, 315189), (315190, 315304), (315305, 315320),
+    (315321, 315413), (315414, 315422), (315423, 315453), (315454, 315476), (315477, 315535),
+    (315536, 315653), (315654, 315801), (315802, 315878), (315879, 316067), (316068, 316141),
+    (316142, 316147), (316152, 316242), (316243, 316245), (316246, 316314), (316315, 316457),
+    (316458, 316665), (316666, 316694), (316695, 316724), (316725, 316896), (316897, 316902),
+    (316903, 316930), (316931, 317101), (317102, 317131), (317132, 317183), (317184, 317418),
+    (317419, 317450), (317451, 317499), (317500, 317534), (317535, 317542), (317543, 317561),
+    (317562, 317584), (317585, 317707), (317708, 317972), (317973, 318007), (318008, 318099),
+    (318100, 318154), (318155, 318215), (318216, 318265), (318266, 318324), (318325, 318326),
+    (318327, 318329), (318331, 318335), (318336, 318337), (318339, 318340), (318342, 318343),
+    (318345, 318346), (318347, 318541), (318675, 318676), (318679, 318680), (318687, 318688),
+    (318690, 318691), (318697, 318698), (318699, 318744), (318769, 318770), (334612, 334613),
+)
+WALL = Profile(
+    HOME_MAP.vendor, "c3fb5eb84b52b1bbb03281eda468da1b3293213553bba19b32ee9f40c9c562dc",
+    "f43266dbd33ee447c7c8b41dbe145b848a145958841eaf11fc1b5bcf239845a8",
+    tuple(n for lo, end in WALL_RANGES for n in range(lo, end)),
+    Parent("ef6c3aa65100d621f87a133363686dd2b5047ecf586a19d45d17533b240ac0bd", 655360,
+           HOME_MAP.ramdisk, HOME_MAP.target_system, HOME_MAP.vendor),
+    "f3be37bf906dc948c42132322bf73d383a847a42c86159d67929becea6a777dc")
+PLAIN_RANGES = (
+    (0, 1), (262156, 262157), (266596, 266605), (266680, 266681), (266687, 266688),
+    (266753, 266754), (266773, 266774), (266805, 266806), (315186, 315189), (315190, 315304),
+    (315305, 315320), (315321, 315413), (315414, 315422), (315423, 315453), (315454, 315476),
+    (315477, 315535), (315536, 315653), (315654, 315801), (315802, 315878), (315879, 316067),
+    (316068, 316141), (316142, 316147), (316152, 316242), (316243, 316245), (316246, 316314),
+    (316315, 316457), (316458, 316665), (316666, 316694), (316695, 316724), (316725, 316889),
+    (316890, 316896), (316897, 316902), (316903, 316930), (316931, 317002), (317003, 317101),
+    (317102, 317131), (317132, 317183), (317184, 317418), (317419, 317450), (317451, 317499),
+    (317500, 317534), (317535, 317542), (317543, 317561), (317562, 317584), (317585, 317707),
+    (317708, 317972), (317973, 318007), (318008, 318099), (318100, 318154), (318155, 318215),
+    (318216, 318265), (318266, 318324), (318325, 318326), (318327, 318328), (318331, 318335),
+    (318336, 318337), (318339, 318340), (318342, 318343), (318344, 318346), (318347, 318540),
+    (318674, 318744), (318769, 318770),
+)
+PLAIN = Profile(
+    ROWS.vendor, "32aa29db9f77be55c7ea8e83aca197b4676b7a45ef441b212ed8008c1704e0bd",
+    "c065c1512cdfdadfad2514f86992b4afd31c866e66c5c3c33032e6eb51e20d36",
+    tuple(n for lo, end in PLAIN_RANGES for n in range(lo, end)),
+    PRESS_TRACE.parent, "49fc096991deee54b9dbeea593fa2df76c930eb57c8c70d22639ed8518c7b690")
+OPAQUE = Profile(
+    "e890b54f5e97e6d61aa68004480c9edb3e535b178f1b20141a6d8ca4fc5da72b",
+    "c5bd33d0eb2e48d282a017195073ca961051127d8c39f2c8f0334b6b9242ad62",
+    "5cde268b92091d68610d44d636b83ec17926457380ae908edc22e2866a27eeb1",
+    (0, 9, 8935, 8936, 8939, 8940, 8948, 8949, *range(8954, 8998), *range(28865, 28877), 28887, 28888),
+    Parent("1071c8ba71640e16a57f33cd172503358f61d8dbcf7c10358ade5450da446976", 15138816,
+           PLAIN.ramdisk, PLAIN.target_system, PLAIN.vendor))
 DRIVERS = {
+    OPAQUE: "8d2837eae047c972f9121e87f8f0a39fce3a0d4d4ab1bf90df92d5fd03f10874",
     ROWS: "372a55e059c8ec2c6feed181c439358d30511b1775e396ad3dcd0db64cd056f1",
     TILES: "ca3111eb8d58cc7854f138d91247de3463688004262c449628bf5f9810c82ebb",
     LIFT: "e0def58f344993978cbda96e6db97a4452ae93ceaa851f68067559cfc07068b9",
@@ -362,12 +429,13 @@ def install_shift(source, output):
         os.link(stage, output)
 
 
-def install_reuse(source, mapper, output):
+def install_reuse(source, mapper, output, profile=REUSE):
     """Apply the previously measured VM-only allocator to a private copy."""
     tool = runpy.run_path(str(Path(__file__).with_name("h4-vm-pacing.py")))
     edit = runpy.run_path(str(Path(__file__).with_name("responsive-images.py")))
-    data = tool["tools"]["verified"](mapper, 104960, tool["MAPS"]["hold"][0])
-    original = tool["tools"]["verified"](source, 134217728, LIFT.vendor)
+    pin = tool["MAPS"]["hold"][0] if profile == REUSE else HOME_MAPPERS[profile]
+    data = tool["tools"]["verified"](mapper, 104960, pin)
+    original = tool["tools"]["verified"](source, 134217728, profile.parent.vendor)
     with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
         stage = Path(tmp) / "vendor.img"
         stage.write_bytes(original)
@@ -375,7 +443,7 @@ def install_reuse(source, mapper, output):
                        "39004be8a1b4ae322118236a7a8a516f3048aea8956a9f106e7f1f807261c9a6",
                        lambda _: data, mode="0644")
         subprocess.run(["e2fsck", "-fn", stage], check=True, capture_output=True)
-        check(stage.read_bytes(), REUSE.vendor)
+        check(stage.read_bytes(), profile.vendor)
         os.link(stage, output)
 
 
@@ -386,6 +454,8 @@ def install_direct(source, composer, output, profile=DIRECT):
     base = FADE_ONLY.vendor if profile in (TILES, ROWS) else LAUNCH.vendor
     prior = DRIVERS[LIFT] if profile in (TILES, ROWS) else (
         "4a41211024d820647985171d1207c889027570268017aa205a201e952f0ab6be")
+    if profile == OPAQUE:
+        base, prior = ROWS.vendor, DRIVERS[ROWS]
     check(original, base)
     data = composer.read_bytes()
     check(data, DRIVERS[profile])
@@ -419,13 +489,20 @@ if __name__ == "__main__":
                                   ("solid", SOLID), ("grid", GRID), ("bands", BANDS), ("shade", SHADE),
                                   ("lift", LIFT), ("reuse", REUSE), ("shift", SHIFT),
                                   ("half", HALF), ("fade", FADE), ("fade-only", FADE_ONLY),
-                                  ("tiles", TILES), ("rows", ROWS), ("press-trace", PRESS_TRACE)):
+                                  ("tiles", TILES), ("rows", ROWS), ("press-trace", PRESS_TRACE),
+                                  ("home-map", HOME_MAP), ("home-hold", HOME_HOLD),
+                                  ("wall", WALL), ("plain", PLAIN), ("opaque", OPAQUE)):
+                profiles.add_argument("--"+label, action="store_const", const=target, dest="profile")
+        if mode == "install-reuse":
+            profiles = command.add_mutually_exclusive_group()
+            command.set_defaults(profile=REUSE)
+            for label, target in (("home-map", HOME_MAP), ("home-hold", HOME_HOLD)):
                 profiles.add_argument("--"+label, action="store_const", const=target, dest="profile")
         if mode == "install-direct":
             profiles = command.add_mutually_exclusive_group()
             command.set_defaults(profile=DIRECT)
             for label, target in (("scale", SCALE), ("solid", SOLID), ("bands", BANDS), ("shade", SHADE),
-                                  ("lift", LIFT), ("tiles", TILES), ("rows", ROWS)):
+                                  ("lift", LIFT), ("tiles", TILES), ("rows", ROWS), ("opaque", OPAQUE)):
                 profiles.add_argument("--"+label, action="store_const", const=target, dest="profile")
         for arg in args:
             command.add_argument(arg, type=Path)
@@ -434,7 +511,7 @@ if __name__ == "__main__":
     if ns.mode == "install-shift":
         install_shift(ns.source, ns.output)
     elif ns.mode == "install-reuse":
-        install_reuse(ns.source, ns.mapper, ns.output)
+        install_reuse(ns.source, ns.mapper, ns.output, selected)
     elif ns.mode == "install-direct":
         install_direct(ns.source, ns.composer, ns.output, selected)
     elif ns.mode in ("pack", "history"):

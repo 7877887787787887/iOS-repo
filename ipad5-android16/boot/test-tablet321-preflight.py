@@ -52,7 +52,9 @@ def main(tablet, launch, prime_package=None, allocator=None, diagnostic_profile=
                    'revalidate-diagnostic': '38fa239f-9f69a6a3',
                    'bands-diagnostic': 'd191ed72-f9d9ca1a', 'shade-diagnostic': 'd191ed72-6ab927ca',
                    'lift-diagnostic': 'd191ed72-e1a6fa3a', 'fade-diagnostic': 'd191ed72-938aff52',
-                   'rows-diagnostic': 'd191ed72-b239f383'}
+                   'rows-diagnostic': 'd191ed72-b239f383',
+                   'workspace-diagnostic': '49fc0969-b239f383',
+                   'opaque-diagnostic': '49fc0969-555e3c7f'}
     stages = []
 
     def exists(path):
@@ -169,7 +171,7 @@ def main(tablet, launch, prime_package=None, allocator=None, diagnostic_profile=
             raise AssertionError('Wrong package accepted')
         require(not calls, 'Remote access occurred before rejecting wrong package')
         if prime_package:
-            standalone = diagnostic_profile in ('panel-diagnostic', 'revalidate-diagnostic', 'bands-diagnostic', 'shade-diagnostic', 'lift-diagnostic', 'fade-diagnostic', 'rows-diagnostic')
+            standalone = diagnostic_profile in ('panel-diagnostic', 'revalidate-diagnostic', 'bands-diagnostic', 'shade-diagnostic', 'lift-diagnostic', 'fade-diagnostic', 'rows-diagnostic', 'workspace-diagnostic', 'opaque-diagnostic')
             extra = {} if standalone else dict(source=tablet, allocator=allocator)
             with contextlib.redirect_stdout(io.StringIO()):
                 probe(prime_package, '/run/j72t-display-test/panel7/trial', diagnostic_profile, **extra)
@@ -200,7 +202,7 @@ def main(tablet, launch, prime_package=None, allocator=None, diagnostic_profile=
 
 if __name__ == '__main__':
     args = sys.argv[1:]
-    if args[:1] in (['--panel-diagnostic'], ['--revalidate-diagnostic'], ['--bands-diagnostic'], ['--shade-diagnostic'], ['--lift-diagnostic'], ['--fade-diagnostic'], ['--rows-diagnostic']):
+    if args[:1] in (['--panel-diagnostic'], ['--revalidate-diagnostic'], ['--bands-diagnostic'], ['--shade-diagnostic'], ['--lift-diagnostic'], ['--fade-diagnostic'], ['--rows-diagnostic'], ['--workspace-diagnostic'], ['--opaque-diagnostic']):
         if len(args) != 4:
             raise SystemExit(f'Expected {args[0]} TABLET321 LAUNCH104 PANEL_PACKAGE')
         main(*(Path(arg).resolve(strict=True) for arg in args[1:]), diagnostic_profile=args[0][2:])

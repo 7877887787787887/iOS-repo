@@ -6,7 +6,7 @@ umask 077
 opaque=${4:-}
 map_mode=
 case "$opaque" in
-    --vm-map-trace|--vm-map-hold)
+    --vm-map-trace|--vm-map-hold|--vm-map-home|--vm-map-home-hold)
         [[ ${J72T_PRIME_DIAGNOSTIC:-0} == 3 ]] || exit 2
         map_mode=${opaque#--vm-map-}
         set -- "$1" "$2" "$3" --adbe-yuv-cpu
@@ -130,7 +130,8 @@ flags=(-target aarch64-linux-android36 -O2 -fPIC -ffunction-sections -fdata-sect
     -isystem bionic/libc/kernel/android/scsi
     -isystem bionic/libc/kernel/android/uapi)
 if [[ $opaque == --opaque-scanout ]]; then flags+=(-DJ72_PVR_OPAQUE_SCANOUT); fi
-if [[ $map_mode == hold ]]; then flags+=(-DJ72_VM_HOLD_MAP=1); fi
+if [[ $map_mode == hold || $map_mode == home-hold ]]; then flags+=(-DJ72_VM_HOLD_MAP=1); fi
+if [[ $map_mode == home || $map_mode == home-hold ]]; then flags+=(-DJ72_VM_HOME_MAP=1); fi
 cxx=(-std=gnu++20 -fvisibility-inlines-hidden
     -isystem system/libbase/include -Wno-invalid-offsetof
     -isystem system/memory/libion/kernel-headers -fno-exceptions -fno-rtti -nostdinc++
@@ -209,7 +210,8 @@ if [[ $opaque == --adbe-local ]]; then
         drm="$a/external/libdrm"
         host_flags=()
         if [[ -n $map_mode ]]; then host_flags+=(-D_GNU_SOURCE); fi
-        if [[ $map_mode == hold ]]; then host_flags+=(-DJ72_VM_HOLD_MAP=1); fi
+        if [[ $map_mode == hold || $map_mode == home-hold ]]; then host_flags+=(-DJ72_VM_HOLD_MAP=1); fi
+        if [[ $map_mode == home || $map_mode == home-hold ]]; then host_flags+=(-DJ72_VM_HOME_MAP=1); fi
         cc -std=gnu11 -O2 "${host_flags[@]}" -ffunction-sections -fdata-sections -Wl,--gc-sections \
             -I"$d/src" -I"$drm" -I"$drm/include/drm" "$b/test-h4-fp16.c" \
             "$d"/src/{drv,drv_array_helpers,drv_helpers}.c -o "$d/test-h4-fp16"

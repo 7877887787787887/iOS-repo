@@ -76,6 +76,25 @@ class Feedback(unittest.TestCase):
             with self.assertRaises(ValueError):
                 match(d, surfaces)
 
+    def test_map_clock_identity_and_timing(self):
+        api = runpy.run_path(str(HERE / 'audit-h4-press.py'))
+        draw = api["draw_interval"]
+        rows = [[1, 1317, 4, 0x305, 0xa20, 1100000, 1200000, 100000, 180000],
+                [2, 1317, 4, 0x302, 0xa20, 5100000, 5200000, 3880000, 3900000]]
+        result = draw(rows, 1317, 1000000, 5500000, held=False)
+        self.assertEqual(result["locked_cpu_ms"], 3.7)
+        self.assertEqual(result["locked_ms"], 3.9)
+        self.assertTrue(result["fresh"])
+        for args in ((1318,1000000,5500000,False), (1317,1200000,5500000,False),
+                     (1317,1000000,5100000,False), (1317,1000000,5500000,True)):
+            with self.assertRaises(ValueError):
+                draw(rows, *args[:3], held=args[-1])
+        data = b"".join(api["MAP_EVENT"].pack(api["MAP_TAG"], *r) for r in rows)
+        offsets = runpy.run_path(str(HERE / "read-vm-logd.py"))["literal_offsets"]
+        self.assertEqual(api["map_records"](data, offsets, 1317), list(map(tuple, rows)))
+        with self.assertRaises(ValueError):
+            api["map_records"](data, offsets, 1318)
+
     def test_feedback_region_threshold(self):
         change = compare["changed"]
         before = bytes(384*512*3)

@@ -72,16 +72,19 @@ def build(system, aosp, dock, output):
 
 
 def stage(system, bundle, dest):
+    stage_launcher(system, inventory(bundle), dest, SYSTEM)
+
+
+def stage_launcher(system, files, dest, expected):
     check(system.is_file() and not system.is_symlink() and digest(system) == vm["GRID"].system,
           "Expected the pinned system keyboard build")
-    files = inventory(bundle)
     with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
         image = Path(tmp) / "system.img"
         shutil.copyfile(system, image)
         for path, (old, data) in files.items():
             base["art"]["images"]["update"](image, path, "system_file", old, lambda _, data=data: data)
         subprocess.run(["e2fsck", "-fn", image], check=True)
-        check(digest(image) == SYSTEM, "Unexpected VM trace system")
+        check(digest(image) == expected, "Unexpected VM trace system")
         os.link(image, dest)
 
 

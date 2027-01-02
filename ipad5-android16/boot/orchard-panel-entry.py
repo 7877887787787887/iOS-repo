@@ -221,6 +221,8 @@ LAUNCH_PROFILES = {
     'preopt-diagnostic': ('fdc56e1f3e78b10b2663687224aa9741e62c51ee46a27b890e49721d7b9eb585', 14934868),
     'panel-diagnostic': ('d1aac18a1a734bcbe834e4506e813cc3bce834540616e2d0d58cb439ba4bfa9e', 14934849),
     'revalidate-diagnostic': ('621fcaf5dd40ba1a1100b054600c264eeabaed48f8fdf21d93496a28a916389d', 14934849),
+    'opaque-diagnostic': ('d46cc8aa10941ac2ce558f97cb0b19bcc9cd1906b4e81ddd8b61618cf6f37f78', 14934882),
+    'workspace-diagnostic': ('d1db87eb45e7733af7c121291965c2ce4e0407768dc09889f9d8044fb870527e', 14934831),
     'rows-diagnostic': ('51b5632fa370e35839d63ea7c0bce4103dd5a8d0e985dfbbeeed281ec1eb826e', 14934848),
     'fade-diagnostic': ('31b665d231859a2c0ca4c1223a47be38e50183457ca03a510fb6cd3e4cafc0ea', 14934862),
     'lift-diagnostic': ('187ac93da2ac7d957ce752eb956587869c9a8a428d0da8306206d9c70cf41f46', 14934861),
@@ -242,6 +244,8 @@ TRIAL_TITLES = {
     'bands-diagnostic': 'dual CPU display',
     'shade-diagnostic': 'lock screen display',
     'fade-diagnostic': 'short splash display',
+    'opaque-diagnostic': 'opaque taskbar display',
+    'workspace-diagnostic': 'workspace background',
     'rows-diagnostic': 'scanline Home display',
     'lift-diagnostic': 'raised taskbar display',
 }

@@ -43,6 +43,10 @@ static struct bo panel(unsigned id)
 			.num_planes = 1, .strides = {6144}, .sizes = {6144 * 2048},
 			.use_flags = BO_USE_SW_READ_OFTEN | BO_USE_SW_WRITE_OFTEN },
 	};
+#ifdef J72_VM_HOME_MAP
+	x.meta.format = DRM_FORMAT_ABGR8888;
+	x.meta.use_flags |= BO_USE_TEXTURE;
+#endif
 	return x;
 }
 
@@ -59,6 +63,9 @@ int main(void)
 {
 	driver.mappings = drv_array_init(sizeof(struct mapping));
 	assert(driver.mappings);
+#ifdef J72_VM_HOME_MAP
+	test_uid = 10067;
+#endif
 	struct bo a = panel(1);
 	draw(&a, BO_MAP_READ_WRITE, 0);
 	draw(&a, BO_MAP_READ_WRITE, 12);
@@ -79,10 +86,24 @@ int main(void)
 	assert(!a.h4_map && maps == unmaps && !drv_array_size(driver.mappings));
 
 	struct bo b = panel(2);
+#ifdef J72_VM_HOME_MAP
+	assert(h4_history[0].magic == UINT64_C(0x3150414d4843374a));
+	for (test_uid = 1000; test_uid <= 20000; test_uid += 19000)
+		assert(!h4_layout(&b));
+	test_uid = 9999;
+#else
 	test_uid = 10001;
+#endif
 	draw(&b, BO_MAP_READ_WRITE, 0);
 	assert(!b.h4_map);
+#ifdef J72_VM_HOME_MAP
+	test_uid = 10000;
+	assert(h4_layout(&b));
+	test_uid = 19999;
+	assert(h4_layout(&b));
+#else
 	test_uid = 1000;
+#endif
 	test_thread = 101;
 	draw(&b, BO_MAP_READ_WRITE, 0);
 	assert(!b.h4_map);
@@ -94,7 +115,11 @@ int main(void)
 	draw(&b, BO_MAP_READ_WRITE, 0);
 	assert(!b.h4_map);
 	b = panel(2);
+#ifdef J72_VM_HOME_MAP
+	b.meta.format = DRM_FORMAT_XBGR8888;
+#else
 	b.meta.format = DRM_FORMAT_ABGR8888;
+#endif
 	assert(!h4_layout(&b));
 	b = panel(2);
 	b.meta.strides[0]++;

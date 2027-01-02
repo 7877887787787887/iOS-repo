@@ -5,6 +5,8 @@ full boot under 30 seconds. The overall goal remains incomplete.
 
 | Requirement | Current evidence | Completion |
 | --- | --- | --- |
+| Tap response and Files transition | [VM 668 through 673](boot/h4-workspace671.md) cut median Home icon feedback from 53.35 to 36.44 ms in 671. Both 673 cold boots passed, with Home at 25.13 and 26.66 s. A raised opaque Files frame took 3.94 ms in 673 B | 7 of 12 swipes in 673 still had gaps over 25 ms. Later low-memory kills remain |
+| Device diagnostics 672 and 674 | [Offline package](boot/h4-workspace671.md) combines the uninstrumented launcher and raised-bar composer. Two builds matched. All 306 mismatched profiles were rejected and disposable FAT rollback passed | Physical iPad display, touch, PowerVR and cold boot remain unverified |
 | Tap timing and scroll cadence | [VM 667](boot/h4-trace667.md) traced 12 taps. Median input delivery took 2.31 ms, pre-draw to buffer post took 32.35 ms and first preview took 58.47 ms | 9 of 48 swipes still had gaps over 25 ms. One of eight combined checks passed with focus at 27.56 s. Hardware untested |
 | Home rendering and feedback | [VM 664 and 665](boot/h4-home666.md) measured direct Home composition. Median time fell from 9.33 to 8.28 ms with whole rows. Two 665 runs passed with Home at 24.52 and 25.40 s | The third run lacked a complete ART result. Median feedback took 62.36 ms and six of 18 swipes still had gaps over 25 ms |
 | J72t diagnostic 666 | [Device package](boot/h4-home666.md) isolates the 665 composer on top of 663. Two builds matched. All 240 mismatches were rejected and disposable FAT rollback passed | Offline only. Physical iPad boot, performance and recovery remain unverified |

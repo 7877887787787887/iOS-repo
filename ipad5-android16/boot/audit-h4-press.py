@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import re
 import runpy
+import struct
 import zipfile
 
 HERE = Path(__file__).resolve().parent
@@ -14,20 +15,40 @@ timeline = runpy.run_path(str(HERE / "audit-h4-timeline.py"))
 ms = timeline["ms"]
 
 
-def collect():
+MAP_EVENT = struct.Struct("<8s4IQ4q")
+MAP_TAG = b"J7CHMAP1"
+
+
+def map_records(mem, offsets, pid):
+    records = set()
+    for pos in offsets(mem, MAP_TAG, 0):
+        if pos % 64 or pos+MAP_EVENT.size > len(mem):
+            continue
+        tag, *row = MAP_EVENT.unpack_from(mem, pos)
+        if tag == MAP_TAG and row[1] == pid and 0 < row[0] <= 1024:
+            records.add(tuple(row))
+    if not 0 < len(records) <= 1024:
+        raise ValueError("No usable launcher mapping data")
+    return sorted(records)
+
+
+def collect(*, maps=False):
     """Emit only numeric launcher records from the stopped private guest."""
     history = runpy.run_path(str(HERE / "audit-h4-history.py"))
     work = Path.cwd()
     history["cold"]["stopped"](work/"ram")
     digest = hashlib.sha256((work/"guest.gz").read_bytes()).hexdigest()
-    if history["keyguard"]["GUESTS"].get(digest) != "667":
+    trial = history["keyguard"]["GUESTS"].get(digest)
+    if trial not in ("667", "668", "669", "670") or (maps and trial == "667"):
         raise ValueError("Expected the VM timing ramdisk")
     with history["policy"]["nav"]["guest_memory"](work) as mem:
         entries = history["decoder"]["text_entries"](mem, b"J72PressNs")
         records = [[uid, pid, seq, level, msg.decode("ascii")]
                    for uid, pid, seq, level, msg in sorted(set(entries))
                    if re.fullmatch(rb"[0-9]+ [0-9]+ [0-9]+ [0-9]+", msg)]
-    parse(records)
+        stamps = parse(records)
+        if maps:
+            return map_records(mem, history["decoder"]["literal_offsets"], stamps[0][1])
     return records
 
 
@@ -49,7 +70,29 @@ def parse(records):
     return rows
 
 
-def match(rows, sample, hwc, commit):
+def draw_interval(records, pid, draw, post, *, held):
+    """Require the exact launcher Canvas lock and unlock inside this press."""
+    canvas = runpy.run_path(str(HERE / "audit-h4-canvas-map.py"))
+    if (not 0 < len(records) <= 1024
+            or any(len(r) != 9 or any(type(n) is not int for n in r) for r in records)):
+        raise ValueError("Invalid launcher buffer records")
+    pairs, _ = canvas["pair"](records, pid)
+    found = canvas["match"](pairs, post)
+    if not found:
+        raise ValueError("Missing launcher unlock")
+    end, (serial, handle, fresh, retained, lock, wall, cpu, unlock) = found
+    begin = end - lock - wall - unlock
+    inside = [r for r in records if draw <= r[5] <= post]
+    if (not draw <= begin < end <= post or retained != held or len(inside) != 2
+            or sorted(r[0] for r in inside) != [serial, serial+1]):
+        raise ValueError("Conflicting launcher draw")
+    return dict(map_serial=serial, retained=retained, fresh=fresh,
+                predraw_to_map_ms=ms(begin-draw), lock_ms=ms(lock),
+                locked_ms=ms(wall), locked_cpu_ms=ms(cpu), unlock_ms=ms(unlock),
+                unlock_to_post_ms=ms(post-end))
+
+
+def match(rows, sample, hwc, commit, *, maps=None, held=False):
     # The preview sequence and direct route are checked in feedback_phases.
     seq, _, validate, _, _, _, done, expected, _, _ = hwc
     flip = commit[6]
@@ -79,10 +122,13 @@ def match(rows, sample, hwc, commit):
             or not draw <= desired <= post == acquired <= validate
             or any(draw <= s[8] < post for s in own)):
         raise ValueError(f"Unexpected first launcher post at {seq}")
-    return dict(log_seq=index, down_to_delivery_ms=ms(received-down),
+    result = dict(log_seq=index, down_to_delivery_ms=ms(received-down),
                 delivery_to_predraw_ms=ms(draw-received), predraw_to_post_ms=ms(post-draw),
                 post_to_validate_ms=ms(validate-post), validate_to_flip_ms=ms(flip-validate),
                 down_to_flip_ms=ms(flip-down))
+    if maps is not None:
+        result.update(draw_interval(maps, pid, draw, post, held=held))
+    return result
 
 
 def audit(capture, logs):
@@ -94,11 +140,13 @@ def audit(capture, logs):
         if raw.archive:
             raw.archive.close()
     with zipfile.ZipFile(logs) as z:
-        if len(set(z.namelist())) != len(z.namelist()) or json.loads(z.read("tour.json"))["trial"] != "667":
-            raise ValueError("Expected VM 667 logs")
+        trial = json.loads(z.read("tour.json"))["trial"]
+        if len(set(z.namelist())) != len(z.namelist()) or trial not in ("667", "668", "669", "670"):
+            raise ValueError("Expected launcher timing logs")
         data = json.loads(z.read("tour/tour.json"))
         stamps = parse(json.loads(z.read("press-stamps.log")))
-        records = json.loads(z.read("frames667.log"))
+        maps = None if trial == "667" else json.loads(z.read("launch-map.log"))
+        records = json.loads(z.read(f"frames{trial}.log"))
         hwc = {r[0]: r for r in records}
         if len(hwc) != len(records):
             raise ValueError("Ambiguous composer sequence")
@@ -110,7 +158,7 @@ def audit(capture, logs):
         sample = data["launch_timeline"][app]
         if sample["after_contact_s"] <= raw.metrics[app]["response"]:
             raise ValueError("Scan started before the visible response")
-        result.update(match(stamps, sample, hwc[seq], commits[seq]))
+        result.update(match(stamps, sample, hwc[seq], commits[seq], maps=maps, held=trial == "669"))
         if result["log_seq"] <= previous:
             raise ValueError("Repeated or reordered launch timing")
         previous = result["log_seq"]
@@ -121,14 +169,16 @@ def audit(capture, logs):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--collect", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--collect", action="store_true")
+    mode.add_argument("--maps", action="store_true")
     parser.add_argument("capture", nargs="?", type=Path)
     parser.add_argument("logs", nargs="?", type=Path)
     args = parser.parse_args()
-    if args.collect:
+    if args.collect or args.maps:
         if args.capture or args.logs:
-            parser.error("Use --collect by itself in the stopped VM directory")
-        print(json.dumps(collect()))
+            parser.error("Use --collect or --maps by itself in the stopped VM directory")
+        print(json.dumps(collect(maps=args.maps)))
         raise SystemExit
     if not (args.capture and args.logs):
         parser.error("Supply a capture and the corresponding logs ZIP")

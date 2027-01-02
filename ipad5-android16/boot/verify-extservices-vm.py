@@ -140,12 +140,64 @@ def cleanup_entries(mem):
     return rows + hits
 
 
+def split_manager_start(mem, server):
+    """The length can be on the next 16 KiB page with the whole payload."""
+    h = ui["decoder"]["HEADER"]
+    tag = b"\x04ActivityManager\0"
+    warn = rb"\x05ActivityManager\0Slow operation: [0-9]{1,6}ms so far, now at startProcess: "
+    before = re.compile(warn + rb"building log message\0")
+    after = re.compile(warn + rb"starting to update pids map\0")
+    body = re.compile(rb"Start proc [1-9][0-9]{0,6}:android\.ext\.services/u0a[0-9]{1,5} for on-hold\0")
+    heads, tails = [], []
+    for page in range(0, len(mem), 16384):
+        if mem[page+2:page+2+len(tag)] == tag:
+            match = body.match(mem[page+2+len(tag):page+170])
+            if match:
+                tails.append(page)
+        edge = page+16384
+        end = edge-h.size+2
+        i = mem.rfind(b"\x05ActivityManager\0", end-180, end)
+        if i >= page+h.size and before.fullmatch(mem[i:end]):
+            heads.append((i-h.size, end, edge))
+    if len(heads) != 1 or len(tails) != 1:
+        return
+    start, end, edge = heads[0]
+    page, = tails
+    if page == edge-16384 or edge > len(mem) or page+384 > len(mem):
+        return
+    left, right = mem[start:edge], mem[page:page+384]
+    first = h.unpack_from(left)
+    entry = h.unpack(left[end-start:]+right[:2])
+    data = right[2:2+entry[-1]]
+    if (first[-1] != end-start-h.size or not before.fullmatch(left[h.size:end-start])
+            or not data.startswith(tag) or not body.fullmatch(data[len(tag):])):
+        return
+    nxt = 2+len(data)
+    last = h.unpack_from(right, nxt)
+    offset = nxt+h.size
+    if (offset+last[-1] > len(right) or not after.fullmatch(right[offset:offset+last[-1]])
+            or first[:3] != entry[:3] or last[:3] != entry[:3] or entry[:2] != (1000, server)
+            or not 0 < entry[2] < 4194304 or not 1 < entry[3] < 1 << 48
+            or first[3]+1 != entry[3] or last[3] != entry[3]+1):
+        return
+    chain = (first, entry, last)
+    times = [r[4]*10**9+r[5] for r in chain]
+    if (any(r[5] >= 10**9 for r in chain) or times != sorted(times)
+            or times[-1]-times[0] > 200000000 or left != mem[start:edge]
+            or right[:offset+last[-1]] != mem[page:page+offset+last[-1]]):
+        return
+    yield 1000, server, entry[3], 4, data[len(tag):-1]
+
+
 def verify(mem):
     server = ui["service_record"](mem)[0]
     decoder = ui["decoder"]
+    manager = set(decoder["text_entries"](mem, b"ActivityManager"))
+    if not any(r[:2] == (1000,server) and r[-1].startswith(b"Start proc ") and
+               b":android.ext.services/" in r[-1] for r in manager):
+        manager.update(split_manager_start(mem, server))
     return check(server, decoder["service_history"](mem, server, NAME, b"on-hold", b""),
-                 decoder["text_entries"](mem, b"ActivityManager"),
-                 cleanup_entries(mem))
+                 manager, cleanup_entries(mem))
 
 
 def cached_events(mem, server):

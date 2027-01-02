@@ -1,0 +1,12 @@
+--- a/hwc2_device/h4-direct.inc
++++ b/hwc2_device/h4-direct.inc
+@@ -294,6 +294,7 @@
+                                   false, false, false, &opacity))) return {};
+       if (h4::Layout(*layers.back(), count-1, 1814, 234)) bottom = 234;
+       else if (h4::Layout(*layers.back(), count-1, 1780, 268)) bottom = 268;
+-      else if ((overlay || (count == 3 && h4::Layout(*layers[0], 0, 0, h4::kH, false, true))) &&
+-               h4::Layout(*layers.back(), count-1, 1780, 234)) {
++      // The three-layer base was checked above for both opaque RGBX and
++      // premultiplied RGBA. PaintBars preserves its 34 exposed rows.
++      else if (h4::Layout(*layers.back(), count-1, 1780, 234)) {
+         raised = true;

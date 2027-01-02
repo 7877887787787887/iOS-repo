@@ -110,7 +110,9 @@ class History(unittest.TestCase):
                                  ("658", build["REUSE"]), ("659", build["SHIFT"]),
                                  ("660", build["HALF"]), ("661", build["FADE"]),
                                  ("662", build["FADE_ONLY"]), ("664", build["TILES"]),
-                                 ("665", build["ROWS"]), ("667", build["PRESS_TRACE"])):
+                                 ("665", build["ROWS"]), ("667", build["PRESS_TRACE"]),
+                                 ("668", build["HOME_MAP"]), ("669", build["HOME_HOLD"]), ("670", build["WALL"]),
+                                 ("671", build["PLAIN"]), ("673", build["OPAQUE"])):
             self.assertEqual(history["keyguard"]["GUESTS"][profile.ramdisk], version)
             self.assertEqual(tuple(sorted(set(profile.changes))), profile.changes)
             with self.assertRaisesRegex(ValueError, "Unexpected VM input"):
@@ -139,12 +141,63 @@ class History(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "system extent"):
                 profile.outer_block(n)
 
+    def test_launcher_mapper_is_vm_only(self):
+        parent = build["PRESS_TRACE"]
+        for name in ("HOME_MAP", "HOME_HOLD"):
+            profile = build[name]
+            self.assertEqual(profile.target_system, parent.target_system)
+            self.assertEqual(profile.parent.vendor, parent.vendor)
+            self.assertEqual(profile.parent.guest, parent.ramdisk)
+            self.assertNotEqual(profile.vendor, parent.vendor)
+            self.assertEqual(len({profile.outer_block(i) for i in profile.changes}), 26)
+            self.assertNotIn(profile, build["DRIVERS"])
+            with self.assertRaisesRegex(ValueError, "Unsupported diagnostic profile"):
+                history["load"]("export-h4-bands")["remove_vm_log_hook"](None, profile=profile)
+        self.assertEqual(len(set(build["HOME_MAPPERS"].values())), 2)
+
+    def test_workspace_art_bounds(self):
+        profile = build["WALL"]
+        self.assertEqual(profile.parent.guest, build["HOME_MAP"].ramdisk)
+        self.assertEqual(profile.vendor, build["HOME_MAP"].vendor)
+        self.assertEqual(profile.parent.system, build["PRESS_TRACE"].target_system)
+        self.assertLess(set(profile.changes), set(build["PRESS_BLOCKS"]))
+        self.assertEqual(len({profile.outer_block(n) for n in profile.changes}), 3365)
+        wall = history["load"]("h4-native-wall")
+        source = (HERE / "tablet-style/TabletHeader.java").read_text()
+        changed = wall["native_art"](source)
+        self.assertIn("b.width() == 1536 && b.height() <= 2048", changed)
+        self.assertIn("art.getWidth() == width && art.getHeight() == height", changed)
+        self.assertEqual(changed.count("Bitmap.createScaledBitmap("), 1)
+        self.assertIn("PorterDuff.Mode.DST_IN", changed)
+        plain = build["PLAIN"]
+        self.assertEqual(plain.parent.guest, build["ROWS"].ramdisk)
+        self.assertEqual(plain.vendor, build["ROWS"].vendor)
+        self.assertNotIn(plain, build["DRIVERS"])
+        self.assertNotEqual(plain.target_system, profile.target_system)
+        self.assertLess(set(plain.changes), set(build["PRESS_BLOCKS"]))
+        self.assertEqual(len({plain.outer_block(n) for n in plain.changes}), 3382)
+        clean = wall["native_art"](source, plain=True)
+        self.assertNotIn("J72PressNs", clean)
+        self.assertIn("Bitmap.createScaledBitmap(", clean)
+        with self.assertRaises(ValueError):
+            wall["native_art"](source.replace("art.getHeight()", "0"))
+
     def test_raised_premultiplied_taskbar_geometry(self):
         layout = history["load"]("audit-h4-composer")["screen_layout"]
         def plane(z, h, y=0):
             return (z, 196610, 1536, h, 875708993, 6144, 2, 25, 0, y, 1536, y+h)
         base = [plane(0,2048), plane(1,48)]
         self.assertEqual(layout(base+[plane(2,234,1780)]), "raised_premult")
+        opaque = list(base[0])
+        opaque[4], opaque[6] = 875709016, 1
+        bars = [tuple(opaque), base[1]]
+        self.assertEqual(layout(bars+[plane(2,234,1780)]), "raised_opaque")
+        for y in (1779, 1781):
+            self.assertEqual(layout(bars+[plane(2,234,y)]), "other")
+        self.assertEqual(build["OPAQUE"].parent.guest, build["PLAIN"].ramdisk)
+        self.assertEqual(build["OPAQUE"].parent.vendor, build["ROWS"].vendor)
+        self.assertEqual(build["OPAQUE"].target_system, build["PLAIN"].target_system)
+        self.assertEqual(len(build["OPAQUE"].changes), 66)
         self.assertEqual(layout(base+[plane(2,234,1814)]), "premult_compact")
         for y in (1779,1781):
             self.assertEqual(layout(base+[plane(2,234,y)]), "other")

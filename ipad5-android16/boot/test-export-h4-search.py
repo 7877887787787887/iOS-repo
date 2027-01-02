@@ -19,6 +19,41 @@ lift = runpy.run_path(str(Path(__file__).with_name("export-h4-lift.py")))
 
 
 class SearchPackage(unittest.TestCase):
+    def test_opaque_composer_preserves_workspace_system(self):
+        audit = runpy.run_path(str(Path(__file__).with_name("audit-h4-package.py")))
+        bars = audit["diagnostic_export"](False, opaque=True)
+        self.assertEqual(bars["SYSTEM"], bars["vm"]["PLAIN"].target_system)
+        self.assertEqual(bars["COMPOSER"], bars["vm"]["DRIVERS"][bars["vm"]["OPAQUE"]])
+        self.assertNotEqual(bars["VENDOR"], bars["vm"]["OPAQUE"].vendor)
+        self.assertEqual(bars["STAGE"], "j72t-android-stage-49fc0969-555e3c7f")
+        old, new = bars["prior"]["inventory"](), bars["inventory"]()
+        self.assertEqual(list(old), list(new))
+        self.assertEqual({k for k in old if old[k] != new[k]},
+                         {"pair/vendor.img", "trial/initrd", "trial/images.sha256", "trial/SHA256SUMS"})
+        with self.assertRaisesRegex(ValueError, "Cannot mix opaque"):
+            audit["diagnostic_export"](False, opaque=True, workspace=True)
+
+    def test_workspace_keeps_device_vendor_and_rejects_instrumented_launcher(self):
+        audit = runpy.run_path(str(Path(__file__).with_name("audit-h4-package.py")))
+        wall = audit["diagnostic_export"](False, workspace=True)
+        rows = wall["prior"]
+        self.assertEqual(wall["SYSTEM"], rows["vm"]["PLAIN"].target_system)
+        self.assertNotEqual(wall["SYSTEM"], rows["vm"]["WALL"].target_system)
+        self.assertEqual(wall["STAGE"], "j72t-android-stage-49fc0969-b239f383")
+        for name in ("COMPOSER", "OVERLAYS", "VENDOR"):
+            self.assertEqual(wall[name], rows[name])
+        old, new = rows["inventory"](), wall["inventory"]()
+        self.assertEqual(list(old), list(new))
+        self.assertEqual({k for k in old if old[k] != new[k]},
+                         {"pair/system.img", "trial/initrd", "trial/images.sha256", "trial/SHA256SUMS"})
+        self.assertEqual(set(wall["wall"]["PLAIN_PINS"]), {".apk", ".odex", ".vdex"})
+        for ext, (source, target) in wall["wall"]["PLAIN_PINS"].items():
+            self.assertEqual(source, wall["wall"]["feedback"]["PINS"][ext][1])
+            self.assertNotEqual(target, wall["wall"]["PINS"][ext][1])
+        for key in ("startup", "preopt", "panel", "revalidate", "bands", "shade", "lift", "fade", "rows"):
+            with self.assertRaisesRegex(ValueError, "Cannot mix workspace"):
+                audit["diagnostic_export"](**{"startup": False, "workspace": True, key: True})
+
     def test_rows_change_only_device_composer_and_bindings(self):
         audit = runpy.run_path(str(Path(__file__).with_name("audit-h4-package.py")))
         rows = audit["diagnostic_export"](False, rows=True)

@@ -42,6 +42,11 @@ GUESTS = {
     "508b9641a738277e5a7d3f23fce343024482286d648a44b065b2785a115edc23": "664",
     "851ee9a86c1ab8a31fe27413775a9db160e3f43aba3fcb382d511e6573d887df": "665",
     "f19d4957d45ba5d8dc9f90d2f05ad8502c288368db98d57e1a0399c724b0bd3c": "667",
+    "99ae0248cb5866e0499030b616fc95bca4168ed38d324a6b59ec935ce833d8f8": "668",
+    "d7cd06ac747dfc1c9bfa822af441f6ca8efcde4d0f71796bde794808f3469c86": "669",
+    "f43266dbd33ee447c7c8b41dbe145b848a145958841eaf11fc1b5bcf239845a8": "670",
+    "c065c1512cdfdadfad2514f86992b4afd31c866e66c5c3c33032e6eb51e20d36": "671",
+    "5cde268b92091d68610d44d636b83ec17926457380ae908edc22e2866a27eeb1": "673",
 }
 
 
@@ -54,7 +59,7 @@ def lock_screen(fmt, rgb, trial=None):
 
     # The direct painter uses integer premultiplied blending. Its clock and
     # prompt have a different raster from the SwiftShader client target.
-    if trial in ("654", "656", "658", "659", "660", "661", "662", "664", "665", "667"):
+    if trial in ("654", "656", "658", "659", "660", "661", "662", "664", "665", "667", "668", "669", "670", "671", "673"):
         return (fmt == "AR24" and len(rgb) == 384 * 512 * 3
                 and digest(130, 477, 250, 491) == "d61cec06cc030ef415ec85c41772cb22a6f07ab8c121ae099051ce0bc2f529fb"
                 and digest(125, 185, 265, 359) == "473a1517c8fbb25d548a514b42af61a259de64d51f5461362fd33e6843bda7ac")
@@ -117,7 +122,7 @@ def record(window, mem, stream, dest, origin, trial):
                         print("Rendered Home", home, flush=True)
             time.sleep(.002)
 
-    if trial in ("640", "641", "642", "646", "647", "648", "649", "650", "651", "652", "654", "656", "658", "659", "660", "661", "662", "664", "665", "667"):
+    if trial in ("640", "641", "642", "646", "647", "648", "649", "650", "651", "652", "654", "656", "658", "659", "660", "661", "662", "664", "665", "667", "668", "669", "670", "671", "673"):
         freq = runpy.run_path(str(HERE / "h4-vm-frequency.py"))
         khz = json.loads(Path("frequency.json").read_text())[0]
         until(3.7)
@@ -147,7 +152,7 @@ def record(window, mem, stream, dest, origin, trial):
         print("Swipe", attempt+1, now(), flush=True)
         events.append(swipe(stream, now, until))
         deadline = now() + 2.1
-        if trial in ("654", "656", "658", "659", "660", "661", "662", "664", "665", "667"):
+        if trial in ("654", "656", "658", "659", "660", "661", "662", "664", "665", "667", "668", "669", "670", "671", "673"):
             # Keep the full retry timeout on a missed swipe. A matched
             # Home still has to remain ready through the settling hold.
             while home is None and now() < deadline:
@@ -162,11 +167,11 @@ def record(window, mem, stream, dest, origin, trial):
         until(now() + .05)
     if home is not None:
         # Keep the extra wait visible on the recording and in the deadline.
-        wait = .95 if trial in ("646", "647", "648", "649", "650", "651", "652", "654", "656", "658", "659", "660", "661", "662", "664", "665", "667") and os.environ.get("J72T_VM_SETTLE_HOME") == "1" else .5
+        wait = .95 if trial in ("646", "647", "648", "649", "650", "651", "652", "654", "656", "658", "659", "660", "661", "662", "664", "665", "667", "668", "669", "670", "671", "673") and os.environ.get("J72T_VM_SETTLE_HOME") == "1" else .5
         until(home + wait)
     data = dict(trial=trial, frames=frames, guest_ns=times, locked=locked, boot_checked=checked,
                 home=home, events=events, duration=now())
-    if trial in ("640", "641", "642", "646", "647", "648", "649", "650", "651", "652", "654", "656", "658", "659", "660", "661", "662", "664", "665", "667"):
+    if trial in ("640", "641", "642", "646", "647", "648", "649", "650", "651", "652", "654", "656", "658", "659", "660", "661", "662", "664", "665", "667", "668", "669", "670", "671", "673"):
         data.update(policy_khz=khz, policy_registered=registered)
     if home is None or not vk["launcher_sample"](formats[-1], pixels[-1]):
         tour["save_capture"](dest, data, pixels)
@@ -175,7 +180,7 @@ def record(window, mem, stream, dest, origin, trial):
     output.mkdir(mode=0o700)
     try:
         start = tour["record"](window, stream, output, first_launch=True, stock_drawer=True,
-                               charger_until=origin+56.5 if trial in ("654", "656", "658", "659", "660", "661", "662", "664", "665", "667") else None)
+                               charger_until=origin+56.5 if trial in ("654", "656", "658", "659", "660", "661", "662", "664", "665", "667", "668", "669", "670", "671", "673") else None)
     except ValueError:
         data["incomplete"] = True
         tour["save_capture"](dest, data, pixels)
@@ -195,7 +200,7 @@ def main(origin, dest):
                        ("adbe-preview", "input-enabled", "touch-enabled", "preview-enabled", "h4-selftest"))):
         raise ValueError("Expected a newly launched private H4 guest")
     trial = GUESTS[hashlib.sha256((work / "guest.gz").read_bytes()).hexdigest()]
-    if (os.getenv("J72T_VM_LAUNCH_TIMING") == "1") != (trial == "667"):
+    if (os.getenv("J72T_VM_LAUNCH_TIMING") == "1") != (trial in ("667", "668", "669", "670")):
         raise ValueError("Use launcher sampling only with the VM timing guest")
     endpoint = work / "state.sock"
     while not endpoint.exists() and time.monotonic() - origin < 5:
@@ -204,7 +209,7 @@ def main(origin, dest):
         raise ValueError("Invalid private QMP socket")
     dest.mkdir(mode=0o700)
     os.environ.pop("J72T_VM_HOME_COMPOSER", None)
-    if trial in ("648", "649", "650", "651", "652", "654", "656", "658", "659", "660", "661", "662", "664", "665", "667"):
+    if trial in ("648", "649", "650", "651", "652", "654", "656", "658", "659", "660", "661", "662", "664", "665", "667", "668", "669", "670", "671", "673"):
         os.environ["J72T_VM_HOME_COMPOSER"] = "1"
     for name in ("TABLET_STYLE", "LAUNCHER_CANVAS", "APP_CANVAS", "CLOCK_CANVAS"):
         os.environ["J72T_VM_" + name] = "1"

@@ -173,6 +173,8 @@ def screen_layout(rows):
                 return "paired_launch"
     if order == [plane(0, 2048), plane(1, 48), plane(2, 234, 1780)]:
         return "raised_premult"
+    if order == [plane(0, 2048, opaque=True, rgbx=True), plane(1, 48), plane(2, 234, 1780)]:
+        return "raised_opaque"
     if len(order) == 4 and order[3] == plane(3, 234, 1780):
         for z in (1, 2):
             for flags in (24, 25):
@@ -271,7 +273,7 @@ def launch_frames(records, commits, layers, data, *, require_scale=False):
         start = points[0][0]
         duration = 1.45 if name == "Apps" else 2.8
         direct, client, costs, scaled = 0, 0, [], []
-        paired, raised, durations, lifted = [], [], [], []
+        paired, raised, durations, lifted, opaque = [], [], [], [], []
         samples = []
         for stamp, seq in data["frames"]:
             if not start <= stamp < start + duration:
@@ -303,6 +305,8 @@ def launch_frames(records, commits, layers, data, *, require_scale=False):
                 raised.append(present-begin)
             if route == "raised_premult":
                 lifted.append(present-begin)
+            if route == "raised_opaque":
+                opaque.append(present-begin)
             if (route in ("home_initial", "home_clipped") if name == "Apps" else route.startswith("fade_")):
                 costs.append(present-begin)
         if not costs:
@@ -313,6 +317,8 @@ def launch_frames(records, commits, layers, data, *, require_scale=False):
             if not scaled:
                 raise ValueError("Missing direct scaled launch for " + name)
             report[name].update(paired_frames=len(paired), raised_frames=len(raised),
+                                opaque_frames=len(opaque),
+                                opaque_max_ms=round(max(opaque, default=0)/1e6, 2),
                                 lifted_frames=len(lifted),
                                 lifted_max_ms=round(max(lifted, default=0)/1e6, 2),
                                 over_budget=sum(t*60 > 10**9 for t in durations),
