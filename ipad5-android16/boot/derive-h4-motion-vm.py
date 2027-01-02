@@ -375,6 +375,15 @@ BAR_BLEND = Profile(
     (0, 9, 8935, 8936, 8939, 8940, 8949, *range(8955, 8998), *range(28865, 28877), 28887, 28888),
     Parent("9112e0fbd28f528b1a0cf76120d02ea389d75e5a3c9d9bb52bd45aa7444ea0a4",
            458752, SYNC.ramdisk, SYNC.target_system, SYNC.vendor))
+# Preserve the 693 driver, tablet heap and system. Only the two digits in
+# /build.prop change. Their length is unchanged, so no inode block differs.
+HEADROOM = Profile(
+    "912fdb8cee0714f4dddbb3bc31c41225e90c0cddc644da821a44fe3ed0b604c5",
+    "a772f7ba0a8dff99b410a92ef93732cf0aca9833ac2ebe45f240272b6699447a",
+    "2ce8d800beb7a56fe5f986e55d47bbb0c0a6d386b464271985fce316b75c3804",
+    (10609,),
+    Parent("1772e53f4ee7e49d772ab416423d69ff7f685fa01ac4d6dcb2fcc5861b24c188",
+           851968, BAR_BLEND.ramdisk, BAR_BLEND.target_system, BAR_BLEND.vendor))
 DRIVERS = {
     BAR_BLEND: "88ada5867d4e3b57342d487d716186706f9528bc9a0ea57ad38f88578938f7d2",
     RESTORE: "b91e13ece81375a9d595f2e1cce46a301d18282eb30484316d877b8e4e6ef13d",
@@ -590,12 +599,18 @@ def derive(disk, guest, blocks, out, profile=MOTION):
 def install_shift(source, output, profile=SHIFT):
     """Change app or compositor phase offsets on a pinned VM vendor image."""
     api = runpy.run_path(str(Path(__file__).with_name("h4-vm-pacing.py")))
-    if profile not in (SHIFT, PHASE, LEAD, *RESTORE_TIMING):
+    if profile not in (SHIFT, PHASE, LEAD, HEADROOM, *RESTORE_TIMING):
         raise ValueError("Unexpected phase profile")
     install_properties(source, output, profile, api)
 
 
 def property_bytes(props, profile, offsets):
+    if profile == HEADROOM:
+        prior = b"".join(f"{k}={v}\n".encode() for k, v in offsets["sync"].items())
+        heap = props.removesuffix(prior)
+        if heap == props or property_bytes(heap, SYNC, offsets) != props:
+            raise ValueError("Expected both original 693 offsets")
+        return heap + b"".join(f"{k}={v}\n".encode() for k, v in offsets["headroom"].items())
     if profile in RESTORE_TIMING:
         suffix = b"".join(f"{k}={v}\n".encode() for k, v in HEAP_PROPS.items())
         original = props.removesuffix(suffix)
@@ -628,6 +643,8 @@ def install_properties(source, output, profile, api):
         pin = "2ed6f3b7c1afe38f23787e4db22d36b46401f507b17dff9d171dd317c3710c3d"
         if profile in RESTORE_TIMING:
             pin = "a03ece622e291e92041146cf3835ff316552681f839147258086f5bbff91ee20"
+        elif profile == HEADROOM:
+            pin = "3d805907f2a50f1690ccfa6cf2c54a11ef96b3a61755d4e031f1efbda3160f82"
         tools["replace"](stage, "/build.prop", pin, changed,
                          b"object_r:vendor_file:s0", same_blocks=True)
         subprocess.run(["e2fsck", "-fn", stage], check=True, capture_output=True)
@@ -709,7 +726,7 @@ if __name__ == "__main__":
                                   ("wall", WALL), ("plain", PLAIN), ("opaque", OPAQUE),
                                   ("phase", PHASE), ("lead", LEAD), ("heap", HEAP), ("pool", POOL),
                                   ("parallel-fade", PARALLEL_FADE), ("flat-fade", FLAT_FADE), ("restore", RESTORE),
-                                  ("bar-blend", BAR_BLEND), ("files", FILES), ("quick", QUICK),
+                                  ("bar-blend", BAR_BLEND), ("headroom", HEADROOM), ("files", FILES), ("quick", QUICK),
                                   *((name, key) for key, name in RESTORE_TIMING.items())):
                 profiles.add_argument("--"+label, action="store_const", const=target, dest="profile")
         if mode == "install-shift":
@@ -718,6 +735,7 @@ if __name__ == "__main__":
             profiles.add_argument("--phase", dest="profile", action="store_const", const=PHASE)
             for target, name in RESTORE_TIMING.items():
                 profiles.add_argument("--"+name, dest="profile", action="store_const", const=target)
+            profiles.add_argument("--headroom", dest="profile", action="store_const", const=HEADROOM)
             profiles.add_argument("--lead", dest="profile", action="store_const", const=LEAD)
         if mode == "install-reuse":
             profiles = command.add_mutually_exclusive_group()

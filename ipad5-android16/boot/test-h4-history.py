@@ -65,6 +65,27 @@ class History(unittest.TestCase):
             with self.assertRaises(ValueError):
                 update(key.encode()+b"=1\n"+heap, profile, offsets)
 
+    def test_headroom_changes_only_two_digits_on_original_blend_vendor(self):
+        profile = build["HEADROOM"]
+        api = history["load"]("h4-vm-pacing")
+        update, offsets = build["property_bytes"], api["OFFSETS"]
+        self.assertEqual(profile.parent.vendor, build["BAR_BLEND"].vendor)
+        self.assertEqual(profile.parent.guest, build["BAR_BLEND"].ramdisk)
+        self.assertEqual(profile.target_system, build["BAR_BLEND"].target_system)
+        self.assertEqual(history["keyguard"]["GUESTS"][profile.ramdisk], "695")
+        self.assertEqual(profile.changes, (10609,))
+        self.assertNotIn("headroom", api["SETTINGS"])
+        heap = update(b"base\n", build["HEAP"], offsets)
+        original = update(heap, build["SYNC"], offsets)
+        result = update(original, profile, offsets)
+        self.assertEqual(result, original.replace(b"=7000000\n", b"=4000000\n"))
+        self.assertEqual(result.count(b"=4000000\n"), 2)
+        for bad in (heap, result, original[:-1], original.replace(b"7000000", b"4000000", 1),
+                    b"ro.input.resampling=false\n"+original, original+original,
+                    update(heap, build["BUDGET"], offsets)):
+            with self.assertRaises(ValueError):
+                update(bad, profile, offsets)
+
     def test_bar_blend_changes_only_the_composer_on_sync(self):
         parent = build["SYNC"]
         p = build["BAR_BLEND"]

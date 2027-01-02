@@ -150,9 +150,11 @@ class Feedback(unittest.TestCase):
 
     def test_app_timer_rejects_blank_screen_even_after_feedback(self):
         class Blank:
-            metrics = {"Settings": {"t": 1., "response": .05}}
+            metrics = {"Settings": {"t": 1., "response": .05, "stop": 1.9}}
             times = [.75, 1., 1.05, 1.9, 3.8]
             def frame(self, i):
+                if self.times[i] >= 1.9:
+                    raise AssertionError("Read a frame from the next gesture")
                 return bytes(384*512*3)
         with self.assertRaisesRegex(ValueError, "No matching app layout"):
             compare["app_screens"](Blank())

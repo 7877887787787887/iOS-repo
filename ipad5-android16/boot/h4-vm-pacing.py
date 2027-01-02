@@ -73,6 +73,8 @@ WORK_TIMES = {"debug.sf.use_phase_offsets_as_durations": "true",
               "debug.sf.late.app.duration": "12500000"}
 OFFSETS = {
     "work": WORK_TIMES,
+    "headroom": {"ro.surface_flinger.vsync_sf_event_phase_offset_ns": "4000000",
+                 "ro.surface_flinger.vsync_event_phase_offset_ns": "4000000"},
     "sync": {"ro.surface_flinger.vsync_sf_event_phase_offset_ns": "7000000",
              "ro.surface_flinger.vsync_event_phase_offset_ns": "7000000"},
     "budget": {"ro.surface_flinger.vsync_sf_event_phase_offset_ns": "7000000",

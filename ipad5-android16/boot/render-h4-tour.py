@@ -2,6 +2,8 @@
 import argparse
 import json
 import math
+import os
+import runpy
 from pathlib import Path
 import subprocess
 import tempfile
@@ -15,7 +17,14 @@ def stamp(seconds):
     return f"0:{minutes:02d}:{t // 100:02d}.{t % 100:02d}"
 
 
-def markers(events, trails=False, offset=0.):
+def contact_stamp(t):
+    # ASS uses centiseconds. Start at the first video sample at or after
+    # the event. Round that sample down to a centisecond, never to a
+    # previous video frame. Motion faster than 60 Hz takes the last point.
+    return stamp((math.ceil(t*FPS)*100//FPS)/100)
+
+
+def markers(events, trails=False, offset=0., *, contact_only=False):
     # ASS vector circle, 2x preview coordinates. Retain each tap briefly for visibility.
     out = """[Script Info]
 ScriptType: v4.00+
@@ -32,11 +41,16 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     for _, points, up in events:
         for i, (t, x, y) in enumerate(points):
             final = i == len(points) - 1
-            end = up + .32 if final else points[i+1][0]
-            fade = r"\fad(0,260)" if final else ""
+            end = up if final else points[i+1][0]
+            if final and not contact_only:
+                end += .32
+            fade = r"\fad(0,260)" if final and not contact_only else ""
+            timestamp = contact_stamp if contact_only else stamp
             if not (0 <= x < WIDTH and 0 <= y < HEIGHT and 0 <= t <= end < 60):
                 raise ValueError("Unexpected tour input")
-            if trails and i:
+            if contact_only and timestamp(t+offset) == timestamp(end+offset):
+                continue
+            if trails and i and not contact_only:
                 # Connect only recorded positions, fading each segment separately.
                 # A tap has no previous point. Never draw ahead of an input.
                 _, prev_x, prev_y = points[i-1]
@@ -44,12 +58,12 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 out += (f"Dialogue: 0,{stamp(t+offset)},{stamp(t+.24+offset)},Touch,,0,0,0,,"
                         + r"{\an7\pos(0,0)\bord4\shad0\3c&HFF8037&\3a&H30&\fad(0,240)\p1}"
                         + path + "\n")
-            out += (f"Dialogue: 1,{stamp(t+offset)},{stamp(end+offset)},Touch,,0,0,0,,"
+            out += (f"Dialogue: 1,{timestamp(t+offset)},{timestamp(end+offset)},Touch,,0,0,0,,"
                     + r"{\an7\pos(" + f"{2*x-17},{2*y-17})" + fade + r"\p1}" + shape + "\n")
     return out
 
 
-def timeline(events, duration):
+def timeline(events, duration, *, at_contact=False):
     if [e[0] for e in events] == ["Reopen Files", "Home", "Reopen Clock", "Home"]:
         starts = [0.] + [points[0][0] for _, points, _ in events] + [duration]
         if not all(0 <= a < b < 59 for a, b in zip(starts, starts[1:])):
@@ -89,7 +103,7 @@ def timeline(events, duration):
     # A quick first swipe can precede the normal 350 ms caption lead.
     # Preserve the input timestamps and keep the first title above zero.
     lead = min(.35, events[0][1][0][0] / 2)
-    starts = [0.0] + [e[1][0][0] - (lead if i == 0 else .35)
+    starts = [0.0] + [e[1][0][0] - (0 if at_contact else lead if i == 0 else .35)
                       for i, e in enumerate(events)] + [duration]
     if not all(0 <= a < b < 59 for a, b in zip(starts, starts[1:])):
         raise ValueError("Unexpected gesture timing")
@@ -104,8 +118,8 @@ def timeline(events, duration):
     return starts, captions
 
 
-def chapters(events, duration, offset=0.):
-    starts, captions = timeline(events, duration)
+def chapters(events, duration, offset=0., *, at_contact=False):
+    starts, captions = timeline(events, duration, at_contact=at_contact)
     ticks = [round((offset + t) * 100) for t in starts]
     if offset:
         ticks.insert(0, 0)
@@ -118,8 +132,8 @@ def chapters(events, duration, offset=0.):
     return result
 
 
-def guide(events, duration, boot=None):
-    starts, captions = timeline(events, duration)
+def guide(events, duration, boot=None, *, at_contact=False, metrics=None):
+    starts, captions = timeline(events, duration, at_contact=at_contact)
     offset = boot["duration"] if boot else 0.
     starts = [offset + s for s in starts]
     duration += offset
@@ -151,7 +165,18 @@ def guide(events, duration, boot=None):
     for i, (label, a, b) in enumerate(zip(captions, starts, starts[1:])):
         result += cue(a, b, r"\pos(30,1111)\b1\fs43\c&HFFFFFF&", label)
         count = "HOME" if not i else f"{i:02d}  /  {len(captions)-1:02d}"
-        result += cue(a, b, r"\an9\pos(738,1120)\b1\fs26\c&HE1E77D&", count)
+        style = r"\an9\pos(738,1120)\b1\fs26\c&HE1E77D&"
+        event = metrics.get(events[i-1][0]) if i and metrics else None
+        if event:
+            first, screen = event["response"], event["screen"]
+            if not 0 < first <= screen < b-a or event["missed"] or event["screen_missed"]:
+                raise ValueError("Incomplete rapid response evidence")
+            result += cue(a, a+first, style, "Tap")
+            if screen > first:
+                result += cue(a+first, a+screen, style, f"Icon  {first*1000:.0f} ms")
+            result += cue(a+screen, b, style, f"Icon  {first*1000:.0f} ms     Screen  {screen*1000:.0f} ms")
+        else:
+            result += cue(a, b, style, count)
     step = round(710 / len(captions))
     for i in range(len(captions)):
         x = 30 + step * i
@@ -162,8 +187,8 @@ def guide(events, duration, boot=None):
     return result
 
 
-def wide_guide(events, duration):
-    starts, labels = timeline(events, duration)
+def wide_guide(events, duration, *, at_contact=False):
+    starts, labels = timeline(events, duration, at_contact=at_contact)
     result = markers([]).replace("PlayResX: 768", "PlayResX: 1920").replace("PlayResY: 1024", "PlayResY: 1080")
 
     def cue(a, b, style, text):
@@ -224,7 +249,7 @@ def boot_timeline(boot):
 def keyguard_timeline(boot):
     """A visual diagnostic only. No claim about input focus or service identity."""
     duration = visual_timeline(boot)
-    if (boot["trial"] not in ("635", "638", "639", "640", "641", "642", "646", "647", "648", "649", "650", "651", "652", "654", "656", "658", "659", "660", "661", "662", "664", "665", "667", "668", "669", "670", "671", "673", "675", "676", "677", "678", "679", "681", "683", "685", "686", "687", "688", "691", "693") or not 1 <= len(boot["events"]) <= 2
+    if (boot["trial"] not in ("635", "638", "639", "640", "641", "642", "646", "647", "648", "649", "650", "651", "652", "654", "656", "658", "659", "660", "661", "662", "664", "665", "667", "668", "669", "670", "671", "673", "675", "676", "677", "678", "679", "681", "683", "685", "686", "687", "688", "691", "693", "695") or not 1 <= len(boot["events"]) <= 2
             or not any(t == boot["locked"] for t, _ in boot["frames"])
             or not 0 < boot["boot_checked"] < boot["home"]):
         raise ValueError("Missing keyguard evidence")
@@ -279,8 +304,27 @@ def paced_slots(frames, stamps, offset=0.):
     return result[::-1]
 
 
+def rapid_metrics(folder):
+    if folder.name != "tour":
+        raise ValueError("Expected the original rapid tour folder")
+    compare = runpy.run_path(str(Path(__file__).with_name("compare-h4-taps.py")))
+    capture = compare["Capture"](folder.parent, allow_rapid=True)
+    flags = ("TABLET_STYLE", "LAUNCHER_CANVAS", "APP_CANVAS", "CLOCK_CANVAS")
+    saved = {"J72T_VM_"+name: os.getenv("J72T_VM_"+name) for name in flags}
+    try:
+        os.environ.update({name: "1" for name in saved})
+        compare["app_screens"](capture)
+    finally:
+        for name, value in saved.items():
+            if value is None:
+                os.environ.pop(name, None)
+            else:
+                os.environ[name] = value
+    return capture.metrics
+
+
 def render(folder, output, clean, guided=False, wide=False, cold=False, keyguard=False,
-           paced=False):
+           paced=False, contact_only=False):
     if keyguard and cold:
         raise ValueError("Select a single boot recording type")
     cold = cold or keyguard
@@ -303,16 +347,20 @@ def render(folder, output, clean, guided=False, wide=False, cold=False, keyguard
     with tempfile.TemporaryDirectory() as tmp:
         filters = "scale=768:1024:flags=lanczos"
         if not clean:
-            touches = markers(data["events"], trails=guided, offset=offset)
+            touches = markers(data["events"], trails=guided, offset=offset, contact_only=contact_only)
             if keyguard:
-                touches += markers(boot["events"], trails=True)[len(markers([])):]
+                touches += markers(boot["events"], trails=True, contact_only=contact_only)[len(markers([])):]
             (Path(tmp) / "touch.ass").write_text(touches)
             filters += ",ass=touch.ass"
         metadata = []
         if guided:
-            (Path(tmp) / "chapters.txt").write_text(chapters(data["events"], duration, offset))
+            (Path(tmp) / "chapters.txt").write_text(chapters(data["events"], duration, offset, at_contact=contact_only))
             metadata = ["-f", "ffmetadata", "-i", "chapters.txt", "-map", "0:v:0", "-map_chapters", "1"]
-            layout = wide_guide(data["events"], duration) if wide else guide(data["events"], duration, boot)
+            metrics = None
+            if contact_only and data.get("rapid") and not wide:
+                metrics = rapid_metrics(folder)
+            layout = (wide_guide(data["events"], duration, at_contact=contact_only) if wide else
+                      guide(data["events"], duration, boot, at_contact=contact_only, metrics=metrics))
             (Path(tmp) / "guide.ass").write_text(layout)
             pad = "1920:1080:1032:28" if wide else "768:1200:0:60"
             filters += f",pad={pad}:0x101B2B,ass=guide.ass"
@@ -363,6 +411,8 @@ if __name__ == "__main__":
     parser.add_argument("folder", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--clean", action="store_true")
+    parser.add_argument("--contact-only", action="store_true",
+                        help="Draw a single marker during recorded contacts without a fading trail")
     parser.add_argument("--paced", action="store_true",
                         help="Buffer navigation previews by up to one tick using guest cadence")
     parser.add_argument("--boot", action="store_true", help="Include the recorded cold boot before navigation")
@@ -370,7 +420,9 @@ if __name__ == "__main__":
     parser.add_argument("--guided", action="store_true", help="Caption each gesture outside the screen")
     parser.add_argument("--wide", action="store_true", help="Show gesture and chapter cues next to the tablet")
     args = parser.parse_args()
+    if args.contact_only and args.clean:
+        parser.error("Clean mode has no touch markers")
     if args.wide and args.clean:
         parser.error("--wide includes touch markers and cannot be combined with --clean")
     render(args.folder, args.output, args.clean, args.guided, args.wide, args.boot, args.keyguard,
-           args.paced)
+           args.paced, args.contact_only)

@@ -5,6 +5,7 @@ full boot under 30 seconds. The overall goal remains incomplete.
 
 | Requirement | Current evidence | Completion |
 | --- | --- | --- |
+| VM rapid navigation | [695 B](boot/h4-rapid695.md) passed the combined check with Home at 26.74 s, drawer at 28.02 s and 13 inputs in 13.48 s. | Icon feedback took 38 to 69 ms. Five of six swipes had content gaps over 25 ms. Keep 695 experimental. |
 | VM 691 and 693 | [Boot and gesture tests](boot/h4-blend694.md) recorded three 693 Home times of 27.20 to 28.27 s. A and C passed the combined audit. B lacked consistent LMKD monitor evidence. | Settings and Files opened faster. Six of 18 swipes had a gap above 25 ms. Keep the earlier scrolling comparison. |
 | Device diagnostic 694 | [Offline archive](boot/h4-blend694.md#device-diagnostic-694) passed rebuild, image, signature, isolation and simulated rollback checks. | Optional test only. Physical display, recovery and latency remain unverified. |
 | VM 687 and 688 | [Gesture and tap measurements](boot/h4-response690.md) found 3 of 18 swipes with long gaps on 687, down from 7. Home in 26.11 to 26.70 s. | One combined pass on 687. Estimated drag delay remains about 52 ms. |

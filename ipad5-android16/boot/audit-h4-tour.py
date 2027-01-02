@@ -28,10 +28,17 @@ DARK = bytes(int(i < 16) for i in range(256))
 def timings(data, *, stock_drawer=False, settings_x=168):
     frames, events, duration = data["frames"], data["events"], data["duration"]
     route = recorder["scroll_route"](data.get("scroll_pairs", 1))
+    rapid = data.get("rapid", False)
+    if type(rapid) is not bool:
+        raise ValueError("Invalid rapid mode")
+    if rapid:
+        if not stock_drawer or data.get("quick_contacts") is not True or data.get("scroll_pairs") != 3:
+            raise ValueError("Incomplete rapid input route")
+        route = recorder["rapid_route"]()
     if stock_drawer:
         if settings_x not in (118, 168):
             raise ValueError("Unexpected Settings column")
-        route[1] = ("Settings", settings_x, 168, 168, .07, 4.4)
+        route[1] = ("Settings", settings_x, *route[1][2:])
     retry = stock_drawer and len(events) > 1 and events[1][0] == "Retry apps"
     if len(events) == len(route) + 1 + int(retry):
         route = route[:2] + [recorder["TIP_TAP"]] + route[2:]
@@ -60,6 +67,16 @@ def timings(data, *, stock_drawer=False, settings_x=168):
                 raise ValueError("Unexpected touch path")
         times.append(points[0][0])
         prev = up
+    if rapid:
+        # Reject unplanned retries, taskbar tips or long pauses as rapid runs.
+        if retry or len(events) != 13:
+            raise ValueError("Rapid navigation was interrupted")
+        for gesture, start, stop, event in zip(route[:-1], times[1:-1], times[2:], events[:-1], strict=True):
+            hold, gap = gesture[-2:]
+            if not (hold-.002 <= event[2]-start < hold+.075 and gap-.002 <= stop-start < gap+.075):
+                raise ValueError("Unexpected rapid gesture timing")
+        if not .038 <= events[-1][2]-times[-1] < .115:
+            raise ValueError("Unexpected last tap duration")
     return times + [duration]
 
 
@@ -301,14 +318,14 @@ if __name__ == "__main__":
     parser.add_argument("--require-clear", action="store_true")
     parser.add_argument("--clock-canvas", action="store_true")
     parser.add_argument("--home-composer", action="store_true")
-    parser.add_argument("--launch-composer", action="store_true", help="Trials 648 through 652, 654, 656, 658, 659, 660, 661, 662, 664, 665, 667, 668, 669, 670, 671, 673, 675, 676, 677, 678, 679, 681, 683, 685, 686, 687, 688, 691 and 693 direct initial taskbar")
+    parser.add_argument("--launch-composer", action="store_true", help="Trials 648 through 652, 654, 656, 658, 659, 660, 661, 662, 664, 665, 667, 668, 669, 670, 671, 673, 675, 676, 677, 678, 679, 681, 683, 685, 686, 687, 688, 691, 693 and 695 direct initial taskbar")
     parser.add_argument("--stock-drawer", action="store_true", help="Check the trial 635 drawer and Settings tap")
     args = parser.parse_args()
     if args.home_composer and args.stock_drawer:
         parser.error("The stock drawer requires canvas on the first Home frame")
     if args.launch_composer and (not args.stock_drawer or args.home_composer or
-            json.loads((args.folder.parent/"tour.json").read_text()).get("trial") not in ("648", "649", "650", "651", "652", "654", "656", "658", "659", "660", "661", "662", "664", "665", "667", "668", "669", "670", "671", "673", "675", "676", "677", "678", "679", "681", "683", "685", "686", "687", "688", "691", "693")):
-        parser.error("Expected trial 648, 649, 650, 651, 652, 654, 656, 658, 659, 660, 661, 662, 664, 665, 667, 668, 669, 670, 671, 673, 675, 676, 677, 678, 679, 681, 683, 685, 686, 687, 688, 691 or 693 with the stock drawer")
+            json.loads((args.folder.parent/"tour.json").read_text()).get("trial") not in ("648", "649", "650", "651", "652", "654", "656", "658", "659", "660", "661", "662", "664", "665", "667", "668", "669", "670", "671", "673", "675", "676", "677", "678", "679", "681", "683", "685", "686", "687", "688", "691", "693", "695")):
+        parser.error("Expected trial 648, 649, 650, 651, 652, 654, 656, 658, 659, 660, 661, 662, 664, 665, 667, 668, 669, 670, 671, 673, 675, 676, 677, 678, 679, 681, 683, 685, 686, 687, 688, 691, 693 or 695 with the stock drawer")
     require_switches = os.getenv("J72T_VM_PREFETCH") == "1"
     require_timing = os.getenv("J72T_VM_PANEL_TIMING") == "1"
     for k in list(os.environ):

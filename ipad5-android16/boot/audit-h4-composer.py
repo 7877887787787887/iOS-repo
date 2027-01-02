@@ -301,18 +301,21 @@ def launch_frames(records, commits, layers, data, *, require_scale=False):
     if len(submissions) != len(commits):
         raise ValueError("Duplicate DRM submission")
     report = {}
-    for name, points, _ in data["events"]:
+    for index, (name, points, _) in enumerate(data["events"]):
         if name not in ("Apps", "Settings", "Files", "Clock"):
             continue
         if name in report:
             raise ValueError("Repeated launch")
         start = points[0][0]
-        duration = 1.45 if name == "Apps" else 2.8
+        stop = start + (1.45 if name == "Apps" else 2.8)
+        if index + 1 < len(data["events"]):
+            # Never give a short launch credit for frames from the next input.
+            stop = min(stop, data["events"][index+1][1][0][0])
         direct, client, costs, scaled = 0, 0, [], []
         paired, raised, durations, lifted, opaque = [], [], [], [], []
         samples = []
         for stamp, seq in data["frames"]:
-            if not start <= stamp < start + duration:
+            if not start <= stamp < stop:
                 continue
             row = submissions.get(seq)
             if (not row or len(row) != 7 or row[1] != 0x31544b56

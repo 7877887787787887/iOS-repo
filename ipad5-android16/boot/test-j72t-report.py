@@ -254,6 +254,32 @@ class ExitScan(unittest.TestCase):
             mem[3*page:3*page+len(split)] = split
             self.assertEqual(read(), adjacent)
 
+    def test_split_display_needs_independent_event_and_unique_neighbors(self):
+        read, h = decoder["split_launch_display"], decoder["HEADER"]
+        page = 16384
+        mem = bytearray(page*6)
+        name = b"com.android.documentsui/.files.FilesActivity"
+        msg = b"Displayed "+name+b" for user 0: +625ms"
+        event = decoder["WINDOW_TAG"]+bytes(4)+b"\x02"+len(name).to_bytes(4,"little")+name+b"\0"+(625).to_bytes(4,"little")
+        def row(n, data):
+            return h.pack(1000,225,228,n,450,n*1000,len(data))+data
+        before = row(98,b"\x04Manager\0before\0")
+        after = row(101,b"\x04Manager\0after\0")
+        display = row(100,b"\x04ActivityTaskManager\0"+msg+b"\0")
+        mem[32:32+len(row(99,event))] = row(99,event)
+        mem[page-len(before)-11:page] = before+display[:11]
+        body = display[11:]+after
+        mem[3*page:3*page+len(body)] = body
+        self.assertEqual(list(read(mem,225)), [(1000,225,100,4,msg,450000100000)])
+        self.assertFalse(list(read(mem,226)))
+        for offset in (32+8,32+h.size+21,32+h.size+len(event)-4,page-11-len(before)+12,
+                       page-11,3*page+1,3*page+len(display)-11+12):
+            bad = mem.copy()
+            bad[offset] ^= 1
+            self.assertFalse(list(read(bad,225)),offset)
+        mem[5*page-11:5*page] = display[:11]
+        self.assertFalse(list(read(mem,225)))
+
     def test_clock_launch_spans_are_server_scoped(self):
         tag = b"ActivityTaskManager"
         start = b"START u0 {act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] cmp=com.android.deskclock/.DeskClock} result code=0"
@@ -301,6 +327,8 @@ class ExitScan(unittest.TestCase):
         self.assertEqual(spans["Files"]["start_seq"], 1)
         self.assertEqual(spans["Reopen Files"]["display_seq"], 8)
         self.assertEqual(spans["Reopen Files"]["start_to_redirect_ms"], 1)
+        with self.assertRaisesRegex(ValueError, "Files start 1/2"):
+            read(encode(events[:5]+events[6:]), 825, reopen=True)
         for bad in [events[:-1], events+[open_files], events[:6]+events[7:],
                     events[:6]+[screen, files+b"2", clock+b"2"]]:
             with self.assertRaises(ValueError):

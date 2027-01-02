@@ -964,6 +964,77 @@ APP_WINDOWS = {b"com.android.settings/.Settings": "Settings",
 DISPLAYED = re.compile(rb"Displayed (\S+) for user 0: \+(?:([1-9]\d?)s)?(?:([1-9]\d{0,2})ms)?")
 
 
+def split_launch_display(mem, server):
+    """Recover a Displayed header split inside the writer IDs, in a stopped VM.
+
+    Require the independent wm_activity_launch_time entry immediately before
+    it in sequence, plus both neighboring text records. Neither a plausible
+    writer on the adjacent physical page nor a lone event proves a launch.
+    """
+    page = 16384
+    tag = b"\x04ActivityTaskManager\0"
+    def neighbor(start, seq, stamp, before):
+        uid, pid, tid, order, sec, ns, size = HEADER.unpack_from(mem, start)
+        gap = stamp - (sec*10**9+ns) if before else sec*10**9+ns - stamp
+        if (order != seq or not 0 <= gap <= 50_000_000 or not 0 < sec or ns >= 10**9
+                or not 0 < pid < 4194304 or not 0 < tid < 4194304 or not 4 <= size <= 4068):
+            return False
+        pos = start+HEADER.size
+        body = mem[pos:pos+size]
+        return (len(body) == size and start//page == (pos+size-1)//page
+                and 2 <= body[0] <= 7 and body.count(b"\0") == 2
+                and b"\0" in body[2:-1] and body.endswith(b"\0"))
+
+    # Look only at page starts. All bytes from the sequence number onwards
+    # must be on the same page as the text.
+    for edge in range(page, len(mem)-page+1, page):
+        pos = mem.find(tag+b"Displayed ", edge+HEADER.size-12, edge+HEADER.size+len(tag)+9)
+        if pos < 0 or pos >= edge+HEADER.size:
+            continue
+        missing = HEADER.size-(pos-edge)
+        suffix = mem[edge:pos]
+        _, _, _, seq, sec, ns, size = HEADER.unpack(bytes(missing)+suffix)
+        if not (2 < seq < 1 << 48 and sec and ns < 10**9 and len(tag)+2 <= size <= 256):
+            continue
+        payload = mem[pos:pos+size]
+        msg = payload[len(tag):-1]
+        parsed = DISPLAYED.fullmatch(msg)
+        if not parsed or payload[-1] or parsed[1] not in APP_WINDOWS:
+            continue
+        ms = 1000*int(parsed[2] or 0)+int(parsed[3] or 0)
+        stamp = sec*10**9+ns
+        if not 0 < ms < 60000 or not neighbor(pos+size, seq+1, stamp, False):
+            continue
+        name = parsed[1]
+        events = []
+        for hit in literal_offsets(mem, WINDOW_TAG, HEADER.size):
+            start = hit-HEADER.size
+            uid, pid, tid, order, s, n, width = HEADER.unpack_from(mem, start)
+            if ((uid, pid, order, width) != (1000, server, seq-1, 26+len(name))
+                    or not 0 < tid < 4194304 or n >= 10**9
+                    or not 0 <= stamp-(s*10**9+n) <= 5_000_000
+                    or start//page != (hit+width-1)//page):
+                continue
+            data = mem[hit:hit+width]
+            if data[16:] == b"\x02"+struct.pack("<I", len(name))+name+b"\0"+struct.pack("<i", ms):
+                events.append((uid,pid,tid))
+        if len(events) != 1:
+            continue
+        header = HEADER.pack(*events[0], seq, sec, ns, size)
+        if header[missing:] != suffix:
+            continue
+        candidates = [k-missing for k in range(page,len(mem)+1,page)
+                      if k-page != edge and mem[k-missing:k] == header[:missing]]
+        if len(candidates) != 1:
+            continue
+        end, = candidates
+        prior = [i for i in range(max(end//page*page, end-4068-HEADER.size), end-HEADER.size)
+                 if i+HEADER.size+HEADER.unpack_from(mem,i)[6] == end
+                 and neighbor(i,seq-2,stamp,True)]
+        if len(prior) == 1 and mem[end:end+missing]+mem[edge:pos+size] == header+payload:
+            yield 1000, server, seq, 4, msg, stamp
+
+
 def launch_spans(mem, server, *, reopen=False):
     """Interval between this boot's launcher START and first matching Displayed log.
 
@@ -973,8 +1044,13 @@ def launch_spans(mem, server, *, reopen=False):
     windows = {**APP_WINDOWS, b"com.android.documentsui/.LauncherActivity": "Files"}
     route = {name: {} for name in APP_WINDOWS.values()}
     seen = {}
+    def entries(tag):
+        yield from text_entries(mem, tag, with_time=True)
+        if tag == b"ActivityTaskManager":
+            yield from split_launch_display(mem, server)
+
     for tag in (b"ActivityTaskManager", b"ActivityManager"):
-        for uid, pid, seq, level, msg, stamp in text_entries(mem, tag, with_time=True):
+        for uid, pid, seq, level, msg, stamp in entries(tag):
             if (uid, pid, level) != (1000, server, 4):
                 continue
             kind = name = None
@@ -1012,10 +1088,15 @@ def launch_spans(mem, server, *, reopen=False):
         # existing task to front. Clock is singleTask and can resume with
         # no second Displayed event. Do not count either as a fresh launch.
         files, clock = route["Files"], route["Clock"]
-        if (any(len(files.get(k, ())) != count for k, count in
-                (("start", 2), ("display", 2), ("redirect", 1), ("restore", 1)))
-                or any(len(clock.get(k, ())) != 1 for k in ("start", "restore", "display"))):
-            raise ValueError("Incomplete recent activity sequence")
+        missing = []
+        for app, expected in (("Files", dict(start=2, display=2, redirect=1, restore=1)),
+                              ("Clock", dict(start=1, restore=1, display=1))):
+            for kind, required in expected.items():
+                count = len(route[app].get(kind, ()))
+                if count != required:
+                    missing.append(f"{app} {kind} {count}/{required}")
+        if missing:
+            raise ValueError("Incomplete recent activity sequence ("+", ".join(missing)+")")
         f1, f2 = sorted(files["start"])
         d1, d2 = sorted(files["display"])
         c1, c2 = next(iter(clock["start"])), next(iter(clock["restore"]))

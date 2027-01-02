@@ -28,7 +28,7 @@ def changed(previous, current, x, y):
 
 
 class Capture:
-    def __init__(self, path):
+    def __init__(self, path, *, allow_rapid=False):
         self.archive = zipfile.ZipFile(path) if path.is_file() else None
         self.path = path
         data = json.loads(self.read("tour.json"))
@@ -42,20 +42,27 @@ class Capture:
                 or any(t >= u or k >= l for (t,k), (u,l) in zip(frames, frames[1:]))):
             raise ValueError("Unexpected capture timeline")
         self.metrics = {}
+        rapid = data.get("rapid", False)
+        if rapid:
+            if not allow_rapid:
+                raise ValueError("Rapid samples are shorter than the isolated comparison windows")
+            audit = runpy.run_path(str(Path(__file__).with_name("audit-h4-tour.py")))
+            audit["timings"](data, stock_drawer=True, settings_x=118)
         events = data["events"]
         for index, (name, points, release) in enumerate(events):
             if name not in APPS:
                 continue
             (t, x, y), = points
             stop = events[index+1][1][0][0]
-            if name in self.metrics or not self.times[0] <= t-PRE < t < release < t+.2 < t+SECONDS-PRE <= stop:
+            limit = stop if rapid else t+SECONDS-PRE
+            if name in self.metrics or not self.times[0] <= t-PRE < t < release < t+.2 < limit <= stop:
                 raise ValueError("Expected one isolated tap per application")
             first = bisect.bisect_left(self.times, t)
             prev = self.frame(first-1)
             for i in range(first, bisect.bisect_left(self.times, stop)):
                 rgb = self.frame(i)
                 if changed(prev, rgb, x, y):
-                    self.metrics[name] = dict(t=t, x=x, y=y, release=release,
+                    self.metrics[name] = dict(t=t, x=x, y=y, release=release, stop=stop,
                                               response=self.times[i]-t, seq=self.seq[i],
                                               missed=(self.seq[i]-self.seq[first-1])//2-(i-first+1))
                     break
@@ -90,8 +97,9 @@ def app_screens(capture):
                  Clock=audit["checks"]["clock"])
     for app, event in capture.metrics.items():
         t = event["t"]
-        for i in range(bisect.bisect_left(capture.times, t),
-                       bisect.bisect_right(capture.times, t+SECONDS-PRE-1/RATE)):
+        end = min(bisect.bisect_right(capture.times, t+SECONDS-PRE-1/RATE),
+                  bisect.bisect_left(capture.times, event["stop"]))
+        for i in range(bisect.bisect_left(capture.times, t), end):
             rgb = capture.frame(i)
             if tests[app]("AR24", rgb) and not audit["black"](rgb):
                 event.update(screen_timing(capture, event, i))
@@ -298,7 +306,7 @@ if __name__ == "__main__":
         if args.compare or len(args.input) != 1:
             parser.error("--responses needs a single recording")
         args.screens = True
-    captures = [Capture(path) for path in args.input]
+    captures = [Capture(path, allow_rapid=not (args.responses or args.compare)) for path in args.input]
     if args.phases:
         if len(captures) != 1:
             parser.error("--phases needs a single recording")

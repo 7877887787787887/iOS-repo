@@ -44,6 +44,55 @@ class VideoCadence(unittest.TestCase):
         self.assertTrue(all(a[5] == b[5] for a,b in zip(old,new) if not a[0].startswith("Scroll ")))
         self.assertEqual(recorder["scroll_route"](3), old)
 
+    def test_contact_marker_is_never_early_and_disappears_on_release(self):
+        motions = [("Swipe", [(.001,10,10),(.008,10,11),(.017,10,12),(.025,10,13)], .05)]
+        ass = render["markers"](motions, trails=True, contact_only=True)
+        lines = [s for s in ass.splitlines() if s.startswith("Dialogue:")]
+        self.assertEqual(len(lines), 2)
+        self.assertIn(r"0:00:00.01,0:00:00.03", lines[0])
+        self.assertIn(r"\pos(3,5)", lines[0])
+        self.assertIn(r"0:00:00.03,0:00:00.05", lines[1])
+        self.assertIn(r"\pos(3,9)", lines[1])
+        self.assertNotIn(r"\fad", ass)
+        self.assertIn(r"\fad", render["markers"](motions))
+
+    def test_precise_guide_uses_contact_time_and_requires_visible_feedback(self):
+        starts, _ = render["timeline"](events, 10., at_contact=True)
+        self.assertEqual(starts[1:-1], [pts[0][0] for _,pts,_ in events])
+        timing = dict(response=.035, screen=.872, missed=0, screen_missed=0)
+        def guide():
+            return render["guide"](events,10.,at_contact=True,metrics={"Files":timing})
+        self.assertIn("Icon  35 ms     Screen  872 ms", guide())
+        timing["screen_missed"] = 1
+        with self.assertRaises(ValueError):
+            guide()
+
+    def test_rapid_contacts_are_real_time_and_reject_waits_or_omissions(self):
+        audit = runpy.run_path(str(Path(__file__).with_name("audit-h4-tour.py")))
+        capture = audit["recorder"]
+        route = capture["rapid_route"]()
+        slow = capture["quick_contacts"](capture["scroll_route"](3))
+        self.assertEqual([g[:5] for g in route], [g[:5] for g in slow])
+        self.assertLess(sum(g[5] for g in route), 15)
+        events, t = [], .25
+        for label,x,y,end,hold,gap in route:
+            n = 0 if y == end else capture["moves"](y,end,hold)
+            pts = [(t+hold*i/(n+1),x,round(y+(end-y)*i/max(1,n))) for i in range(n+1)]
+            events.append((label,pts,t+hold))
+            t += gap
+        data = dict(frames=[(.01,2),(t,4)], duration=28., quick_contacts=True,
+                    rapid=True, scroll_pairs=3, events=events)
+        def check(**changes):
+            return audit["timings"]({**data,**changes}, stock_drawer=True, settings_x=118)
+        self.assertEqual(len(check()), 15)
+        for change in (dict(quick_contacts=False), dict(events=events[:-1]), dict(rapid=1)):
+            with self.assertRaises(ValueError):
+                check(**change)
+        label,pts,up = events[-1]
+        events[-1] = (label,[(pts[0][0]+.15,302,498)],up+.15)
+        with self.assertRaisesRegex(ValueError,"rapid gesture timing"):
+            check()
+
     def test_host_jitter_preserves_each_scroll_frame_and_real_stall(self):
         frames = [(t/1000, 2*i) for i,t in enumerate([1,16,34,49,83,101],1)]
         guest = [1_000_000_000 + round(i*1e9/60) for i in (0,1,2,3,5,6)]

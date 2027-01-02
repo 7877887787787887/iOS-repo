@@ -65,6 +65,13 @@ def quick_contacts(route):
             for name, x, y, end, hold, delay in route]
 
 
+def rapid_route():
+    """Keep the exact six swipes and cold app taps, with less time between them."""
+    delays = {"Apps": 1.05, "Settings": 1.85, "Scroll down": .8, "Scroll up": .8,
+              "Home": .95, "Files": 2.1, "Clock": 1.7}
+    return [(*gesture[:-1], delays[gesture[0]]) for gesture in quick_contacts(scroll_route(3))]
+
+
 def capture(work, output, stream):
     # The caller has checked the private test endpoint and completed all 22 actions.
     _, _, fmt, _, rgb = vk["snapshot"](work)
@@ -178,6 +185,11 @@ def record(window, stream, dest, *, first_launch=False, stock_drawer=False, char
         if sample_timing or not (first_launch and stock_drawer):
             raise ValueError("Quick contacts require the stock cold tour without FrameTimeline")
         route = quick_contacts(route)
+    rapid = not reopen and os.getenv("J72T_VM_RAPID") == "1"
+    if rapid:
+        if not quick or pairs != 3 or sample_launch or charger_until is None:
+            raise ValueError("Rapid navigation requires the timed six-swipe cold route")
+        route = rapid_route()
     if reopen:
         if not quick or pairs != 3 or sample_launch or charger_until is not None:
             raise ValueError("Reopening requires the six-swipe quick tour and a separate capture")
@@ -201,7 +213,11 @@ def record(window, stream, dest, *, first_launch=False, stock_drawer=False, char
                 save_capture(dest, dict(duration=time.monotonic() - start, frames=frames,
                                         events=events, guest_ns=guest_times, incomplete=True), pixels)
                 raise
-        if stock_drawer and label == "Files":
+        if rapid and not route and label == "Home":
+            # End the burst on Home before the boot-relative charger ripple.
+            # Keep recording until it clears. Normal tests still wait in Files.
+            duration = max(duration, charger_until - time.monotonic())
+        if not rapid and stock_drawer and label == "Files":
             # Exercise the charger insertion and keep capturing until the
             # wired charging overlay has cleared. Audit the final frame.
             duration = 9.0
@@ -253,6 +269,8 @@ def record(window, stream, dest, *, first_launch=False, stock_drawer=False, char
             route.insert(0, TIP_TAP)
     data = dict(duration=time.monotonic() - start, frames=frames, events=events, guest_ns=guest_times)
     data["down_ack"] = down_ack
+    if rapid:
+        data["rapid"] = True
     if quick:
         data["quick_contacts"] = True
     if reopen:
