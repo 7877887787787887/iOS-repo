@@ -112,7 +112,10 @@ class History(unittest.TestCase):
                                  ("662", build["FADE_ONLY"]), ("664", build["TILES"]),
                                  ("665", build["ROWS"]), ("667", build["PRESS_TRACE"]),
                                  ("668", build["HOME_MAP"]), ("669", build["HOME_HOLD"]), ("670", build["WALL"]),
-                                 ("671", build["PLAIN"]), ("673", build["OPAQUE"])):
+                                 ("671", build["PLAIN"]), ("673", build["OPAQUE"]),
+                                 ("675", build["PHASE"]),
+                                 ("676", build["LEAD"]),
+                                 ("677", build["HEAP"])):
             self.assertEqual(history["keyguard"]["GUESTS"][profile.ramdisk], version)
             self.assertEqual(tuple(sorted(set(profile.changes))), profile.changes)
             with self.assertRaisesRegex(ValueError, "Unexpected VM input"):
@@ -140,6 +143,33 @@ class History(unittest.TestCase):
         for n in (-1, 2, 334613, 344064, 266730):
             with self.assertRaisesRegex(ValueError, "system extent"):
                 profile.outer_block(n)
+
+    def test_app_and_composer_phases_keep_the_mapper_and_launcher(self):
+        for name in ("PHASE", "LEAD"):
+            variant = build[name]
+            self.assertEqual(variant.parent.guest, build["OPAQUE"].ramdisk)
+            self.assertEqual(variant.parent.vendor, build["OPAQUE"].vendor)
+            self.assertEqual(variant.target_system, build["PLAIN"].target_system)
+            self.assertEqual(variant.changes, (18, 10609))
+            self.assertNotIn(variant, build["DRIVERS"])
+            self.assertNotIn(variant, build["HOME_MAPPERS"])
+        self.assertNotEqual(build["PHASE"].delta, build["LEAD"].delta)
+        with self.assertRaisesRegex(ValueError, "Unexpected phase profile"):
+            build["install_shift"](None, None, build["OPAQUE"])
+
+    def test_heap_profile_changes_only_three_free_space_targets(self):
+        profile = build["HEAP"]
+        self.assertEqual(profile.parent, build["PHASE"].parent)
+        props = b"dalvik.vm.heapgrowthlimit=128m\ndalvik.vm.heapsize=256m\n"
+        offsets = history["load"]("h4-vm-pacing")["OFFSETS"]
+        update = build["property_bytes"]
+        result = update(props, profile, offsets)
+        self.assertEqual(result, props+b"dalvik.vm.heaptargetutilization=0.75\ndalvik.vm.heapminfree=512k\n"
+                         b"dalvik.vm.heapmaxfree=8m\n")
+        for trial in (profile, build["PHASE"], build["LEAD"]):
+            for bad in (result, props[:-1], update(props, build["PHASE"], offsets)):
+                with self.assertRaisesRegex(ValueError, "base settings"):
+                    update(bad, trial, offsets)
 
     def test_launcher_mapper_is_vm_only(self):
         parent = build["PRESS_TRACE"]

@@ -393,6 +393,36 @@ def refresh_gaps(frames):
                 flip_only=sorted(set(actual)-set(requested)))
 
 
+def frame_spacing(timeline, spans):
+    """Compare target, validation, composition and actual flip for the same frame."""
+    gaps = refresh_gaps(timeline)
+    if gaps is None:
+        return None
+    if len(spans) != len(timeline):
+        raise ValueError("Incomplete HWC spacing data")
+    samples = []
+    previous = None
+    margin = []
+    for (seq, target, flip), (key, begin, present, submit) in zip(timeline, spans):
+        if key != seq or not 0 < begin <= present <= submit <= flip:
+            raise ValueError("Conflicting frame spacing data")
+        margin.append(target - submit)
+        if previous is not None:
+            old_target, old_begin, old_flip = previous
+            if begin <= old_begin:
+                raise ValueError("Reordered validation timestamps")
+            if target-old_target > 25_000_000 or flip-old_flip > 25_000_000:
+                def ms(value):
+                    return round(value/1e6, 3)
+                samples.append(dict(seq=seq, target_ms=ms(target-old_target),
+                                    validation_ms=ms(begin-old_begin), flip_ms=ms(flip-old_flip),
+                                    validation_over_25ms=begin-old_begin > 25_000_000,
+                                    draw_ms=ms(present-begin), margin_ms=ms(target-submit)))
+        previous = target, begin, flip
+    return dict(gaps=samples, median_margin_ms=round(statistics.median(margin)/1e6, 3),
+                submissions_past_target=sum(value < 0 for value in margin))
+
+
 def match_swipe(records, commits, window, calls=None, layers=None):
     first, last = window["first_sequence"], window["last_sequence"]
     if (not 0 < first < last <= first + 4094 or first % 2 or last % 2
@@ -402,7 +432,7 @@ def match_swipe(records, commits, window, calls=None, layers=None):
     if len(by_key) != len(commits):
         raise ValueError("Duplicate DRM commits")
     samples = []
-    timeline = []
+    timeline, hwc_spans = [], []
     previous = None
     for key in range(first, last+1, 2):
         row = by_key.get(key)
@@ -415,6 +445,7 @@ def match_swipe(records, commits, window, calls=None, layers=None):
             raise ValueError(f"Expected one HWC present around DRM sequence {key}")
         order, (start, end, target, present, done, requested) = matches[0]
         timeline.append((key, requested, row[6]))
+        hwc_spans.append((key, start, present, submit))
         if not 0 < start <= end <= present <= submit <= done:
             raise ValueError("Incomplete presentation timeline")
         sample = dict(validation=end-start, present_to_submit=submit-present, submit_to_return=done-submit)
@@ -454,7 +485,8 @@ def match_swipe(records, commits, window, calls=None, layers=None):
     intervals = [s["interval"] for s in samples[1:]]
     if round(statistics.median(intervals)/1e6, 3) != window["ms"]["submit_interval"]["median"]:
         raise ValueError("Submission interval disagrees with tour")
-    return dict(commits=len(samples), refresh_gaps=refresh_gaps(timeline), median_ms={
+    return dict(commits=len(samples), refresh_gaps=refresh_gaps(timeline),
+                spacing=frame_spacing(timeline, hwc_spans), median_ms={
         k: round(statistics.median(s[k] for s in samples if k in s)/1e6, 3) for k in samples[-1]})
 
 

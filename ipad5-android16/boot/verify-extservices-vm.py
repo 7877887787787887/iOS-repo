@@ -189,13 +189,23 @@ def split_manager_start(mem, server):
     yield 1000, server, entry[3], 4, data[len(tag):-1]
 
 
-def verify(mem):
+def retained_manager(entries, server):
+    """Keep only complete records from the observed ActivityManager."""
+    return {row for row in entries if row[:2] == (1000, server) and NAME in row[-1]}
+
+
+def verify(mem, *, live_server=None, live_manager=()):
     server = ui["service_record"](mem)[0]
     decoder = ui["decoder"]
-    manager = set(decoder["text_entries"](mem, b"ActivityManager"))
-    if not any(r[:2] == (1000,server) and r[-1].startswith(b"Start proc ") and
-               b":android.ext.services/" in r[-1] for r in manager):
+    if live_server is not None and live_server != server:
+        raise ValueError("ExtServices system server changed")
+    manager = retained_manager(decoder["text_entries"](mem, b"ActivityManager"), server)
+    if not any(r[-1].startswith(b"Start proc ") and b":android.ext.services/" in r[-1] for r in manager):
         manager.update(split_manager_start(mem, server))
+    if live_manager:
+        if live_server is None or set(live_manager) != retained_manager(live_manager, server):
+            raise ValueError("Unverified live ExtServices messages")
+        manager.update(live_manager)
     return check(server, decoder["service_history"](mem, server, NAME, b"on-hold", b""),
                  manager, cleanup_entries(mem))
 

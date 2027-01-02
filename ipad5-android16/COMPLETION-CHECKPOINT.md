@@ -5,6 +5,7 @@ full boot under 30 seconds. The overall goal remains incomplete.
 
 | Requirement | Current evidence | Completion |
 | --- | --- | --- |
+| Tap delay and scroll timing | [VM 675 through 677](boot/h4-cadence677.md) compared two phase offsets and the AOSP tablet heap targets. All three 677 runs passed with Home in 26.70 to 27.89 s and drawer in 28.06 to 29.21 s. Fifteen of 18 swipes stayed within 25 ms between changes, compared with five of 12 on 673. Median time to first motion was 67 ms. | Scrolling improved in this sample. App starts still take about a second. VM only. The physical package remains 674. |
 | Tap response and Files transition | [VM 668 through 673](boot/h4-workspace671.md) cut median Home icon feedback from 53.35 to 36.44 ms in 671. Both 673 cold boots passed, with Home at 25.13 and 26.66 s. A raised opaque Files frame took 3.94 ms in 673 B | 7 of 12 swipes in 673 still had gaps over 25 ms. Later low-memory kills remain |
 | Device diagnostics 672 and 674 | [Offline package](boot/h4-workspace671.md) combines the uninstrumented launcher and raised-bar composer. Two builds matched. All 306 mismatched profiles were rejected and disposable FAT rollback passed | Physical iPad display, touch, PowerVR and cold boot remain unverified |
 | Tap timing and scroll cadence | [VM 667](boot/h4-trace667.md) traced 12 taps. Median input delivery took 2.31 ms, pre-draw to buffer post took 32.35 ms and first preview took 58.47 ms | 9 of 48 swipes still had gaps over 25 ms. One of eight combined checks passed with focus at 27.56 s. Hardware untested |

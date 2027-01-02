@@ -408,6 +408,18 @@ class GuidedTour(unittest.TestCase):
             with self.assertRaises(ValueError):
                 render["keyguard_timeline"](bad)
 
+    def test_preinit_timeout_keeps_only_anchored_storage_markers(self):
+        trace = runpy.run_path(str(Path(__file__).with_name("record-h4-keyguard.py")))["storage_trace"]
+        anchor = b"\xff\xff?Run /j72t-preinit as init process"
+        tag = b"\xff\xff?J72t Android: "
+        ring = (anchor + tag + b"image-check\0" + b"J72t Android: attach-data\0" +
+                tag + b"restore-templates\0" + tag + b"image-mounts-other\0" +
+                tag + b"failed-attach-data\0" + b"\0"*524288 + tag + b"preinit-cleanup")
+        self.assertEqual(trace(tag + b"image-mounts\0" + ring),
+                         ["image-check", "restore-templates", "failed-attach-data"])
+        self.assertEqual(trace(ring + anchor), [])
+        self.assertEqual(trace(tag + b"image-check"), [])
+
     def test_keyguard_swipe_releases_on_capture_error(self):
         api = runpy.run_path(str(Path(__file__).with_name("record-h4-keyguard.py")))
         calls = []
@@ -643,6 +655,55 @@ class TourAudit(unittest.TestCase):
         for bad in (rows + rows[:1], rows[1:], rows[::2]):
             with self.assertRaises(ValueError):
                 match(found, bad, window)
+
+    def test_replay_matches_six_distinct_direct_swipe_windows(self):
+        api = runpy.run_path(str(Path(__file__).with_name("replay-h4-spacing.py")))
+        replay = api["swipes"]
+        data = dict(quick_contacts=True, scroll_pairs=3, frames=[], guest_ns=[])
+        commits, rows, frames = [], {}, []
+        layers = [[z, 0x30002, 1536, h, 875708993 if z else 875709016, 6144, 2 if z else 1,
+                   25, 0, y, 1536, y+h] for z, h, y in ((0, 2048, 0), (1, 48, 0), (2, 234, 1814))]
+        for i in range(1, 19):
+            t = i*16666667
+            data["frames"].append([i/60, 2*i])
+            data["guest_ns"].append(t+2)
+            commits.append([2*i, 0x31544b56, *(t+j for j in range(5))])
+            frames.append([2*i, i, t-7, t-5, 0, t-2, t+1, t+4, "compact", layers])
+        for i, k in enumerate(api["KEYS"]):
+            window = self.audit["commit_profile"](commits, data["frames"], data["guest_ns"], 3*i, 3*i+2)
+            rows[k] = dict(drm=window, missed_captures=0, black_frames=0, changes=3)
+        result = replay(data, commits, rows, frames)
+        self.assertEqual(sum(r["refresh_gaps"]["intervals"] for r in result.values()), 12)
+        for malformed in (frames[:-1], frames+frames[:1], [[2, *frames[1][1:]], *frames[1:]]):
+            with self.assertRaises(ValueError):
+                replay(data, commits, rows, malformed)
+        for modified in (dict(missed_captures=1), dict(drm=rows["down"]["drm"]), dict(black_frames=1)):
+            with self.assertRaises(ValueError):
+                replay(data, commits, dict(rows, up=dict(rows["up"], **modified)), frames)
+
+    def test_spacing_matches_requested_and_actual_gaps_to_validation(self):
+        spacing = runpy.run_path(str(Path(__file__).with_name("audit-h4-composer.py")))["frame_spacing"]
+        m = 1000000
+        frames = [(2, 20*m, 20*m), (4, 53*m, 54*m), (6, 70*m, 87*m)]
+        spans = [(2, 7*m, 12*m, 13*m), (4, 40*m, 44*m, 45*m), (6, 57*m, 76*m, 77*m)]
+        result = spacing(frames, spans)
+        self.assertEqual(result["median_margin_ms"], 7)
+        self.assertEqual(result["submissions_past_target"], 1)
+        self.assertEqual(result["gaps"], [
+            dict(seq=4, target_ms=33, validation_ms=33, flip_ms=34, draw_ms=4, margin_ms=8,
+                 validation_over_25ms=True),
+            dict(seq=6, target_ms=17, validation_ms=17, flip_ms=33, draw_ms=19, margin_ms=-7,
+                 validation_over_25ms=False)])
+        for ns in (0, 1):
+            boundary = [spans[0], (4, 32*m+ns, 44*m, 45*m)]
+            item = spacing(frames[:2], boundary)["gaps"][0]
+            self.assertEqual(item["validation_ms"], 25)
+            self.assertEqual(item["validation_over_25ms"], bool(ns))
+        self.assertIsNone(spacing([(2, 0, 13*m)], []))
+        for bad in (spans[:2], spans[::-1], spans[:2]+[(6, 39*m, 44*m, 45*m)],
+                    spans[:2]+[(6, 57*m, 76*m, 88*m)]):
+            with self.assertRaises(ValueError):
+                spacing(frames, bad)
 
     def test_overlapping_renderer_calls_are_counted_once(self):
         api = runpy.run_path(str(Path(__file__).with_name("audit-h4-composer.py")))

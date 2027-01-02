@@ -260,6 +260,27 @@ OPAQUE = Profile(
     (0, 9, 8935, 8936, 8939, 8940, 8948, 8949, *range(8954, 8998), *range(28865, 28877), 28887, 28888),
     Parent("1071c8ba71640e16a57f33cd172503358f61d8dbcf7c10358ade5450da446976", 15138816,
            PLAIN.ramdisk, PLAIN.target_system, PLAIN.vendor))
+# Isolate SurfaceFlinger phase from 659's VM-only held mappings.
+PHASE = Profile(
+    "542c797365fa36dbf50c7162f5aa961738af91e0a705b0d478b1fa54af8f3178", SHIFT.delta,
+    "66d9ea8a02a6fa66f94be26a5f8c6a0f27a1ac69bae9523b0d2087354b38a155",
+    SHIFT.changes,
+    Parent("d44f48ed2e4783d0cfb389c470c95a4a6f02f1ce6ea0276852e9a759363e31b3", 851968,
+           OPAQUE.ramdisk, OPAQUE.target_system, OPAQUE.vendor))
+LEAD = Profile(
+    "01e1c20f4586a17a3182be40efcea844238c81e6e5f406e4ef604f678c24b62f",
+    "27dedbfcce116e0ca7601d83e73b55ee2c76db7759a85896e185c062bff7f3d1",
+    "7c558c343efc4398c6f7f9e39ff640d240726bfffe7b798327eb6b0983720e81",
+    SHIFT.changes, PHASE.parent)
+# Use only the free-space targets from AOSP's 2 GiB tablet recipe. Leave
+# initial size, growth limit, maximum heap, zram and LMKD policy alone.
+HEAP_PROPS = {"dalvik.vm.heaptargetutilization": "0.75",
+              "dalvik.vm.heapminfree": "512k", "dalvik.vm.heapmaxfree": "8m"}
+HEAP = Profile(
+    "57576d113164130efbbe2ff435606c1f9fd9533bea59642e950e2ccd164b62b4",
+    "6671af41bfaf35466d109a4ae82e6e0e8d40d54c179503e7ba1d54245a58942a",
+    "6e07bb357e4b13c306efbc3d9ffe463969d5091d4324584e94aa0fc090e9195f",
+    SHIFT.changes, PHASE.parent)
 DRIVERS = {
     OPAQUE: "8d2837eae047c972f9121e87f8f0a39fce3a0d4d4ab1bf90df92d5fd03f10874",
     ROWS: "372a55e059c8ec2c6feed181c439358d30511b1775e396ad3dcd0db64cd056f1",
@@ -409,23 +430,40 @@ def derive(disk, guest, blocks, out, profile=MOTION):
     (out / "guest.gz").write_bytes(initrd)
 
 
-def install_shift(source, output):
-    """Shift only SurfaceFlinger's phase on the VM reuse profile."""
+def install_shift(source, output, profile=SHIFT):
+    """Change one app or compositor phase offset on a pinned VM vendor image."""
     api = runpy.run_path(str(Path(__file__).with_name("h4-vm-pacing.py")))
+    if profile not in (SHIFT, PHASE, LEAD):
+        raise ValueError("Unexpected phase profile")
+    install_properties(source, output, profile, api)
+
+
+def property_bytes(props, profile, offsets):
+    if profile == HEAP:
+        changes = HEAP_PROPS
+    elif profile in (SHIFT, PHASE, LEAD):
+        changes = offsets["lead" if profile == LEAD else "shift"]
+    else:
+        raise ValueError("Unexpected property profile")
+    if not props.endswith(b"\n") or any(name.encode() in props
+            for values in (*offsets.values(), HEAP_PROPS) for name in values):
+        raise ValueError("Unexpected base settings")
+    return props + b"".join(f"{k}={v}\n".encode() for k, v in changes.items())
+
+
+def install_properties(source, output, profile, api):
     tools = api["tools"]
-    original = tools["verified"](source, 134217728, REUSE.vendor)
+    original = tools["verified"](source, 134217728, profile.parent.vendor)
     with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
         stage = Path(tmp) / "vendor.img"
         stage.write_bytes(original)
         props = tools["debug"](stage, "cat /build.prop")
-        key = b"ro.surface_flinger.vsync_sf_event_phase_offset_ns"
-        if not props.endswith(b"\n") or key in props:
-            raise ValueError("Unexpected base settings")
+        changed = property_bytes(props, profile, api["OFFSETS"])
         pin = "2ed6f3b7c1afe38f23787e4db22d36b46401f507b17dff9d171dd317c3710c3d"
-        tools["replace"](stage, "/build.prop", pin, props+key+b"=4000000\n",
+        tools["replace"](stage, "/build.prop", pin, changed,
                          b"object_r:vendor_file:s0", same_blocks=True)
         subprocess.run(["e2fsck", "-fn", stage], check=True, capture_output=True)
-        check(stage.read_bytes(), SHIFT.vendor)
+        check(stage.read_bytes(), profile.vendor)
         os.link(stage, output)
 
 
@@ -481,6 +519,7 @@ if __name__ == "__main__":
                        ("derive", ("disk", "guest", "blocks", "output")),
                        ("install-direct", ("source", "composer", "output")),
                        ("install-reuse", ("source", "mapper", "output")),
+                       ("install-heap", ("source", "output")),
                        ("install-shift", ("source", "output"))):
         command = commands.add_parser(mode)
         if mode in ("pack", "derive"):
@@ -491,8 +530,14 @@ if __name__ == "__main__":
                                   ("half", HALF), ("fade", FADE), ("fade-only", FADE_ONLY),
                                   ("tiles", TILES), ("rows", ROWS), ("press-trace", PRESS_TRACE),
                                   ("home-map", HOME_MAP), ("home-hold", HOME_HOLD),
-                                  ("wall", WALL), ("plain", PLAIN), ("opaque", OPAQUE)):
+                                  ("wall", WALL), ("plain", PLAIN), ("opaque", OPAQUE),
+                                  ("phase", PHASE), ("lead", LEAD), ("heap", HEAP)):
                 profiles.add_argument("--"+label, action="store_const", const=target, dest="profile")
+        if mode == "install-shift":
+            profiles = command.add_mutually_exclusive_group()
+            command.set_defaults(profile=SHIFT)
+            profiles.add_argument("--phase", dest="profile", action="store_const", const=PHASE)
+            profiles.add_argument("--lead", dest="profile", action="store_const", const=LEAD)
         if mode == "install-reuse":
             profiles = command.add_mutually_exclusive_group()
             command.set_defaults(profile=REUSE)
@@ -508,8 +553,11 @@ if __name__ == "__main__":
             command.add_argument(arg, type=Path)
     ns = parser.parse_args()
     selected = getattr(ns, "profile", None) or MOTION
-    if ns.mode == "install-shift":
-        install_shift(ns.source, ns.output)
+    if ns.mode == "install-heap":
+        api = runpy.run_path(str(Path(__file__).with_name("h4-vm-pacing.py")))
+        install_properties(ns.source, ns.output, HEAP, api)
+    elif ns.mode == "install-shift":
+        install_shift(ns.source, ns.output, selected)
     elif ns.mode == "install-reuse":
         install_reuse(ns.source, ns.mapper, ns.output, selected)
     elif ns.mode == "install-direct":

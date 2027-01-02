@@ -14,6 +14,33 @@ MONITORS = (
 )
 
 
+def pressure_report(rows, info):
+    """Summarize only the same verified LMKD writer and post-monitor records."""
+    _, _, pid, enabled, count = info
+    seen = {}
+    for uid, writer, seq, level, msg in rows:
+        if not msg.startswith(b"Kill "):
+            continue
+        if ((uid, writer, level) != (1069, pid, 4) or seq <= enabled
+                or seen.setdefault(seq, msg) != msg):
+            raise ValueError("Conflicting LMKD records")
+    if len(seen) != count:
+        raise ValueError("LMKD count mismatch")
+    details = []
+    for seq, msg in sorted(seen.items()):
+        # Older builds omit the reason and use lowercase kb for swap.
+        match = re.fullmatch(
+            rb"Kill '([a-zA-Z0-9._:]+)' \((\d+)\), uid (\d+), oom_score_adj (-?\d+) "
+            rb"to free (\d+)kB rss, (\d+)k[bB] swap(?:; reason: ([ -~]+))?", msg)
+        if match is None:
+            details.append(dict(seq=seq, incomplete=True))
+            continue
+        details.append(dict(seq=seq, process=match[1].decode("ascii"), adj=int(match[4]),
+                            rss_kb=int(match[5]), swap_kb=int(match[6]),
+                            reason=match[7].decode("ascii") if match[7] else None))
+    return details
+
+
 def check(server, events, manager, pressure):
     history = sorted(set(events))
     if (len(history) != 2 or history[0][0] >= history[1][0]

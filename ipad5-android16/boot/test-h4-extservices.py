@@ -3,6 +3,7 @@ from pathlib import Path
 import runpy
 import struct
 import unittest
+from unittest.mock import patch
 
 here = Path(__file__).resolve().parent
 module = runpy.run_path(str(here / "build-h4-extservices.py"))
@@ -77,6 +78,28 @@ class Cleanup(unittest.TestCase):
     def check(self, events=events, manager=manager, receiver=receiver):
         history = decoder["process_events"](b"".join(events), 834, key)
         return probe["check"](834, history, manager, receiver)
+
+    def test_live_extservices_start_has_to_match_final_server_and_binary_events(self):
+        verify = probe["verify"]
+        calls = verify.__globals__
+        memory = b"".join(self.events)
+        manager = []
+        with patch.dict(calls["ui"], service_record=lambda mem: (834,)), \
+                patch.dict(decoder, text_entries=lambda mem, tag: manager), \
+                patch.dict(calls, cleanup_entries=lambda mem: self.receiver):
+            with self.assertRaisesRegex(ValueError, "missing ActivityManager"):
+                verify(memory)
+            self.assertEqual(verify(memory, live_server=834, live_manager=self.manager), (1477, 10, 12, 17))
+            manager.extend(self.manager)
+            self.assertEqual(verify(memory, live_server=834, live_manager=self.manager), (1477, 10, 12, 17))
+            for bad in (None, 835):
+                with self.assertRaises(ValueError):
+                    verify(memory, live_server=bad, live_manager=self.manager)
+            for row in ((1000, 835, 11, 4, self.manager[0][-1]),
+                        (1000, 834, 13, 4, self.manager[0][-1]),
+                        (1000, 834, 13, 4, b"android.ext.services has died")):
+                with self.assertRaises(ValueError):
+                    verify(memory, live_server=834, live_manager=[row])
 
     def test_split_cleanup_header_requires_unique_proven_adjacent_pages(self):
         def entry(seq, msg, pid=1477, level=3):

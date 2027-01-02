@@ -83,6 +83,20 @@ class PressureChecks(unittest.TestCase):
             with self.assertRaises(ValueError):
                 check(811, events, starts, missing)
 
+    def test_only_report_matching_lmkd_rows(self):
+        reported = pressure["pressure_report"]
+        full = kill + b", 5408kB swap; reason: low watermark is breached"
+        row = (1069, 452, 138, 4, full)
+        info = check(811, events, starts, init+[row])
+        self.assertEqual(reported(init+[row, row], info),
+                         [dict(seq=138, process="com.android.provision", adj=925,
+                               rss_kb=100000, swap_kb=5408, reason="low watermark is breached")])
+        self.assertEqual(reported([(*row[:-1], kill)], info), [dict(seq=138, incomplete=True)])
+        for bad in ([], [(1069, 453, *row[2:])], [(1069, 452, 109, 4, full)],
+                    [(*row[:3], 3, full)], [row, (*row[:-1], kill)]):
+            with self.assertRaises(ValueError):
+                reported(bad, info)
+
     def test_controller_restart_and_failure(self):
         for bad in (events[:1], events + [(123, 1215, 10023, b"service", role)]):
             with self.assertRaises(ValueError):
