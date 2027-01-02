@@ -1,8 +1,12 @@
 # J72t first-stage trial
 
+The [trial 633 panel report](h4-panel633.md) covers the offline J72t
+device archive, test-only DRM validation, ARM64 VM measurements, and
+the separate read-only preflight. The device archive uses the Apple
+kernel and device tree. Its image pair differs from the VM pair.
+
 The [trial 621 VM report](h4-mapper621.md) covers delayed PowerVR imports,
-low-memory startup, and the untimed VM vendor image. The device archive
-remains at trial 620.
+low-memory startup and the untimed VM vendor image.
 
 The [trial 620 report](h4-preopt620.md) covers the updated offline device
 archive and independent ARM64 VM results. It includes the cold-boot

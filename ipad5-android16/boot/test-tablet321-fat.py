@@ -32,7 +32,8 @@ def mount_field(field):
 
 def main(trial, profile="tablet321"):
     check(profile in ("tablet321", "prime-diagnostic", "display-diagnostic", "layers-diagnostic",
-                      "yuv-diagnostic", "search-diagnostic", "startup-diagnostic", "preopt-diagnostic"),
+                      "yuv-diagnostic", "search-diagnostic", "startup-diagnostic", "preopt-diagnostic",
+                      "panel-diagnostic"),
           "Unknown test profile")
     check(os.geteuid() != 0 and WORK.parent == Path("/dev/shm")
           and WORK.name.startswith("j72t-bootcopy-") and WORK.resolve() == WORK,
@@ -81,7 +82,8 @@ def main(trial, profile="tablet321"):
                     "yuv-diagnostic": ("dev-j72t-android-642b5692", "YUV diagnostic trial"),
                     "search-diagnostic": ("dev-j72t-android-53f868ed", "search diagnostic trial"),
                     "startup-diagnostic": ("dev-j72t-android-8fb2d503", "startup diagnostic trial"),
-                    "preopt-diagnostic": ("dev-j72t-android-ac2ad69a", "preopt diagnostic trial")}[profile]
+                    "preopt-diagnostic": ("dev-j72t-android-ac2ad69a", "preopt diagnostic trial"),
+                    "panel-diagnostic": ("dev-j72t-android-6e61bb14", "panel diagnostic trial")}[profile]
         check(tag == expected[0] and expected[1] in entry_text, "Wrong diagnostic entry")
     changed = dict(files)
     changed["initrd"] = changed["initrd"][:-1] + bytes([changed["initrd"][-1] ^ 1])
@@ -173,9 +175,10 @@ if __name__ == "__main__":
                "yuv-diagnostic" if args[:1] == ["--yuv-diagnostic"] else
                "search-diagnostic" if args[:1] == ["--search-diagnostic"] else
                "startup-diagnostic" if args[:1] == ["--startup-diagnostic"] else
-               "preopt-diagnostic" if args[:1] == ["--preopt-diagnostic"] else "tablet321")
+               "preopt-diagnostic" if args[:1] == ["--preopt-diagnostic"] else
+               "panel-diagnostic" if args[:1] == ["--panel-diagnostic"] else "tablet321")
     if profile != "tablet321":
         args = args[1:]
     if len(args) != 1:
-        raise SystemExit("Expected [--prime-diagnostic|--display-diagnostic|--layers-diagnostic|--yuv-diagnostic|--search-diagnostic|--startup-diagnostic|--preopt-diagnostic] TRIAL")
+        raise SystemExit("Expected [--prime-diagnostic|--display-diagnostic|--layers-diagnostic|--yuv-diagnostic|--search-diagnostic|--startup-diagnostic|--preopt-diagnostic|--panel-diagnostic] TRIAL")
     main(Path(args[0]).resolve(strict=True), profile)

@@ -10,9 +10,48 @@ import zipfile
 
 export = runpy.run_path(str(Path(__file__).with_name("export-h4-search.py")))
 startup = runpy.run_path(str(Path(__file__).with_name("export-h4-startup.py")))
+panel = runpy.run_path(str(Path(__file__).with_name("export-h4-panel.py")))
 
 
 class SearchPackage(unittest.TestCase):
+    def test_panel_keeps_device_boot_assets(self):
+        old = panel["prior"]["inventory"]()
+        new = panel["inventory"]()
+        self.assertEqual(list(new), list(old))
+        self.assertEqual({k for k in old if old[k] != new[k]},
+                         {"trial/SHA256SUMS", "trial/images.sha256", "trial/initrd",
+                          "pair/system.img", "pair/vendor.img"})
+        self.assertEqual(panel["STAGE"], "j72t-android-stage-38fa239f-0ed6a871")
+        self.assertEqual(new["trial/SHA256SUMS"], (470, panel["LIST"]))
+        for key in ("pair/system.img", "pair/vendor.img"):
+            self.assertEqual(new[key][0], old[key][0])
+
+    def test_panel_and_vm_share_only_the_composer_from_the_vm_vendor_update(self):
+        vm = runpy.run_path(str(Path(__file__).with_name("h4-vm-pacing.py")))
+        composer, vendor, ram = vm["TASKBAR"]["panel"]
+        self.assertEqual(panel["COMPOSER"], composer)
+        self.assertNotEqual(panel["VENDOR"], vendor)
+        self.assertNotEqual(panel["INITRD"], ram)
+        self.assertNotEqual(panel["SYSTEM"], vm["DOCK_SYSTEM"])
+        self.assertNotEqual(composer, vm["TASKBAR"]["keyboard"][0])
+
+    def test_panel_rejects_mixed_inputs_before_publishing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            mixed = root / "mixed.zip"
+            with zipfile.ZipFile(mixed, "x") as archive:
+                for name in panel["prior"]["inventory"]():
+                    archive.writestr(panel["prior"]["PREFIX"] + name, b"")
+            with self.assertRaisesRegex(ValueError, "archive inventory"):
+                panel["verify"](mixed)
+            composer = root / "composer"
+            composer.write_bytes(bytes(319240))
+            with self.assertRaisesRegex(ValueError, "Unexpected content"):
+                panel["build"](mixed, root, composer, root / "out.zip")
+            self.assertFalse((root / "out.zip").exists())
+            with self.assertRaises(ValueError):
+                panel["pressure"](b"ro.lmk.delay_monitors_until_boot=true\n")
+
     def test_startup_preserves_device_files(self):
         old, new = export["inventory"](), startup["inventory"]()
         self.assertEqual(list(old), list(new))

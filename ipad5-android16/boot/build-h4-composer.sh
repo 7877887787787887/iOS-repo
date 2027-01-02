@@ -3,8 +3,8 @@
 set -euo pipefail
 umask 077
 export LC_ALL=C
-[[ $# == 4 || ($# == 5 && $5 =~ ^--(frame-timing|layer-timing|direct|cached|bars|home|transitions|keyboard)$) ]] || {
-    echo "Usage: $0 AOSP FIXED_PAIR ALLOCATOR_BUILD NEW_OUTPUT [--frame-timing|--layer-timing|--direct|--cached|--bars|--home|--transitions|--keyboard]" >&2
+[[ $# == 4 || ($# == 5 && $5 =~ ^--(frame-timing|layer-timing|direct|cached|bars|home|transitions|keyboard|panel)$) ]] || {
+    echo "Usage: $0 AOSP FIXED_PAIR ALLOCATOR_BUILD NEW_OUTPUT [--frame-timing|--layer-timing|--direct|--cached|--bars|--home|--transitions|--keyboard|--panel]" >&2
     exit 2
 }
 b=$(dirname "$(realpath -e "$0")")
@@ -41,24 +41,28 @@ if [[ $# == 5 ]]; then
     if [[ $5 != --frame-timing ]]; then
         (cd "$src"; git apply --no-index "$b/h4-composer-layers.patch")
     fi
-    if [[ $5 =~ ^--(direct|cached|bars|home|transitions|keyboard)$ ]]; then
+    if [[ $5 =~ ^--(direct|cached|bars|home|transitions|keyboard|panel)$ ]]; then
         (cd "$src"; git apply --no-index "$b/h4-composer-direct.patch")
         cp "$b/h4-direct.inc" "$src/hwc2_device/"
         if [[ $5 != --direct ]]; then
             (cd "$src"; git apply --no-index "$b/h4-composer-cache.patch")
         fi
-        if [[ $5 == --bars || $5 == --home || $5 == --transitions || $5 == --keyboard ]]; then
+        if [[ $5 == --bars || $5 == --home || $5 == --transitions || $5 == --keyboard || $5 == --panel ]]; then
             (cd "$src"; git apply --no-index "$b/h4-composer-bars.patch")
         fi
-        if [[ $5 == --home || $5 == --transitions || $5 == --keyboard ]]; then
+        if [[ $5 == --home || $5 == --transitions || $5 == --keyboard || $5 == --panel ]]; then
             cp "$b/h4-wallpaper.inc" "$src/hwc2_device/"
             (cd "$src"; git apply --no-index "$b/h4-composer-home.patch")
         fi
-        if [[ $5 == --transitions || $5 == --keyboard ]]; then
+        if [[ $5 == --transitions || $5 == --keyboard || $5 == --panel ]]; then
             (cd "$src"; git apply --no-index "$b/h4-composer-transitions.patch")
         fi
-        if [[ $5 == --keyboard ]]; then
+        if [[ $5 == --keyboard || $5 == --panel ]]; then
             (cd "$src"; git apply --no-index "$b/h4-composer-keyboard.patch")
+        fi
+        if [[ $5 == --panel ]]; then
+            cp "$b/h4-panel-check.h" "$src/hwc2_device/"
+            (cd "$src"; git apply --no-index "$b/h4-composer-panel.patch")
         fi
     fi
 else
@@ -148,7 +152,9 @@ for f in orig composer; do
     readelf -Wl "$f" | awk '$1=="LOAD" {n++;if ($NF!="0x4000") exit 1} END{if(n<3)exit 1}'
 done
 cmp orig.needed composer.needed
-if [[ ${5-} == --keyboard ]]; then
+if [[ ${5-} == --panel ]]; then
+    echo 'f2a76f4ebe66beeffb6b35d8028383c49533c8307aa38d85f85bd39dbad9fcfb  composer' | sha256sum -c -
+elif [[ ${5-} == --keyboard ]]; then
     echo 'ea40a4478583363fcf92c93d90ebc78926c8f94b1f74611d049cfe222e2767dc  composer' | sha256sum -c -
 elif [[ ${5-} == --transitions ]]; then
     echo '88ba12789e264a44f1780a4ae3656fea65b7130075a469a2d1697c20f50c06a3  composer' | sha256sum -c -

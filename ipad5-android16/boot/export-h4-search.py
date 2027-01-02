@@ -55,12 +55,13 @@ def rebind(trial, *, prior=package, system=SYSTEM, stage=STAGE, validate=check_t
     tablet = package["TABLET"]
     pair, files, _ = tablet["c"]["verify_inputs"](
         trial["linux"], trial["initrd"], tablet["dual"]["KERNEL"], prior["INITRD"])
-    check(pair == {"system.img": prior["SYSTEM"], "vendor.img": package["VENDOR"]}
+    prior_vendor = prior.get("VENDOR", package["VENDOR"])
+    check(pair == {"system.img": prior["SYSTEM"], "vendor.img": prior_vendor}
           and files["images.sha256"] == trial["images.sha256"]
           and sha(files["j72t-preinit"]) == prior["PREINIT"], "Wrong original binding")
     edits = {"j72t-preinit": files["j72t-preinit"].replace(prior["STAGE"].encode(), stage.encode()),
              "images.sha256": trial["images.sha256"].replace(prior["SYSTEM"].encode(), system.encode())
-                              .replace(package["VENDOR"].encode(), vendor.encode())}
+                              .replace(prior_vendor.encode(), vendor.encode())}
     trial["images.sha256"] = edits["images.sha256"]
     trial["initrd"] = tablet["dual"]["merge"]["replace"](gzip.decompress(trial["initrd"]), edits)
     trial["SHA256SUMS"] = "".join(f"{sha(trial[n])}  {n}\n" for n in package["TRIAL_NAMES"]).encode()

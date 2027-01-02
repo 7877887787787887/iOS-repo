@@ -3,7 +3,9 @@
 set -euo pipefail
 cd "$(dirname "$(realpath -e "$0")")"
 tmp=$(mktemp -d)
-trap 'rm -f "$tmp/test-output" "$tmp/test-mapper-wait"; rmdir "$tmp"' EXIT
+trap 'rm -f "$tmp/test-output" "$tmp/test-mapper-wait" "$tmp/test-panel"; rmdir "$tmp"' EXIT
+c++ -std=c++17 -Wall -Wextra -Werror test-h4-panel-check.cpp -o "$tmp/test-panel"
+"$tmp/test-panel"
 c++ -std=c++17 -Wall -Wextra -Werror test-pvr-mapper5-wait.cpp -o "$tmp/test-mapper-wait"
 "$tmp/test-mapper-wait"
 bash -n build-pvr-mapper5-declared.sh

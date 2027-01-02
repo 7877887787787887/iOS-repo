@@ -103,6 +103,79 @@ def preceding_dex_time(mem, start, fields, daemon):
             and mem[end-1] == 0 and b"\0" not in mem[pos+len(DEX_TIME):end-1])
 
 
+def final_art_tail(mem, start, fields, first):
+    """The final ART entry can be followed by system startup in logd's main buffer."""
+    header = ui["decoder"]["HEADER"]
+    uid, server, worker, seq, _, ns, size = fields
+    tail = size-len(first)
+    if (uid != 1000 or not 0 < server < 4194304 or not 0 < worker < 4194304
+            or not 2 < seq < 1 << 48 or ns >= 10**9 or not 0 < tail < size <= 640
+            or not first.startswith(RESULT_PREFIX) or b"{dexContainerFile=/apex/" not in first):
+        return None
+    # Demand the ODEX verdict and skip from the same artd thread just before
+    # the result. Use their exact path to constrain the noncontiguous tail.
+    stop = start-header.size
+    skip = stop-len(ART_SKIP)-header.size
+    prefix = b"\x04artd\0GetBestInfo: odex next to the dex file ("
+    low = start//16384*16384
+    if skip <= low+header.size or mem[skip+header.size:stop] != ART_SKIP:
+        return None
+    begin = mem.rfind(prefix, max(low+header.size, skip-512), skip)
+    if begin < 0:
+        return None
+    anchor = begin-header.size
+    before = mem[anchor:start+len(first)]
+    info = header.unpack_from(mem, anchor)
+    decision = header.unpack_from(mem, skip)
+    def stamp(row):
+        return row[4]*10**9 + row[5]
+    if (info[0] != 1082 or not 0 < info[1] < 4194304 or not 0 < info[2] < 4194304
+            or info[:3] != decision[:3] or (info[3], decision[3]) != (seq-2, seq-1)
+            or info[5] >= 10**9 or decision[5] >= 10**9
+            or not stamp(info) <= stamp(decision) <= stamp(fields)
+            or info[6] != skip-begin or decision[6] != len(ART_SKIP)
+            or header.unpack_from(mem, stop) != fields):
+        return None
+    expected = {prefix + (pre["OAT"] + pre["encoded"](path) + ".odex").encode()
+                + b") is kOatUpToDate with filter 'verify' executable 'false'\0": path.encode()
+                for path in pre["locations"]()}
+    path = expected.get(bytes(mem[begin:skip]))
+    if not path:
+        return None
+    # logd sequence numbers are global across buffers. Match three complete
+    # adjacent messages from this server's main thread, in order, on one page.
+    markers = (b"\x04HidlServiceManagement\0Trying to get transport of android.hardware.oemlock@1.0::"
+               b"IOemLock/default without hwservicemanager\0",
+               b"\x03ConnectivityModuleConnector\0Network stack init\0",
+               b"\x03NetworkStackClient\0Network stack init\0")
+    matches = []
+    for page in range(0, len(mem)-tail-header.size, 16384):
+        if page == low or mem[page+tail-1] != 0:
+            continue
+        pos, prev = page+tail, fields
+        for marker in markers:
+            end = pos+header.size+len(marker)
+            if end > len(mem) or mem[pos+header.size:end] != marker:
+                break
+            nxt = header.unpack_from(mem, pos)
+            if (nxt[:3] != (1000, server, server) or nxt[6] != len(marker)
+                    or not prev[3] < nxt[3] <= seq+128 or nxt[5] >= 10**9
+                    or not stamp(prev) <= stamp(nxt) <= stamp(info)+200000000):
+                break
+            pos, prev = end, nxt
+        else:
+            matches.append((page, mem[page:pos]))
+    if len(matches) != 1:
+        return None
+    page, fragment = matches[0]
+    payload = first+fragment[:tail]
+    if (before != mem[anchor:start+len(first)] or fragment != mem[page:page+len(fragment)]
+            or not payload.endswith(b"}\0") or payload.count(b"\0") != 2
+            or b"] DexContainerFileDexoptResult{dexContainerFile="+path+b", primaryAbi=" not in payload):
+        return None
+    return payload
+
+
 def art_continuation(mem, start, fields, *, split_prefix=False):
     """Require unique adjacent ART evidence before crossing a guest page."""
     header = ui["decoder"]["HEADER"]
@@ -158,6 +231,8 @@ def art_continuation(mem, start, fields, *, split_prefix=False):
                 (not split_prefix or (first+mem[page:page+tail]).startswith(RESULT_PREFIX)) and
                 b"\0" not in data.split(b"\0", 1)[1][:-1]):
             hits.append((page, mem[page:end]))
+    if not hits and not split_prefix:
+        return final_art_tail(mem, start, fields, first)
     if len(hits) != 1:
         return None
     page, fragment = hits[0]

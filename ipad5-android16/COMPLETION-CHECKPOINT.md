@@ -5,9 +5,9 @@ full boot under 30 seconds. The overall goal remains incomplete.
 
 | Requirement | Current evidence | Completion |
 | --- | --- | --- |
-| VM reaches interactive Android within 30 seconds | [Trial 621](boot/h4-mapper621.md) with the untimed mapper reached Home in 18.92 s. Boot completion with enforcing SELinux was observed by 19.19 s, focus by 19.94 s and keyboard by 24.03 s | Demonstrated in the VM |
-| VM navigation remains functional | Trial 621 matched all 22 navigation targets with the same SystemUI and final Launcher focus. The untimed search passed. An earlier run lost the keyboard acknowledgment | Demonstrated with an intermittent issue |
-| Interactive performance | Trial 621 reached Clock in 3.59 s from search. Trial 620 Settings swipes produced about 20 sampled changes per second | Further work needed |
+| VM reaches interactive Android within 30 seconds | [Trial 633](boot/h4-panel633.md) reached Home at 18.66 s, confirmed enforcing boot completion by 19.00 s and Launcher focus at 19.85 s. Another run matched the keyboard at 22.62 s | Demonstrated in the VM |
+| VM navigation remains functional | Trial 633 matched 22 of 22 targets and returned to focused Home with the same SystemUI. The median match took 487.5 ms. A separate keyboard run confirmed both show requests and dismissal | Demonstrated in the VM |
+| Interactive performance | Clock opened in 971 ms from search in trial 633. Settings swipes measured 55.82–59.93 changes per second. Three long intervals remain | Further work needed |
 | Simulated PowerVR image imports | Trial 621 recovered a 75 ms delayed padded import. The 225 ms stall triggered rejection and later full-size imports succeeded. All six cases passed with the untimed mapper | Tested under controlled delays, intermittent risks remain |
 | Startup memory pressure | The control lost Permission Controller during direct reclaim. The trial 621 VM defers pressure monitoring until boot completion and verifies its activation | Tested in VM only |
 | No outstanding runtime faults | The navigation run confirmed the controller froze normally and ExtServices completed cleanup. Intermittent keyboard cancellation, unrelated Binder callback throttling, notification delivery and a previous native fatal signal still need investigation | Incomplete |
@@ -15,8 +15,8 @@ full boot under 30 seconds. The overall goal remains incomplete.
 | Physical boot under 30 seconds | No successful current-candidate physical timing | Unverified |
 | Physical graphics acceleration | Isolated PowerVR tests and simulated import tests passed, full Android presentation remains unverified | Incomplete |
 | Working hardware drivers under Android | Physical Wi-Fi connectivity, audio, charging, sleep and combined touch/display remain unverified | Incomplete |
-| Matching complete physical candidate | Trial 620 adds 18 ARM64 preopt pairs and earlier sensor discovery to trial 619 with matching kernel and device tree | Prepared offline |
-| Reliable recovery on this candidate | Trial 620 disposable FAT publication and rollback passed. Early hardware hangs and timed recovery on the iPad remain unverified | Incomplete |
+| Matching complete physical candidate | Trial 633 includes the tested compositor and launcher, earlier sensor discovery and 18 ARM64 preopt pairs with the J72t kernel and device tree | Prepared offline |
+| Reliable recovery on this candidate | Trial 633 disposable FAT publication and rollback passed. Early hardware hangs and timed recovery on the iPad remain unverified | Incomplete |
 
 ## Evidence and next diagnostic
 
@@ -44,6 +44,10 @@ required to resolve the physical display fault and prove the hardware goals.
 
 ## Saved results
 
+- [Trial 633 device package, ADBE validation and VM timing](boot/h4-panel633.md)
+- [Trial 632 keyboard and 60 Hz scrolling measurements](boot/h4-keyboard632.md)
+- [Trial 631 Home and dock changes](boot/h4-home631.md)
+- [Trial 621 PowerVR import and pressure tests](boot/h4-mapper621.md)
 - [Trial 620 startup, sensor discovery, graphics and J72t archive](boot/h4-preopt620.md)
 - [Trial 619 timing, Health Connect, graphics and J72t archive](boot/h4-startup619.md)
 - [Cold boot, scrolling, keyboard and ExtServices](boot/h4-vm-618.md)

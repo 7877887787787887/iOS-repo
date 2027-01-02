@@ -1,0 +1,90 @@
+--- a/hwc2_device/HwcDisplay.h
++++ b/hwc2_device/HwcDisplay.h
+@@ -284,5 +284,6 @@
+   HwcLayer client_layer_;
+   std::shared_ptr<struct H4Direct> direct_;
+-  std::shared_ptr<LayerData> prepared_;
++  std::optional<AtomicCommitArgs> prepared_;
++  bool direct_rejected_ = false;
+   std::unique_ptr<HwcLayer> writeback_layer_;
+   uint16_t virtual_disp_width_{};
+--- a/hwc2_device/HwcDisplay.cpp
++++ b/hwc2_device/HwcDisplay.cpp
+@@ -35,4 +35,5 @@
+ 
+ #include "h4-direct.inc"
++#include "h4-panel-check.h"
+ 
+ using ::android::DrmDisplayPipeline;
+@@ -354,5 +355,5 @@
+   prepared_.reset();
+   const auto* screen = GetCurrentConfig();
+-  if (handle_ == kPrimaryDisplay && type_ == HWC2::DisplayType::Physical &&
++  if (!direct_rejected_ && handle_ == kPrimaryDisplay && type_ == HWC2::DisplayType::Physical &&
+       GetPipe().device->IsAdbe() && !staged_mode_config_id_ && screen &&
+       screen->mode.GetRawMode().hdisplay == 1536 && screen->mode.GetRawMode().vdisplay == 2048 &&
+@@ -360,8 +361,27 @@
+       (layers_.size() == 1 || (layers_.size() >= 3 && layers_.size() <= 5))) {
+     if (!direct_) direct_ = std::make_shared<H4Direct>();
+-    prepared_ = direct_->Compose(*GetPipe().device, GetOrderLayersByZPos());
+-    if (prepared_) {
+-      for (auto& pair : layers_) pair.second.SetValidatedType(HWC2::Composition::Device);
+-      return {};
++    auto frame = direct_->Compose(*GetPipe().device, GetOrderLayersByZPos());
++    if (frame) {
++      // A valid framebuffer ID alone does not establish that the iBoot
++      // pitch and the pipe's DMA address window allow this allocation.
++      AtomicCommitArgs candidate{};
++      candidate.composition = DrmKmsPlan::CreateDrmKmsPlan(GetPipe(), {*frame}, std::nullopt);
++      candidate.color_matrix = identity_color_matrix_;
++      candidate.content_type = content_type_;
++      candidate.colorspace = colorspace_;
++      candidate.hdr_metadata = hdr_metadata_;
++      candidate.min_bpc = min_bpc_;
++      if (h4::CheckPanel(candidate, *GetPipe().atomic_state_manager, prepared_)) {
++        for (auto& pair : layers_) pair.second.SetValidatedType(HWC2::Composition::Device);
++        return {};
++      }
++      // Return to the BGRA client backend while SurfaceFlinger can still
++      // supply a client target for this frame. Do not retry on every vsync.
++      ALOGW("J72t ADBE direct validation failed, using client composition");
++      direct_rejected_ = true;
++    }
++    if (direct_rejected_ || direct_->disabled) {
++      direct_rejected_ = true;
++      direct_.reset();
+     }
+   }
+@@ -432,15 +452,17 @@
+   AtomicCommitArgs a_args{};
+   if (prepared_) {
+-    current_plan_ = DrmKmsPlan::CreateDrmKmsPlan(GetPipe(), {*prepared_}, std::nullopt);
++    // Submit exactly the plan which passed TEST_ONLY. If runtime state
++    // changes between the two ioctls, revalidate as client next frame.
++    a_args = std::move(*prepared_);
+     prepared_.reset();
+-    if (!current_plan_) return false;
+-    a_args.composition = current_plan_;
+-    a_args.color_matrix = identity_color_matrix_;
+-    a_args.content_type = content_type_;
+-    a_args.colorspace = colorspace_;
+-    a_args.hdr_metadata = hdr_metadata_;
+-    a_args.min_bpc = min_bpc_;
+-    if (GetPipe().atomic_state_manager->ExecuteAtomicCommit(a_args) != 0)
++    current_plan_ = a_args.composition;
++    if (GetPipe().atomic_state_manager->ExecuteAtomicCommit(a_args) != 0) {
++      direct_rejected_ = true;
++      direct_.reset();
++      current_plan_.reset();
++      ++total_stats_.failed_kms_present_;
++      ALOGE("J72t ADBE direct present failed after validation");
+       return false;
++    }
+   } else {
+     ret = CreateComposition(a_args);
+@@ -493,4 +515,5 @@
+   prepared_.reset();
+   direct_.reset();
++  direct_rejected_ = false;
+   if (pipeline_ != nullptr) {
+     AtomicCommitArgs a_args{};

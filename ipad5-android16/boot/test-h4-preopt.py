@@ -12,6 +12,42 @@ pre = vm["pre"]
 
 
 class Preopt(unittest.TestCase):
+    def test_last_result_crossing_page_before_system_startup(self):
+        header = vm["ui"]["decoder"]["HEADER"]
+        path = next(p for p in pre["locations"]() if p.endswith("/DeviceLockController.apk"))
+        oat = (pre["OAT"] + pre["encoded"](path) + ".odex").encode()
+        info = (b"\x04artd\0GetBestInfo: odex next to the dex file (" + oat +
+                b") is kOatUpToDate with filter 'verify' executable 'false'\0")
+        def entry(uid, pid, tid, seq, data):
+            return header.pack(uid, pid, tid, seq, 501, seq*1000, len(data)) + data
+        result = (vm["RESULT_PREFIX"] + b"[packageName = com.android.devicelockcontroller] "
+                  b"DexContainerFileDexoptResult{dexContainerFile=" + path.encode() +
+                  b", primaryAbi=true, abi=arm64-v8a, actualCompilerFilter=verify, status=SKIPPED, "
+                  b"dex2oatWallTimeMillis=0, dex2oatCpuTimeMillis=0, sizeBytes=0}\0")
+        cut = result.index(b"Controller@")+4
+        head = (entry(1082, 981, 994, 5501, info) + entry(1082, 981, 994, 5502, vm["ART_SKIP"])
+                + entry(1000, 851, 979, 5503, result)[:header.size+cut])
+        middle = (b"\x04HidlServiceManagement\0Trying to get transport of android.hardware.oemlock@1.0::"
+                  b"IOemLock/default without hwservicemanager\0")
+        tail = (result[cut:] + entry(1000, 851, 851, 5533, middle)
+                + entry(1000, 851, 851, 5568, b"\x03ConnectivityModuleConnector\0Network stack init\0")
+                + entry(1000, 851, 851, 5571, b"\x03NetworkStackClient\0Network stack init\0"))
+        mem = bytearray(65536)
+        mem[16384-len(head):16384] = head
+        mem[32768:32768+len(tail)] = tail
+        start = 16384-cut
+        fields = header.unpack_from(mem, start-header.size)
+        check = vm["art_continuation"]
+        self.assertEqual(check(mem, start, fields), result)
+        for off in (16384-len(head), start-header.size-2, start-1, 32768,
+                    32768+len(result)-cut+4, 32768+len(result)-cut+18,
+                    32768+tail.index(b"ConnectivityModuleConnector"), 32768+len(tail)-2):
+            bad = bytearray(mem)
+            bad[off] ^= 1
+            self.assertIsNone(check(bad, start, fields), off)
+        mem[49152:49152+len(tail)] = tail
+        self.assertIsNone(check(mem, start, fields))
+
     def test_split_daemon_after_gc_requires_the_exact_package_decision(self):
         header = vm["ui"]["decoder"]["HEADER"].pack
         path = next(p for p in pre["locations"]() if p.endswith("/OsuLogin.apk"))

@@ -25,16 +25,20 @@ def remote(command, payload=b""):
 
 
 def probe(package, current, profile="launch104", *, source=None, allocator=None):
-    require(profile in ("launch104", "tablet321") or profile in DIAGNOSTICS, "Unknown preflight profile")
+    require(profile in ("launch104", "tablet321", "panel-diagnostic") or profile in DIAGNOSTICS,
+            "Unknown preflight profile")
     variant = runpy.run_path(str(here / "h4-tablet-codec.py")) if profile == "tablet321" else None
     prime = None
+    if profile == "panel-diagnostic":
+        require(source is None and allocator is None, "Expected a standalone panel package")
+        prime = runpy.run_path(str(here / "export-h4-panel.py"))
     if profile in DIAGNOSTICS:
         package_module = runpy.run_path(str(here / DIAGNOSTICS[profile]))
         # The wrappers update the original verifier's globals.
         prime = package_module.get("module", package_module)["verify"].__globals__
     require(re.fullmatch(r"/run/j72t-display-[a-zA-Z0-9]+/panel7/trial", current),
             "Expected the private installed H4 validation workspace")
-    if prime:
+    if profile in DIAGNOSTICS:
         require(source is not None and allocator is not None, "Expected original tablet321 and diagnostic allocator")
         prime["verify"](source, allocator, package)
     trial = package / "trial"
@@ -63,7 +67,7 @@ def probe(package, current, profile="launch104", *, source=None, allocator=None)
                 "Wrong diagnostic image binding")
     for name, pin in hashes.items():
         image = ((source / "pair/system.img" if name == "system.img" else package / "vendor.img")
-                 if prime else package / "pair" / name)
+                 if profile in DIAGNOSTICS else package / "pair" / name)
         require(image.is_file() and not image.is_symlink(), "Expected regular image")
         with image.open("rb") as stream:
             c["verify_image"](stream, pin, name)
@@ -104,12 +108,13 @@ print('PASS live 2-CPU layout and root filesystem identity.')
 if __name__ == "__main__":
     os.umask(0o077)
     args = sys.argv[1:]
-    flags = {"--codec-tablet": "tablet321", **{"--" + key: key for key in DIAGNOSTICS}}
+    flags = {"--codec-tablet": "tablet321", "--panel-diagnostic": "panel-diagnostic",
+             **{"--" + key: key for key in DIAGNOSTICS}}
     profile = flags.get(args[0], "launch104") if args else "launch104"
     if profile != "launch104":
         args = args[1:]
     if len(args) != (4 if profile in DIAGNOSTICS else 2):
-        raise SystemExit("Expected [--codec-tablet] PACKAGE LIVE_DIR or " +
+        raise SystemExit("Expected [--codec-tablet|--panel-diagnostic] PACKAGE LIVE_DIR or " +
                          "|".join("--" + key for key in DIAGNOSTICS) + " CANDIDATE TABLET321 ALLOCATOR LIVE_DIR")
     try:
         if profile in DIAGNOSTICS:
