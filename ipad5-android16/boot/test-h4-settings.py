@@ -1,4 +1,4 @@
-"""Check guest lifecycle evidence and the two isolated Settings builds."""
+"""Check guest startup evidence and the isolated Settings builds."""
 import copy
 from pathlib import Path
 import runpy
@@ -65,9 +65,67 @@ class TestSettings(unittest.TestCase):
         with self.assertRaises(ValueError):
             audit["analyze"](apps, rows, dict(span, start_to_display_ms=99))
 
+    def test_outer_views(self):
+        apps, rows, span = fixture()
+        stack = ["+setAdapter", "-setAdapter", "+onMeasure", "+dispatchLayoutStep2",
+                 "-dispatchLayoutStep2", "-onMeasure", "+onLayout", "-onLayout", "+draw", "-draw"]
+        for i, item in enumerate(stack):
+            tick = (8+i if i < 2 else 58+i)
+            msg = ("begin " if item.startswith("+") else "end ") + "RecyclerView." + item[1:]
+            when = (1210000 + i*210000) if i < 2 else tick*1000000
+            rows.append([tick, when, 1000, 234, "J72Views", msg])
+        spans = audit["analyze"](apps, rows, span, views=True)["views"]
+        self.assertEqual(spans["layout_passes_ms"], [1])
+        self.assertEqual(spans["draw_end_to_display_ms"], 34)
+        bad = [59, 59000000, 1000, 234, "J72Views", "end LinearLayoutManager.fill"]
+        with self.assertRaises(ValueError):
+            audit["analyze"](apps, rows+[bad], span, views=True)
+        self.assertEqual(audit["analyze"](apps, audit["outer_views"](rows+[bad]), span, views=True)["views"], spans)
+        for i in range(10):
+            missing = rows.copy()
+            missing.pop(-1-i)
+            with self.assertRaises(ValueError):
+                audit["analyze"](apps, audit["outer_views"](missing), span, views=True)
+
+    def test_layout_decision(self):
+        apps, _, span = fixture()
+        self.assertEqual(audit["launch_span"](apps), span)
+        record = [60, 86000000, 1000, 234, "J72HomeList", "decision 0"]
+        self.assertTrue(audit["layout_decision"](apps, [record], span)["reused"])
+        fallback = record[:5]+["decision 6"]
+        self.assertFalse(audit["layout_decision"](apps, [fallback], span)["reused"])
+        for field, value in ((0, 4), (1, 101000001), (2, 1001), (3, 235), (4, "Other"), (5, "decision 99")):
+            invalid = record.copy()
+            invalid[field] = value
+            with self.assertRaises(ValueError):
+                audit["layout_decision"](apps, [invalid], span)
+        with self.assertRaises(ValueError):
+            audit["layout_decision"](apps, [record, fallback], span)
+        with self.assertRaises(ValueError):
+            audit["launch_span"](apps + [[10] + apps[1][1:]])
+
+    def test_body_pixels(self):
+        api = runpy.run_path(str(here / "compare-h4-settings.py"))
+        frame = bytearray(384*512*3)
+        a = api["body"](bytes(frame))
+        frame[12*384*3-1] = 123
+        frame[453*384*3] = 55
+        self.assertEqual(a, api["body"](bytes(frame)))
+        frame[12*384*3] = 80
+        frame[12*384*3+1] = 72
+        frame[453*384*3-1] = 242
+        sample = api["body"](bytes(frame))
+        result = api["compare"]([a]*7, [a]*6+[sample])
+        self.assertEqual(result[-1], dict(changed_pixels=2, peak_channel_delta=242, bounds=[0, 12, 383, 452]))
+        self.assertEqual(sum(row["changed_pixels"] for row in result), 2)
+        with self.assertRaises(ValueError):
+            api["compare"]([a]*6, [a]*7)
+
     def test_bindings(self):
         old = derive["SCROLL_TILES"]
-        for name, trial, count in (("SETTINGS_TIMING", "700", 29464), ("SETTINGS_IMAGE", "701", 11521)):
+        for name, trial, count in (("SETTINGS_TIMING", "700", 29464), ("SETTINGS_IMAGE", "701", 11521),
+                                   ("SETTINGS_VIEWS", "702", 31724),
+                                   ("SETTINGS_LAYOUT", "703", 31736)):
             item = derive[name]
             self.assertEqual(item.parent.guest, old.ramdisk)
             self.assertEqual(item.parent.system, old.target_system)

@@ -21,24 +21,32 @@ def build(compiler, system, payloads, reference, apk, output):
 
 
 def compile_app(compiler, system, payloads, reference, apk, output, relative, *,
-                wake=False, dropbox=False, timing=False, app_profile=None):
+                wake=False, dropbox=False, timing=False, settings_variant=None, app_profile=None):
     check(digest(compiler) == "65bcf721ca8a4b7eea753f1110829d05cd79d00232d9df9a2abd308ae779ac96",
           "Expected the Android 16 host dex2oat64")
     service = relative == "framework/services"
     check(service or re.fullmatch(r"(?:(?:product|system_ext)/)?(?:priv-)?app/[A-Za-z0-9]+", relative),
           "Unexpected precompiled app path")
     name = Path(relative).name
+    if timing:
+        check(settings_variant is None, "Ambiguous Settings experiment")
+        settings_variant = "timing"
     if app_profile is not None:
-        check(not (timing or wake or dropbox) and relative == "system_ext/priv-app/Settings"
+        check(not (settings_variant or wake or dropbox) and relative == "system_ext/priv-app/Settings"
               and digest(reference) == "8f28c7d631a788ee3c3a093970fd3e509f092b6478276153a11929c072d7cda4"
               and digest(apk) == "9abb0d38bfae9ec4317ea15dd569113ebb0bdeccf50220b2650d0650335a8130"
               and digest(app_profile) == "fa615620b2f4a8d6fc2c6ab9110cd3bded73a9bbcba66db1cea87f1b4604a2fe",
               "Unexpected Settings startup profile")
-    if timing:
+    if settings_variant is not None:
+        expected = {
+            "timing": "d7a47c8759d3cdca093ba0f55fa7b6123c76107cbeaa8319ca74ee32e72de792",
+            "views": "5554390350071f29e75992ad6f7a752ff03f31fd8dbd6c00a0dd481c2ae3cd5c",
+            "layout": "1d8bd8f2bf2e8a712695cd2793dcc6b4b35472875cbdc316f87daae912844696",
+        }[settings_variant]
         check(relative == "system_ext/priv-app/Settings"
               and digest(reference) == "8f28c7d631a788ee3c3a093970fd3e509f092b6478276153a11929c072d7cda4"
-              and digest(apk) == "d7a47c8759d3cdca093ba0f55fa7b6123c76107cbeaa8319ca74ee32e72de792",
-              "Unexpected Settings timing package")
+              and digest(apk) == expected,
+              "Unexpected experimental Settings package")
     header = reference.read_bytes()[:32768]
     bcp = header.split(b"bootclasspath\0")[1].split(b"\0")[0].decode()
     context = "PCL" + header.split(b"classpath\0PCL")[1].split(b"\0")[0].decode()
@@ -92,7 +100,7 @@ def compile_app(compiler, system, payloads, reference, apk, output, relative, *,
         proc = subprocess.run(args, cwd=work, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         check(not proc.returncode and b"imageless" not in proc.stdout and b" E dex2oat" not in proc.stdout,
               proc.stdout[-1500:].decode(errors="replace"))
-        if name == "Settings" and not timing and app_profile is None:
+        if name == "Settings" and settings_variant is None and app_profile is None:
             helpers["settings_art"](work)
         else:
             new_header = (work / (name + ".odex")).read_bytes()[:32768]

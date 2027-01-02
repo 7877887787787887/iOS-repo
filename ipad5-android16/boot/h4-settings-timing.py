@@ -1,4 +1,4 @@
-"""Build an offline VM image with timing markers for the first Settings launch."""
+"""Build a private VM experiment for the first Settings launch."""
 import argparse
 import os
 from pathlib import Path
@@ -24,16 +24,31 @@ FILES = (
 )
 
 
+VIEWS = (
+    "5554390350071f29e75992ad6f7a752ff03f31fd8dbd6c00a0dd481c2ae3cd5c",
+    "ff2af89b589f14f73fb57d789312fb4272b0a07d8d24f88d56358d9886dc7ff1",
+    "3c4e0ed7eb356ad947926eb38e09e943a173d783c199094c54ab0ae54fbab3e8",
+)
+
+
+LAYOUT = (
+    "1d8bd8f2bf2e8a712695cd2793dcc6b4b35472875cbdc316f87daae912844696",
+    "c211f072034c012d50b2f4802156286f94fde76ab0ebc68619cabe5f28901a6b",
+    "6d961e6c8c7199093387b99d87b2db389529cd62ca0792cc66ee274881d5e280",
+)
+
+
 def checked(path, pin):
     check(path.is_file() and not path.is_symlink() and digest(path) == pin,
           "Expected matching regular file " + path.name)
 
 
-def prepare(compiler, tree, apex, app, work, copy, *, apk):
-    checked(apk, FILES[0][2])
+def prepare(compiler, tree, apex, app, work, copy, *, apk, variant):
+    pins = {"views": VIEWS, "layout": LAYOUT, "timing": [entry[2] for entry in FILES]}[variant]
+    checked(apk, pins[0])
     oat = work / "oat"
-    api["compile_app"](compiler, tree, apex, app / FILES[1][0], apk, oat, REL, timing=True)
-    for rel, original, traced in FILES:
+    api["compile_app"](compiler, tree, apex, app / FILES[1][0], apk, oat, REL, settings_variant=variant)
+    for (rel, original, _), traced in zip(FILES, pins, strict=True):
         path = apk if rel == FILES[0][0] else oat / Path(rel).name
         checked(path, traced)
         im["update"](copy, "/system/" + REL + "/" + rel, "system_file", original,
@@ -73,7 +88,12 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("system", "aosp", "apk", "output"):
         parser.add_argument(name, type=Path)
+    mode = parser.add_mutually_exclusive_group()
+    for variant in ("views", "layout"):
+        mode.add_argument("--" + variant, action="store_const", const=variant, dest="variant")
+    parser.set_defaults(variant="timing")
     ns = parser.parse_args()
     from functools import partial
-    stage(ns.system.absolute(), ns.aosp.resolve(strict=True), ns.output.absolute(), profile,
-          partial(prepare, apk=ns.apk.absolute()))
+    stage(ns.system.absolute(), ns.aosp.resolve(strict=True), ns.output.absolute(),
+          vm["SETTINGS_" + ns.variant.upper()],
+          partial(prepare, apk=ns.apk.absolute(), variant=ns.variant))

@@ -14,8 +14,16 @@ import java.util.*;
 
 public final class SettingsTiming {
     static final String ROOT = "Lcom/android/settings/";
-    static final String PROBE = ROOT + "homepage/J72Timing;";
-    static final Map<String, List<String>> sites = Map.of(
+    static final String WIDGET = "Landroidx/recyclerview/widget/";
+    static final Map<String, List<String>> views = Map.of(
+            WIDGET+"RecyclerView;", List.of("setAdapter", "onMeasure", "onLayout", "draw", "dispatchLayout",
+                    "dispatchLayoutStep1", "dispatchLayoutStep2", "dispatchLayoutStep3"),
+            WIDGET+"RecyclerView$Adapter;", List.of("createViewHolder", "bindViewHolder"),
+            WIDGET+"LinearLayoutManager;", List.of("onLayoutChildren", "fill", "layoutChunk"));
+    static boolean firstDraw;
+    static String owner;
+    static final String DONE = "finished";
+    static final Map<String, List<String>> lifecycle = Map.of(
             ROOT+"homepage/SettingsHomepageActivity;", List.of("onCreate", "onStart",
                     "initHomepageContainer", "initSearchBarView", "initSplitPairRules",
                     "showSuggestionFragment", "updateHomepageBackground", "updateSplitLayout"),
@@ -25,6 +33,7 @@ public final class SettingsTiming {
                     "onViewCreated", "onStart", "onResume", "refreshAllPreferences", "displayResourceTiles",
                     "refreshDashboardTiles", "checkUiBlocker", "updatePreferenceStates",
                     "updatePreferenceVisibility", "displayResourceTilesToScreen"));
+    static Map<String, List<String>> sites;
     static final List<Method> markers = new ArrayList<>();
     static final Set<String> visited = new HashSet<>();
     static final ImmutableMethodReference log = new ImmutableMethodReference("Landroid/util/Log;",
@@ -32,13 +41,30 @@ public final class SettingsTiming {
 
     static ImmutableMethodReference marker(String label) {
         String name = "mark"+markers.size();
-        var code = new ImmutableMethodImplementation(2, List.of(
+        var code = firstDraw ? viewMarker(label) : new ImmutableMethodImplementation(2, List.of(
             new ImmutableInstruction21c(Opcode.CONST_STRING, 0, new ImmutableStringReference("J72Settings")),
             new ImmutableInstruction21c(Opcode.CONST_STRING, 1, new ImmutableStringReference(label)),
             new ImmutableInstruction35c(Opcode.INVOKE_STATIC, 2, 0, 1, 0, 0, 0, log),
             new ImmutableInstruction10x(Opcode.RETURN_VOID)), List.of(), List.of());
-        markers.add(new ImmutableMethod(PROBE, name, List.of(), "V", 9, Set.of(), Set.of(), code));
-        return new ImmutableMethodReference(PROBE, name, List.of(), "V");
+        markers.add(new ImmutableMethod(owner, name, List.of(), "V", 9, Set.of(), Set.of(), code));
+        return new ImmutableMethodReference(owner, name, List.of(), "V");
+    }
+
+    static ImmutableMethodImplementation viewMarker(String label) {
+        var flag = new ImmutableFieldReference(owner, DONE, "Z");
+        var body = new ArrayList<ImmutableInstruction>();
+        body.add(new ImmutableInstruction31c(Opcode.CONST_STRING_JUMBO, 0, new ImmutableStringReference("J72Views")));
+        body.add(new ImmutableInstruction31c(Opcode.CONST_STRING_JUMBO, 1, new ImmutableStringReference(label)));
+        body.add(new ImmutableInstruction35c(Opcode.INVOKE_STATIC, 2, 0, 1, 0, 0, 0, log));
+        if (label.equals("end RecyclerView.draw")) {
+            body.add(new ImmutableInstruction11n(Opcode.CONST_4, 0, 1));
+            body.add(new ImmutableInstruction21c(Opcode.SPUT_BOOLEAN, 0, flag));
+        }
+        int skip = 2 + body.stream().mapToInt(ImmutableInstruction::getCodeUnits).sum();
+        body.add(0, new ImmutableInstruction21t(Opcode.IF_NEZ, 0, skip));
+        body.add(0, new ImmutableInstruction21c(Opcode.SGET_BOOLEAN, 0, flag));
+        body.add(new ImmutableInstruction10x(Opcode.RETURN_VOID));
+        return new ImmutableMethodImplementation(2, body, List.of(), List.of());
     }
 
     static BuilderInstruction35c call(ImmutableMethodReference target) {
@@ -70,6 +96,10 @@ public final class SettingsTiming {
     }
 
     public static void main(String[] args) throws Exception {
+        firstDraw = args.length == 3 && args[2].equals("--views");
+        if (args.length != 2 && !firstDraw) throw new IllegalArgumentException("Unexpected probe");
+        owner = firstDraw ? WIDGET+"J72Views;" : ROOT+"homepage/J72Timing;";
+        sites = firstDraw ? views : lifecycle;
         var ops = Opcodes.forApi(36);
         var dex = DexFileFactory.loadDexFile(new File(args[0]), ops);
         var out = new DexPool(ops);
@@ -87,8 +117,10 @@ public final class SettingsTiming {
                 if (!visited.contains(tag+"."+method)) throw new IllegalStateException("Missing "+method);
             }
         }
-        out.internClass(new ImmutableClassDef(PROBE, 17, "Ljava/lang/Object;", List.of(), null,
-                Set.of(), List.of(), markers));
+        var fields = new ArrayList<ImmutableField>();
+        if (firstDraw) fields.add(new ImmutableField(owner, DONE, "Z", 10, null, Set.of(), Set.of()));
+        out.internClass(new ImmutableClassDef(owner, 17, "Ljava/lang/Object;", List.of(), null,
+                Set.of(), fields, markers));
         var dest = new FileDataStore(new File(args[1]));
         try { out.writeTo(dest); } finally { dest.close(); }
         System.out.println("Instrumented "+visited.size()+" development methods");
