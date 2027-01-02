@@ -58,7 +58,50 @@ def swipes(data, history, recorded, frames):
     return result
 
 
-def replay(path):
+def launch_cost(data, history, audit, frames, saved):
+    """Validate only the matching three-plane expanded frames on the rapid route."""
+    if data.get("rapid") is not True or data.get("short_trace"):
+        raise ValueError("Expected rapid comparison")
+    by_id = {row[0]: row for row in frames}
+    commits = {row[0]: row for row in history}
+    if len(by_id) != len(frames) or len(commits) != len(history):
+        raise ValueError("Duplicate presentation")
+    seen = set()
+    result = {}
+    for app in ("Settings", "Files", "Clock"):
+        i, = [i for i,e in enumerate(data["events"]) if e[0] == app]
+        start = data["events"][i][1][0][0]
+        end = start + audit[app.lower()]["first_ms"]/1000 + .000051
+        if not start < end < data["events"][i+1][1][0][0]:
+            raise ValueError("Unexpected first layout time")
+        seqs = [seq for t,seq in data["frames"] if start <= t <= end]
+        prev = max(seq for t,seq in data["frames"] if t < start)
+        if not seqs or any(s != prev+2*(index+1) for index,s in enumerate(seqs)):
+            result[app] = None
+            continue
+        elapsed = []
+        kept = 0
+        for seq in seqs:
+            _, order, begin, finish, client, present, done, _, layout, layers = by_id[seq]
+            if (order in seen or not present <= commits[seq][2] <= done
+                    or composer["screen_layout"]([tuple(row) for row in layers]) != layout):
+                raise ValueError("Mismatched launch presentation")
+            seen.add(order)
+            if layout != "premult_expanded":
+                continue
+            count = saved[str(order)] if saved is not None else 0
+            if (type(count) is not int or not 0 <= count <= 1732
+                    or client or not 0 < begin <= finish <= present):
+                raise ValueError("Invalid direct launch timing")
+            elapsed.append(present-begin)
+            kept += count
+        if not elapsed:
+            raise ValueError("No comparable frames during " + app)
+        result[app] = dict(frames=len(elapsed), retained_rows=kept, validate_to_present_ns=elapsed)
+    return result
+
+
+def replay(path, *, launches=False):
     with zipfile.ZipFile(path) as z:
         if len(z.namelist()) != len(set(z.namelist())):
             raise ValueError("Duplicate archive member")
@@ -69,10 +112,17 @@ def replay(path):
         history = read("tour/commits.json")
         recorded = read("tour-audit.log")
         layers = read("frames"+boot["trial"]+".log")
+        if launches:
+            if boot["trial"] not in ("696", "697"):
+                raise ValueError("Expected 696 or 697")
+            saved = read("still-rows.json") if boot["trial"] == "697" else None
     cold["link_frames"](boot, data, history)
     results = swipes(data, history, recorded, layers)
     gaps = [item["refresh_gaps"] for item in results.values()]
     details = [g for item in results.values() for g in item["spacing"]["gaps"]]
+    if launches:
+        return dict(archive=path.name,trial=boot["trial"],
+                    launches=launch_cost(data,history,recorded,layers,saved))
     return dict(archive=path.name, trial=boot["trial"], intervals=sum(g["intervals"] for g in gaps),
                 long_request=sum(len(g["requested"]) for g in gaps),
                 long_flip=sum(len(g["flip"]) for g in gaps),
@@ -90,5 +140,6 @@ def replay(path):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("logs", type=Path, nargs="+")
+    parser.add_argument("--launches", action="store_true", help="Report expanded launch frame costs")
     args = parser.parse_args()
-    print(json.dumps([replay(path) for path in args.logs], indent=2))
+    print(json.dumps([replay(path,launches=args.launches) for path in args.logs], indent=2))

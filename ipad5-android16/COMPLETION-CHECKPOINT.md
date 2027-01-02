@@ -5,6 +5,7 @@ full boot under 30 seconds. The overall goal remains incomplete.
 
 | Requirement | Current evidence | Completion |
 | --- | --- | --- |
+| VM launch rendering | [697 A and B](boot/h4-still697.md) passed the combined audit. Four cold boots showed Home in 26.25 to 27.45 s. Two startup audits were incomplete. | Median time for the affected frames fell 36 percent. Files openings were slower, and 11 of 24 swipes still exceeded 25 ms between changes. Keep 697 experimental. |
 | VM tap and scroll response | [696 F](boot/h4-copy696.md) passed the combined check. Home appeared in 26.50 s. The three icons reacted in 42 to 77 ms, and layouts took 0.81 to 1.12 s. | Ten of 24 swipes across four runs still had gaps over 25 ms. Keep 696 experimental. |
 | VM rapid navigation | [695 B](boot/h4-rapid695.md) passed the combined check with Home at 26.74 s, drawer at 28.02 s and 13 inputs in 13.48 s. | Icon feedback took 38 to 69 ms. Five of six swipes had content gaps over 25 ms. Keep 695 experimental. |
 | VM 691 and 693 | [Boot and gesture tests](boot/h4-blend694.md) recorded three 693 Home times of 27.20 to 28.27 s. A and C passed the combined audit. B lacked consistent LMKD monitor evidence. | Settings and Files opened faster. Six of 18 swipes had a gap above 25 ms. Keep the earlier scrolling comparison. |

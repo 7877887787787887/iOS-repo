@@ -54,11 +54,18 @@ if grep -q '^#include "h4-wallpaper.inc"' "$inc"; then
     elif grep -q 'status == 1, opacity, raised);' "$inc"; then
         echo '#define H4_TEST_SOLID' >>"$tmp/check.cpp"
     fi
+    if grep -q '^#include "h4-still-rows.inc"' "$inc"; then
+        echo '#define H4_TEST_STILL' >>"$tmp/check.cpp"
+        cat "$src/test-h4-still.cpp" >>"$tmp/check.cpp"
+    fi
     cat "$src/test-h4-home.cpp" >>"$tmp/check.cpp"
     echo >>"$tmp/check.cpp"
 fi
 cat >> "$tmp/check.cpp" <<'CPP'
 int main() {
+#ifdef H4_TEST_STILL
+    check_still();
+#endif
 #ifdef H4_TEST_HOME
     check_home();
 #endif

@@ -1,0 +1,78 @@
+--- a/hwc2_device/h4-direct.inc
++++ b/hwc2_device/h4-direct.inc
+@@ -60,4 +60,5 @@
+
+ struct Target {
++  uint32_t solid[kH]{};
+   SharedFd dma;
+   LayerData layer{};
+@@ -159,4 +160,5 @@
+ }
+
++#include "h4-still-rows.inc"
+ #include "h4-wallpaper.inc"
+
+@@ -225,4 +227,5 @@
+   h4::HomePainter painter{};
+   unsigned band_frames = 0;
++  unsigned saved_rows = 0;
+   h4::LaunchScale scaler{}, lower_scaler{};
+   bool disabled = false;
+@@ -358,4 +361,8 @@
+     auto *out = target->output.ptr;
+     const auto *base = input[0]->ptr;
++    const bool splash = count == 3 && !wall &&
++        layers[0]->TraceBlend() == BufferBlendMode::kPreMult;
++    saved_rows = 0;
++    if (!splash) __builtin_memset(target->solid, 0, sizeof(target->solid));
+     if (wall) {
+       auto taken = shade ?
+@@ -375,4 +382,7 @@
+     } else if (single) {
+       h4::Paint(out, base, nullptr, h4::kH);
++    } else if (splash) {
++      saved_rows = h4::PaintStillBars(out, base, input[1]->ptr, input[2]->ptr,
++                                      bottom, raised, target->solid);
+     } else {
+       h4::PaintBars(out, base, input[1]->ptr, input[2]->ptr, bottom, raised);
+--- a/hwc2_device/HwcDisplay.h
++++ b/hwc2_device/HwcDisplay.h
+@@ -121,4 +121,5 @@
+       -> bool;
+
++  unsigned SavedH4Rows() const;
+   bool HasPreparedH4Frame() const { return prepared_.has_value(); }
+
+--- a/hwc2_device/HwcDisplay.cpp
++++ b/hwc2_device/HwcDisplay.cpp
+@@ -517,4 +517,8 @@
+     hwc_->ScheduleHotplugEvent(handle_, DrmHwc::kDisconnected);
+   }
++}
++
++unsigned HwcDisplay::SavedH4Rows() const {
++  return direct_ && prepared_ ? direct_->saved_rows : 0;
+ }
+
+--- a/hwc3/ComposerClient.cpp
++++ b/hwc3/ComposerClient.cpp
+@@ -838,4 +838,5 @@
+     std::vector<HwcDisplay::ReleaseFence> release_fences;
+     const bool prepared_h4 = display->HasPreparedH4Frame();
++    const auto saved_rows = display->SavedH4Rows();
+     const int64_t before_present = primary ? now() : 0;
+     bool ret = display->PresentStagedComposition(hwc3_display
+@@ -860,5 +861,5 @@
+         copy.present = before_present;
+         copy.done = done;
+-        copy.prepared = prepared_h4;
++        copy.prepared = (uint64_t(saved_rows) << 1) | prepared_h4;
+         copy.fenced = present_fence && *present_fence >= 0;
+         copy.layers = release_fences.size();
+@@ -867,5 +868,5 @@
+           if (item.second && item.second != present_fence) ++earlier;
+         copy.earlier = earlier;
+-        copy.magic = 0x313059504f433448ULL;  // H4COPY01
++        copy.magic = 0x323059504f433448ULL;  // H4COPY02
+       }
+       validate_start = validate_end = target = 0;

@@ -97,11 +97,18 @@ def history_slots(mem, marker):
         yield from positions
 
 
-def copy_entries(mem, frames):
+def copy_entries(mem, frames, *, saved=None):
     """Join release selection to the successful primary present for that frame."""
     rows = {}
-    for pos in history_slots(mem, b"H4COPY01"):
+    magic = b"H4COPY01" if saved is None else b"H4COPY02"
+    if saved:
+        raise ValueError("Expected empty row history")
+    for pos in history_slots(mem, magic):
         _, n, present, done, direct, fenced, layers, earlier = ENTRY.unpack_from(mem, pos)
+        if saved is not None:
+            saved[n], direct = divmod(direct, 2)
+            if not 0 <= saved[n] <= 1732 or (saved[n] and not direct):
+                raise ValueError("Invalid retained scanlines")
         if (n not in frames or n in rows or frames[n][3:5] != (present, done)
                 or direct not in (0, 1) or fenced not in (0, 1)
                 or not 0 <= layers <= 1024 or earlier not in (0, layers)
@@ -115,6 +122,21 @@ def copy_entries(mem, frames):
                         or not 0 < frames[n-1][4] <= frames[n][3]):
             raise ValueError("Early release without consecutive copy presents")
     return rows
+
+
+def still_report(saved, layers):
+    """Require verified whole rows and a corresponding three-plane layout."""
+    kept = {}
+    for n, count in saved.items():
+        if not count:
+            continue
+        route = screen_layout(sorted(layers.get(n, ())))
+        if route not in ("premult_compact", "premult_expanded", "raised_premult"):
+            raise ValueError(f"Unrelated layout for reused row at {n}")
+        kept[n] = count
+    if not kept:
+        raise ValueError("No verified row reuse")
+    return dict(frames=len(kept), rows=sum(kept.values()), max_rows=max(kept.values()))
 
 
 def copy_report(rows, frames, history, tour):

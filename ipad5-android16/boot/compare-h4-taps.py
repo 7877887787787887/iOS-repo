@@ -42,7 +42,9 @@ class Capture:
                 or any(t >= u or k >= l for (t,k), (u,l) in zip(frames, frames[1:]))):
             raise ValueError("Unexpected capture timeline")
         self.metrics = {}
-        abbreviated = data.get("rapid", False) or data.get("short_trace", False)
+        self.rapid = data.get("rapid", False)
+        self.trace = data.get("short_trace", False)
+        abbreviated = self.rapid or self.trace
         if abbreviated:
             if not allow_rapid:
                 raise ValueError("Rapid samples are shorter than the isolated comparison windows")
@@ -195,10 +197,13 @@ def feedback_phases(cap, logs):
     return phases
 
 
-def response_window(cap, event):
-    """Show half a second before contact and 2.5 s after, on a 60 Hz clock."""
+def response_window(cap, event, *, rapid=False):
+    """Preserve contact at frame 30 and leave room before the next rapid gesture."""
     start = event["t"] - .5
-    stop = start + 3
+    ticks = 126 if rapid else 180
+    stop = start + ticks/RATE
+    if rapid and (stop > event["stop"] or event["screen"] > 1.5):
+        raise ValueError("Launch too long for a rapid excerpt")
     first = bisect.bisect_right(cap.times, start) - 1
     end = bisect.bisect_left(cap.times, stop)
     if (first < 0 or end == len(cap.times) or len(cap.times) != len(cap.stamps)
@@ -211,7 +216,7 @@ def response_window(cap, event):
     api = runpy.run_path(str(Path(__file__).with_name("render-h4-tour.py")))
     frames = [(cap.times[i]-start, cap.seq[i]) for i in range(first+1, end)]
     slots = api["paced_slots"](frames, cap.stamps[first+1:end])
-    return [first+bisect.bisect_right(slots, i) for i in range(3*RATE)]
+    return [first+bisect.bisect_right(slots, i) for i in range(ticks)]
 
 
 def response_video(cap, output):
@@ -265,6 +270,15 @@ def response_video(cap, output):
 def render(captures, output, *, screens=False):
     from PIL import Image, ImageDraw, ImageFont
 
+    if any(c.trace for c in captures) or len({c.rapid for c in captures}) != 1:
+        raise ValueError("Compare matching capture routes without timing scans")
+    rapid = captures[0].rapid
+    windows = {}
+    if rapid:
+        for app in APPS:
+            for n, cap in enumerate(captures):
+                windows[app,n] = response_window(cap,cap.metrics[app],rapid=True)
+    total = len(windows[APPS[0],0]) if rapid else RATE*SECONDS
     width, height = 1200, 1024
     fontdir = "/usr/share/fonts/truetype/noto/"
     def font(size, weight="Regular"):
@@ -284,19 +298,20 @@ def render(captures, output, *, screens=False):
             metric = "Tap to first matching app screen" if screens else "First visible change near the tap"
             d.text((600,970), f"Real time   /   {metric}   /   60 fps", font=small, fill=dim, anchor="mt")
             cache = {}
-            for k in range(RATE*SECONDS):
-                t = k/RATE-PRE
+            for k in range(total):
+                t = k/RATE-(.5 if rapid else PRE)
                 frame = base.copy()
                 pen = ImageDraw.Draw(frame)
                 for n, (cap,left,color,name) in enumerate(zip(captures, (68,652), (blue,mint), ("Original","Updated"))):
                     event = cap.metrics[app]
-                    i = bisect.bisect_right(cap.times,event["t"]+t)-1
+                    i = windows[app,n][k] if rapid else bisect.bisect_right(cap.times,event["t"]+t)-1
+                    visible = cap.times[i]-event["t"] if rapid else t
                     if n not in cache or cache[n][0] != i:
                         raw = Image.frombytes("RGB",(384,512),cap.frame(i))
                         cache[n] = (i,raw.resize((480,640),Image.Resampling.LANCZOS))
                     frame.paste(cache[n][1],(left,205))
                     pen.text((left,151), name, font=label, fill=color)
-                    if screens and t >= event["response"]:
+                    if screens and visible >= event["response"]-1e-8:
                         feedback = f'First change  {event["response"]*1000:.0f} ms'
                         pen.text((left+480,157), feedback, font=small, fill=pale, anchor="rt")
                     if 0 <= t < event["release"]-event["t"]:
@@ -304,7 +319,7 @@ def render(captures, output, *, screens=False):
                         pen.ellipse((x-32,y-32,x+32,y+32),outline="#0695ff",width=4)
                     if screens and t >= 0:
                         moment = event["screen"]
-                        message = f"Screen at {moment:.2f} s" if t >= moment else f"{t:.2f} s"
+                        message = f"Screen at {moment:.2f} s" if visible >= moment-1e-8 else f"{t:.2f} s"
                     elif t >= event["response"]:
                         message = f'{event["response"]*1000:.0f} ms'
                     elif t >= 0:
@@ -313,7 +328,7 @@ def render(captures, output, *, screens=False):
                         message = "Ready"
                     pen.text((left+240,874), message, font=number, fill=color, anchor="mt")
                 pen.rectangle((68,940,1132,944),fill="#283c54")
-                pen.rectangle((68,940,68+int(1064*(k+1)/(RATE*SECONDS)),944),fill=mint)
+                pen.rectangle((68,940,68+int(1064*(k+1)/total),944),fill=mint)
                 ff.stdin.write(frame.tobytes())
         ff.stdin.close()
         if ff.wait():
@@ -335,7 +350,9 @@ if __name__ == "__main__":
         if args.compare or len(args.input) != 1:
             parser.error("--responses needs a single recording")
         args.screens = True
-    captures = [Capture(path, allow_rapid=not (args.responses or args.compare)) for path in args.input]
+    captures = [Capture(path, allow_rapid=not args.responses) for path in args.input]
+    if args.compare and any(c.rapid for c in captures):
+        args.screens = True
     if args.phases:
         if len(captures) != 1:
             parser.error("--phases needs a single recording")

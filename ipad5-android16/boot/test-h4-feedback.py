@@ -179,6 +179,21 @@ class Feedback(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "No matching app layout"):
             compare["app_screens"](Blank())
 
+    def test_rapid_pair_preserves_stall_and_ends_before_next_touch(self):
+        class Sample:
+            times = [.4, 1.04, 1.06, 1.74, 2., 2.66]
+            stamps = [round(t*1e9) for t in times]
+            seq = [2,4,6,8,10,12]
+        event = dict(t=1., response=.04, screen=1., missed=0, screen_missed=0, stop=2.7)
+        def window(**changes):
+            return compare["response_window"](Sample(),dict(event,**changes),rapid=True)
+        self.assertEqual(len(window()),126)
+        self.assertEqual(window()[36:74],[2]*38)
+        self.assertEqual(window()[-1],4)
+        for change in (dict(stop=2.59),dict(screen=1.55),dict(screen_missed=1)):
+            with self.assertRaises(ValueError):
+                window(**change)
+
     def test_response_windows_retain_stall_and_reject_capture_loss(self):
         class Sample:
             times = [.4, 1.04, 1.06, 1.74, 2., 3.6]

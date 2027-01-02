@@ -90,6 +90,58 @@ class History(unittest.TestCase):
         with self.assertRaises(ValueError):
             check(rows,frames,commits,tour)
 
+    def test_only_premultiplied_three_plane_targets_can_reuse_rows(self):
+        profile = build["STILL_ROWS"]
+        parent = build["COPY_RELEASE"]
+        self.assertEqual(history["keyguard"]["GUESTS"][profile.ramdisk], "697")
+        self.assertEqual((profile.parent.guest,profile.parent.vendor,profile.target_system),
+                         (parent.ramdisk,parent.vendor,parent.target_system))
+        self.assertEqual(len(set(profile.changes)),70)
+        comp = history["load"]("audit-h4-composer")
+        def entry(n, prepared=1, magic=b"H4COPY02"):
+            return comp["ENTRY"].pack(magic,1,100,200,n*2+prepared,1,3,0)
+        frames = {1:(70,90,0,100,200,0)}
+        saved = {}
+        comp["copy_entries"](entry(1732),frames,saved=saved)
+        self.assertEqual(saved,{1:1732})
+        layer = lambda n,h,y: (n,196610,1536,h,875708993,6144,2,25,0,y,1536,y+h)
+        planes = [layer(0,2048,0),layer(1,48,0),layer(2,268,1780)]
+        self.assertEqual(comp["still_report"](saved,{1:planes})["rows"],1732)
+        for row in (entry(-1),entry(1733),entry(1,0),entry(0,magic=b"H4COPY01")):
+            with self.assertRaises(ValueError):
+                comp["copy_entries"](row,frames,saved={})
+        for layers in ({1:planes[:2]}, {}, {1:[*planes,layer(3,48,10)]}):
+            with self.assertRaises(ValueError):
+                comp["still_report"](saved,layers)
+        with self.assertRaises(ValueError):
+            comp["still_report"]({1:0},{1:planes})
+
+    def test_launch_time_requires_matching_expanded_frame_and_continuity(self):
+        check = history["load"]("replay-h4-spacing")["launch_cost"]
+        events = [(app,[[i+1.,10,15]],i+1.04)
+                  for i,app in enumerate(("Settings","Files","Clock","Home"))]
+        data = dict(rapid=True,events=events,frames=[[.9,2],[1.1,4],[2.1,6],[3.1,8]])
+        audit = {a:dict(first_ms=100.) for a in ("settings","files","clock")}
+        layer = lambda n,h,y: [n,196610,1536,h,875708993,6144,2,25,0,y,1536,y+h]
+        planes = [layer(0,2048,0),layer(1,48,0),layer(2,268,1780)]
+        frames = [[n,n,20,25,0,60,70,0,"premult_expanded",planes] for n in (4,6,8)]
+        commits = [[n,0,63] for n in (4,6,8)]
+        def report(saved):
+            return check(data,commits,audit,frames,saved)
+        saved = {"4":25,"6":100,"8":28}
+        self.assertEqual(report(saved)["Files"]["retained_rows"],100)
+        self.assertEqual(report(None)["Clock"]["validate_to_present_ns"],[40])
+        for count in (1733,True,-1):
+            with self.assertRaises(ValueError):
+                report({**saved,"4":count})
+        commits[0][2] = 72
+        with self.assertRaises(ValueError):
+            report(saved)
+        commits[0][2] = 63
+        del data["frames"][2]
+        self.assertIsNone(report(saved)["Files"])
+        self.assertIsNone(report(saved)["Clock"])
+
     def test_copy_release_is_bound_to_headroom_and_changes_only_the_driver(self):
         profile = build["COPY_RELEASE"]
         parent = build["HEADROOM"]
