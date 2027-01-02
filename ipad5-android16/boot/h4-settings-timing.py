@@ -38,13 +38,20 @@ LAYOUT = (
 )
 
 
+POINTER = (
+    "333191ec2e0ef8382ba551dfd7fa05cbebdc5b8adcc41139e8812d8739f30f5c",
+    "7625a960f1c72437c807d9446c7b86d5e885479f78a1898e21a11c0847bfe72a",
+    "ef720d2b0379465c2927ae496428b8b6db36219596cf90929133c3947f0279c6",
+)
+
+
 def checked(path, pin):
     check(path.is_file() and not path.is_symlink() and digest(path) == pin,
           "Expected matching regular file " + path.name)
 
 
 def prepare(compiler, tree, apex, app, work, copy, *, apk, variant):
-    pins = {"views": VIEWS, "layout": LAYOUT, "timing": [entry[2] for entry in FILES]}[variant]
+    pins = {"views": VIEWS, "layout": LAYOUT, "pointer": POINTER, "timing": [entry[2] for entry in FILES]}[variant]
     checked(apk, pins[0])
     oat = work / "oat"
     api["compile_app"](compiler, tree, apex, app / FILES[1][0], apk, oat, REL, settings_variant=variant)
@@ -89,7 +96,7 @@ if __name__ == "__main__":
     for name in ("system", "aosp", "apk", "output"):
         parser.add_argument(name, type=Path)
     mode = parser.add_mutually_exclusive_group()
-    for variant in ("views", "layout"):
+    for variant in ("views", "layout", "pointer"):
         mode.add_argument("--" + variant, action="store_const", const=variant, dest="variant")
     parser.set_defaults(variant="timing")
     ns = parser.parse_args()

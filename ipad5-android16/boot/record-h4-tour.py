@@ -142,10 +142,19 @@ def save_capture(dest, data, pixels):
         json.dump(data, file)
 
 
+def poll_delay(remaining):
+    # Do not sleep across the next 120 Hz input deadline.
+    return max(0., min(remaining, .001))
+
+
 def record(window, stream, dest, *, first_launch=False, stock_drawer=False, charger_until=None, reopen=False):
     # SD storage can pause for seconds. Keep the original 1600-frame cap
-    # (900 MiB of RGB at most), and write only after the last input.
+    # (900 MiB of RGB plus up to 48 MiB when packed). Save after the last input.
     frames, events, pixels, guest_times = [], [], [], []
+    # Keep at most 256 packed previews in place of RGB (+48 MiB maximum).
+    paced = not reopen and os.getenv("J72T_VM_TIMED_MOVES") == "1"
+    pending = {}
+    move_ack = []
     down_ack = []
     sample_timing = None
     sample_launch = None
@@ -175,23 +184,35 @@ def record(window, stream, dest, *, first_launch=False, stock_drawer=False, char
     def axis(a, value, maximum):
         return dict(type="abs", data=dict(axis=a, value=round(value * 32767 / maximum)))
 
-    def until(target):
+    def until(target, *, contact=False):
         while time.monotonic() < target:
+            if contact and target - time.monotonic() < .0005:
+                # Avoid starting a copy just before the next move.
+                wait = poll_delay(target - time.monotonic())
+                if wait:
+                    time.sleep(wait)
+                continue
             seq = int.from_bytes(window[:4], "little")
             if seq and not seq & 1 and (not frames or frames[-1][1] != seq):
                 t = time.monotonic()
-                sample = vk["sample"](window)
+                sample = vk["sample"](window, packed=True) if contact else vk["sample"](window)
                 if sample:
                     seq = sample[0] * 2
                     if len(frames) >= 1600:
                         raise RuntimeError("Capture size limit")
+                    if contact:
+                        if len(pending) >= 256:
+                            raise RuntimeError("Packed swipe buffer limit")
+                        pending[len(pixels)] = sample[2]
                     pixels.append(sample[-1])
                     guest_times.append(round(sample[3] * 1e9))
                     frames.append((t - start, seq))
             # Restoring a task can issue two previews only 1.1 ms apart.
             # Poll the extra six-second capture more often. Preserve the
             # original cadence and missed-frame counts for the cold tour.
-            time.sleep(.00035 if reopen else .003)
+            wait = poll_delay(target - time.monotonic()) if contact else (.00035 if reopen else .003)
+            if wait:
+                time.sleep(wait)
 
     # The keyguard recorder already held the complete Home for 500 ms.
     # Send the first real input promptly instead of adding a filming pause.
@@ -204,6 +225,8 @@ def record(window, stream, dest, *, first_launch=False, stock_drawer=False, char
             raise ValueError("Quick contacts require the stock cold tour without FrameTimeline")
         route = quick_contacts(route)
     rapid = not reopen and os.getenv("J72T_VM_RAPID") == "1"
+    if paced and not rapid:
+        raise ValueError("Timed moves require the rapid six-swipe route")
     if rapid or trace:
         if not quick or pairs != 3 or sample_launch or charger_until is None:
             raise ValueError("Rapid navigation requires the timed six-swipe cold route")
@@ -246,6 +269,9 @@ def record(window, stream, dest, *, first_launch=False, stock_drawer=False, char
         if reopen and label.startswith("Reopen ") and (not pixels or not
                 vk["launcher_sample"]("AR24", pixels[-1], after_stock_app=True)):
             raise ValueError("Expected Home before reopening an app")
+        contact = paced and label.startswith("Scroll ")
+        if contact:
+            move_ack.append([])
         stamp = time.monotonic()
         send([axis("x", x, 383), axis("y", y, 511), button(True)])
         down_ack.append(time.monotonic() - start)
@@ -254,11 +280,13 @@ def record(window, stream, dest, *, first_launch=False, stock_drawer=False, char
             if end != y:
                 count = moves(y, end, hold)
                 for i in range(1, count + 1):
-                    until(stamp + hold * i / (count + 1))
+                    until(stamp + hold * i / (count + 1), contact=contact)
                     row = round(y + (end - y) * i / count)
                     points.append((time.monotonic() - start, x, row))
                     send([axis("y", row, 511)])
-            until(stamp + hold)
+                    if contact:
+                        move_ack[-1].append(time.monotonic() - start)
+            until(stamp + hold, contact=contact)
         finally:
             send([button(False)])
         events.append((label, points, time.monotonic() - start))
@@ -287,6 +315,13 @@ def record(window, stream, dest, *, first_launch=False, stock_drawer=False, char
         if first_launch and label == "Settings" and pixels and taskbar_tip(pixels[-1]):
             route.insert(0, TIP_TAP)
     data = dict(duration=time.monotonic() - start, frames=frames, events=events, guest_ns=guest_times)
+    if paced:
+        if len(move_ack) != 6 or not pending:
+            raise ValueError("Missing immediate capture samples")
+        data["move_ack"] = move_ack
+        data["packed_swipe_frames"] = len(pending)
+        for i, fmt in pending.items():
+            pixels[i] = vk["rgb_pixels"](fmt, pixels[i])
     data["down_ack"] = down_ack
     if trace:
         data["short_trace"] = True

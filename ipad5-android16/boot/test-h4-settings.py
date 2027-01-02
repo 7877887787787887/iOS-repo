@@ -104,6 +104,22 @@ class TestSettings(unittest.TestCase):
         with self.assertRaises(ValueError):
             audit["launch_span"](apps + [[10] + apps[1][1:]])
 
+    def test_pointer_evidence(self):
+        apps, _, span = fixture()
+        decision = [60, 86000000, 1000, 234, "J72HomeList", "decision 0"]
+        pointer = [59, 85000000, 1000, 234, "J72Pointer", "unbuffered"]
+        check = audit["layout_decision"]
+        self.assertTrue(check(apps, [pointer, decision], span, pointer=True)["pointer_requested"])
+        for field, wrong in ((0, 61), (1, 89000000), (2, 1200), (3, 236), (5, "idle")):
+            bad = pointer.copy()
+            bad[field] = wrong
+            with self.assertRaises(ValueError):
+                check(apps, [bad, decision], span, pointer=True)
+        with self.assertRaises(ValueError):
+            check(apps, [pointer, decision], span)
+        with self.assertRaises(ValueError):
+            check(apps, [decision], span, pointer=True)
+
     def test_body_pixels(self):
         api = runpy.run_path(str(here / "compare-h4-settings.py"))
         frame = bytearray(384*512*3)
@@ -125,7 +141,8 @@ class TestSettings(unittest.TestCase):
         old = derive["SCROLL_TILES"]
         for name, trial, count in (("SETTINGS_TIMING", "700", 29464), ("SETTINGS_IMAGE", "701", 11521),
                                    ("SETTINGS_VIEWS", "702", 31724),
-                                   ("SETTINGS_LAYOUT", "703", 31736)):
+                                   ("SETTINGS_LAYOUT", "703", 31736),
+                                   ("SETTINGS_POINTER", "704", 31732)):
             item = derive[name]
             self.assertEqual(item.parent.guest, old.ramdisk)
             self.assertEqual(item.parent.system, old.target_system)

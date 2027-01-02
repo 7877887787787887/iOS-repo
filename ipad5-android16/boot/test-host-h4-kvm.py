@@ -51,6 +51,38 @@ class Placement(unittest.TestCase):
             with self.assertRaises(ValueError):
                 check(trace)
 
+    def test_fine_gap_windows_are_bounded_and_match_the_swipe(self):
+        trace = dict(self.fixture(), fine=True)
+        for row in trace["samples"]:
+            row[0] = 42_000_000_000 + (row[0]-42_000_000_000)//4
+            row[-1] = row[0] + 1000
+        labels = ["Apps","Settings"]+["Scroll down","Scroll up"]*3+["Home"]
+        tour = dict(rapid=True, frames=[[2.15,10], [2.183,12]],
+                    events=[(label,[[i,5,6]],i+.04) for i,label in enumerate(labels)])
+        swipes = {k:dict(gaps=[]) for k in ("down","up","down2","up2","down3","up3")}
+        swipes["down"]["gaps"] = [dict(seq=12)]
+        def check():
+            return host["gap_windows"](trace,dict(duration=1.),tour,swipes)
+        self.assertEqual(check()["gaps"][0]["host"]["duration_ms"], 33)
+        for invalid in ([[2.15,8], [2.183,12]], [[3.15,10],[3.183,12]],
+                        [[2.15,10],[2.183,12],[2.185,12]]):
+            original, tour["frames"] = tour["frames"], invalid
+            with self.assertRaises(ValueError):
+                check()
+            tour["frames"] = original
+        # Long counter reads outside the selected scope invalidate the
+        # full report. A slow read within the route must fail both checks.
+        samples = trace["samples"]
+        samples[10][-1] += 11_000_000
+        del samples[11:13]
+        with self.assertRaises(ValueError):
+            host["counters"](trace)
+        self.assertEqual(len(check()["gaps"]), 1)
+        samples[620][-1] += 11_000_000
+        del samples[621:623]
+        with self.assertRaises(ValueError):
+            check()
+
     def test_window_is_bound_to_first_layout(self):
         trace = self.fixture()
         labels = ["Apps","Settings"]+["Scroll down","Scroll up"]*3+["Home","Files","Home","Clock","Home"]

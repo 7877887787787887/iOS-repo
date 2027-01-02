@@ -42,6 +42,7 @@ def compile_app(compiler, system, payloads, reference, apk, output, relative, *,
             "timing": "d7a47c8759d3cdca093ba0f55fa7b6123c76107cbeaa8319ca74ee32e72de792",
             "views": "5554390350071f29e75992ad6f7a752ff03f31fd8dbd6c00a0dd481c2ae3cd5c",
             "layout": "1d8bd8f2bf2e8a712695cd2793dcc6b4b35472875cbdc316f87daae912844696",
+            "pointer": "333191ec2e0ef8382ba551dfd7fa05cbebdc5b8adcc41139e8812d8739f30f5c",
         }[settings_variant]
         check(relative == "system_ext/priv-app/Settings"
               and digest(reference) == "8f28c7d631a788ee3c3a093970fd3e509f092b6478276153a11929c072d7cda4"

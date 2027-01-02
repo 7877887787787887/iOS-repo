@@ -24,8 +24,8 @@ def canvas_app_row():
 SIZE = HEADER.size + WIDTH * HEIGHT * 4
 
 
-def sample(window):
-    before = window[:HEADER.size]
+def sample(window, *, packed=False):
+    before = bytes(window[:HEADER.size])
     seq, magic, width, height, fmt, fb, uptime = HEADER.unpack(before)
     if not seq or seq & 1 or not fb or not uptime:
         return None
@@ -33,16 +33,25 @@ def sample(window):
         raise ValueError("Unexpected preview header")
     if fmt not in (b"XR24", b"AR24", b"XB24", b"AB24"):
         raise ValueError("Unsupported primary format")
-    data = window[HEADER.size:SIZE]
+    data = bytes(window[HEADER.size:SIZE])
     if before != window[:HEADER.size]:
         return None
     if len(data) != SIZE - HEADER.size:
         raise ValueError("Incomplete primary plane")
-    rgb = bytearray(width * height * 3)
+    # In timed swipes, take an owned copy before accepting the header.
+    # Byte slicing mmap already makes a copy. Do not retain a live view.
+    fmt = fmt.decode()
+    return seq // 2, fb, fmt, uptime / 1e9, data if packed else rgb_pixels(fmt, data)
+
+
+def rgb_pixels(fmt, data):
+    if fmt not in ("XR24", "AR24", "XB24", "AB24") or len(data) != SIZE - HEADER.size:
+        raise ValueError("Invalid packed preview")
+    rgb = bytearray(WIDTH * HEIGHT * 3)
     for channel in range(3):
-        component = 2 - channel if fmt[1] == ord("R") else channel
+        component = 2 - channel if fmt[1] == "R" else channel
         rgb[channel::3] = data[component::4]
-    return seq // 2, fb, fmt.decode(), uptime / 1e9, rgb
+    return rgb
 
 
 def striped_frame(rgb):

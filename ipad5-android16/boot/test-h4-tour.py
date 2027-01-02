@@ -14,6 +14,56 @@ events = [(action, [(t, 100, 150)], t + .08) for t, action in enumerate(actions,
 
 
 class VideoCadence(unittest.TestCase):
+    def test_packed_swipes_preserve_pixels_and_own_the_frame(self):
+        record = runpy.run_path(str(Path(__file__).with_name("record-h4-tour.py")))
+        vk = record["vk"]
+        delay = record["poll_delay"]
+        for seconds, expected in ((-.01,0), (.003,.001), (.0002,.0002)):
+            self.assertEqual(delay(seconds), expected)
+        for fmt in (b"XR24", b"AR24", b"XB24", b"AB24"):
+            header = vk["HEADER"].pack(24,b"J72V",384,512,fmt,1,23000000)
+            raw = bytearray(header + bytes([1,2,3,4])*(384*512))
+            view = memoryview(raw)
+            live = vk["sample"](view)
+            packed = vk["sample"](view, packed=True)
+            self.assertEqual(live[:-1], packed[:-1])
+            raw[:] = bytes(len(raw))
+            delayed = vk["rgb_pixels"](packed[2], packed[-1])
+            self.assertEqual(live[-1], delayed)
+            self.assertEqual(delayed, (b"\3\2\1" if fmt[1:2] == b"R" else b"\1\2\3")*(384*512))
+            with self.assertRaises(ValueError):
+                vk["rgb_pixels"](packed[2],packed[-1][1:])
+            raw[:len(header)] = header
+            class Race:
+                def __getitem__(self, key):
+                    if key.start == len(header):
+                        raw[0] += 2
+                    return view[key]
+            self.assertIsNone(vk["sample"](Race(), packed=True))
+
+    def test_swipe_delivery_is_measured_from_real_moves(self):
+        drag = runpy.run_path(str(Path(__file__).with_name("audit-h4-drag.py")))
+        capture = drag["spacing"]["tour"]["recorder"]
+        check = drag["delivery"]
+        moves, acks = [], []
+        for j, (label, x, y, to, hold, gap) in enumerate(capture["rapid_route"]()[2:8]):
+            n = capture["moves"](y,to,hold)
+            points = [(j+hold*i/(n+1),x,round(y+(to-y)*i/n)) for i in range(n+1)]
+            moves.append((label, points, j+hold))
+            acks.append([t+.0007 for t,x,y in points[1:]])
+        data = dict(rapid=True, events=[None]*2+moves+[None]*5)
+        self.assertEqual(check(data)["host_deadline_error"]["p95_ms"], 0.)
+        self.assertIsNone(check(data)["qmp"])
+        data.update(packed_swipe_frames=166, move_ack=acks)
+        self.assertEqual(check(data)["moves"], 357)
+        self.assertEqual(check(data)["qmp"]["median_ms"], .7)
+        for invalid in (dict(packed_swipe_frames=-1), dict(move_ack=acks[1:]), dict(move_ack=None)):
+            with self.assertRaises(ValueError):
+                check(dict(data,**invalid))
+        acks[2][0] = acks[2][1]
+        with self.assertRaises(ValueError):
+            check(data)
+
     def test_recent_app_route_and_commit_continuity(self):
         audit = runpy.run_path(str(Path(__file__).with_name("audit-h4-reopen.py")))
         first = dict(frames=[[0., 2]], guest_ns=[130])

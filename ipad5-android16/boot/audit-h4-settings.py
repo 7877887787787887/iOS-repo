@@ -1,4 +1,4 @@
-"""Validate and time the first Settings launch from the guest logs of trials 700, 702 and 703."""
+"""Validate and time the first Settings launch from the guest logs of trials 700, 702, 703 and 704."""
 import argparse
 import json
 from pathlib import Path
@@ -150,8 +150,8 @@ def collect(work):
     entries = runpy.run_path(str(here / "read-vm-logd.py"))["text_entries"]
     groups = {"apps.json": [], "launch-diagnostic.json": []}
     with memory(work) as mem:
-        for tag in (b"ActivityTaskManager", b"ActivityManager", b"J72Settings", b"J72Views", b"J72HomeList"):
-            probe = tag in (b"J72Settings", b"J72Views", b"J72HomeList")
+        for tag in (b"ActivityTaskManager", b"ActivityManager", b"J72Settings", b"J72Views", b"J72HomeList", b"J72Pointer"):
+            probe = tag in (b"J72Settings", b"J72Views", b"J72HomeList", b"J72Pointer")
             group = groups["launch-diagnostic.json" if probe else "apps.json"]
             for uid, pid, seq, _, msg, when in entries(mem, tag, with_time=True):
                 if probe or b"com.android.settings/" in msg:
@@ -180,7 +180,7 @@ def outer_views(diagnostics):
     return [r for r in diagnostics if r[4] != "J72Views" or r[5].partition(" ")[2] in keys]
 
 
-def layout_decision(apps, diagnostics, span):
+def layout_decision(apps, diagnostics, span, *, pointer=False):
     records = unique(r for r in apps if r[4] in ("ActivityTaskManager", "ActivityManager")
                      and "com.android.settings/" in r[5])
     a, b = [r for r in records if r[0] in (span["start_seq"], span["display_seq"])]
@@ -195,7 +195,15 @@ def layout_decision(apps, diagnostics, span):
     if (not starts or pid != starts[-1] or uid != 1000 or not decision
             or not a[0] < seq < b[0] or not a[1] < when < b[1]):
         raise ValueError("Decision outside Settings process or launch")
-    return dict(decision=int(decision[1]), reused=decision[1] == "0",
+    probes = unique(r for r in diagnostics if r[4] == "J72Pointer")
+    if pointer:
+        if (decision[1] != "0" or len(probes) != 1 or probes[0][2:4] != rows[0][2:4]
+                or probes[0][5] != "unbuffered" or not a[0] < probes[0][0] < seq
+                or not a[1] < probes[0][1] <= when):
+            raise ValueError("No matching immediate pointer dispatch request in Settings")
+    elif probes:
+        raise ValueError("Unexpected pointer request on a layout-only run")
+    return dict(pointer_requested=pointer, decision=int(decision[1]), reused=decision[1] == "0",
                 start_to_decision_ms=round((when-a[1])/1e6, 3), start_to_display_ms=span["start_to_display_ms"])
 
 
@@ -204,8 +212,8 @@ def audit(path, *, outer_only=False):
         if len(z.namelist()) != len(set(z.namelist())):
             raise ValueError("Duplicate trace file")
         boot = json.loads(z.read("tour.json"))
-        if boot["trial"] not in ("700", "702", "703") or boot != json.loads(z.read("timing.log")):
-            raise ValueError("Expected trial 700, 702 or 703")
+        if boot["trial"] not in ("700", "702", "703", "704") or boot != json.loads(z.read("timing.log")):
+            raise ValueError("Expected trial 700, 702, 703 or 704")
         proofs = [json.loads(line.removeprefix("PASS standard KVM tour "))
                   for line in z.read("history.log").decode().splitlines()
                   if line.startswith("PASS standard KVM tour ")]
@@ -223,8 +231,8 @@ def audit(path, *, outer_only=False):
             return out
         if not proofs:
             raise ValueError("Missing navigation audit")
-        if boot["trial"] == "703":
-            return layout_decision(apps, dx, span)
+        if boot["trial"] in ("703", "704"):
+            return layout_decision(apps, dx, span, pointer=boot["trial"] == "704")
         return analyze(apps, dx, span, views=boot["trial"] == "702")
 
 

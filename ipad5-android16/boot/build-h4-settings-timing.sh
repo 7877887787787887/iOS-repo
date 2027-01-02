@@ -3,10 +3,12 @@
 set -euo pipefail
 umask 077
 layout=0
+pointer=0
 export J72_VIEWS=0
 if [[ $# == 4 && $4 == --views ]]; then
     J72_VIEWS=1
-elif [[ $# == 4 && $4 == --layout ]]; then
+elif [[ $# == 4 && ( $4 == --layout || $4 == --pointer ) ]]; then
+    if [[ $4 == --pointer ]]; then pointer=1; fi
     layout=1
     J72_VIEWS=1
 elif [[ $# != 3 ]]; then
@@ -39,15 +41,43 @@ if [[ $layout == 1 ]]; then
     unzip -p "$sdk/core/core/1.16.0-beta01/core-1.16.0-beta01.aar" classes.jar >core.jar
     unzip -p "$sdk/customview/customview/1.2.0-alpha03/customview-1.2.0-alpha03.aar" classes.jar >custom.jar
     mkdir -p helper
-    javac -Xlint:none -source 8 -target 8 -bootclasspath "$jar" -cp rv.jar:core.jar:custom.jar -d helper "$src/J72HomeList.java"
+    list="$src/J72HomeList.java"
+    if [[ $pointer == 1 ]]; then
+        # Keep the layout-only build byte-identical. Limit immediate dispatch
+        # to the attached Settings homepage that passed all row checks.
+        python3 -IB - "$list" <<'PY'
+from pathlib import Path
+import sys
+text = Path(sys.argv[1]).read_text()
+anchor = '        Log.i("J72HomeList", "decision " + reason);'
+if text.count(anchor) != 1:
+    raise ValueError("Missing unique first layout marker")
+hook = """        if (reason == 0) {
+            ((View) v).requestUnbufferedDispatch(android.view.InputDevice.SOURCE_CLASS_POINTER);
+            Log.i("J72Pointer", "unbuffered");
+        }
+"""
+Path("J72HomeList.java").write_text(text.replace(anchor, hook + anchor))
+PY
+        list=J72HomeList.java
+    fi
+    javac -Xlint:none -source 8 -target 8 -bootclasspath "$jar" -cp rv.jar:core.jar:custom.jar -d helper "$list"
     java -cp "$a/prebuilts/sdk/tools/linux/lib/d8.jar" com.android.tools.r8.D8 --min-api 34 --lib "$jar" --classpath rv.jar --classpath core.jar --classpath custom.jar --output helper helper/androidx/recyclerview/widget/J72HomeList.class
-    echo 'dfefbfe27ff15e20acbdcf7c79ca2665b3766ae100e2ed9ee263d6a3d81655fc  helper/classes.dex' |sha256sum -c -
+    if [[ $pointer == 1 ]]; then
+        echo '81af5d4de1ca1752958d115a5f92715ef5fd1fe2ccebcc6c701a5f408a55663c  helper/classes.dex' |sha256sum -c -
+    else
+        echo 'dfefbfe27ff15e20acbdcf7c79ca2665b3766ae100e2ed9ee263d6a3d81655fc  helper/classes.dex' |sha256sum -c -
+    fi
     unzip -p original.apk classes.dex >classes.dex
     javac -cp "$cp" -d . "$src/SettingsLayout.java"
     java -cp ".:$cp" SettingsLayout classes.dex views.dex
     java -cp ".:$cp" SettingsLayout classes2.dex probe.dex helper/classes.dex classes.dex
     echo 'f6b991e02750a7d39fbbf1079fe5e758d4d5f59af1ec1da53501f70fd541e3c1  views.dex' |sha256sum -c -
-    echo 'c4b3f53de0d1412c47a42bfa2c295a61ad66af7085048d73cef2d9be2b8d8045  probe.dex' |sha256sum -c -
+    if [[ $pointer == 1 ]]; then
+        echo '6c241e46dce718d8cf9d21d1a4efc6e4d0237997b69709c48e00b183879d5c30  probe.dex' |sha256sum -c -
+    else
+        echo 'c4b3f53de0d1412c47a42bfa2c295a61ad66af7085048d73cef2d9be2b8d8045  probe.dex' |sha256sum -c -
+    fi
 else
     javac -cp "$cp" -d . "$src/SettingsTiming.java"
     java -cp ".:$cp" SettingsTiming classes2.dex probe.dex
@@ -96,7 +126,11 @@ with zipfile.ZipFile('original.apk') as src, zipfile.ZipFile('Settings.apk') as 
             raise ValueError('APK mismatch in '+name)
 PY
 if [[ $layout == 1 ]]; then
-    echo '1d8bd8f2bf2e8a712695cd2793dcc6b4b35472875cbdc316f87daae912844696  Settings.apk' |sha256sum -c -
+    if [[ $pointer == 1 ]]; then
+        echo '333191ec2e0ef8382ba551dfd7fa05cbebdc5b8adcc41139e8812d8739f30f5c  Settings.apk' |sha256sum -c -
+    else
+        echo '1d8bd8f2bf2e8a712695cd2793dcc6b4b35472875cbdc316f87daae912844696  Settings.apk' |sha256sum -c -
+    fi
 elif [[ $J72_VIEWS == 1 ]]; then
     echo '5554390350071f29e75992ad6f7a752ff03f31fd8dbd6c00a0dd481c2ae3cd5c  Settings.apk' |sha256sum -c -
 else

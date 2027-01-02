@@ -118,6 +118,45 @@ def audit(logs, capture):
         return measure(check, data, read)
 
 
+def delivery(data):
+    """Host move deadlines and QMP replies. Neither proves Android consumption."""
+    route = spacing["tour"]["recorder"]["rapid_route"]()[2:8]
+    replies = data.get("move_ack")
+    packed = data.get("packed_swipe_frames")
+    if (data.get("rapid") is not True or len(data["events"]) != 13
+            or ("move_ack" in data) != ("packed_swipe_frames" in data)
+            or (replies is not None and (len(replies) != 6 or type(packed) is not int
+                        or not 1 <= packed <= 256))
+            or ("move_ack" in data and replies is None)):
+        raise ValueError("Expected six complete rapid swipe records")
+    delays, intervals, roundtrips = [], [], []
+    for j, ((label, pts, end), (name, x, y, to, hold, _)) in enumerate(
+            zip(data["events"][2:8], route, strict=True)):
+        if (name != label or len(pts) != round(hold*120)
+                or (replies is not None and len(replies[j]) != len(pts)-1)):
+            raise ValueError("Incomplete move record")
+        period = hold/len(pts)
+        for i in range(1, len(pts)):
+            t = pts[i][0]
+            if not pts[i-1][0] < t < end:
+                raise ValueError("Out-of-order move")
+            delays.append(abs((t-pts[0][0]) - period*i))
+            intervals.append(t-pts[i-1][0])
+            if replies is not None:
+                ack = replies[j][i-1]
+                if not t <= ack <= (pts[i+1][0] if i+1 < len(pts) else end):
+                    raise ValueError("Invalid QMP acknowledgement")
+                roundtrips.append(ack-t)
+
+    def stats(values):
+        return dict(median_ms=round(statistics.median(values)*1000, 3),
+                    p95_ms=round(sorted(values)[math.ceil(.95*len(values))-1]*1000, 3),
+                    max_ms=round(max(values)*1000, 3))
+    return dict(moves=len(delays), host_deadline_error=stats(delays), interval=stats(intervals),
+                over_12ms=sum(dt > .012 for dt in intervals), packed_frames=packed,
+                qmp=stats(roundtrips) if roundtrips else None)
+
+
 def measure(check, data, read):
     if json.loads(read("tour.json")) != data:
         raise ValueError("Capture does not match logs")
@@ -132,7 +171,8 @@ def measure(check, data, read):
             raise ValueError("Lost preview in tracking window")
         samples = ((t, read(f"{seq}.rgb")) for t, seq in region)
         results[key] = drag(points, samples, read(f"{before[-1]}.rgb"))
-    return dict(archive=check["archive"], trial=check["trial"], swipes=results,
+    return dict(delivery=delivery(data) if data.get("rapid") else None,
+                archive=check["archive"], trial=check["trial"], swipes=results,
                 median_swipe_ms=round(statistics.median(r["median_ms"] for r in results.values()), 2))
 
 

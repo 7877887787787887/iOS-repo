@@ -5,6 +5,7 @@ full boot under 30 seconds. The overall goal remains incomplete.
 
 | Requirement | Current evidence | Completion |
 | --- | --- | --- |
+| VM Settings touch and recording | [704 C and D](boot/h4-pointer704.md) passed cold navigation with Home at 27.05 and 27.39 s. Median first list motion fell from 65.27 to 51.39 ms across 12 swipes per pair. | Four swipes still had gaps over 25 ms. Recorder and guest both changed. Physical latency remains unmeasured. |
 | VM Settings first layout | [702 and 703](boot/h4-settings703.md) isolated three layout passes. Corrected 703 B and C passed with Home at 26.63 and 26.20 s. | The first version crashed Settings. Both corrected runs used the guarded layout change. Median tap to layout was 1.07 s and five of 12 swipes had gaps over 25 ms. Keep experimental. |
 | VM Settings and tap response | [700 and 701](boot/h4-settings701.md) passed four cold navigation checks. Home appeared at 26.62 to 27.05 s. | Settings layout took 1.14 s on 701. Five of 12 swipes had a gap above 25 ms. Keep the app image experimental. |
 | VM scrolling driver | [699 A, B and D](boot/h4-scroll699.md) passed the combined check. Home appeared in 25.31 to 27.21 s across four boots. C lacked the Clock restore log. | Median driver processing fell 24.7% across measured scroll frames. Drag increased to 53.16 ms and 11 of 24 swipes still had gaps above 25 ms. Keep 699 experimental. |

@@ -99,7 +99,7 @@ def sample(proc, tids, mode, readers):
     return [t, *values, time.monotonic_ns()]
 
 
-def record(mode, parent, origin):
+def record(mode, parent, origin, fine=False):
     path = Path.cwd()
     if (path.parent != Path("/dev/shm") or not path.name.startswith("j72t-staged-")
             or path.stat().st_uid != os.getuid() or path.stat().st_mode & 0o077
@@ -124,7 +124,7 @@ def record(mode, parent, origin):
         try:
             while observer.poll() is None:
                 rec.append(sample(proc, tids, mode, readers))
-                time.sleep(.02)
+                time.sleep(.004 if fine else .02)
             rec.append(sample(proc, tids, mode, readers))
             identify(proc, tids)
         except BaseException:
@@ -133,11 +133,11 @@ def record(mode, parent, origin):
         if observer.returncode:
             raise SystemExit(observer.returncode)
     with Path("placement.json").open("x") as fp:
-        json.dump(dict(mode=mode, origin_ns=origin, tids=tids, pid=int(proc.name), samples=rec), fp)
+        json.dump(dict(mode=mode, origin_ns=origin, tids=tids, pid=int(proc.name), fine=fine, samples=rec), fp)
     print("Verified KVM host scheduling samples", mode, len(rec))
 
 
-def counters(trace):
+def counters(trace, *, scope=None):
     """Check counter integrity and bound timing uncertainty from sampling."""
     topology(trace["mode"])
     origin = trace["origin_ns"]
@@ -146,12 +146,21 @@ def counters(trace):
             or type(origin) is not int or origin <= 0):
         raise ValueError("Invalid guest thread identities or clock")
     samples = trace["samples"]
-    if not 2 <= len(samples) <= 15000:
+    if not 2 <= len(samples) <= (65000 if trace.get("fine") is True else 15000):
         raise ValueError("Missing scheduling history")
+    if scope is not None:
+        start, stop = scope
+        if not 0 < start < stop:
+            raise ValueError("Invalid counter scope")
+        # Cover both bracketing samples as well as the requested window.
+        lo = origin + round(start * 1e9) - 85_000_000
+        hi = origin + round(stop * 1e9) + 85_000_000
     previous = None
     for row in samples:
         if (len(row) != 8 or any(type(n) is not int or n < 0 for n in row)
-                or not origin <= row[0] <= row[-1] <= row[0]+10_000_000):
+                or not origin <= row[0] <= row[-1]
+                or (row[-1]-row[0] > 10_000_000 and
+                    (scope is None or not (row[-1] < lo or row[0] > hi)))):
             raise ValueError("Invalid scheduling sample")
         if previous is None:
             if row[-1] - origin >= 3_000_000_000:
@@ -206,20 +215,59 @@ def windows(trace, boot, tour, rows):
     return dict(mode=trace["mode"], samples=len(samples), windows=result)
 
 
-def report(path):
+def gap_windows(trace, boot, tour, swipes):
+    """Join preview intervals on the host clock to verified guest gaps by sequence."""
+    if trace.get("fine") is not True or tour.get("rapid") is not True or tour.get("short_trace"):
+        raise ValueError("Expected a fine scheduling probe and rapid navigation")
+    events = tour["events"]
+    if [e[0] for e in events[2:9]] != ["Scroll down", "Scroll up"] * 3 + ["Home"]:
+        raise ValueError("Unexpected swipe events")
+    base = boot["duration"]
+    presses = [base + pts[0][0] for _, pts, _ in events[2:9]]
+    if any(a >= b for a, b in zip(presses, presses[1:])):
+        raise ValueError("Out of order swipe times")
+    samples = counters(trace, scope=(presses[0], presses[-1]))
+    totals = interval(trace, samples, presses[0], presses[-1])
+    times = {seq: base + t for t, seq in tour["frames"]}
+    if len(times) != len(tour["frames"]):
+        raise ValueError("Duplicate preview sequence")
+    gaps = []
+    keys = ("down", "up", "down2", "up2", "down3", "up3")
+    for i, key in enumerate(keys):
+        prev = -1
+        for gap in swipes[key]["gaps"]:
+            seq = gap["seq"]
+            if (seq <= prev or seq-2 not in times or seq not in times
+                    or not presses[i] <= times[seq-2] < times[seq] < presses[i+1]):
+                raise ValueError("Gap without adjacent previews inside this swipe")
+            prev = seq
+            window = interval(trace, samples, times[seq-2], times[seq])
+            if max(window["extra_before_ms"], window["extra_after_ms"]) > 10:
+                raise ValueError("Imprecise host coverage around a gap")
+            gaps.append(dict(swipe=key, guest=gap, host=window))
+    return dict(mode=trace["mode"], scope="six swipes only", scrolls=totals, gaps=gaps)
+
+
+def report(path, *, gaps=False):
     import zipfile
     with zipfile.ZipFile(path) as z:
         inputs = ("placement.json", "tour.json", "tour/tour.json", "tour-audit.log")
         if any(z.namelist().count(name) != 1 for name in inputs):
             raise ValueError("Expected one trace and one audited tour")
         trace, boot, tour, rows = (json.loads(z.read(name)) for name in inputs)
-        return windows(trace, boot, tour, rows)
+    if gaps:
+        import runpy
+        spacing = runpy.run_path(str(Path(__file__).with_name("replay-h4-spacing.py")))
+        return gap_windows(trace, boot, tour, spacing["replay"](path)["swipes"])
+    return windows(trace, boot, tour, rows)
 
 
 if __name__ == "__main__":
-    if len(sys.argv) == 3 and sys.argv[1] == "report":
-        print(json.dumps(report(Path(sys.argv[2])), indent=2))
+    if len(sys.argv) == 3 and sys.argv[1] in ("report", "gaps"):
+        print(json.dumps(report(Path(sys.argv[2]), gaps=sys.argv[1] == "gaps"), indent=2))
+    elif len(sys.argv) == 5 and sys.argv[1] == "--fine":
+        record(sys.argv[2], int(sys.argv[3]), int(sys.argv[4]), fine=True)
     elif len(sys.argv) == 4:
         record(sys.argv[1], int(sys.argv[2]), int(sys.argv[3]))
     else:
-        raise SystemExit("Expected shared|split TIMEOUT_PID ORIGIN_NS or report LOG_ZIP")
+        raise SystemExit("Expected [--fine] shared|split TIMEOUT_PID ORIGIN_NS or report|gaps LOG_ZIP")

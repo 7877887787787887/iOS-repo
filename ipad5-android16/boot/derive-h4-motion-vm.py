@@ -559,6 +559,46 @@ SETTINGS_LAYOUT = Profile(
     SETTINGS_TIMING.parent,
     "ddb788b9a26022f1eb3e9f865d0583359090e63668627f38530b1ba3c2651fbf")
 
+POINTER_RANGES = (
+    (0, 1), (262157, 262157), (266823, 285621), (285623, 285624), (285626, 285628),
+    (285630, 285635), (285637, 285642), (285644, 285649), (285651, 285653), (285655, 285656),
+    (285658, 285660), (285662, 285667), (285669, 285674), (285676, 285681), (285683, 285685),
+    (285687, 285688), (285690, 285692), (285694, 285699), (285701, 285706), (285708, 285713),
+    (285715, 285717), (285719, 285720), (285722, 285724), (285726, 285731), (285733, 285738),
+    (285740, 285745), (285747, 285749), (285751, 285756), (285758, 285763), (285765, 285770),
+    (285772, 285777), (285779, 285781), (285783, 285788), (285790, 285795), (285797, 285802),
+    (285804, 285809), (285811, 285813), (285815, 285820), (285822, 285826), (285829, 285830),
+    (285832, 285834), (285836, 285837), (285840, 285841), (285843, 285844), (285847, 285848),
+    (285850, 285851), (285854, 285855), (285857, 285858), (285861, 285862), (285864, 285866),
+    (285868, 285869), (285872, 285873), (285875, 285876), (285879, 285880), (285882, 285883),
+    (285886, 285887), (285889, 285890), (285893, 285894), (285896, 285898), (285900, 285901),
+    (285904, 285905), (285907, 285908), (285911, 285912), (285914, 285915), (285918, 285919),
+    (285921, 285922), (285925, 285926), (285928, 285930), (285932, 285933), (285936, 285937),
+    (285939, 285940), (285943, 285944), (285946, 285947), (285950, 285951), (285953, 285954),
+    (285957, 285958), (285960, 285962), (285964, 285965), (285968, 285969), (285971, 285972),
+    (285975, 285976), (285978, 285979), (285982, 285983), (285985, 285986), (285989, 285990),
+    (285992, 285994), (285996, 285997), (285999, 286001), (286003, 286004), (286006, 286008),
+    (286010, 286011), (286013, 286015), (286017, 286018), (286021, 286022), (286024, 286026),
+    (286028, 286029), (286031, 286033), (286035, 286036), (286038, 286040), (286042, 286043),
+    (286045, 286047), (286049, 286050), (286053, 286054), (286056, 286058), (286060, 286061),
+    (286063, 286065), (286067, 286068), (286070, 286072), (286074, 286075), (286077, 286079),
+    (286081, 286082), (286085, 286086), (286088, 286090), (286092, 286093), (286095, 286097),
+    (286099, 286100), (286102, 286104), (286106, 286107), (286109, 286111), (286113, 286114),
+    (286117, 286118), (286120, 286122), (286124, 286125), (286127, 286129), (286131, 286132),
+    (286134, 286136), (286138, 286139), (286141, 286143), (286145, 286147), (286149, 286150),
+    (286152, 286154), (286156, 286157), (286159, 286164), (286166, 287006), (287018, 287067),
+    (287076, 287208), (320446, 320595), (320598, 323304), (323306, 323337), (323339, 323360),
+    (323362, 323631), (323633, 323679), (323681, 323693), (323695, 323695), (323697, 325487),
+    (325489, 327680), (327703, 331905), (334612, 334701),
+)
+SETTINGS_POINTER = Profile(
+    SCROLL_TILES.vendor,
+    "86d39b47922580b9a35cefd7edd349e5143c3f1fa734bd17125122051b09e4b9",
+    "73ab3a68cc2f5ce3c17d2e02f1a0d67ad2b833a239797eeaa4c0cbf53801db9c",
+    tuple(n for lo, hi in POINTER_RANGES for n in range(lo, hi + 1)),
+    SETTINGS_TIMING.parent,
+    "f1a85bb06a84999f72af16f1fb717fd2a7939433c60528625ed6c6770ad86790")
+
 DRIVERS = {
     SCROLL_TILES: "58cadc4d677d0b22dc4ccf2c709f3e33d75fb92cac7777f45d7ae380dfd2edad",
     STILL_ROWS: "4c91a95c1476b01f7672bd70aa3f3b162bdc683a355b242396abdbf82b30a4e5",
@@ -707,7 +747,7 @@ def probe_restore(disk, guest, composer, output):
 
 def files_clusters(disk, blocks, profile=FILES):
     """Map blocks and allocate holes of inode 13 on a disposable, memory-only copy."""
-    if profile not in (FILES, SETTINGS_TIMING, SETTINGS_IMAGE, SETTINGS_VIEWS, SETTINGS_LAYOUT):
+    if profile not in (FILES, SETTINGS_TIMING, SETTINGS_IMAGE, SETTINGS_VIEWS, SETTINGS_LAYOUT, SETTINGS_POINTER):
         raise ValueError("Unexpected system profile")
     check(blocks, profile.delta)
     with os.fdopen(os.memfd_create("files"), "w+b") as outer:
@@ -749,7 +789,7 @@ def derive(disk, guest, blocks, out, profile=MOTION):
     out.mkdir(mode=0o700)
     with tempfile.TemporaryDirectory(dir=out) as scratch:
         tmp = Path(scratch).absolute()
-        if profile in (FILES, SETTINGS_TIMING, SETTINGS_IMAGE, SETTINGS_VIEWS, SETTINGS_LAYOUT):
+        if profile in (FILES, SETTINGS_TIMING, SETTINGS_IMAGE, SETTINGS_VIEWS, SETTINGS_LAYOUT, SETTINGS_POINTER):
             changes = files_clusters(disk, blocks, profile)
         else:
             changes = {}
@@ -929,7 +969,7 @@ if __name__ == "__main__":
                                   ("copy-release", COPY_RELEASE), ("still-rows", STILL_ROWS),
                                   ("scroll-tiles", SCROLL_TILES), ("settings-timing", SETTINGS_TIMING),
                                   ("settings-image", SETTINGS_IMAGE), ("settings-views", SETTINGS_VIEWS),
-                                  ("settings-layout", SETTINGS_LAYOUT),
+                                  ("settings-layout", SETTINGS_LAYOUT), ("settings-pointer", SETTINGS_POINTER),
                                   ("bar-blend", BAR_BLEND), ("headroom", HEADROOM), ("reserve", RESERVE), ("files", FILES), ("quick", QUICK),
                                   *((name, key) for key, name in RESTORE_TIMING.items())):
                 profiles.add_argument("--"+label, action="store_const", const=target, dest="profile")
