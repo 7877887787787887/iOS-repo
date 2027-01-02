@@ -49,7 +49,7 @@ def header(text):
                         android.app.ActivityOptions.makeCustomAnimation(getContext(), 0, 0).toBundle());""")
 
 
-def feedback_dex(aosp, work, dex):
+def feedback_dex(aosp, work, dex, *, timing_pin=None):
     check(hashlib.sha256(dex).hexdigest() == motion["DOCK_RESULT"], "Unexpected launcher")
     work.mkdir()
     (work / "input.dex").write_bytes(dex)
@@ -59,9 +59,10 @@ def feedback_dex(aosp, work, dex):
         "android/tools/smali/smali-dexlib2/3.0.3/smali-dexlib2-3.0.3.jar",
         "google/guava/guava/32.0.1-jre/guava-32.0.1-jre.jar",
         "google/guava/failureaccess/1.0.1/failureaccess-1.0.1.jar"))
-    subprocess.run([java, "-Xmx1g", "-cp", libs, HERE / "LauncherFeedback.java"], cwd=work, check=True)
+    flags = ["--vm-timing"] if timing_pin is not None else []
+    subprocess.run([java, "-Xmx1g", "-cp", libs, HERE / "LauncherFeedback.java", *flags], cwd=work, check=True)
     result = (work / "result.dex").read_bytes()
-    check(hashlib.sha256(result).hexdigest() == DEX, "Unexpected feedback code")
+    check(hashlib.sha256(result).hexdigest() == (timing_pin if flags else DEX), "Unexpected feedback code")
     return result
 
 

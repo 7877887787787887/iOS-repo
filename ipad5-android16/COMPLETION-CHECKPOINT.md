@@ -5,6 +5,7 @@ full boot under 30 seconds. The overall goal remains incomplete.
 
 | Requirement | Current evidence | Completion |
 | --- | --- | --- |
+| Tap timing and scroll cadence | [VM 667](boot/h4-trace667.md) traced 12 taps. Median input delivery took 2.31 ms, pre-draw to buffer post took 32.35 ms and first preview took 58.47 ms | 9 of 48 swipes still had gaps over 25 ms. One of eight combined checks passed with focus at 27.56 s. Hardware untested |
 | Home rendering and feedback | [VM 664 and 665](boot/h4-home666.md) measured direct Home composition. Median time fell from 9.33 to 8.28 ms with whole rows. Two 665 runs passed with Home at 24.52 and 25.40 s | The third run lacked a complete ART result. Median feedback took 62.36 ms and six of 18 swipes still had gaps over 25 ms |
 | J72t diagnostic 666 | [Device package](boot/h4-home666.md) isolates the 665 composer on top of 663. Two builds matched. All 240 mismatches were rejected and disposable FAT rollback passed | Offline only. Physical iPad boot, performance and recovery remain unverified |
 | First app launches | [VM 660 to 662](boot/h4-fade663.md) tested half window scales and a shorter splash fade. Three runs passed the combined check with Home at 24.52 to 25.82 s. In 662 C Settings appeared in 1.29 s, Files in 1.09 s and Clock in 0.82 s | Initial response still took 49 to 82 ms in 662 C. Swipes had gaps up to 35.62 ms in that run. Six other runs lacked full audit evidence |

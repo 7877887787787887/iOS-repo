@@ -110,7 +110,7 @@ class History(unittest.TestCase):
                                  ("658", build["REUSE"]), ("659", build["SHIFT"]),
                                  ("660", build["HALF"]), ("661", build["FADE"]),
                                  ("662", build["FADE_ONLY"]), ("664", build["TILES"]),
-                                 ("665", build["ROWS"])):
+                                 ("665", build["ROWS"]), ("667", build["PRESS_TRACE"])):
             self.assertEqual(history["keyguard"]["GUESTS"][profile.ramdisk], version)
             self.assertEqual(tuple(sorted(set(profile.changes))), profile.changes)
             with self.assertRaisesRegex(ValueError, "Unexpected VM input"):
@@ -123,6 +123,21 @@ class History(unittest.TestCase):
             self.assertEqual(profile.parent.vendor, build["HISTORY"].vendor)
             with self.assertRaises(ValueError):
                 build["ramdisk"](b"wrong", profile)
+
+    def test_trace_system_only(self):
+        profile, rows = build["PRESS_TRACE"], build["ROWS"]
+        self.assertEqual(profile.parent.guest, rows.ramdisk)
+        self.assertEqual(profile.parent.system, rows.target_system)
+        self.assertEqual(profile.vendor, rows.vendor)
+        self.assertEqual(profile.target_system, history["load"]("h4-launch-trace")["SYSTEM"])
+        self.assertNotIn(profile, build["DRIVERS"])
+        with self.assertRaisesRegex(ValueError, "Unsupported diagnostic profile"):
+            history["load"]("export-h4-bands")["remove_vm_log_hook"](None, profile=profile)
+        self.assertEqual(len(profile.changes), 7353)
+        self.assertEqual(len({profile.outer_block(n) for n in profile.changes}), 7353)
+        for n in (-1, 2, 334613, 344064, 266730):
+            with self.assertRaisesRegex(ValueError, "system extent"):
+                profile.outer_block(n)
 
     def test_raised_premultiplied_taskbar_geometry(self):
         layout = history["load"]("audit-h4-composer")["screen_layout"]

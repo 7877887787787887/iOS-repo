@@ -110,7 +110,7 @@ def final_art_tail(mem, start, fields, first):
     tail = size-len(first)
     if (uid != 1000 or not 0 < server < 4194304 or not 0 < worker < 4194304
             or not 2 < seq < 1 << 48 or ns >= 10**9 or not 0 < tail < size <= 640
-            or not first.startswith(RESULT_PREFIX) or b"{dexContainerFile=/apex/" not in first):
+            or not (RESULT_PREFIX.startswith(first) or first.startswith(RESULT_PREFIX))):
         return None
     # Demand the ODEX verdict and skip from the same artd thread just before
     # the result. Use their exact path to constrain the noncontiguous tail.
@@ -190,6 +190,7 @@ def final_art_tail(mem, start, fields, first):
     page, fragment = matches[0]
     payload = first+fragment[:tail]
     if (before != mem[anchor:start+len(first)] or fragment != mem[page:page+len(fragment)]
+            or not payload.startswith(RESULT_PREFIX + b"[packageName = ")
             or not payload.endswith(b"}\0") or payload.count(b"\0") != 2
             or b"] DexContainerFileDexoptResult{dexContainerFile="+path+b", primaryAbi=" not in payload):
         return None
@@ -251,7 +252,9 @@ def art_continuation(mem, start, fields, *, split_prefix=False):
                 (not split_prefix or (first+mem[page:page+tail]).startswith(RESULT_PREFIX)) and
                 b"\0" not in data.split(b"\0", 1)[1][:-1]):
             hits.append((page, mem[page:end]))
-    if not hits and not split_prefix:
+    # A final result can split in its tag too. Require the same complete
+    # ODEX, skip and startup anchors and check the APEX path after joining.
+    if not hits:
         return final_art_tail(mem, start, fields, first)
     if len(hits) != 1:
         return None
@@ -403,12 +406,95 @@ def interleaved_artd(mem, start, fields, server):
             return data
 
 
+def first_daemon_verdict(mem, server):
+    """First daemon worker header split six bytes into a new log page.
+
+    Require the entire daemon registration immediately before the split,
+    and a complete burst of three parallel workers and their results after
+    it. No substituted bytes, even for the split UID and PID.
+    """
+    if not server:
+        return
+    header = ui["decoder"]["HEADER"]
+    prefix = b"\x04artd\0GetBestInfo: odex next to the dex file ("
+    suffix = b") is kOatUpToDate with filter 'verify' executable 'false'\0"
+    paths = {prefix + (pre["OAT"] + pre["encoded"](p) + ".odex").encode() + suffix:
+             p.encode() for p in pre["locations"]()}
+    markers = (b"\x04artd\0Starting artd\0",
+               b"\x04AidlLazyServiceRegistrar\0Registering service artd\0",
+               b"\x04AidlLazyServiceRegistrar\0Process has 1 (of 1 available) client(s) "
+               b"in use after notification artd has clients: 1\0",
+               b"\x04RolesPersistenceImpl\0roles.xml not found\0")
+    size = sum(len(x)+header.size for x in markers)+6
+    heads, tails = [], []
+    for edge in range(0, len(mem), PAGE):
+        end = edge+PAGE
+        if mem[end-6-len(markers[-1]):end-6] == markers[-1]:
+            heads.append(end-size)
+        off = edge+header.size-6
+        if mem[off:off+len(prefix)] == prefix:
+            tails.append(edge)
+    if len(heads) != 1 or len(tails) != 1 or heads[0]//PAGE == tails[0]//PAGE:
+        return
+    start, page = heads[0], tails[0]
+    first = mem[start:start+size]
+    last = mem[page:page+PAGE]
+    data = bytes(first + last)
+    pos, prev = 0, 0
+    rows = []
+    for i in range(13):
+        uid, pid, tid, seq, sec, ns, n = header.unpack_from(data, pos)
+        pos += header.size
+        stamp = sec*10**9+ns
+        if (not 0 < tid < 4194304 or not 0 < pid < 4194304 or not 0 < seq < 1 << 48
+                or ns >= 10**9 or not 0 < n <= 640 or stamp < prev):
+            return
+        if i == 0:
+            daemon, base, origin = pid, seq, stamp
+        if seq != base+i+int(i >= 4) or stamp-origin > 200000000:
+            return
+        body = data[pos:pos+n]
+        pos += n
+        if not body.endswith(b"\0") or body.count(b"\0") != 2:
+            return
+        if i in (3, 9, 11, 12):
+            if (uid, pid) != (1000, server):
+                return
+        elif (uid, pid) != (1082, daemon):
+            return
+        if i < 4 and (body != markers[i] or (i < 3 and tid != daemon)):
+            return
+        rows.append((tid, body))
+        prev = stamp
+    workers = rows[4:7]
+    if (len({tid for tid, _ in workers}) != 3 or daemon in {tid for tid, _ in workers}
+            or workers[0][1] not in paths or workers[1][1] not in paths
+            or not workers[2][1].startswith(prefix) or not workers[2][1].endswith(suffix)):
+        return
+    for worker, skip, result in ((4, 10, 12), (5, 8, 9), (6, 7, 11)):
+        tid, verdict = rows[worker]
+        report = rows[result][1]
+        path = paths.get(verdict)
+        if path is None:
+            match = re.fullmatch(rb"(/system/priv-app/([a-zA-Z0-9]+))/oat/arm64/\2[.]odex",
+                                 verdict[len(prefix):-len(suffix)])
+            if not match:
+                return
+            path = match[1] + b"/" + match[2] + b".apk"
+        if (rows[skip] != (tid, ART_SKIP) or not report.startswith(RESULT_PREFIX)
+                or b"{dexContainerFile=" + path + b", " not in report):
+            return
+    if first == mem[start:start+size] and last[:pos-size] == mem[page:page+pos-size]:
+        yield 1082, daemon, base+5, 4, workers[0][1][6:-1]
+
+
 def split_artd(mem, server=None):
     """Rejoin a page-split GetBestInfo only with its adjacent same-thread follow-up."""
     header = ui["decoder"]["HEADER"]
     prefix = b"\x04artd\0GetBestInfo: odex next to the dex file ("
     after = b"\x04artd\0Should not recompile\0"
     size = 16384
+    yield from first_daemon_verdict(mem, server)
     # The tag itself can straddle pages. Start with the intact next entry
     # rather than relying on a contiguous tag for the first entry.
     followers = {}
@@ -483,13 +569,16 @@ def split_artd(mem, server=None):
 
 def artd_entries(mem, server=None):
     entries = ui["decoder"]["text_entries"](mem, b"artd")
-    split = list(split_artd(mem, server))
+    # The same decoded log can remain in more than one page. Collapse
+    # only exact copies including level and payload. Continue to reject
+    # different results under the same writer and sequence number.
+    recovered = {}
+    for row in split_artd(mem, server):
+        check(recovered.setdefault(row[:3], row) == row, "Conflicting split ART records")
     # Ignore a contiguous misread of the same header only when the page
     # boundary and the complete following record were independently checked.
-    recovered = {row[:3] for row in split}
-    check(len(recovered) == len(split), "Conflicting split ART records")
     yield from (row for row in entries if row[:3] not in recovered)
-    yield from split
+    yield from recovered.values()
 
 
 def split_result_headers(mem, server):
@@ -684,7 +773,7 @@ def complete_evidence(mem, server, art, results):
     return count
 
 
-def observe_art(mem, server):
+def observe_art(mem, server, *, intact_only=False):
     """Keep intact startup records before log compression. Never infer missing results."""
     read = ui["decoder"]["text_entries"]
     art = {r for r in read(mem, b"artd") if r[0] == 1082 and b"\0" not in r[-1]
@@ -692,6 +781,8 @@ def observe_art(mem, server):
     results = {r for r in read(mem, b"ArtService") if r[:2] == (1000, server)
                and b"\0" not in r[-1] and r[-1].startswith(b"Dexopt result: ")
                and r[-1].endswith(b"}") and b"{dexContainerFile=/apex/" in r[-1]}
+    if intact_only:
+        return server, art, results
     # The live pages can be compressed before the end of the UI tour.
     # Use the same checked fragment joins as the stopped audit while they
     # are still present. Never replace evidence of actual recompilation.
@@ -716,6 +807,22 @@ def join_art(server, early, art, results):
     combined = daemon | art | results | reports
     check(len(combined) == len({r[2] for r in combined}), "Conflicting live ART records")
     return art | daemon, results | reports
+
+
+def retain_complete_art(first, second):
+    """Use an earlier complete pass only with independent shared records."""
+    initial, daemon, reports = first
+    if initial != second[0]:
+        raise ValueError("ART server changed")
+    try:
+        accepted(initial, daemon, reports)
+    except ValueError as exc:
+        if str(exc) not in ("Incomplete ARM64 preopt evidence", "Missing package results"):
+            raise
+        return second
+    joined = join_art(initial, first, *second[1:])
+    accepted(initial, *joined)
+    return initial, *joined
 
 
 def compressed_anchors(server, early, pages):

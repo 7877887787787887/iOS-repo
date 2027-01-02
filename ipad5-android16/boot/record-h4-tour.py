@@ -118,6 +118,13 @@ def record(window, stream, dest, *, first_launch=False, stock_drawer=False, char
     frames, events, pixels, guest_times = [], [], [], []
     down_ack = []
     sample_timing = None
+    sample_launch = None
+    launch_timeline = {}
+    if os.getenv("J72T_VM_LAUNCH_TIMING") == "1":
+        if (not first_launch or not stock_drawer or os.getenv("J72T_VM_PANEL_TIMING") != "1"
+                or os.getenv("J72T_VM_FRAME_TIMELINE") == "1"):
+            raise ValueError("Launcher timing needs a separate stock drawer trial")
+        sample_launch = runpy.run_path(str(here / "sample-h4-timeline.py"))["sampler"](concurrent=True)
     timeline = []
     if os.getenv("J72T_VM_FRAME_TIMELINE") == "1":
         if not first_launch or os.getenv("J72T_VM_PANEL_TIMING") != "1":
@@ -202,6 +209,20 @@ def record(window, stream, dest, *, first_launch=False, stock_drawer=False, char
         finally:
             send([button(False)])
         events.append((label, points, time.monotonic() - start))
+        if sample_launch and label in ("Settings", "Files", "Clock"):
+            # Collect after the response so the scan cannot delay the press.
+            # The timeline holds only a short history. Never change the next
+            # input deadline to hide the cost of collecting the sample.
+            # Settings can evict the touch frame from its history within
+            # 1.5 s. Keep polling previews while the native scan runs.
+            from concurrent.futures import ThreadPoolExecutor
+            until(stamp + .38)
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                sample = pool.submit(sample_launch, window.obj, guest_times[-1], stamp)
+                until(stamp + 1.55)
+                launch_timeline[label] = sample.result()
+            if time.monotonic() >= stamp + duration - .5:
+                raise ValueError("Launch scan overlapped the next gesture")
         if sample_timing and label.startswith("Scroll "):
             until(stamp + 1.4)
             canvas = (os.getenv("J72T_VM_CANVAS_SNAPSHOT") == "1" and len(timeline)+1 == pairs*2)
@@ -217,6 +238,8 @@ def record(window, stream, dest, *, first_launch=False, stock_drawer=False, char
         data["quick_contacts"] = True
     if pairs != 1:
         data["scroll_pairs"] = pairs
+    if launch_timeline:
+        data["launch_timeline"] = launch_timeline
     if timeline:
         data["timeline"] = timeline
     save_capture(dest, data, pixels)

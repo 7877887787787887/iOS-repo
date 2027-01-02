@@ -22,7 +22,7 @@ class LauncherFeedback {
         if (!ok) throw new IllegalArgumentException("Unexpected Canvas launcher implementation");
     }
 
-    static MethodImplementation edit(String id, MethodImplementation source) {
+    static MethodImplementation edit(String id, MethodImplementation source, boolean timing) {
         var body = new MutableMethodImplementation(source);
         var code = body.getInstructions();
         if (id.equals(TOUCH)) {
@@ -38,6 +38,11 @@ class LauncherFeedback {
                 body.addInstruction(i++, new BuilderInstruction35c(Opcode.INVOKE_VIRTUAL, 1, 2, 0, 0, 0, 0, test));
                 body.addInstruction(i++, new BuilderInstruction11x(Opcode.MOVE_RESULT, 0));
                 body.addInstruction(i++, new BuilderInstruction21t(Opcode.IF_EQZ, 0, resume));
+            }
+            if (timing) {
+                var trace = new ImmutableMethodReference("Lorg/j72t/home/TabletHeader;", "tracePress",
+                        List.of(VIEW, "Landroid/view/MotionEvent;"), "V");
+                body.addInstruction(i++, new BuilderInstruction35c(Opcode.INVOKE_STATIC, 2, 2, 3, 0, 0, 0, trace));
             }
             body.addInstruction(i++, new BuilderInstruction11n(Opcode.CONST_4, 0, 1));
             var feedback = new ImmutableMethodReference(VIEW, "setPressed", List.of("Z"), "V");
@@ -78,7 +83,9 @@ class LauncherFeedback {
         }
         require(before.size() == 2);
         var after = new HashMap<>(before);
-        after.replaceAll(LauncherFeedback::edit);
+        boolean timing = Arrays.equals(args, new String[]{"--vm-timing"});
+        require(timing || args.length == 0);
+        after.replaceAll((id, body) -> edit(id, body, timing));
         DexFileFactory.writeDexFile("result.dex", replace(original, after));
         var result = DexFileFactory.loadDexFile("result.dex", null);
         DexFileFactory.writeDexFile("reference.dex", original);

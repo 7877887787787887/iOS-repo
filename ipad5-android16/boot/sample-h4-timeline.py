@@ -60,14 +60,28 @@ def snapshot(mem, latest, offsets):
     return rows
 
 
-def sampler():
+def bounded_offsets(search, mem, key, start, *, chunk=4 << 20):
+    """Limit the time a native search holds the GIL during preview capture."""
+    if chunk <= 0 or not key or start < 0:
+        raise ValueError("Invalid timeline search")
+    for pos in range(start, len(mem), chunk):
+        # A key can start on the final byte in a chunk. Stop one byte
+        # short of including a start owned by the next chunk.
+        yield from search(mem, key, pos, pos + chunk + len(key) - 1)
+        time.sleep(0)
+
+
+def sampler(*, concurrent=False):
     reader = runpy.run_path(str(Path(__file__).with_name("read-vm-logd.py")))
     if reader["native_find"] is None:
         raise ValueError("Use the native scan helper for timed FrameTimeline sampling")
 
     def collect(mem, latest, gesture, *, canvas=False):
         start = time.monotonic()
-        rows = snapshot(mem, latest, reader["literal_offsets"])
+        search = reader["literal_offsets"]
+        def limited(m, key, start):
+            return bounded_offsets(search, m, key, start)
+        rows = snapshot(mem, latest, limited if concurrent else search)
         if canvas:
             measure = runpy.run_path(str(Path(__file__).with_name("audit-h4-canvas-map.py")))
             rows["canvas"] = measure["capture"](mem, rows["surface"], reader["literal_offsets"])

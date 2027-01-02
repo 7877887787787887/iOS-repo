@@ -3,6 +3,7 @@ import io
 from pathlib import Path
 import runpy
 import unittest
+from unittest.mock import patch
 import zipfile
 
 here = Path(__file__).resolve().parent
@@ -114,6 +115,21 @@ class Preopt(unittest.TestCase):
         check = vm["art_continuation"]
         self.assertEqual(check(mem, start, fields), result)
         warning = b"\x05HWUI\0Image decoding logging dropped!\0"
+        # Another guest split the final record after the first six
+        # bytes of its tag. No adjacent ART daemon entry was available.
+        partial = head[:-cut] + result[:6]
+        suffix = result[6:] + tail[len(result)-cut:]
+        split = bytearray(65536)
+        split[16384-len(partial):16384] = partial
+        split[32768:32768+len(suffix)] = suffix
+        recover = vm["split_result_prefixes"]
+        self.assertEqual(list(recover(split, 851)), [(1000,851,5503,4,result[12:-1])])
+        for offset in (16384-2, 32768, 32768+suffix.index(b"/apex/"), 32768+suffix.index(middle)):
+            bad = bytearray(split)
+            bad[offset] ^= 1
+            self.assertFalse(list(recover(bad, 851)))
+        split[49152:49152+len(suffix)] = suffix
+        self.assertFalse(list(recover(split, 851)))
         # The observed split bisected the APEX directory name, before
         # either the APK name or its SKIPPED result was available.
         short = result.index(b"devicelock/", result.index(b"/apex/")) + 8
@@ -556,6 +572,66 @@ class Preopt(unittest.TestCase):
                 ", primaryAbi=true, abi=arm64-v8a, actualCompilerFilter=verify, status=SKIPPED, "
                 "dex2oatWallTimeMillis=0, dex2oatCpuTimeMillis=0, sizeBytes=0}").encode()))
         return daemons, results
+
+    def test_split_first_daemon_header_requires_registration_workers_and_exact_results(self):
+        header = vm["ui"]["decoder"]["HEADER"]
+        def entry(pid, tid, seq, body):
+            uid = 1000 if pid == 836 else 1082
+            return header.pack(uid, pid, tid, seq, 10, seq*1000, len(body)) + body
+        daemon = (entry(959, 959, 11, b"\x04artd\0Starting artd\0")
+                  + entry(959, 959, 12, b"\x04AidlLazyServiceRegistrar\0Registering service artd\0")
+                  + entry(959, 959, 13, b"\x04AidlLazyServiceRegistrar\0Process has 1 (of 1 available) "
+                                          b"client(s) in use after notification artd has clients: 1\0")
+                  + entry(836, 955, 14, b"\x04RolesPersistenceImpl\0roles.xml not found\0"))
+        records, results = self.sample_pairs()
+        verdict = [b"\x04artd\0" + r[-1] + b"\0" for r in records[:2]]
+        result = [b"\x04ArtService\0" + r[-1] + b"\0" for r in results[:2]]
+        extra = b"\x04artd\0GetBestInfo: odex next to the dex file (/system/priv-app/Test/oat/arm64/Test.odex)"
+        other = vm["RESULT_PREFIX"] + b"{dexContainerFile=/system/priv-app/Test/Test.apk, primaryAbi=true}\0"
+        first = entry(959, 966, 16, verdict[0])
+        head = daemon + first[:6]
+        tail = (first[6:] + entry(959, 969, 17, verdict[1])
+                + entry(959, 964, 18, extra + b" is kOatUpToDate with filter 'verify' executable 'false'\0")
+                + entry(959, 964, 19, vm["ART_SKIP"]) + entry(959, 969, 20, vm["ART_SKIP"])
+                + entry(836, 954, 21, result[1]) + entry(959, 966, 22, vm["ART_SKIP"])
+                + entry(836, 955, 23, other) + entry(836, 957, 24, result[0]))
+        mem = bytearray(65536)
+        mem[16384-len(head):16384] = head
+        mem[32768:32768+len(tail)] = tail
+        check = vm["first_daemon_verdict"]
+        self.assertEqual(list(check(mem, 836)), [(1082, 959, 16, 4, records[0][-1])])
+        self.assertFalse(list(check(mem, 838)))
+        for pos in (16384-len(head), 16384-8, 16384-2, 32768, 32768+2, 32768+6,
+                    32768+tail.index(vm["ART_SKIP"]), 32768+tail.rindex(b"/apex/")):
+            bad = bytearray(mem)
+            bad[pos] ^= 1
+            self.assertFalse(list(check(bad, 836)))
+        mem[49152:49152+len(tail)] = tail
+        self.assertFalse(list(check(mem, 836)))
+
+    def test_split_art_exact_copies_and_actual_conflicts(self):
+        entries = vm["artd_entries"]
+        row = self.sample_pairs()[0][0]
+        def decode(other):
+            with patch.dict(entries.__globals__, split_artd=lambda *_: iter([row, other])):
+                return list(entries(b"", 836))
+        self.assertEqual(decode(row), [row])
+        for bad in ((*row[:4], row[-1]+b"x"), (*row[:3], 5, row[-1])):
+            with self.assertRaisesRegex(ValueError, "Conflicting split ART"):
+                decode(bad)
+
+    def test_early_art_requires_full_sample_and_two_shared_records(self):
+        retain = vm["retain_complete_art"]
+        d, r = self.sample_pairs()
+        first = (836, set(d), set(r))
+        second = (836, set(d[1:]), set(r[:-1]))
+        self.assertEqual(retain(first, second), first)
+        self.assertIs(retain((836, set(d), set(r[1:])), second), second)
+        for bad in ((837, set(d), set(r)), (836, set(), set(r)), (836, set(d), set()),
+                    (836, {d[0], (*d[1][:4], b"conflict")}, set(r)),
+                    (836, set(d), {r[0], (*r[1][:4], r[1][-1].replace(b"SKIPPED", b"FAILED"))})):
+            with self.assertRaises(ValueError):
+                retain(first, bad)
 
     def test_live_startup_matched_to_intact_compressed_page(self):
         daemons, results = self.sample_pairs()

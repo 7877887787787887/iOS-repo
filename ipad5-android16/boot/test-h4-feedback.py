@@ -22,12 +22,59 @@ class Feedback(unittest.TestCase):
         with self.assertRaises(ValueError):
             feedback["header"](source.replace("deskclock", "other"))
 
+    def test_trace_is_separate_and_defers_logging(self):
+        trace = runpy.run_path(str(HERE / 'h4-launch-trace.py'))
+        source = (HERE / "tablet-style/TabletHeader.java").read_text()
+        self.assertNotIn("J72PressNs", feedback["header"](source))
+        changed = trace["header"](source)
+        self.assertEqual(changed.count("tracePress(v, event);"), 1)
+        hook = changed.split("public static void tracePress")[1].split("private int dp")[0]
+        self.assertIn("getEventTimeNanos()", hook)
+        self.assertIn("tree.removeOnPreDrawListener(this)", hook)
+        self.assertIn('v.post(() -> android.util.Log.i("J72PressNs"', hook)
+        self.assertNotRegex(hook, "get[XY]|getText|toString")
+        for ext, (old, new) in trace["PINS"].items():
+            self.assertEqual(feedback["PINS"][ext][1], old)
+            self.assertNotEqual(old, new)
+
     def test_wrong_launcher_rejected_before_compilation(self):
         with self.assertRaises(ValueError):
             feedback["feedback_dex"](None, None, b"wrong")
         for suffix, (prior, updated) in feedback["PINS"].items():
             self.assertEqual(prior, feedback["motion"]["DOCK_PINS"][suffix][1])
             self.assertNotEqual(prior, updated)
+
+    def test_concurrent_scan_owns_boundary_offsets_once(self):
+        sampler = runpy.run_path(str(HERE / "sample-h4-timeline.py"))
+        decoder = runpy.run_path(str(HERE / "read-vm-logd.py"))
+        data = b"abaaaaabaaabaa"
+        for chunk in (1, 2, 3, 6, 18):
+            for key in (b"a", b"aa", b"aaa", b"baaa", b"x"):
+                positions = sampler["bounded_offsets"](decoder["literal_offsets"], data, key, 1, chunk=chunk)
+                expected = [i for i in range(1,len(data)) if data.startswith(key,i)]
+                self.assertEqual(list(positions), expected)
+
+    def test_press_timing_needs_matching_surface_and_display(self):
+        trace = runpy.run_path(str(HERE / 'audit-h4-press.py'))
+        logs = [[10068, 1336, n+1, 4, f"{n+1} {n+2} {n+3} {n+5}"] for n in (0, 600000000, 1200000000)]
+        rows = trace["parse"](logs)
+        for bad in (logs[:2], logs + [logs[0]], [[10068, 1, 1, 4, "1 2 3 4"], *logs[1:]],
+                    [[10068, 1336, 1, 4, "1 3 2 4"], *logs[1:]]):
+            with self.assertRaises(ValueError):
+                trace["parse"](bad)
+        hwc = [10, 5, 8, 9, 0, 10, 11, 13, "home", []]
+        commit = [10, 0x31544b56, 10, 11, 12, 13, 14]
+        display = [455, 6, 13, 13, 7, 12, 13]
+        surface = [1336, 10068, 113, -1, 0, 0, 0, 0, 5, 5, 13, 4, 0]
+        def match(d, s):
+            return trace["match"](rows, dict(display=d, surface=s), hwc, commit)
+        self.assertEqual(match([display], [surface])["log_seq"], 1)
+        for d, surfaces in (([], [surface]), ([display], []), ([display]*2, [surface]),
+                            ([display], [surface]*2), ([display], [[2, *surface[1:]]]),
+                            ([display], [[*surface[:10], 12, 4, 0]]),
+                            ([display], [[*surface[:8], 2, 2, 13, 1, 0]])):
+            with self.assertRaises(ValueError):
+                match(d, surfaces)
 
     def test_feedback_region_threshold(self):
         change = compare["changed"]

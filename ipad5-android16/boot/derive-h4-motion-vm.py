@@ -57,6 +57,14 @@ class Profile(NamedTuple):
             if self == HALF and 28891 <= n <= 28901:
                 return 386927+(n-28891)
             raise ValueError("Unexpected vendor extent")
+        if self is PRESS_TRACE:
+            # Inode 13 in the pinned 665 overlay. Only the extents needed
+            # by Launcher3 and the associated filesystem metadata.
+            if n in PRESS_BLOCKS:
+                for lo, hi, physical in PRESS_EXTENTS:
+                    if lo <= n <= hi:
+                        return physical + n - lo
+            raise ValueError("Unexpected launcher system extent")
         # The 650 KVM fixture maps this extent of inode 13 linearly.
         if self != GRID or not 187604 <= n <= 220115:
             raise ValueError("Unexpected system extent")
@@ -169,6 +177,23 @@ ROWS = Profile(
     "851ee9a86c1ab8a31fe27413775a9db160e3f43aba3fcb382d511e6573d887df",
     (0, 9, 8935, 8936, 8939, 8940, *range(8947, 8998), *range(28865, 28877), 28887, 28888),
     TILES.parent)
+PRESS_EXTENTS = (
+    (0, 24279, 8488), (57047, 89558, 65792), (187604, 220115, 196864),
+    (252627, 269010, 278528), (269011, 294928, 295169),
+    (294937, 327680, 321087), (334144, 334614, 387225))
+PRESS_RANGES = (
+    (0, 2), (70387, 70508), (72196, 72198), (197221, 197227), (262156, 262157),
+    (263866, 266161), (266162, 266730), (266732, 266754), (266761, 266806),
+    (287007, 287016), (314489, 318744), (318745, 318770), (327680, 327681),
+    (334612, 334613))
+PRESS_BLOCKS = frozenset(n for lo, end in PRESS_RANGES for n in range(lo, end))
+PRESS_TRACE = Profile(
+    ROWS.vendor, "f93f218304a27b0a8bf22a14a8f2e740d69509deec23148dd967bed5060bc47c",
+    "f19d4957d45ba5d8dc9f90d2f05ad8502c288368db98d57e1a0399c724b0bd3c",
+    tuple(sorted(PRESS_BLOCKS)),
+    Parent("6256ed66a84146c7c21277d9ca07ed646d66ec595c82052cec840af79e2d093d", 851968,
+           ROWS.ramdisk, ROWS.target_system, ROWS.vendor),
+    "714a03b9dd8cbf7d8b7205058b8d2ace7ead1aca1382995e7e3f26f5c18e6fe4")
 DRIVERS = {
     ROWS: "372a55e059c8ec2c6feed181c439358d30511b1775e396ad3dcd0db64cd056f1",
     TILES: "ca3111eb8d58cc7854f138d91247de3463688004262c449628bf5f9810c82ebb",
@@ -394,7 +419,7 @@ if __name__ == "__main__":
                                   ("solid", SOLID), ("grid", GRID), ("bands", BANDS), ("shade", SHADE),
                                   ("lift", LIFT), ("reuse", REUSE), ("shift", SHIFT),
                                   ("half", HALF), ("fade", FADE), ("fade-only", FADE_ONLY),
-                                  ("tiles", TILES), ("rows", ROWS)):
+                                  ("tiles", TILES), ("rows", ROWS), ("press-trace", PRESS_TRACE)):
                 profiles.add_argument("--"+label, action="store_const", const=target, dest="profile")
         if mode == "install-direct":
             profiles = command.add_mutually_exclusive_group()
