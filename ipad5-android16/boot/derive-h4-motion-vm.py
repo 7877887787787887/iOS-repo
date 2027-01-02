@@ -400,6 +400,15 @@ STILL_ROWS = Profile(
     (0, 8935, 8936, 8938, 8939, 8940, *range(8947, 8998), *range(28865, 28877), 28888),
     Parent("314c7e1274a3a26de3ad301bb8da498a7026005cfda01d4ba463f86614084ca6",
            851968, COPY_RELEASE.ramdisk, COPY_RELEASE.target_system, COPY_RELEASE.vendor))
+RESERVE_PROPS = {**HEAP_PROPS, "dalvik.vm.heapmaxfree": "4m"}
+RESERVE = Profile(
+    "917b46c7894fd86a71e8f81f4d50e14083dd403069b1536620ebfd1af71840dc",
+    "e27ea99133d4b2bdacd553c4c7d3920f7cd8b3e23be46e1ae63ca0d4981103cb",
+    "50816a6c84b7c16657efe6e7f29730fddf96644694c20da95cd4891726c1535f",
+    (10609,),
+    Parent("7a92bf080008edf70baebe2cc8bd8293a8691280c906c8fb33e910d24b971db7",
+           851968, STILL_ROWS.ramdisk, STILL_ROWS.target_system, STILL_ROWS.vendor))
+
 DRIVERS = {
     STILL_ROWS: "4c91a95c1476b01f7672bd70aa3f3b162bdc683a355b242396abdbf82b30a4e5",
     COPY_RELEASE: "8b08fe633d52bd561024b7b63f55977e13f354c035f2ce6fd1b18d3e741327e7",
@@ -617,12 +626,19 @@ def derive(disk, guest, blocks, out, profile=MOTION):
 def install_shift(source, output, profile=SHIFT):
     """Change app or compositor phase offsets on a pinned VM vendor image."""
     api = runpy.run_path(str(Path(__file__).with_name("h4-vm-pacing.py")))
-    if profile not in (SHIFT, PHASE, LEAD, HEADROOM, *RESTORE_TIMING):
+    if profile not in (SHIFT, PHASE, LEAD, HEADROOM, RESERVE, *RESTORE_TIMING):
         raise ValueError("Unexpected phase profile")
     install_properties(source, output, profile, api)
 
 
 def property_bytes(props, profile, offsets):
+    if profile == RESERVE:
+        timing = b"".join(f"{k}={v}\n".encode() for k, v in offsets["headroom"].items())
+        suffix = b"".join(f"{k}={v}\n".encode() for k, v in HEAP_PROPS.items()) + timing
+        original = props.removesuffix(suffix)
+        if props == original or property_bytes(original, HEAP, offsets) + timing != props:
+            raise ValueError("Expected original 697 heap and both phase offsets")
+        return original + b"".join(f"{k}={v}\n".encode() for k, v in RESERVE_PROPS.items()) + timing
     if profile == HEADROOM:
         prior = b"".join(f"{k}={v}\n".encode() for k, v in offsets["sync"].items())
         heap = props.removesuffix(prior)
@@ -661,6 +677,8 @@ def install_properties(source, output, profile, api):
         pin = "2ed6f3b7c1afe38f23787e4db22d36b46401f507b17dff9d171dd317c3710c3d"
         if profile in RESTORE_TIMING:
             pin = "a03ece622e291e92041146cf3835ff316552681f839147258086f5bbff91ee20"
+        elif profile == RESERVE:
+            pin = "c71a9e21f4c0208980d546938de262feedb8607e3f5ee5e8548696d5db2b5c8a"
         elif profile == HEADROOM:
             pin = "3d805907f2a50f1690ccfa6cf2c54a11ef96b3a61755d4e031f1efbda3160f82"
         tools["replace"](stage, "/build.prop", pin, changed,
@@ -749,7 +767,7 @@ if __name__ == "__main__":
                                   ("phase", PHASE), ("lead", LEAD), ("heap", HEAP), ("pool", POOL),
                                   ("parallel-fade", PARALLEL_FADE), ("flat-fade", FLAT_FADE), ("restore", RESTORE),
                                   ("copy-release", COPY_RELEASE), ("still-rows", STILL_ROWS),
-                                  ("bar-blend", BAR_BLEND), ("headroom", HEADROOM), ("files", FILES), ("quick", QUICK),
+                                  ("bar-blend", BAR_BLEND), ("headroom", HEADROOM), ("reserve", RESERVE), ("files", FILES), ("quick", QUICK),
                                   *((name, key) for key, name in RESTORE_TIMING.items())):
                 profiles.add_argument("--"+label, action="store_const", const=target, dest="profile")
         if mode == "install-shift":
@@ -759,6 +777,7 @@ if __name__ == "__main__":
             for target, name in RESTORE_TIMING.items():
                 profiles.add_argument("--"+name, dest="profile", action="store_const", const=target)
             profiles.add_argument("--headroom", dest="profile", action="store_const", const=HEADROOM)
+            profiles.add_argument("--reserve", dest="profile", action="store_const", const=RESERVE)
             profiles.add_argument("--lead", dest="profile", action="store_const", const=LEAD)
         if mode == "install-reuse":
             profiles = command.add_mutually_exclusive_group()

@@ -113,9 +113,9 @@ def replay(path, *, launches=False):
         recorded = read("tour-audit.log")
         layers = read("frames"+boot["trial"]+".log")
         if launches:
-            if boot["trial"] not in ("696", "697"):
-                raise ValueError("Expected 696 or 697")
-            saved = read("still-rows.json") if boot["trial"] == "697" else None
+            if boot["trial"] not in ("696", "697", "698"):
+                raise ValueError("Expected 696, 697 or 698")
+            saved = read("still-rows.json") if boot["trial"] in ("697", "698") else None
     cold["link_frames"](boot, data, history)
     results = swipes(data, history, recorded, layers)
     gaps = [item["refresh_gaps"] for item in results.values()]

@@ -67,6 +67,17 @@ class VideoCadence(unittest.TestCase):
         with self.assertRaises(ValueError):
             guide()
 
+    def test_swipe_cues_follow_input_order_and_require_complete_coverage(self):
+        guide = render["guide"]
+        result = guide(events, 10., at_contact=True, motion=[58.1, 71.8])
+        self.assertLess(result.index("First movement  58 ms"), result.index("First movement  72 ms"))
+        self.assertNotIn("First movement", guide(events, 10., at_contact=True))
+        for bad in ([], [45], [45, 54, 45], [0, 35], [35, float("nan")], [12000, 63]):
+            with self.assertRaises(ValueError):
+                guide(events, 10., at_contact=True, motion=bad)
+        with self.assertRaises(ValueError):
+            guide(events, 10., motion=[55, 66])
+
     def test_rapid_contacts_are_real_time_and_reject_waits_or_omissions(self):
         audit = runpy.run_path(str(Path(__file__).with_name("audit-h4-tour.py")))
         capture = audit["recorder"]

@@ -153,6 +153,27 @@ class History(unittest.TestCase):
         self.assertTrue(set(parent.changes).isdisjoint(profile.changes))
         self.assertNotEqual(build["DRIVERS"][profile], build["DRIVERS"][build["BAR_BLEND"]])
 
+    def test_reserve_changes_one_byte_for_still_rows_only(self):
+        profile, parent = build["RESERVE"], build["STILL_ROWS"]
+        self.assertEqual(profile.parent.vendor, parent.vendor)
+        self.assertEqual(profile.parent.guest, parent.ramdisk)
+        self.assertEqual(profile.target_system, parent.target_system)
+        self.assertEqual(history["keyguard"]["GUESTS"][profile.ramdisk], "698")
+        self.assertEqual(profile.changes, (10609,))
+        self.assertNotIn(profile, build["DRIVERS"])
+        update = build["property_bytes"]
+        offsets = history["load"]("h4-vm-pacing")["OFFSETS"]
+        heap = update(b"base\n", build["HEAP"], offsets)
+        sync = update(heap, build["SYNC"], offsets)
+        old = update(sync, build["HEADROOM"], offsets)
+        new = update(old, profile, offsets)
+        self.assertEqual(new, old.replace(b"heapmaxfree=8m", b"heapmaxfree=4m"))
+        self.assertEqual(sum(x != y for x, y in zip(old, new)), 1)
+        for bad in (heap, sync, new, old[:-1], b"dalvik.vm.heapmaxfree=8m\n"+old,
+                    old.replace(b"4000000", b"7000000", 1), b"ro.input.resampling=true\n"+old):
+            with self.assertRaises(ValueError):
+                update(bad, profile, offsets)
+
     def test_headroom_changes_only_two_digits_on_original_blend_vendor(self):
         profile = build["HEADROOM"]
         api = history["load"]("h4-vm-pacing")

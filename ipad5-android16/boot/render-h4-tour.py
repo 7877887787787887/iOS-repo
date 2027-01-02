@@ -132,7 +132,7 @@ def chapters(events, duration, offset=0., *, at_contact=False):
     return result
 
 
-def guide(events, duration, boot=None, *, at_contact=False, metrics=None):
+def guide(events, duration, boot=None, *, at_contact=False, metrics=None, motion=None):
     starts, captions = timeline(events, duration, at_contact=at_contact)
     offset = boot["duration"] if boot else 0.
     starts = [offset + s for s in starts]
@@ -162,12 +162,21 @@ def guide(events, duration, boot=None, *, at_contact=False, metrics=None):
             a, b = k / 10, min(offset, (k+1) / 10)
             result += cue(a, b, r"\an9\pos(738,1117)\b1\fs32\c&HE1E77D&", f"{a:.1f} s")
         result += cue(0, offset, r"\pos(0,0)\p1\c&H544236&", "m 30 1170 l 734 1170 734 1175 30 1175")
+    if motion is not None and not at_contact:
+        raise ValueError("Swipe measurements need contact alignment")
+    swipes = iter(motion) if motion is not None else None
     for i, (label, a, b) in enumerate(zip(captions, starts, starts[1:])):
         result += cue(a, b, r"\pos(30,1111)\b1\fs43\c&HFFFFFF&", label)
         count = "HOME" if not i else f"{i:02d}  /  {len(captions)-1:02d}"
         style = r"\an9\pos(738,1120)\b1\fs26\c&HE1E77D&"
         event = metrics.get(events[i-1][0]) if i and metrics else None
-        if event:
+        if i and swipes is not None and events[i-1][0].startswith("Scroll "):
+            delay = next(swipes, None)
+            if delay is None or not 0 < delay < (b-a)*1000:
+                raise ValueError("Missing or invalid list motion")
+            result += cue(a, a+delay/1000, style, "Touch")
+            result += cue(a+delay/1000, b, style, f"First movement  {delay:.0f} ms")
+        elif event:
             first, screen = event["response"], event["screen"]
             if not 0 < first <= screen < b-a or event["missed"] or event["screen_missed"]:
                 raise ValueError("Incomplete rapid response evidence")
@@ -177,6 +186,8 @@ def guide(events, duration, boot=None, *, at_contact=False, metrics=None):
             result += cue(a+screen, b, style, f"Icon  {first*1000:.0f} ms     Screen  {screen*1000:.0f} ms")
         else:
             result += cue(a, b, style, count)
+    if swipes is not None and list(swipes):
+        raise ValueError("Extra swipe timing")
     step = round(710 / len(captions))
     for i in range(len(captions)):
         x = 30 + step * i
@@ -249,7 +260,7 @@ def boot_timeline(boot):
 def keyguard_timeline(boot):
     """A visual diagnostic only. No claim about input focus or service identity."""
     duration = visual_timeline(boot)
-    if (boot["trial"] not in ("635", "638", "639", "640", "641", "642", "646", "647", "648", "649", "650", "651", "652", "654", "656", "658", "659", "660", "661", "662", "664", "665", "667", "668", "669", "670", "671", "673", "675", "676", "677", "678", "679", "681", "683", "685", "686", "687", "688", "691", "693", "695", "696", "697") or not 1 <= len(boot["events"]) <= 2
+    if (boot["trial"] not in ("635", "638", "639", "640", "641", "642", "646", "647", "648", "649", "650", "651", "652", "654", "656", "658", "659", "660", "661", "662", "664", "665", "667", "668", "669", "670", "671", "673", "675", "676", "677", "678", "679", "681", "683", "685", "686", "687", "688", "691", "693", "695", "696", "697", "698") or not 1 <= len(boot["events"]) <= 2
             or not any(t == boot["locked"] for t, _ in boot["frames"])
             or not 0 < boot["boot_checked"] < boot["home"]):
         raise ValueError("Missing keyguard evidence")
@@ -324,7 +335,7 @@ def rapid_metrics(folder):
 
 
 def render(folder, output, clean, guided=False, wide=False, cold=False, keyguard=False,
-           paced=False, contact_only=False):
+           paced=False, contact_only=False, motion_log=None):
     if keyguard and cold:
         raise ValueError("Select a single boot recording type")
     cold = cold or keyguard
@@ -338,6 +349,14 @@ def render(folder, output, clean, guided=False, wide=False, cold=False, keyguard
         guided = True
     guided = guided or wide
     data = json.loads((folder / "tour.json").read_text())
+    motion = None
+    if motion_log is not None:
+        if clean or wide or not (contact_only and guided and data.get("rapid")):
+            raise ValueError("Motion timing requires a guided rapid contact recording")
+        drag = runpy.run_path(str(Path(__file__).with_name("audit-h4-drag.py")))
+        # Recheck the log, input path and unmarked pixels before adding overlays.
+        tracked = drag["audit"](motion_log, folder.parent)
+        motion = [tracked["swipes"][key]["first_motion_ms"] for key in drag["spacing"]["KEYS"]]
     frames = data["frames"]
     duration = data["duration"]
     if not (2 <= len(frames) <= 1600 and 0 < duration < 59 and
@@ -360,7 +379,7 @@ def render(folder, output, clean, guided=False, wide=False, cold=False, keyguard
             if contact_only and data.get("rapid") and not wide:
                 metrics = rapid_metrics(folder)
             layout = (wide_guide(data["events"], duration, at_contact=contact_only) if wide else
-                      guide(data["events"], duration, boot, at_contact=contact_only, metrics=metrics))
+                      guide(data["events"], duration, boot, at_contact=contact_only, metrics=metrics, motion=motion))
             (Path(tmp) / "guide.ass").write_text(layout)
             pad = "1920:1080:1032:28" if wide else "768:1200:0:60"
             filters += f",pad={pad}:0x101B2B,ass=guide.ass"
@@ -413,6 +432,8 @@ if __name__ == "__main__":
     parser.add_argument("--clean", action="store_true")
     parser.add_argument("--contact-only", action="store_true",
                         help="Draw a single marker during recorded contacts without a fading trail")
+    parser.add_argument("--motion-log", type=Path,
+                        help="Show touch to first list movement for each swipe using its original log ZIP")
     parser.add_argument("--paced", action="store_true",
                         help="Buffer navigation previews by up to one tick using guest cadence")
     parser.add_argument("--boot", action="store_true", help="Include the recorded cold boot before navigation")
@@ -425,4 +446,4 @@ if __name__ == "__main__":
     if args.wide and args.clean:
         parser.error("--wide includes touch markers and cannot be combined with --clean")
     render(args.folder, args.output, args.clean, args.guided, args.wide, args.boot, args.keyguard,
-           args.paced, args.contact_only)
+           args.paced, args.contact_only, args.motion_log)

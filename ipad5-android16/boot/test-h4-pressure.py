@@ -14,6 +14,76 @@ init = [(1069, 452, 108+i, 4, msg) for i, msg in enumerate(pressure["MONITORS"])
 kill = b"Kill 'com.android.provision' (1501), uid 10057, oom_score_adj 925 to free 100000kB rss"
 
 
+class FilesPressure(unittest.TestCase):
+    tool = runpy.run_path(str(Path(__file__).with_name("audit-h4-app-pressure.py")))
+    pkg = tool["PKG"]
+
+    def setUp(self):
+        pkg = self.pkg
+        self.history = [
+            [125, 1, 1000, 811, "ActivityManager",
+             f"Start proc 1444:{pkg}/u0a20 for broadcast {{{pkg}/{pkg}.PreBootReceiver}}"],
+            [200, 10**9, 1000, 811, "ActivityTaskManager",
+             f"START u0 {{cmp={pkg}/.LauncherActivity bnds=...}} result code=0"],
+            [220, 1120000000, 1000, 811, "ActivityTaskManager",
+             f"START u0 {{cmp={pkg}/.files.FilesActivity (has extras)}} from uid 10020 (sr=1) result code=0"],
+            [240, 1540000000, 1000, 811, "ActivityTaskManager",
+             f"Displayed {pkg}/.files.FilesActivity for user 0: +540ms"],
+            [255, 2040000000, 1000, 811, "ActivityManager", f"freezing 1444 {pkg}"]]
+        self.span = dict(start_seq=200, display_seq=240, start_to_redirect_ms=120,
+                         start_to_display_ms=540)
+        self.events = []
+        self.rows = []
+
+    def report(self):
+        info = (1054, 88, 452, 109, len(self.rows))
+        return self.tool["correlate"](self.history, self.rows, info,
+                                      dict(app_launch={"Files": self.span}, background_kills=self.events))
+
+    def test_confirm_same_pid(self):
+        self.assertEqual(self.report()["status"], "reused")
+        self.history.pop()
+        with self.assertRaisesRegex(ValueError, "same-PID"):
+            self.report()
+
+    def test_require_server_and_timing(self):
+        self.history[1][3] += 1
+        with self.assertRaisesRegex(ValueError, "system server"):
+            self.report()
+        self.history[1][3] -= 1
+        self.history[2][1] += 100000
+        with self.assertRaisesRegex(ValueError, "timing mismatch"):
+            self.report()
+
+    def test_reject_duplicate_or_dead(self):
+        self.history.append(self.history[-1])
+        with self.assertRaisesRegex(ValueError, "sequence"):
+            self.report()
+        self.history.pop()
+        self.history.insert(1, [178, 500, 1000, 811, "ActivityManager",
+                                f"Process {self.pkg} (pid 1444) has died: cch"])
+        with self.assertRaisesRegex(ValueError, "lifetime"):
+            self.report()
+
+    def test_verify_kill_and_new_process(self):
+        pkg = self.pkg
+        text = f"Kill '{pkg}' (1444), uid 10020, oom_score_adj 955 to free 70000kB rss, 128kB swap"
+        self.rows = [[170, 500, 1069, 452, "lowmemorykiller", text]]
+        self.events = [dict(seq=170, process=pkg, adj=955, rss_kb=70000, swap_kb=128, reason=None)]
+        self.history.pop()
+        self.history.insert(1, self.rows[0])
+        self.history.insert(3, [205, 1024000000, 1000, 811, "ActivityManager",
+                                f"Start proc 1966:{pkg}/u0a20 for next-top-activity {{{pkg}/{pkg}.LauncherActivity}}"])
+        self.span["start_to_proc_ms"] = 24
+        self.assertEqual(self.report()["launch_pid"], 1966)
+        self.rows[0][5] = text.replace("(1444)", "(1445)")
+        with self.assertRaisesRegex(ValueError, "replacement"):
+            self.report()
+        self.rows[0][3] += 1
+        with self.assertRaisesRegex(ValueError, "LMKD"):
+            self.report()
+
+
 class PressureChecks(unittest.TestCase):
     def test_pressure_join_requires_identical_monitor_and_rejects_conflicts(self):
         join = pressure["join_pressure"]
