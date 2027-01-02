@@ -1,5 +1,6 @@
 from pathlib import Path
 import runpy
+import struct
 import unittest
 
 
@@ -14,6 +15,58 @@ kill = b"Kill 'com.android.provision' (1501), uid 10057, oom_score_adj 925 to fr
 
 
 class PressureChecks(unittest.TestCase):
+    def test_service_and_text_cross_different_page_boundaries(self):
+        decoder = pressure["ui"]["decoder"]
+        page = 16384
+        header = decoder["HEADER"]
+
+        def record(seq, data, tid=832):
+            return header.pack(1000, 811, tid, seq, 12, 10*seq, len(data)) + data
+
+        def string(value):
+            return struct.pack("<BI", 2, len(value)) + value
+
+        def fixture(*, duplicate_event=False, duplicate_text=False, wrong_thread=False,
+                    changed=False, corrupt=False, missing=False, stale=False):
+            mem = bytearray(9*page)
+            body = (struct.pack("<IBBBiBiBi", 30014, 3, 6, 0, 0, 0, 1014, 0, 10023)
+                    + string(name) + string(b"service") + string(role))
+            bound = record(95, struct.pack("<IBBBiBi", 30010, 3, 3, 0, 0, 0, 1014) + string(name))
+            next_event = record(201 if stale else 94, struct.pack("<IBB", 30011, 3, 1))
+            start = record(92, body)
+            cut = len(start) - len(role) + 15
+            mem[page-cut:page] = start[:cut]
+            # The adjacent physical page contains a plausible but wrong name.
+            mem[page:page+len(start)-cut] = start[cut:].replace(b"Impl", b"Fake")
+            tail = start[cut:] + next_event
+            if changed:
+                tail = tail.replace(b"Impl", b"Fake")
+            mem[2*page:2*page+len(tail)] = tail
+            if duplicate_event:
+                mem[3*page:3*page+len(tail)] = tail
+            mem[4*page:4*page+len(bound)] = bound
+            launch = record(93, b"\x04ActivityManager\0" + starts[0][4] + b"\0",
+                            850 if wrong_thread else 832)
+            mem[5*page-len(launch)+3:5*page] = launch[:-3]
+            text = launch[-3:] + record(94, b"\x05ActivityManager\0process ready\0",
+                                        850 if wrong_thread else 832)
+            if corrupt:
+                text = b"X}\0" + text[3:]
+            if not missing:
+                mem[6*page:6*page+len(text)] = text
+            if duplicate_text:
+                mem[7*page:7*page+len(text)] = text
+            return bytes(mem)
+
+        def validate(mem):
+            return check(811, *decoder["controller_records"](mem, 811, name), init)
+
+        self.assertEqual(validate(fixture()), (1014, 95, 452, 109, 0))
+        for option in ("duplicate_event", "duplicate_text", "wrong_thread", "changed",
+                       "corrupt", "missing", "stale"):
+            with self.subTest(option=option), self.assertRaises(ValueError):
+                validate(fixture(**{option: True}))
+
     def test_rotated_activity_log_needs_positive_corroboration(self):
         later = [(1000, 811, 159, 4, b"freezing 1014 " + name)]
         self.assertEqual(check(811, events, later, init), (1014, 95, 452, 109, 0))

@@ -11,6 +11,10 @@ import tempfile
 here = Path(__file__).resolve().parent
 spec = runpy.run_path(str(here / "bind-h4-dual.py"))
 c, require = spec["c"], spec["require"]
+STANDALONE = {
+    "panel-diagnostic": "export-h4-panel.py",
+    "revalidate-diagnostic": "export-h4-revalidate.py",
+}
 DIAGNOSTICS = {
     "prime-diagnostic": "h4-prime-diagnostic-package.py",
     "display-diagnostic": "h4-dumb-device-package.py",
@@ -25,13 +29,13 @@ def remote(command, payload=b""):
 
 
 def probe(package, current, profile="launch104", *, source=None, allocator=None):
-    require(profile in ("launch104", "tablet321", "panel-diagnostic") or profile in DIAGNOSTICS,
+    require(profile in ("launch104", "tablet321") or profile in STANDALONE or profile in DIAGNOSTICS,
             "Unknown preflight profile")
     variant = runpy.run_path(str(here / "h4-tablet-codec.py")) if profile == "tablet321" else None
     prime = None
-    if profile == "panel-diagnostic":
+    if profile in STANDALONE:
         require(source is None and allocator is None, "Expected a standalone panel package")
-        prime = runpy.run_path(str(here / "export-h4-panel.py"))
+        prime = runpy.run_path(str(here / STANDALONE[profile]))
     if profile in DIAGNOSTICS:
         package_module = runpy.run_path(str(here / DIAGNOSTICS[profile]))
         # The wrappers update the original verifier's globals.
@@ -108,13 +112,13 @@ print('PASS live 2-CPU layout and root filesystem identity.')
 if __name__ == "__main__":
     os.umask(0o077)
     args = sys.argv[1:]
-    flags = {"--codec-tablet": "tablet321", "--panel-diagnostic": "panel-diagnostic",
+    flags = {"--codec-tablet": "tablet321", **{"--" + key: key for key in STANDALONE},
              **{"--" + key: key for key in DIAGNOSTICS}}
     profile = flags.get(args[0], "launch104") if args else "launch104"
     if profile != "launch104":
         args = args[1:]
     if len(args) != (4 if profile in DIAGNOSTICS else 2):
-        raise SystemExit("Expected [--codec-tablet|--panel-diagnostic] PACKAGE LIVE_DIR or " +
+        raise SystemExit("Expected [--codec-tablet|--panel-diagnostic|--revalidate-diagnostic] PACKAGE LIVE_DIR or " +
                          "|".join("--" + key for key in DIAGNOSTICS) + " CANDIDATE TABLET321 ALLOCATOR LIVE_DIR")
     try:
         if profile in DIAGNOSTICS:

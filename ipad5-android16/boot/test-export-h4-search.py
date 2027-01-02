@@ -1,4 +1,5 @@
 """Offline checks for the J72t diagnostic export."""
+from io import BytesIO
 from pathlib import Path
 import runpy
 import stat
@@ -11,9 +12,58 @@ import zipfile
 export = runpy.run_path(str(Path(__file__).with_name("export-h4-search.py")))
 startup = runpy.run_path(str(Path(__file__).with_name("export-h4-startup.py")))
 panel = runpy.run_path(str(Path(__file__).with_name("export-h4-panel.py")))
+retry = runpy.run_path(str(Path(__file__).with_name("export-h4-revalidate.py")))
 
 
 class SearchPackage(unittest.TestCase):
+    def test_revalidation_changes_vendor_and_its_bindings_only(self):
+        old, new = panel["inventory"](), retry["inventory"]()
+        self.assertEqual(list(new), list(old))
+        self.assertEqual({k for k in old if old[k] != new[k]},
+                         {"pair/vendor.img", "trial/initrd", "trial/images.sha256", "trial/SHA256SUMS"})
+        self.assertEqual(retry["STAGE"], "j72t-android-stage-38fa239f-9f69a6a3")
+        self.assertEqual(new["trial/SHA256SUMS"], (470, retry["LIST"]))
+        self.assertEqual(new["pair/vendor.img"], (134217728, retry["VENDOR"]))
+        self.assertEqual(new["trial/initrd"], (14934849, retry["INITRD"]))
+        vm = runpy.run_path(str(Path(__file__).with_name("h4-vm-pacing.py")))
+        hwc, vendor, ram = vm["TASKBAR"]["revalidate"]
+        self.assertEqual(retry["COMPOSER"], hwc)
+        self.assertNotEqual(retry["COMPOSER"], panel["COMPOSER"])
+        self.assertNotEqual(retry["VENDOR"], vendor)
+        self.assertNotEqual(retry["INITRD"], ram)
+        self.assertNotEqual(retry["SYSTEM"], vm["DOCK_SYSTEM"])
+
+    def test_revalidation_checks_all_other_vendor_bytes(self):
+        original = bytes(4096*3)
+        def check(data, blocks=(1,)):
+            return retry["other_blocks"](BytesIO(data), len(original), set(blocks))
+        digest = check(original)
+        for pos in (1399, 1400, 1407, 1408, 4095, 4096, 8191, 8192, len(original)-1):
+            other = bytearray(original)
+            other[pos] ^= 1
+            self.assertEqual(check(other) == digest, 1400 <= pos < 1408 or 4096 <= pos < 8192, pos)
+        for blocks in ((), (0,), (3,), (-1, 1)):
+            with self.assertRaises(ValueError):
+                check(original, blocks)
+        for malformed in (original[:-1], original+b"x"):
+            with self.assertRaises(ValueError):
+                check(malformed)
+
+    def test_revalidation_rejects_old_archive_and_unknown_composer(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            wrong = root / "old.zip"
+            with zipfile.ZipFile(wrong, "x") as archive:
+                for name in panel["inventory"]():
+                    archive.writestr(panel["PREFIX"] + name, b"")
+            with self.assertRaisesRegex(ValueError, "archive inventory"):
+                retry["verify"](wrong)
+            hwc = root / "composer"
+            hwc.write_bytes(bytes(319240))
+            with self.assertRaisesRegex(ValueError, "Unexpected content"):
+                retry["build"](wrong, hwc, root / "out.zip")
+            self.assertFalse((root / "out.zip").exists())
+
     def test_panel_keeps_device_boot_assets(self):
         old = panel["prior"]["inventory"]()
         new = panel["inventory"]()

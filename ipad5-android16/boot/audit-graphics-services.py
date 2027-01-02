@@ -225,7 +225,41 @@ def check_retained(mem, decoder, live_ids, panel, *, sf_start=None):
     print("VM graphics domains matched init properties and logd", flush=True)
 
 
-def live_domains(log):
+VM_PROBES = {
+    b"j72t_vm_mapper_probe": (b"J72Sphal", b"PASS real AHB and declared mapper via SPHAL namespace"),
+    b"j72t_vm_pvr_probe": (b"J72PvrBridge", b"PASS ICD mapper lookup real AHB valid and wrong-pitch rejected"),
+}
+
+
+def vm_probe_calls(log, launches, calls, records):
+    """Attribute only the two one-shot VM probes, never a second compositor."""
+    verified = set()
+    for service, (tag, message) in VM_PROBES.items():
+        starts = [m for m in launches if m[1] == service]
+        if len(starts) != 1:
+            raise ValueError("Expected one VM probe start")
+        start = starts[0]
+        pid = start[2]
+        if int(pid) >= 4194304 or sum(m[2] == pid for m in launches) != 1:
+            raise ValueError("Reused VM probe PID")
+        exited = rb"\xff\xff\?init: Service '" + service + rb"' \(pid (\d+)\) exited with status (\d+) oneshot "
+        exits = list(re.finditer(exited, log))
+        if len(exits) != 1 or exits[0].groups() != (pid, b"0"):
+            raise ValueError("Missing clean VM probe exit")
+        rows = [m for m in calls if m[1] == pid]
+        if not rows or any(not start.end() <= m.start() < exits[0].start() or
+                           m.groups()[1:] != (b"1000", b"surfaceflinger", b"allocator.IAllocator")
+                           for m in rows):
+            raise ValueError("Unexpected VM probe lifetime or graphics interface")
+        retained = set(records(tag))
+        if (len(retained) != 1 or not any((uid, source, level, body) == (1000, int(pid), 4, message)
+                                          for uid, source, _, level, body in retained)):
+            raise ValueError("Unconfirmed VM probe result")
+        verified.add(pid)
+    return verified
+
+
+def live_domains(log, *, probe_records=None):
     # Require complete kernel records, not strings from init scripts or binaries.
     started = rb"\xff\xff\?init: \.\.\. started service '([^']+)' has pid ([1-9]\d{0,6})\n"
     caller = (rb"\xff\xff\?servicemanager: Caller\(pid=([1-9]\d{0,6}),uid=(\d+),sid=u:r:([a-z_]+):s0\)"
@@ -233,11 +267,15 @@ def live_domains(log):
               rb"/default in device VINTF manifest\.\n")
     ids = {}
     calls = list(re.finditer(caller, log))
+    launches = list(re.finditer(started, log))
+    if probe_records is not None:
+        probes = vm_probe_calls(log, launches, calls, probe_records)
+        calls = [m for m in calls if m[1] not in probes]
     for name, domain, interfaces in (
             (b"vendor.graphics.allocator", b"hal_graphics_allocator_default", {b"allocator.IAllocator"}),
             (b"vendor.hwcomposer-3", b"hal_graphics_composer_default", {b"composer3.IComposer"}),
             (b"surfaceflinger", b"surfaceflinger", {b"allocator.IAllocator", b"composer3.IComposer"})):
-        starts = [m for m in re.finditer(started, log) if m[1] == name]
+        starts = [m for m in launches if m[1] == name]
         if len(starts) != 1 or int(starts[0][2]) >= 4194304:
             raise ValueError(f"Missing or repeated init record for {name!r}")
         pid = starts[0][2]
@@ -260,9 +298,10 @@ if __name__ == "__main__":
     import stat
     import sys
 
-    panel_mode = len(sys.argv) == 3 and sys.argv[1] == "--panel"
+    probe_mode = len(sys.argv) == 3 and sys.argv[1] == "--panel-probes"
+    panel_mode = probe_mode or (len(sys.argv) == 3 and sys.argv[1] == "--panel")
     if not panel_mode and len(sys.argv) != 2:
-        raise SystemExit("Usage: audit-graphics-services.py [--panel] /dev/shm/j72t-staged-XXXXXXXX")
+        raise SystemExit("Usage: audit-graphics-services.py [--panel|--panel-probes] /dev/shm/j72t-staged-XXXXXXXX")
     folder = Path(sys.argv[-1])
     info = folder.lstat()
     if (not re.fullmatch(r"/dev/shm/j72t-staged-[A-Za-z0-9]{8}", str(folder))
@@ -285,7 +324,8 @@ if __name__ == "__main__":
                 end = mem.find(observer["START"], offset + 1, offset + 524288)
                 log = mem[offset:end if end >= 0 else offset + 524288]
                 pid = panel_pid(log)
-                ids = live_domains(log)
+                records = (lambda tag: decoder["text_entries"](mem, tag)) if probe_mode else None
+                ids = live_domains(log, probe_records=records)
             services = check(mem, decoder, panel=pid)
             if panel_mode and ids != {name: row[0] for name, row in services.items()}:
                 raise ValueError("Inconsistent panel service identities")

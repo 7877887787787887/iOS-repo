@@ -248,6 +248,36 @@ class ServiceCheck(unittest.TestCase):
             with self.assertRaises(ValueError):
                 check(bad)
 
+    def test_vm_probes_need_matching_process_lifetime_and_message(self):
+        start = b"\xff\xff?init: ... started service '%s' has pid %d\n"
+        call = (b"\xff\xff?servicemanager: Caller(pid=%d,uid=1000,sid=u:r:%s:s0) Found "
+                b"android.hardware.graphics.%s/default in device VINTF manifest.\n")
+        end = b"\xff\xff?init: Service '%s' (pid %d) exited with status 0 oneshot service took 0.1 seconds\n"
+        alloc, comp = b"allocator.IAllocator", b"composer3.IComposer"
+        sf = b"surfaceflinger"
+        base = b"".join(start % (name, 660+i) for i, name in enumerate(audit["SERVICES"]))
+        base += call % (660, b"hal_graphics_allocator_default", alloc)
+        base += call % (661, b"hal_graphics_composer_default", comp)
+        base += call % (662, sf, alloc) + call % (662, sf, comp)
+        log, evidence = base, {}
+        for pid, (name, (tag, body)) in enumerate(audit["VM_PROBES"].items(), 1200):
+            log += start % (name, pid) + call % (pid, sf, alloc) + end % (name, pid)
+            evidence[tag] = [(1000, pid, pid+20, 4, body)]
+        verify = audit["live_domains"]
+        with self.assertRaises(ValueError):
+            verify(log)
+        self.assertEqual(verify(log, probe_records=evidence.__getitem__), verify(base))
+        for bad in (base, log + call % (1200, sf, alloc), log + call % (1400, sf, alloc),
+                    log.replace(b"status 0", b"status 1", 1), log.replace(b"1200", b"662"),
+                    log.replace(call % (1200, sf, alloc), call % (1200, sf, comp)),
+                    log.replace(call % (662, sf, alloc), b""), log.replace(b"pid=1200,uid=1000", b"pid=1200,uid=0")):
+            with self.assertRaises(ValueError):
+                verify(bad, probe_records=evidence.__getitem__)
+        for wrong in ([], [(1000, 1200, 1220, 4, b"PASS")],
+                      [(1000, 1200, 1220, 4, audit["VM_PROBES"][b"j72t_vm_pvr_probe"][1])]):
+            with self.assertRaises(ValueError):
+                verify(log, probe_records=lambda tag: wrong)
+
     def test_panel_evidence(self):
         meta = b"\xff\xff?J72VM panel EDID 148x197 mm normal 60 Hz"
         prepared = b"\xff\xff?J72VM H4 AR24 prepared uid=1000 pid=661 end"

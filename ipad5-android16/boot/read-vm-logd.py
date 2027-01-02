@@ -183,13 +183,13 @@ def presentation_continuation(mem, start, fields):
     return tagged_continuation(mem, start, fields, backup, (b"\x04J72TrackClock\0", b"\x04J72Repeat\0"))
 
 
-def tagged_continuation(mem, start, fields, tag, successors, *, paired=False):
+def tagged_continuation(mem, start, fields, tag, successors, *, paired=False, max_length=160):
     # Consecutive records can span nonadjacent guest pages.
     # Match the next complete entry before reading any continuation bytes.
     uid, pid, tid, seq, seconds, ns, length = fields
     edge = (start // 16384 + 1) * 16384
     remaining = start + length - edge
-    if remaining <= 0 or edge - start < len(tag) or length > 160:
+    if remaining <= 0 or edge - start < len(tag) or length > max_length:
         return None
     prefix = mem[start:edge]
     if not prefix.startswith(tag):
@@ -582,7 +582,88 @@ def text_entries(mem, tag, *, continuation=None):
         yield uid, pid, seq, payload[0], payload[1 + len(key):-1]
 
 
-def process_events(mem, server, name):
+def service_start_tail(mem, start, fields, name):
+    """Join am_proc_start only when the split is inside a service component."""
+    page = 16384
+    edge = start - start % page + page
+    uid, server, _, seq, sec, ns, size = fields
+    head = mem[start:edge]
+    code = struct.pack("<BI", 2, len(name)) + name + struct.pack("<BI", 2, 7) + b"service"
+    cursor = 21 + len(code)
+    if (start % page < HEADER.size or not sec or not 0 < size <= 512
+            or head[21:cursor] != code or len(head) <= cursor+5
+            or head[cursor:cursor+5] != struct.pack("<BI", 2, size-cursor-5)):
+        raise ValueError("Unsupported split service start")
+    remaining = size - len(head)
+    matches = []
+    for base in range(0, len(mem)-remaining-HEADER.size, page):
+        pos = base + remaining
+        if base == edge-page or mem[pos-1] != ord("}"):
+            continue
+        u, p, tid, order, s, n, width = HEADER.unpack_from(mem, pos)
+        data = pos + HEADER.size
+        if ((u, p) != (uid, server) or not 0 < tid < 4194304 or not 0 < order-seq <= 64
+                or n >= 10**9 or not 0 <= (s-sec)*10**9+n-ns <= 200_000_000
+                or not 6 <= width <= 4068 or data+width > len(mem)
+                or mem[data+4] != 3 or not 0 < mem[data+5] <= 64):
+            continue
+        matches.append((base, mem[base:data+width]))
+    if len(matches) != 1:
+        raise ValueError("Unconfirmed split service start")
+    base, tail = matches[0]
+    payload = head + tail[:remaining]
+    if (not re.fullmatch(rb"\{" + re.escape(name) + rb"/[a-zA-Z0-9_.$]+\}", payload[cursor+5:])
+            or mem[start:edge] != head or HEADER.unpack_from(mem, start-HEADER.size) != fields
+            or mem[base:base+len(tail)] != tail):
+        raise ValueError("Invalid split service component")
+    return payload
+
+
+def controller_records(mem, server, name):
+    """Recover binary and text records independently. Callers must compare both."""
+    split = []
+
+    def repair(buf, start, fields, key):
+        result = service_start_tail(buf, start, fields, key)
+        split.append(fields)
+        return result
+
+    def continuation(buf, start, fields):
+        tag = b"\x04ActivityManager\0Start proc "
+        edge = start - start % 16384 + 16384
+        head = buf[start:edge]
+        if fields[:2] != (1000, server) or not head.startswith(tag) or b":"+name+b"/" not in head:
+            return None
+        successors = (b"\x04ActivityManager\0", b"\x05ActivityManager\0")
+        result = tagged_continuation(buf, start, fields, tag, successors, max_length=512)
+        if (not result or result.count(b"\0") != 2 or not result.endswith(b"}\0")
+                or not result.isascii() or start % 16384 < HEADER.size):
+            raise ValueError("Unconfirmed split controller launch")
+        return result
+
+    events = list(process_events(mem, server, name, split_service=repair))
+    manager = list(text_entries(mem, b"ActivityManager", continuation=continuation))
+    for _, _, thread, order, s, n, _ in split:
+        # A later freeze alone cannot confirm an event spanning two pages.
+        # Require the system server's own text start from the same thread.
+        corroborated = False
+        for u, p, seq, level, msg in manager:
+            if ((u, p, level) != (1000, server, 4) or not order < seq <= order + 16
+                    or not msg.startswith(b"Start proc ") or b":" + name + b"/" not in msg):
+                continue
+            tag = b"\x04ActivityManager\0"
+            prefix = tag + msg.split(b" for ")[0]
+            for pos in literal_offsets(mem, prefix, HEADER.size):
+                head = HEADER.unpack_from(mem, pos-HEADER.size)
+                if (head[:4] == (1000, server, thread, seq) and head[6] == len(tag)+len(msg)+1
+                        and 0 <= (head[4]-s)*10**9 + head[5]-n <= 200_000_000):
+                    corroborated = True
+        if not corroborated:
+            raise ValueError("Missing text evidence for split service start")
+    return events, manager
+
+
+def process_events(mem, server, name, *, split_service=None):
     """Read user-zero am_proc_start and am_proc_bound from the actual system server."""
     if not re.fullmatch(rb"[a-z][a-z0-9_.]+", name) or not 0 < server < 4194304:
         raise ValueError("Invalid service identity")
@@ -613,6 +694,8 @@ def process_events(mem, server, name):
                 continue
             if data[16] != 0:
                 continue
+            if split_service and start // 16384 != (start+size-1) // 16384:
+                data = split_service(mem, start, fields, name)
             app = struct.unpack_from("<i", data, 17)[0]
             offset, values = 21, []
             while len(values) < 3 and offset + 5 <= size and data[offset] == 2:

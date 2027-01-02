@@ -66,8 +66,7 @@ def verify(mem):
     decoder = ui["decoder"]
     nav["require_boot"](mem, decoder)
     server = ui["service_record"](mem)[0]
-    return check(server, decoder["process_events"](mem, server, CONTROLLER),
-                 decoder["text_entries"](mem, b"ActivityManager"),
+    return check(server, *decoder["controller_records"](mem, server, CONTROLLER),
                  decoder["text_entries"](mem, b"lowmemorykiller"))
 
 

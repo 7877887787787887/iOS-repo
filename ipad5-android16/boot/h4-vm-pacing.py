@@ -158,6 +158,22 @@ def build_map(profile, vendor, guest, library, output):
     print("PASS VM mapper", profile, "vendor", MAPS[profile][1])
 
 
+FORMAT_SERVICE = (
+    "08c0c1e9f33018327b3757307eab69faff583d5cbac37f5c553a1cffb556e0a5",
+    "b31e3845bafbc837d1455b133e9b47f3a8292c799165b155c7700f0189a30b4e",
+    "e202bf8d1d3ebe163aecdb98e658fe189c079a29eb18af43951394873d6b4121",
+)
+
+
+def build_formats(vendor, guest, allocator, output):
+    """Separate unsupported capability probes from actual allocation requests."""
+    replace_driver(vendor, guest, allocator, output, TASKBAR["revalidate"][1:], FORMAT_SERVICE,
+                   36168, "/bin/hw/android.hardware.graphics.allocator-service.minigbm",
+                   "hal_graphics_allocator_default_exec", "0755",
+                   "61469b590e25199d26125632cdb1152dcbadd759512062ca5299b5943e28cd3e", DOCK_SYSTEM)
+    print("PASS VM format service vendor", FORMAT_SERVICE[1])
+
+
 def build_taskbar(profile, vendor, guest, composer, output):
     sizes = {"bars": 302856, "home": 319240, "transitions": 319240, "keyboard": 319240,
              "panel": 319240, "revalidate": 319240}
@@ -275,6 +291,9 @@ if __name__ == "__main__":
     commands = parser.add_subparsers(dest="mode", required=True)
     instrument_cmd = commands.add_parser("instrument")
     mapper = commands.add_parser("map")
+    formats = commands.add_parser("formats")
+    for key in ("vendor", "guest", "allocator", "output"):
+        formats.add_argument(key, type=Path)
     bar = commands.add_parser("taskbar")
     bar.add_argument("profile", choices=TASKBAR)
     for key in ("vendor", "guest", "composer", "output"):
@@ -297,6 +316,8 @@ if __name__ == "__main__":
         instrument(args.guest, args.module, args.output)
     elif args.mode == "map":
         build_map(args.profile, args.vendor, args.guest, args.library, args.output)
+    elif args.mode == "formats":
+        build_formats(args.vendor, args.guest, args.allocator, args.output)
     elif args.mode == "taskbar":
         build_taskbar(args.profile, args.vendor, args.guest, args.composer, args.output)
     elif args.mode == "build":

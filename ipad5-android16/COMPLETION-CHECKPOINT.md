@@ -16,8 +16,9 @@ full boot under 30 seconds. The overall goal remains incomplete.
 | Physical boot under 30 seconds | No successful current-candidate physical timing | Unverified |
 | Physical graphics acceleration | Isolated PowerVR tests and simulated import tests passed, full Android presentation remains unverified | Incomplete |
 | Working hardware drivers under Android | Physical Wi-Fi connectivity, audio, charging, sleep and combined touch/display remain unverified | Incomplete |
-| Matching complete physical candidate | Trial 633 includes the tested compositor and launcher, earlier sensor discovery and 18 ARM64 preopt pairs with the J72t kernel and device tree | Prepared offline |
-| Reliable recovery on this candidate | Trial 633 disposable FAT publication and rollback passed. Early hardware hangs and timed recovery on the iPad remain unverified | Incomplete |
+| Matching complete physical candidate | Trial 635 adds fresh display validation after failed direct presentation to trial 633, with the J72t kernel and device tree | Prepared offline |
+| Reliable recovery on this candidate | Trial 635 rolled back after all five simulated FAT faults. Early hardware hangs and timed recovery on the iPad remain unverified | Incomplete |
+| Optional graphics formats | VM 636 reached focused Home at 19.57 s. The two unsupported formats accounted for 20 capability queries and zero allocation attempts. One swipe fell to 51.67 screen changes per second | Diagnostic allocator kept in the VM |
 
 ## Evidence and next diagnostic
 
@@ -45,6 +46,8 @@ required to resolve the physical display fault and prove the hardware goals.
 
 ## Saved results
 
+- [Trial 635 device package, recovery and VM 636 format checks](boot/h4-revalidate635.md)
+- [Trial 634 compositor recovery and 60 fps videos](boot/h4-revalidate634.md)
 - [Trial 633 device package, ADBE validation and VM timing](boot/h4-panel633.md)
 - [Trial 632 keyboard and 60 Hz scrolling measurements](boot/h4-keyboard632.md)
 - [Trial 631 Home and dock changes](boot/h4-home631.md)
@@ -65,7 +68,7 @@ required to resolve the physical display fault and prove the hardware goals.
 - [Package and archive details](TEST-RESULTS.md)
 
 The latest private archive is under the repository root at
-`outputs/ipad5-android16/VM-619/j72t-startup-complete619.zip`.
+`outputs/ipad5-android16/VM-635/j72t-revalidate-complete635.zip`.
 Its SHA-256 is
-`89b37be404a0743214c354699b3e926f04fe7b383ac88ed6c29d814f0136736e`.
+`11d212e8ae5001542865a962eb3cbc4f7ea8b5bee91c1df56cd1f60bac31fc11`.
 It is a physical diagnostic candidate requiring a hardware trial.

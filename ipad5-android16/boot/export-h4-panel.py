@@ -65,10 +65,10 @@ def pressure(body):
     return result
 
 
-def check_extracted(root):
+def check_extracted(root, *, composer=COMPOSER):
     vendor = root / "vendor"
     apk = root / "system/system/system_ext/priv-app/Launcher3QuickStep"
-    expected = {vendor / HWC[1:]: COMPOSER, vendor / "build.prop": UPDATED}
+    expected = {vendor / HWC[1:]: composer, vendor / "build.prop": UPDATED}
     for suffix, (_, pin) in motion["DOCK_PINS"].items():
         folder = apk if suffix == ".apk" else apk / "oat/arm64"
         expected[folder / ("Launcher3QuickStep" + suffix)] = pin

@@ -48,7 +48,8 @@ def main(tablet, launch, prime_package=None, allocator=None, diagnostic_profile=
     stage_names = {'launch104': '65f9956e', 'tablet321': '7158b701-2e13bba1',
                    'prime-diagnostic': '7158b701-10f33e86', 'display-diagnostic': '7158b701-f11dd516',
                    'layers-diagnostic': '7158b701-463f4524', 'yuv-diagnostic': '7158b701-6164a6b7',
-                   'panel-diagnostic': '38fa239f-0ed6a871'}
+                   'panel-diagnostic': '38fa239f-0ed6a871',
+                   'revalidate-diagnostic': '38fa239f-9f69a6a3'}
     stages = []
 
     def exists(path):
@@ -165,7 +166,7 @@ def main(tablet, launch, prime_package=None, allocator=None, diagnostic_profile=
             raise AssertionError('Wrong package accepted')
         require(not calls, 'Remote access occurred before rejecting wrong package')
         if prime_package:
-            standalone = diagnostic_profile == 'panel-diagnostic'
+            standalone = diagnostic_profile in ('panel-diagnostic', 'revalidate-diagnostic')
             extra = {} if standalone else dict(source=tablet, allocator=allocator)
             with contextlib.redirect_stdout(io.StringIO()):
                 probe(prime_package, '/run/j72t-display-test/panel7/trial', diagnostic_profile, **extra)
@@ -196,10 +197,10 @@ def main(tablet, launch, prime_package=None, allocator=None, diagnostic_profile=
 
 if __name__ == '__main__':
     args = sys.argv[1:]
-    if args[:1] == ['--panel-diagnostic']:
+    if args[:1] in (['--panel-diagnostic'], ['--revalidate-diagnostic']):
         if len(args) != 4:
-            raise SystemExit('Expected --panel-diagnostic TABLET321 LAUNCH104 PANEL_PACKAGE')
-        main(*(Path(arg).resolve(strict=True) for arg in args[1:]), diagnostic_profile='panel-diagnostic')
+            raise SystemExit(f'Expected {args[0]} TABLET321 LAUNCH104 PANEL_PACKAGE')
+        main(*(Path(arg).resolve(strict=True) for arg in args[1:]), diagnostic_profile=args[0][2:])
         sys.exit(0)
     diagnostic_profile = ('yuv-diagnostic' if args[:1] == ['--yuv-diagnostic'] else
                           'layers-diagnostic' if args[:1] == ['--layers-diagnostic'] else
