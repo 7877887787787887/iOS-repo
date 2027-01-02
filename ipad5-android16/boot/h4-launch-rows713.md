@@ -184,6 +184,70 @@ the root prefix of the VM command line with root-args. It is not a
 complete command line. This is a disk and initramfs fixture. It does
 not supply the kernel or prove boot, latency, or physical NVMe support.
 
+## Desktop functional test of 715
+
+The [desktop launcher](run-h4-standalone-tcg.sh) takes the standalone
+disk directory and a private, extracted 713 trial directory. It checks
+the exact dual CPU service kernel, guest, command line and disk contents
+before starting the two-core ARM64 virtual machine. All seven synthetic
+NVMe namespaces use temporary snapshots. It requires Linux, QEMU system
+ARM, device tree tools, Python 3.11 or later, gdisk, fdisk and e2fsprogs.
+Keep all files inside a private Linux workspace.
+
+```sh
+bash "$BOOT/run-h4-standalone-tcg.sh" independent715 "$TRIAL713" --check
+bash "$BOOT/run-h4-standalone-tcg.sh" independent715 "$TRIAL713"
+```
+
+Use the printed temporary directory for observation from a second
+terminal. The timestamps from the observer start when it attaches.
+They cannot measure the full boot when the observer attaches late.
+
+```sh
+cd "$WORK"
+python3 -IB "$BOOT/observe-staged.py" 435 --vkms --vm-entry --portrait
+python3 -IB "$BOOT/read-vkms-preview.py" "$WORK" primary.png
+```
+
+The first desktop configuration triggered Orchard recovery during
+storage driver setup. The failing module was the synthetic power driver.
+Its backlight support requires the display-cycle flag. The CPU policy
+module also requires a frequency value. The corrected tree sets both,
+retains the power key and declares touch, lights and PCM. The 2500000
+kHz property is synthetic. It does not set the host or iPad clock.
+
+QEMU 8.2.2 on x86-64 then reached both Android init stages, SELinux
+enforcing, SurfaceFlinger, 1536 by 2048 scanout and the Android boot
+animation. The VM reported boot completion and created a Launcher3
+process. Android also recorded SystemUI and Phone startup ANRs, a
+KeyguardService timeout and a Launcher3 TouchInteractionService timeout.
+The initial display timeout forced the display on. A primary plane
+sample at guest second 321 still showed the temporary startup screen.
+Do not use these translated observations as KVM or iPad performance
+measurements.
+
+**Home check failed.** Android requested the Launcher3 activity but
+logged launch and pause timeouts and an application-not-responding
+event. Twelve late primary samples through guest second 397 did not
+match Home. The panel went to sleep. Two content provider publication
+timeouts and slow process starts also appeared. Their causes need
+comparison on ARM64 KVM. The observer exited with status 1.
+
+**Timer handoff observed in this VM.** The kernel logged the 420 second
+trial deadline and kexec. The new Orchard kernel ring matched the
+recovery command line and recorded execution of /init. The disposable
+VM was stopped there. This does not confirm a full Omarchy login or
+recovery on a physical iPad.
+
+The kernel log wrapped before the separate preinit-to-completion check
+could find its first marker. There were 116 USB device controller errors
+in one retained window. The device vendor file sets up the Apple USB
+gadget controller, absent on QEMU virt. The emulated USB tablet and
+keyboard are host-side input devices. Setting `J72T_VM_INIT_LOG=1`
+on the launcher and observer enables the existing expanded VM log mode.
+Both command lines passed offline preflight. The run used the original
+ring, so expanded retention still needs a full boot test.
+
 ## Reproduce
 
 Use private inputs, fresh output directories and the exact upstream
