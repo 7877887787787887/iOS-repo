@@ -90,6 +90,74 @@ class History(unittest.TestCase):
         with self.assertRaises(ValueError):
             check(rows,frames,commits,tour)
 
+    def test_scroll_tiles_require_the_two_verified_noncontiguous_blocks(self):
+        profile, parent = build["SCROLL_TILES"], build["STILL_ROWS"]
+        self.assertEqual(history["keyguard"]["GUESTS"][profile.ramdisk], "699")
+        self.assertEqual(profile.parent.vendor, parent.vendor)
+        self.assertEqual(profile.parent.guest, parent.ramdisk)
+        self.assertEqual(profile.target_system, parent.target_system)
+        self.assertEqual(len({profile.outer_block(n) for n in profile.changes}), 77)
+        self.assertEqual([profile.outer_block(n) for n in (28892,28893)], [386928,386929])
+        for n in (28891,28894,32767):
+            with self.assertRaises(ValueError):
+                profile.outer_block(n)
+        with self.assertRaises(ValueError):
+            parent.outer_block(28892)
+
+    def test_two_kinds_of_reuse_cannot_overlap(self):
+        comp = history["load"]("audit-h4-composer")
+        def read(count, legacy=1, magic=b"H4COPY03"):
+            entry = comp["ENTRY"].pack(magic,1,100,200,4096*count+legacy,1,3,0)
+            saved, tiles = {}, {}
+            comp["copy_entries"](entry,{1:(70,90,0,100,200,0)},saved=saved,tiles=tiles)
+            return saved, tiles
+        self.assertEqual(read(21192), ({1:0},{1:21192}))
+        self.assertEqual(read(0,3465), ({1:1732},{1:0}))
+        for bad in ((21193,),(-1,),(17,0),(20,3),(0,3467),(0,1,b"H4COPY02")):
+            with self.assertRaises(ValueError):
+                read(*bad)
+
+    def test_scroll_reuse_needs_a_matching_opaque_layout_in_each_swipe(self):
+        comp = history["load"]("audit-h4-composer")
+        label = ("down", "up", "down2", "up2", "down3", "up3")
+        layer = lambda n,h,y,f: (n,196610,1536,h,int.from_bytes(f,"little"),6144,
+                                  2 if n else 1,25,0,y,1536,y+h)
+        planes = [layer(0,2048,0,b"XB24"),layer(1,48,0,b"AB24"),layer(2,234,1814,b"AB24")]
+        tour = {key:dict(drm=dict(first_sequence=4*i+2,last_sequence=4*i+4,commits=2))
+                for i,key in enumerate(label)}
+        frames = {i:(1,2,0,20*i,20*i+8,0) for i in range(1,13)}
+        rows = {i:(1,1,3,3) for i in frames}
+        commits = [(2*i,0,20*i+4) for i in frames]
+        tiles = {i:16000 if i%2 else 0 for i in frames}
+        layers = dict.fromkeys(frames,planes)
+        def report():
+            return comp["copy_report"](rows,frames,commits,tour,tiles=tiles,layers=layers)
+        self.assertEqual(report()["up2"]["tiles"],16000)
+        panel_cost = history["load"]("replay-h4-spacing")["panel_cost"]
+        records = [[2*i,i,i*20-8,i*20-5,0,i*20,i*20+8,0,"compact",planes] for i in frames]
+        reuse = {str(i): tiles[i] for i in frames}
+        saved = {str(i): 0 for i in frames}
+        copies = {str(i): list(rows[i]) for i in frames}
+        self.assertEqual(panel_cost(tour, records)["retained_tiles"],None)
+        measured = panel_cost(tour,records,reuse,saved,copies)
+        self.assertEqual(measured,dict(frames=12, retained_tiles=96000, retained_frames=6,
+                                       validate_to_present_ns=[8]*12))
+        for bad in (21193, -1, True, None, 0):
+            with self.assertRaises(ValueError):
+                panel_cost(tour,records,{**reuse,"1":bad},saved,copies)
+        with self.assertRaises(ValueError):
+            panel_cost(tour,records,reuse,{**saved,"1":1},copies)
+        layers[7] = planes[1:]
+        with self.assertRaisesRegex(ValueError, "Unexpected screen"):
+            report()
+        layers[7] = planes
+        tiles[7] = 0
+        with self.assertRaisesRegex(ValueError, "No verified tile reuse"):
+            report()
+        del tiles[7]
+        with self.assertRaisesRegex(ValueError, "Incomplete scroll"):
+            report()
+
     def test_only_premultiplied_three_plane_targets_can_reuse_rows(self):
         profile = build["STILL_ROWS"]
         parent = build["COPY_RELEASE"]

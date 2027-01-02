@@ -5,6 +5,7 @@ full boot under 30 seconds. The overall goal remains incomplete.
 
 | Requirement | Current evidence | Completion |
 | --- | --- | --- |
+| VM scrolling driver | [699 A, B and D](boot/h4-scroll699.md) passed the combined check. Home appeared in 25.31 to 27.21 s across four boots. C lacked the Clock restore log. | Median driver processing fell 24.7% across measured scroll frames. Drag increased to 53.16 ms and 11 of 24 swipes still had gaps above 25 ms. Keep 699 experimental. |
 | VM tap response and memory | [698 B, C and D](boot/h4-reserve698.md) passed the combined check. Home appeared in 25.76 to 26.64 s across four boots. A lacked a Files redirect record. | Files reused its process on all three full passes. Median Settings and Files layouts still took 1.06 and 1.11 s. Drag increased to 51.82 ms. Keep 698 experimental. |
 | VM launch rendering | [697 A and B](boot/h4-still697.md) passed the combined audit. Four cold boots showed Home in 26.25 to 27.45 s. Two startup audits were incomplete. | Median time for the affected frames fell 36 percent. Files openings were slower, and 11 of 24 swipes still exceeded 25 ms between changes. Keep 697 experimental. |
 | VM tap and scroll response | [696 F](boot/h4-copy696.md) passed the combined check. Home appeared in 26.50 s. The three icons reacted in 42 to 77 ms, and layouts took 0.81 to 1.12 s. | Ten of 24 swipes across four runs still had gaps over 25 ms. Keep 696 experimental. |

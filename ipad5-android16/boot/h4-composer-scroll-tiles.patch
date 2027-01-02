@@ -1,0 +1,83 @@
+--- a/hwc2_device/h4-direct.inc
++++ b/hwc2_device/h4-direct.inc
+@@ -60,4 +60,6 @@
+
+ struct Target {
++  uint32_t tiles[(1814-48)*(kStride/512)]{};
++  bool tiled = false;
+   uint32_t solid[kH]{};
+   SharedFd dma;
+@@ -161,4 +163,5 @@
+
+ #include "h4-still-rows.inc"
++#include "h4-scroll-tiles.inc"
+ #include "h4-wallpaper.inc"
+
+@@ -228,4 +231,5 @@
+   unsigned band_frames = 0;
+   unsigned saved_rows = 0;
++  unsigned saved_tiles = 0;
+   h4::LaunchScale scaler{}, lower_scaler{};
+   bool disabled = false;
+@@ -363,5 +367,7 @@
+     const bool splash = count == 3 && !wall &&
+         layers[0]->TraceBlend() == BufferBlendMode::kPreMult;
++    const bool tiled = count == 3 && !wall && !splash && !raised && bottom == 234;
+     saved_rows = 0;
++    saved_tiles = 0;
+     if (!splash) __builtin_memset(target->solid, 0, sizeof(target->solid));
+     if (wall) {
+@@ -385,7 +391,11 @@
+       saved_rows = h4::PaintStillBars(out, base, input[1]->ptr, input[2]->ptr,
+                                       bottom, raised, target->solid);
++    } else if (tiled) {
++      saved_tiles = h4::PaintScroll(out, base, input[1]->ptr, input[2]->ptr,
++                                    target->tiles, target->tiled);
+     } else {
+       h4::PaintBars(out, base, input[1]->ptr, input[2]->ptr, bottom, raised);
+     }
++    target->tiled = tiled;
+     bool ok = target->output.End();
+     for (auto& item : input) if (item) ok &= item->End();
+--- a/hwc2_device/HwcDisplay.h
++++ b/hwc2_device/HwcDisplay.h
+@@ -122,4 +122,5 @@
+
+   unsigned SavedH4Rows() const;
++  unsigned SavedH4Tiles() const;
+   bool HasPreparedH4Frame() const { return prepared_.has_value(); }
+
+--- a/hwc2_device/HwcDisplay.cpp
++++ b/hwc2_device/HwcDisplay.cpp
+@@ -521,4 +521,8 @@
+ unsigned HwcDisplay::SavedH4Rows() const {
+   return direct_ && prepared_ ? direct_->saved_rows : 0;
++}
++
++unsigned HwcDisplay::SavedH4Tiles() const {
++  return direct_ && prepared_ ? direct_->saved_tiles : 0;
+ }
+
+--- a/hwc3/ComposerClient.cpp
++++ b/hwc3/ComposerClient.cpp
+@@ -839,4 +839,5 @@
+     const bool prepared_h4 = display->HasPreparedH4Frame();
+     const auto saved_rows = display->SavedH4Rows();
++    const auto saved_tiles = display->SavedH4Tiles();
+     const int64_t before_present = primary ? now() : 0;
+     bool ret = display->PresentStagedComposition(hwc3_display
+@@ -861,5 +862,6 @@
+         copy.present = before_present;
+         copy.done = done;
+-        copy.prepared = (uint64_t(saved_rows) << 1) | prepared_h4;
++        copy.prepared = (uint64_t(saved_tiles) << 12) |
++                        (uint64_t(saved_rows) << 1) | prepared_h4;
+         copy.fenced = present_fence && *present_fence >= 0;
+         copy.layers = release_fences.size();
+@@ -868,5 +870,5 @@
+           if (item.second && item.second != present_fence) ++earlier;
+         copy.earlier = earlier;
+-        copy.magic = 0x323059504f433448ULL;  // H4COPY02
++        copy.magic = 0x333059504f433448ULL;  // H4COPY03
+       }
+       validate_start = validate_end = target = 0;

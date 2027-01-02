@@ -101,7 +101,42 @@ def launch_cost(data, history, audit, frames, saved):
     return result
 
 
-def replay(path, *, launches=False):
+def panel_cost(recorded, frames, tiles=None, saved=None, copies=None):
+    """Measure the timed Settings panels only, independent of video buffering."""
+    indexed = {r[0]: r for r in frames}
+    elapsed, kept, seen = [], [], set()
+    if tiles is not None and (saved is None or copies is None or
+                              set(tiles) != set(saved) or set(saved) != set(copies)):
+        raise ValueError("Incomplete tile history")
+    for label in KEYS:
+        window = recorded[label]["drm"]
+        selected = list(range(window["first_sequence"], window["last_sequence"]+1, 2))
+        if len(selected) != window["commits"] or not selected:
+            raise ValueError("Incomplete panel window")
+        for seq in selected:
+            _, n, begin, end, client, present, done, _, layout, planes = indexed[seq]
+            if (n in seen or layout != "compact" or not composer["direct_layout"](
+                    [tuple(x) for x in planes]) or client or not 0 < begin <= end <= present <= done):
+                raise ValueError("Unexpected scrolling panel")
+            seen.add(n)
+            elapsed.append(present-begin)
+            if tiles is not None:
+                key = str(n)
+                count = tiles.get(key)
+                if (type(count) is not int or not 0 <= count <= 21192 or saved[key]
+                        or copies[key][:2] != [1,1] or copies[key][2:] != [3,3]):
+                    raise ValueError("Inconsistent direct scroll evidence")
+                kept.append(count)
+        if tiles is not None and not any(kept[-len(selected):]):
+            raise ValueError("Missing tile reuse in " + label)
+    return dict(frames=len(elapsed), retained_tiles=sum(kept) if kept else None,
+                retained_frames=sum(n > 0 for n in kept) if kept else None,
+                validate_to_present_ns=elapsed)
+
+
+def replay(path, *, launches=False, panels=False):
+    if launches and panels:
+        raise ValueError("Choose one timing interval")
     with zipfile.ZipFile(path) as z:
         if len(z.namelist()) != len(set(z.namelist())):
             raise ValueError("Duplicate archive member")
@@ -112,12 +147,20 @@ def replay(path, *, launches=False):
         history = read("tour/commits.json")
         recorded = read("tour-audit.log")
         layers = read("frames"+boot["trial"]+".log")
+        if panels:
+            if boot["trial"] not in ("697", "698", "699") or data.get("rapid") is not True:
+                raise ValueError("Expected a rapid 697, 698 or 699 tour")
+            counters = []
+            if boot["trial"] == "699":
+                counters = [read(n) for n in ("scroll-tiles.json", "still-rows.json", "copy-release.json")]
         if launches:
-            if boot["trial"] not in ("696", "697", "698"):
-                raise ValueError("Expected 696, 697 or 698")
-            saved = read("still-rows.json") if boot["trial"] in ("697", "698") else None
+            if boot["trial"] not in ("696", "697", "698", "699"):
+                raise ValueError("Expected 696, 697, 698 or 699")
+            saved = read("still-rows.json") if boot["trial"] in ("697", "698", "699") else None
     cold["link_frames"](boot, data, history)
     results = swipes(data, history, recorded, layers)
+    if panels:
+        return dict(archive=path.name, trial=boot["trial"], panels=panel_cost(recorded, layers, *counters))
     gaps = [item["refresh_gaps"] for item in results.values()]
     details = [g for item in results.values() for g in item["spacing"]["gaps"]]
     if launches:
@@ -140,6 +183,8 @@ def replay(path, *, launches=False):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("logs", type=Path, nargs="+")
-    parser.add_argument("--launches", action="store_true", help="Report expanded launch frame costs")
+    report = parser.add_mutually_exclusive_group()
+    report.add_argument("--panels", action="store_true", help="Report Settings frame costs and tile counts")
+    report.add_argument("--launches", action="store_true", help="Report expanded launch frame costs")
     args = parser.parse_args()
-    print(json.dumps([replay(path,launches=args.launches) for path in args.logs], indent=2))
+    print(json.dumps([replay(path,launches=args.launches,panels=args.panels) for path in args.logs], indent=2))

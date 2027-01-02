@@ -97,14 +97,22 @@ def history_slots(mem, marker):
         yield from positions
 
 
-def copy_entries(mem, frames, *, saved=None):
+def copy_entries(mem, frames, *, saved=None, tiles=None):
     """Join release selection to the successful primary present for that frame."""
     rows = {}
     magic = b"H4COPY01" if saved is None else b"H4COPY02"
+    if tiles is not None:
+        if tiles or saved is None or tiles is saved:
+            raise ValueError("Expected separate tile and row counters")
+        magic = b"H4COPY03"
     if saved:
         raise ValueError("Expected empty row history")
     for pos in history_slots(mem, magic):
         _, n, present, done, direct, fenced, layers, earlier = ENTRY.unpack_from(mem, pos)
+        if tiles is not None:
+            tiles[n], direct = divmod(direct, 4096)
+            if not 0 <= tiles[n] <= (1814-48)*12 or (tiles[n] and direct != 1):
+                raise ValueError("Invalid retained scroll tiles")
         if saved is not None:
             saved[n], direct = divmod(direct, 2)
             if not 0 <= saved[n] <= 1732 or (saved[n] and not direct):
@@ -139,17 +147,24 @@ def still_report(saved, layers):
     return dict(frames=len(kept), rows=sum(kept.values()), max_rows=max(kept.values()))
 
 
-def copy_report(rows, frames, history, tour):
+def copy_report(rows, frames, history, tour, *, tiles=None, layers=None):
     """Count actual changed release fences across the six timed Settings swipes."""
     commits = {r[0]: r for r in history}
     if len(commits) != len(history):
         raise ValueError("Duplicate copy-release commit")
     counts = {}
+    if tiles is not None:
+        if layers is None or tiles.keys() != rows.keys():
+            raise ValueError("Incomplete scroll tile history")
+        for n, kept in tiles.items():
+            if kept and (not rows[n][0] or not direct_layout(layers.get(n, ()))):
+                raise ValueError("Unexpected screen for tile reuse")
     seen = set()
     for name in ("down", "up", "down2", "up2", "down3", "up3"):
         window = tour[name]["drm"]
         first, last = window["first_sequence"], window["last_sequence"]
         sample = []
+        kept = []
         for seq in range(first, last+1, 2):
             stamp = commits[seq][2]
             order, = [i for i, frame in frames.items() if frame[3] <= stamp <= frame[4]]
@@ -157,11 +172,17 @@ def copy_report(rows, frames, history, tour):
                 raise ValueError("Missing distinct direct copy in swipe")
             seen.add(order)
             sample.append(rows[order])
+            if tiles is not None:
+                kept.append(tiles[order])
         changed = sum(r[3] != 0 for r in sample)
         if not changed or len(sample) != window["commits"]:
             raise ValueError("Unverified input release for " + name)
         counts[name] = dict(frames=len(sample), changed_frames=changed,
                             layers=sum(r[2] for r in sample), changed_layers=sum(r[3] for r in sample))
+        if tiles is not None:
+            if not sum(kept):
+                raise ValueError("No verified tile reuse in " + name)
+            counts[name].update(tiles=sum(kept), retained_frames=sum(v > 0 for v in kept))
     return counts
 
 

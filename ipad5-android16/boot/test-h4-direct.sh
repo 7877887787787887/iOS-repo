@@ -58,11 +58,18 @@ if grep -q '^#include "h4-wallpaper.inc"' "$inc"; then
         echo '#define H4_TEST_STILL' >>"$tmp/check.cpp"
         cat "$src/test-h4-still.cpp" >>"$tmp/check.cpp"
     fi
+    if grep -q '^#include "h4-scroll-tiles.inc"' "$inc"; then
+        echo '#define H4_TEST_SCROLL_TILES' >>"$tmp/check.cpp"
+        cat "$src/test-h4-scroll-tiles.cpp" >>"$tmp/check.cpp"
+    fi
     cat "$src/test-h4-home.cpp" >>"$tmp/check.cpp"
     echo >>"$tmp/check.cpp"
 fi
 cat >> "$tmp/check.cpp" <<'CPP'
 int main() {
+#ifdef H4_TEST_SCROLL_TILES
+    check_scroll_tiles();
+#endif
 #ifdef H4_TEST_STILL
     check_still();
 #endif

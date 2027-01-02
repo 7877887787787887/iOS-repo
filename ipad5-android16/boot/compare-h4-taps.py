@@ -92,7 +92,7 @@ def screen_timing(capture, event, i):
                 preview_gap=max(b-a for a,b in zip(stamps,stamps[1:])))
 
 
-def longest_content_hold(capture, event, end):
+def content_interval(capture, event, end):
     """Longest identical central image between icon feedback and the first layout.
 
     Ignore status and taskbar updates. A single changed byte in the crop
@@ -105,17 +105,44 @@ def longest_content_hold(capture, event, end):
             or event["missed"]):
         raise ValueError("Incomplete launch capture")
     previous = None
-    start = capture.times[first]
-    longest = 0.
+    start = first
+    longest = (first, first)
     for j in range(first, end+1):
         rgb = capture.frame(j)
         if len(rgb) != 384*512*3:
             raise ValueError("Unexpected preview size")
         region = rgb[48*384*3:432*384*3]
         if region != previous or j == end:
-            longest = max(longest, capture.times[j]-start)
-            start, previous = capture.times[j], region
+            a, b = longest
+            if capture.times[j]-capture.times[start] > capture.times[b]-capture.times[a]:
+                longest = start, j
+            start, previous = j, region
     return longest
+
+
+def longest_content_hold(capture, event, end):
+    start, stop = content_interval(capture, event, end)
+    return capture.times[stop]-capture.times[start]
+
+
+def hold_layers(cap, event, records, commits, layout):
+    """Split the longest unchanged center by the layout visible until the next preview."""
+    a, b = content_interval(cap, event, event["layout_index"])
+    duration = {}
+    for i in range(a, b):
+        seq = cap.seq[i]
+        if seq not in records or seq not in commits:
+            raise ValueError("Missing presentation during hold")
+        _, _, start, end, client, present, done, _, key, layers = records[seq]
+        row = commits[seq]
+        if (client or not 0 < start <= end <= present <= row[2] <= done
+                or row[4] != cap.stamps[i] or layout([tuple(x) for x in layers]) != key):
+            raise ValueError("Inconsistent presentation during hold")
+        duration[key] = duration.get(key, 0.) + cap.times[i+1]-cap.times[i]
+    return dict(first_ms=round((cap.times[a]-event["t"])*1000, 2),
+                last_ms=round((cap.times[b]-event["t"])*1000, 2),
+                hold_ms=round((cap.times[b]-cap.times[a])*1000, 2),
+                frames=b-a, layout_ms={k:round(t*1000, 2) for k,t in duration.items()})
 
 
 def app_screens(capture):
@@ -173,7 +200,7 @@ def feedback_phase(event, frame_ns, commits, records, ack=None):
     return report
 
 
-def feedback_phases(cap, logs):
+def feedback_phases(cap, logs, *, holds=False):
     data = json.loads(cap.read("tour.json"))
     with zipfile.ZipFile(logs) as bundle:
         if data != json.loads(bundle.read("tour/tour.json")):
@@ -189,11 +216,19 @@ def feedback_phases(cap, logs):
     if len(cap.stamps) != len(cap.seq):
         raise ValueError("Missing preview clock")
     phases = {}
+    if holds:
+        layout = runpy.run_path(str(Path(__file__).with_name("audit-h4-composer.py")))["screen_layout"]
+        frames = {r[0]: r for r in records}
+        submitted = {r[0]: r for r in commits}
+        if len(frames) != len(records) or len(submitted) != len(commits):
+            raise ValueError("Duplicate presentation in hold history")
     for i, (name, _, _) in enumerate(data["events"]):
         if name in cap.metrics:
             e = cap.metrics[name]
             stamp = cap.stamps[cap.seq.index(e["seq"])]
             phases[name] = feedback_phase(e, stamp, commits, records, None if acks is None else acks[i])
+            if holds:
+                phases[name]["center"] = hold_layers(cap, e, frames, submitted, layout)
     return phases
 
 
@@ -356,12 +391,15 @@ if __name__ == "__main__":
     if args.phases:
         if len(captures) != 1:
             parser.error("--phases needs a single recording")
-        print("Feedback intervals", json.dumps(feedback_phases(captures[0], args.phases)))
+        if not args.holds:
+            print("Feedback intervals", json.dumps(feedback_phases(captures[0], args.phases)))
     if args.screens:
         os.environ.update(J72T_VM_TABLET_STYLE="1", J72T_VM_LAUNCHER_CANVAS="1",
                           J72T_VM_APP_CANVAS="1", J72T_VM_CLOCK_CANVAS="1")
         for cap in captures:
             app_screens(cap)
+            if args.holds and args.phases:
+                print("Feedback intervals", json.dumps(feedback_phases(cap, args.phases, holds=True)))
             if args.holds:
                 print(cap.path.name, "longest unchanged center ms", json.dumps({
                     app: round(longest_content_hold(cap, event, event["layout_index"])*1000, 2)

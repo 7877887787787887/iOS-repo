@@ -3,6 +3,11 @@
 set -euo pipefail
 umask 077
 export LC_ALL=C
+scroll_tiles=0
+if [[ $# == 5 && $5 == --scroll-tiles ]]; then
+    scroll_tiles=1
+    set -- "$1" "$2" "$3" "$4" --still-rows
+fi
 still_rows=0
 if [[ $# == 5 && $5 == --still-rows ]]; then
     still_rows=1
@@ -89,7 +94,7 @@ if [[ $# == 5 && $5 == --revalidate ]]; then
     set -- "$1" "$2" "$3" "$4" --panel
 fi
 [[ $# == 4 || ($# == 5 && $5 =~ ^--(frame-timing|layer-timing|direct|cached|bars|home|transitions|keyboard|panel)$) ]] || {
-    echo "Usage: $0 AOSP FIXED_PAIR ALLOCATOR_BUILD NEW_OUTPUT [--frame-timing|--layer-timing|--direct|--cached|--bars|--home|--transitions|--keyboard|--panel|--revalidate|--scanlines|--launch|--scale|--solid|--bands|--shade|--lift|--tiles|--rows|--opaque|--parallel-fade|--flat-fade|--restore|--bar-blend|--copy-release|--still-rows]" >&2
+    echo "Usage: $0 AOSP FIXED_PAIR ALLOCATOR_BUILD NEW_OUTPUT [--frame-timing|--layer-timing|--direct|--cached|--bars|--home|--transitions|--keyboard|--panel|--revalidate|--scanlines|--launch|--scale|--solid|--bands|--shade|--lift|--tiles|--rows|--opaque|--parallel-fade|--flat-fade|--restore|--bar-blend|--copy-release|--still-rows|--scroll-tiles]" >&2
     exit 2
 }
 b=$(dirname "$(realpath -e "$0")")
@@ -198,6 +203,10 @@ if [[ $# == 5 ]]; then
                     cp "$b/h4-still-rows.inc" "$src/hwc2_device/"
                     (cd "$src"; git apply --no-index "$b/h4-composer-still-rows.patch")
                 fi
+                if (( scroll_tiles )); then
+                    cp "$b/h4-scroll-tiles.inc" "$src/hwc2_device/"
+                    (cd "$src"; git apply --no-index "$b/h4-composer-scroll-tiles.patch")
+                fi
                 if (( scanlines )); then
                     (cd "$src"; git apply --no-index "$b/h4-composer-scanlines.patch")
                 fi
@@ -291,7 +300,9 @@ for f in orig composer; do
     readelf -Wl "$f" | awk '$1=="LOAD" {n++;if ($NF!="0x4000") exit 1} END{if(n<3)exit 1}'
 done
 cmp orig.needed composer.needed
-if (( still_rows )); then
+if (( scroll_tiles )); then
+    echo "58cadc4d677d0b22dc4ccf2c709f3e33d75fb92cac7777f45d7ae380dfd2edad  composer" | sha256sum -c -
+elif (( still_rows )); then
     echo "4c91a95c1476b01f7672bd70aa3f3b162bdc683a355b242396abdbf82b30a4e5  composer" | sha256sum -c -
 elif (( copy_release )); then
     echo "8b08fe633d52bd561024b7b63f55977e13f354c035f2ce6fd1b18d3e741327e7  composer" | sha256sum -c -

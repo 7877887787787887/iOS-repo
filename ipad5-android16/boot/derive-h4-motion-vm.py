@@ -55,6 +55,8 @@ class Profile(NamedTuple):
                 return VENDOR_BLOCK+n
             # Inode 14 maps the last logical block (32767) immediately
             # before its second extent. Never overwrite that block.
+            if self == SCROLL_TILES and n in (28892, 28893):
+                return 386927+(n-28891)
             if self in (HALF, QUICK) and 28891 <= n <= 28901:
                 return 386927+(n-28891)
             raise ValueError("Unexpected vendor extent")
@@ -409,7 +411,17 @@ RESERVE = Profile(
     Parent("7a92bf080008edf70baebe2cc8bd8293a8691280c906c8fb33e910d24b971db7",
            851968, STILL_ROWS.ramdisk, STILL_ROWS.target_system, STILL_ROWS.vendor))
 
+# Compare against 697 with the same ART heap and display timing.
+SCROLL_TILES = Profile(
+    "5203ff7c5517431d5a41cbe18bb3d0f0d75f81d38be60c612b3a08a2eb1efc92",
+    "40e2a21bb4a50bdaef20d393fa16de3a809f8819a062ab1fa07e0be4209c898c",
+    "9bbbf8421a20f9230421494af9ce30daf97d0e7671ebaf8a567fce45a0b44b0a",
+    (0, 1, 2, 9, 8935, 8936, 8938, 8939, 8940, 8941, *range(8947, 8998),
+     *range(28865, 28877), 28887, 28888, 28892, 28893),
+    RESERVE.parent)
+
 DRIVERS = {
+    SCROLL_TILES: "58cadc4d677d0b22dc4ccf2c709f3e33d75fb92cac7777f45d7ae380dfd2edad",
     STILL_ROWS: "4c91a95c1476b01f7672bd70aa3f3b162bdc683a355b242396abdbf82b30a4e5",
     COPY_RELEASE: "8b08fe633d52bd561024b7b63f55977e13f354c035f2ce6fd1b18d3e741327e7",
     BAR_BLEND: "88ada5867d4e3b57342d487d716186706f9528bc9a0ea57ad38f88578938f7d2",
@@ -721,6 +733,8 @@ def install_direct(source, composer, output, profile=DIRECT):
         base, prior = QUICK.vendor, DRIVERS[OPAQUE]
     if profile == BAR_BLEND:
         base, prior = SYNC.vendor, DRIVERS[RESTORE]
+    if profile == SCROLL_TILES:
+        base, prior = STILL_ROWS.vendor, DRIVERS[STILL_ROWS]
     if profile == STILL_ROWS:
         base, prior = COPY_RELEASE.vendor, DRIVERS[COPY_RELEASE]
     if profile == COPY_RELEASE:
@@ -767,6 +781,7 @@ if __name__ == "__main__":
                                   ("phase", PHASE), ("lead", LEAD), ("heap", HEAP), ("pool", POOL),
                                   ("parallel-fade", PARALLEL_FADE), ("flat-fade", FLAT_FADE), ("restore", RESTORE),
                                   ("copy-release", COPY_RELEASE), ("still-rows", STILL_ROWS),
+                                  ("scroll-tiles", SCROLL_TILES),
                                   ("bar-blend", BAR_BLEND), ("headroom", HEADROOM), ("reserve", RESERVE), ("files", FILES), ("quick", QUICK),
                                   *((name, key) for key, name in RESTORE_TIMING.items())):
                 profiles.add_argument("--"+label, action="store_const", const=target, dest="profile")
@@ -790,7 +805,8 @@ if __name__ == "__main__":
             for label, target in (("scale", SCALE), ("solid", SOLID), ("bands", BANDS), ("shade", SHADE),
                                   ("lift", LIFT), ("tiles", TILES), ("rows", ROWS), ("opaque", OPAQUE),
                                   ("parallel-fade", PARALLEL_FADE), ("flat-fade", FLAT_FADE), ("restore", RESTORE),
-                                  ("bar-blend", BAR_BLEND), ("copy-release", COPY_RELEASE), ("still-rows", STILL_ROWS)):
+                                  ("bar-blend", BAR_BLEND), ("copy-release", COPY_RELEASE), ("still-rows", STILL_ROWS),
+                                  ("scroll-tiles", SCROLL_TILES)):
                 profiles.add_argument("--"+label, action="store_const", const=target, dest="profile")
         for arg in args:
             command.add_argument(arg, type=Path)

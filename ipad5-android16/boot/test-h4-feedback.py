@@ -148,6 +148,24 @@ class Feedback(unittest.TestCase):
         event = dict(seq=4, missed=0, stop=.9)
         check = compare["longest_content_hold"]
         self.assertAlmostEqual(check(Tour(),event,5), .65)
+        cap = Tour()
+        cap.stamps = [n*100+30 for n in cap.seq]
+        intervals = compare["hold_layers"]
+        frames = {n: [n, n//2, n*100, n*100+5, 0, n*100+10, n*100+28, 0,
+                      "first" if n == 6 else "second", []] for n in cap.seq}
+        commits = {n: [n,0,n*100+20,n*100+25,n*100+30] for n in cap.seq}
+        def measure():
+            labels = iter(["first", "second", "second"])
+            return intervals(cap, dict(event, t=.12, layout_index=5), frames, commits,
+                             lambda _: next(labels))
+        self.assertEqual(measure(), dict(first_ms=40.,last_ms=690.,hold_ms=650.,frames=3,
+                                         layout_ms={"first":30.,"second":620.}))
+        frames[8][4] = 1
+        with self.assertRaisesRegex(ValueError, "Inconsistent"):
+            measure()
+        del frames[8]
+        with self.assertRaisesRegex(ValueError, "Missing"):
+            measure()
         self.assertAlmostEqual(check(Tour(),event,4), .34)
         for bad in (dict(event, stop=.81),dict(event, missed=1)):
             with self.assertRaises(ValueError):
