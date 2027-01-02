@@ -26,6 +26,8 @@ GUESTS = {
     "19f17ac84ba0257abd387f7f4875f9829775647b2d58569aa6c579625c2273a9": "641",
     "8f00a0d6f881e8354b76caf8f0f344afdcbbcdb3715367cfde3c1a30187ce0f2": "642",
     "515de5f160ec5ee03d780c34ad149ba105813478808ee733d8ae4702a649a5b2": "646",
+    "252b423563aee2c4eefacc472bf7449ed05d2adba8e6985e348d2db5f414a017": "647",
+    "62f6589e5c8f8d8046de025dd4adaf76520684a2f24319fd2895c3e5d9f25a02": "648",
 }
 
 
@@ -95,7 +97,7 @@ def record(window, mem, stream, dest, origin, trial):
                         print("Rendered Home", home, flush=True)
             time.sleep(.002)
 
-    if trial in ("640", "641", "642", "646"):
+    if trial in ("640", "641", "642", "646", "647", "648"):
         freq = runpy.run_path(str(HERE / "h4-vm-frequency.py"))
         khz = json.loads(Path("frequency.json").read_text())[0]
         until(3.7)
@@ -133,11 +135,11 @@ def record(window, mem, stream, dest, origin, trial):
         until(now() + .05)
     if home is not None:
         # Keep the extra wait visible on the recording and in the deadline.
-        wait = .95 if trial == "646" and os.environ.get("J72T_VM_SETTLE_HOME") == "1" else .5
+        wait = .95 if trial in ("646", "647", "648") and os.environ.get("J72T_VM_SETTLE_HOME") == "1" else .5
         until(home + wait)
     data = dict(trial=trial, frames=frames, guest_ns=times, locked=locked, boot_checked=checked,
                 home=home, events=events, duration=now())
-    if trial in ("640", "641", "642", "646"):
+    if trial in ("640", "641", "642", "646", "647", "648"):
         data.update(policy_khz=khz, policy_registered=registered)
     if home is None or not vk["launcher_sample"](formats[-1], pixels[-1]):
         tour["save_capture"](dest, data, pixels)
@@ -172,6 +174,8 @@ def main(origin, dest):
         raise ValueError("Invalid private QMP socket")
     dest.mkdir(mode=0o700)
     os.environ.pop("J72T_VM_HOME_COMPOSER", None)
+    if trial == "648":
+        os.environ["J72T_VM_HOME_COMPOSER"] = "1"
     for name in ("TABLET_STYLE", "LAUNCHER_CANVAS", "APP_CANVAS", "CLOCK_CANVAS"):
         os.environ["J72T_VM_" + name] = "1"
     with nav["guest_memory"](work) as mem, socket.socket(socket.AF_UNIX) as sock:

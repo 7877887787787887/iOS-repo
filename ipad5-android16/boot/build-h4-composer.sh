@@ -3,6 +3,11 @@
 set -euo pipefail
 umask 077
 export LC_ALL=C
+launch=0
+if [[ $# == 5 && $5 == --launch ]]; then
+    launch=1
+    set -- "$1" "$2" "$3" "$4" --revalidate
+fi
 scanlines=0
 if [[ $# == 5 && $5 == --scanlines ]]; then
     scanlines=1
@@ -14,7 +19,7 @@ if [[ $# == 5 && $5 == --revalidate ]]; then
     set -- "$1" "$2" "$3" "$4" --panel
 fi
 [[ $# == 4 || ($# == 5 && $5 =~ ^--(frame-timing|layer-timing|direct|cached|bars|home|transitions|keyboard|panel)$) ]] || {
-    echo "Usage: $0 AOSP FIXED_PAIR ALLOCATOR_BUILD NEW_OUTPUT [--frame-timing|--layer-timing|--direct|--cached|--bars|--home|--transitions|--keyboard|--panel|--revalidate|--scanlines]" >&2
+    echo "Usage: $0 AOSP FIXED_PAIR ALLOCATOR_BUILD NEW_OUTPUT [--frame-timing|--layer-timing|--direct|--cached|--bars|--home|--transitions|--keyboard|--panel|--revalidate|--scanlines|--launch]" >&2
     exit 2
 }
 b=$(dirname "$(realpath -e "$0")")
@@ -75,6 +80,9 @@ if [[ $# == 5 ]]; then
             (cd "$src"; git apply --no-index "$b/h4-composer-panel.patch")
             if (( revalidate )); then
                 (cd "$src"; git apply --no-index "$b/h4-composer-revalidate.patch")
+                if (( launch )); then
+                    (cd "$src"; git apply --no-index "$b/h4-composer-launch.patch")
+                fi
                 if (( scanlines )); then
                     (cd "$src"; git apply --no-index "$b/h4-composer-scanlines.patch")
                 fi
@@ -168,7 +176,9 @@ for f in orig composer; do
     readelf -Wl "$f" | awk '$1=="LOAD" {n++;if ($NF!="0x4000") exit 1} END{if(n<3)exit 1}'
 done
 cmp orig.needed composer.needed
-if (( scanlines )); then
+if (( launch )); then
+    echo 'b749cfb5cce35a00de6178809fb7f77a9186f38020814805b1aed803ef07e86b  composer' | sha256sum -c -
+elif (( scanlines )); then
     echo '3c201abc7009f63d7705b746ff0a5fe2b3f58773c51d097205619443eeab8129  composer' | sha256sum -c -
 elif (( revalidate )); then
     echo '4a41211024d820647985171d1207c889027570268017aa205a201e952f0ab6be  composer' | sha256sum -c -

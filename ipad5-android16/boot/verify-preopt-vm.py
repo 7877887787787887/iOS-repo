@@ -153,6 +153,18 @@ def final_art_tail(mem, start, fields, first):
         if page == low or mem[page+tail-1] != 0:
             continue
         pos, prev = page+tail, fields
+        # A system_server GC may complete between the last package result
+        # and the three main-thread startup markers. Keep all three anchors.
+        gc = header.unpack_from(mem, pos)
+        if (gc[:2] == (1000, server) and 0 < gc[2] < 4194304 and gc[2] != server
+                and seq < gc[3] < seq+128 and gc[5] < 10**9
+                and stamp(fields) <= stamp(gc) <= stamp(info)+200000000 and 100 < gc[6] < 400):
+            end = pos + header.size + gc[6]
+            if re.fullmatch(rb"\x04system_server\0Background concurrent mark compact GC freed "
+                            rb"[0-9]+[KM]?B AllocSpace bytes, [0-9]+\([0-9]+[KM]?B\) LOS objects, "
+                            rb"[0-9]+% free, [0-9]+[KM]?B/[0-9]+[KM]?B, paused [0-9.,ums]+ "
+                            rb"total [0-9]+(?:\.[0-9]+)?ms\0", mem[pos+header.size:end]):
+                pos, prev = end, gc
         for marker in markers:
             end = pos+header.size+len(marker)
             if end > len(mem) or mem[pos+header.size:end] != marker:
@@ -664,7 +676,27 @@ def complete_evidence(mem, server, art, results):
     return count
 
 
-def verify(mem):
+def observe_art(mem, server):
+    """Keep intact startup records before log compression. Never infer missing results."""
+    read = ui["decoder"]["text_entries"]
+    art = {r for r in read(mem, b"artd") if r[0] == 1082 and b"\0" not in r[-1]
+           and r[-1].startswith((b"GetBestInfo: ", b"Running dex2oat: "))}
+    results = {r for r in read(mem, b"ArtService") if r[:2] == (1000, server)
+               and b"\0" not in r[-1] and r[-1].startswith(b"Dexopt result: ")
+               and r[-1].endswith(b"}") and b"{dexContainerFile=/apex/" in r[-1]}
+    return server, art, results
+
+
+def join_art(server, early, art, results):
+    initial, daemon, reports = early
+    check(server == initial, "ART server changed")
+    check(bool(art & daemon) and bool(results & reports), "No shared live ART anchors")
+    combined = daemon | art | results | reports
+    check(len(combined) == len({r[2] for r in combined}), "Conflicting live ART records")
+    return art | daemon, results | reports
+
+
+def verify(mem, early=None):
     decoder = ui["decoder"]
     kernel = nav["require_boot"](mem, decoder)
     server = ui["service_record"](mem)[0]
@@ -673,7 +705,10 @@ def verify(mem):
     results = set(entries(mem, b"ArtService", continuation=art_continuation))
     results.update(split_result_headers(mem, server))
     results.update(split_result_prefixes(mem, server))
-    count = complete_evidence(mem, server, set(artd_entries(mem, server)), results)
+    art = set(artd_entries(mem, server))
+    if early is not None and early[1] and early[2]:
+        art, results = join_art(server, early, art, results)
+    count = complete_evidence(mem, server, art, results)
     print(f"PASS sensor HAL pid={sensor_pid} registered before system server lookup")
     print(f"PASS {count} up-to-date APEX APK pairs, Android skipped recompilation for all {count}")
     print("LIMIT no physical sensors or panel in this VM")

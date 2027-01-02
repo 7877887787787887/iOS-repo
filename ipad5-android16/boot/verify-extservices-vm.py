@@ -61,7 +61,7 @@ def cleanup_entries(mem):
     rows = list(decoder["text_entries"](mem, b"extservices"))
     # Use only the page containing the matching BOOT_COMPLETED log. Walk
     # actual serialized entries up to the cut, then require the next record
-    # after the deletion result to corroborate its sequence and time.
+    # after a split result to corroborate its sequence and time.
     first = b"\x04extservices\0" + STEPS[0][1] + b"\0"
     start_rows = {r for r in rows if r[3:] == STEPS[0]}
     if len(start_rows) != 1:
@@ -94,7 +94,10 @@ def cleanup_entries(mem):
     p, boundary, prev, stamp = pages[0]
     head = mem[p:boundary]
     hits = []
-    key = b"\x03extservices\0AdServices files cleanup receiver data deletion success: "
+    key = b"\x03extservices\0"
+    deleted = key + STEPS[1][1] + b"\0"
+    failed = deleted.replace(b"true\0", b"false\0")
+    scheduled = key + STEPS[2][1] + b"\0"
     for pos in decoder["literal_offsets"](mem, key, 0):
         tail = pos % 16384
         if tail + len(head) != header.size or pos-tail == boundary-16384:
@@ -103,17 +106,35 @@ def cleanup_entries(mem):
         now = sec * 10**9 + ns
         if ((user, writer, thread) != (uid, pid, pid) or not prev < n < 1 << 48 or
                 ns >= 10**9 or not 0 <= now-stamp <= 200000000 or
-                length not in (len(key)+5, len(key)+6) or pos+length+header.size > len(mem)):
+                length not in (len(deleted), len(failed), len(scheduled))
+                or pos+length+header.size > len(mem)):
             continue
         payload = mem[pos:pos+length]
         _, w, t, following, s, nanos, size = header.unpack_from(mem, pos+length)
         end = pos+length+header.size+size
-        if (payload not in (key+b"true\0", key+b"false\0") or
-                not 0 < w < 4194304 or not 0 < t < 4194304 or following != n+1 or
+        if (payload not in (deleted, failed, scheduled) or
+                not 0 < w < 4194304 or not 0 < t < 4194304 or
                 nanos >= 10**9 or not 0 <= s*10**9+nanos-now <= 200000000 or
                 not 0 < size <= 4068 or end > len(mem) or mem[end-1] != 0):
             continue
-        hits.append((uid, pid, n, payload[0], payload[len(b"\x03extservices\0"):-1]))
+        if payload == scheduled:
+            # The system and main log buffers share sequence numbers. Require
+            # the original process's independently decoded disable record and
+            # account for any intervening PackageManager entries in system.
+            if (not n < following <= n+3 or (w, t) != (pid, pid)
+                    or mem[pos+length+header.size:end] != key + STEPS[3][1] + b"\0"
+                    or (uid, pid, following, *STEPS[3]) not in rows):
+                continue
+            if following > n+1:
+                gap = set(range(n+1, following))
+                other = {r for r in decoder["text_entries"](mem, b"PackageManager")
+                         if r[0] == 1000 and r[2] in gap}
+                if (len(other) != len(gap) or {r[2] for r in other} != gap
+                        or len({r[1] for r in other}) != 1):
+                    continue
+        elif following != n+1:
+            continue
+        hits.append((uid, pid, n, payload[0], payload[len(key):-1]))
     if len(hits) > 1:
         raise ValueError("Ambiguous ExtServices page continuation")
     return rows + hits

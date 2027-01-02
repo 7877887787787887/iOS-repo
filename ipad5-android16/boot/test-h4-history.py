@@ -10,12 +10,49 @@ build = runpy.run_path(str(HERE/"derive-h4-motion-vm.py"))
 
 class History(unittest.TestCase):
     def test_profile_pins(self):
-        for version, profile in (("641", build["MOTION"]), ("642", build["HISTORY"])):
+        for version, profile in (("641", build["MOTION"]), ("642", build["HISTORY"]),
+                                 ("647", build["LAUNCH"]), ("648", build["DIRECT"])):
             self.assertEqual(history["keyguard"]["GUESTS"][profile.ramdisk], version)
             self.assertEqual(tuple(sorted(set(profile.changes))), profile.changes)
             with self.assertRaisesRegex(ValueError, "Unexpected VM input"):
                 build["pack"](b"wrong", b"wrong", profile)
         self.assertTrue(set(build["MOTION"].changes).isdisjoint(build["HISTORY"].changes))
+        feedback = history["load"]("h4-feedback")
+        for profile in (build["LAUNCH"], build["DIRECT"]):
+            self.assertEqual(profile.parent.system, feedback["SYSTEM"])
+            self.assertEqual(profile.parent.guest, feedback["GUEST"])
+            self.assertEqual(profile.parent.vendor, build["HISTORY"].vendor)
+            with self.assertRaises(ValueError):
+                build["ramdisk"](b"wrong", profile)
+
+    def test_new_paths_require_matching_geometry_and_direct_submissions(self):
+        composer = history["load"]("audit-h4-composer")
+        def plane(z, h, y=0, *, wall=False, app=False, fade=False):
+            return (z, 4 << 16 | 2, 2160 if wall else 1536, h,
+                    int.from_bytes(b"XB24" if app else b"AB24", "little"),
+                    8704 if wall else 6144, 1 if app else 2,
+                    59 if wall else 24 if fade else 25, 0, y, 1536, min(y+h, 2048))
+        drawer = [plane(0,2400,wall=True), plane(1,2048), plane(2,48), plane(3,252,1796)]
+        fade = [plane(0,2048,app=True), plane(1,2048,fade=True), plane(2,48), plane(3,234,1814)]
+        layout = composer["screen_layout"]
+        self.assertEqual(layout(drawer), "home_initial")
+        self.assertEqual(layout(drawer[:3]+[plane(3,268,1796)]), "home_clipped")
+        self.assertEqual(layout(drawer[:3]+[plane(3,268,1795)]), "other")
+        self.assertEqual(layout(fade), "fade_compact")
+        self.assertEqual(layout(fade[:1]+[plane(1,2047,fade=True)]+fade[2:]), "other")
+        layers = {n: (drawer if n == 1 else fade) for n in range(1,5)}
+        data = dict(events=[[name, [[3*i,0,0]], 3*i+.1]
+                            for i,name in enumerate(("Apps","Settings","Files","Clock"))],
+                    frames=[(3*n-2.8,2*n) for n in layers])
+        records = {n: (100*n-20, 100*n-10, 0, 100*n-5, 100*n+5, 0) for n in layers}
+        trace = [[2*n,0x31544b56,*(100*n+j for j in range(5))] for n in layers]
+        check = composer["launch_frames"]
+        self.assertEqual(check(records, trace, layers, data)["Files"]["new_path"], 1)
+        for invalid in ({**records, 5: records[1]}, {**records, 1: (80,90,92,95,105,0)}):
+            with self.assertRaises(ValueError):
+                check(invalid, trace, layers, data)
+        with self.assertRaises(ValueError):
+            check(records, trace[:-1], layers, data)
 
     @staticmethod
     def samples():

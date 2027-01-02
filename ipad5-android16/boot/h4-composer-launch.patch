@@ -1,0 +1,81 @@
+--- a/hwc2_device/h4-wallpaper.inc
++++ b/hwc2_device/h4-wallpaper.inc
+@@ -103,5 +103,5 @@
+ inline void OverlayPanel(uint8_t *out, const uint8_t *base, const uint8_t *overlay,
+                          const uint8_t *status, const uint8_t *bar, unsigned height,
+-                         bool status_first) {
++                         bool status_first, uint8_t opacity = 255) {
+   const uint8x16_t order = {2,1,0,3,6,5,4,7,10,9,8,11,14,13,12,15};
+   const auto solid = vreinterpretq_u8_u32(vdupq_n_u32(0xff000000));
+@@ -110,5 +110,10 @@
+     auto pixel = vld1q_u8(base + i);
+     if (status_first && i < 48*kStride) pixel = BlendHome(vld1q_u8(status + i), pixel);
+-    pixel = BlendHome(vld1q_u8(overlay + i), pixel);
++    auto fg = vld1q_u8(overlay + i);
++    // Both RGB and alpha are premultiplied. Use the same rounded
++    // division by 255 as the existing source-over path.
++    if (opacity != 255)
++      fg = Over(vdupq_n_u8(0), fg, vdupq_n_u8(opacity));
++    pixel = BlendHome(fg, pixel);
+     if (!status_first && i < 48*kStride) pixel = BlendHome(vld1q_u8(status + i), pixel);
+     if (i >= bottom) pixel = BlendHome(vld1q_u8(bar + (i-bottom)), pixel);
+--- a/hwc2_device/h4-direct.inc
++++ b/hwc2_device/h4-direct.inc
+@@ -149,4 +149,5 @@
+ inline bool Layout(HwcLayer& layer, unsigned z, unsigned y, unsigned height,
+-                   bool opaque_rgba = false, bool black_base = false, bool slide = false) {
++                   bool opaque_rgba = false, bool black_base = false, bool slide = false,
++                   uint8_t *opacity = nullptr) {
+   const auto *b = layer.TraceBuffer();
+   const auto& pi = layer.GetLayerData().pi;
+@@ -156,6 +157,10 @@
+       b->format != (z || opaque_rgba || black_base ? DRM_FORMAT_ABGR8888 : DRM_FORMAT_XBGR8888) ||
+       layer.TraceBlend() != (z || black_base ? BufferBlendMode::kPreMult : BufferBlendMode::kNone) ||
+-      pi.alpha != 1.f || pi.transform.hflip || pi.transform.vflip || pi.transform.rotate90 ||
++      pi.transform.hflip || pi.transform.vflip || pi.transform.rotate90 ||
+       !pi.display_frame.i_rect) return false;
++  if (opacity) {
++    if (!(pi.alpha >= 0.f && pi.alpha <= 1.f)) return false;
++    *opacity = static_cast<uint8_t>(pi.alpha * 255.f + 0.5f);
++  } else if (pi.alpha != 1.f) return false;
+   const auto& d = *pi.display_frame.i_rect;
+   if (slide) {
+@@ -188,4 +193,5 @@
+     const bool overlay = !wall && count == 4;
+     unsigned bottom = 0;
++    uint8_t opacity = 255;
+     unsigned status = 1, overlay_top = 0, taskbar_top = 1780;
+     if (single) {
+@@ -202,6 +208,12 @@
+       }
+       if (count != 3 && !h4::Layout(*layers.back(), count-1, 1780, 268)) {
+-        if (count != 4 || !h4::Layout(*layers.back(), 3, 1814, 234)) return {};
+-        taskbar_top = 1814;
++        if (count != 4) return {};
++        if (h4::Layout(*layers.back(), 3, 1814, 234)) taskbar_top = 1814;
++        else if (h4::Layout(*layers.back(), 3, 1796, 252)) taskbar_top = 1796;
++        else if (h4::Layout(*layers.back(), 3, 1780, 268, false, false, true)) {
++          // The expanded bar is clipped to its first 252 or 234 rows.
++          taskbar_top = layers.back()->GetLayerData().pi.display_frame.i_rect->top;
++          if (taskbar_top != 1796 && taskbar_top != 1814) return {};
++        } else return {};
+       }
+     } else {
+@@ -211,7 +223,8 @@
+       if (!h4::Layout(*layers[0], 0, 0, h4::kH) &&
+           !(count == 3 && h4::Layout(*layers[0], 0, 0, h4::kH, false, true))) return {};
+-      if (overlay && h4::Layout(*layers[1], 1, 0, h4::kH)) status = 2;
++      if (overlay && h4::Layout(*layers[2], 2, 0, 48)) status = 2;
+       if (!h4::Layout(*layers[status], status, 0, 48) ||
+-          (overlay && !h4::Layout(*layers[3-status], 3-status, 0, h4::kH))) return {};
++          (overlay && !h4::Layout(*layers[3-status], 3-status, 0, h4::kH,
++                                  false, false, false, &opacity))) return {};
+       if (h4::Layout(*layers.back(), count-1, 1814, 234)) bottom = 234;
+       else if (h4::Layout(*layers.back(), count-1, 1780, 268)) bottom = 268;
+@@ -269,5 +282,5 @@
+     } else if (overlay) {
+       h4::OverlayPanel(out, base, input[3-status]->ptr, input[status]->ptr,
+-                       input[3]->ptr, bottom, status == 1);
++                       input[3]->ptr, bottom, status == 1, opacity);
+     } else if (single) {
+       h4::Paint(out, base, nullptr, h4::kH);

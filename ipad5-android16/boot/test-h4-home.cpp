@@ -101,6 +101,33 @@ static void check_home() {
         for (unsigned i=0;i<64;i++) assert(out[i]==0xcd && out[out.size()-1-i]==0xcd);
     }
     puts("PASS six full panels, overlay order, both taskbar heights, wallpaper with and without taskbar");
+#ifdef H4_TEST_LAUNCH
+    for (unsigned opacity : {0u, 1u, 64u, 127u, 192u, 254u, 255u}) {
+        const bool first = opacity & 1;
+        const unsigned height = first ? 234 : 268;
+        std::fill(out.begin(),out.end(),0xcd);
+        OverlayPanel(out.data()+64,app.data(),fg.data(),status.data(),taskbar.data(),
+                     height,first,opacity);
+        for (unsigned y=0;y<kH;y++) for(unsigned x=0;x<kW;x++) {
+            unsigned off=y*kStride+4*x;
+            for (unsigned c=0;c<3;c++) {
+                auto over=[c](const uint8_t *p,unsigned bg,unsigned a=255) {
+                    unsigned alpha=(p[3]*a+127)/255;
+                    return (p[c]*a+127)/255+(bg*(255-alpha)+127)/255;
+                };
+                unsigned value=app[off+c];
+                if (y<48 && first) value=over(status.data()+off,value);
+                value=over(fg.data()+off,value,opacity);
+                if (y<48 && !first) value=over(status.data()+off,value);
+                if (y>=kH-height) value=over(taskbar.data()+(off-(kH-height)*kStride),value);
+                assert(out[64+off+2-c]==value);
+            }
+            assert(out[64+off+3]==255);
+        }
+        for (unsigned i=0;i<64;i++) assert(out[i]==0xcd && out[out.size()-1-i]==0xcd);
+    }
+    puts("PASS seven opacity levels, both bar orders and premultiplied alpha");
+#endif
 #ifdef H4_TEST_KEYBOARD
     // A row-varying pattern catches reading from display y instead of layer y.
     for (unsigned y=0;y<2000;y++) {
@@ -111,11 +138,11 @@ static void check_home() {
             for (unsigned c=0;c<3;c++) p[c]=(y*47+c*83+x)%(a+1);
         }
     }
-    for (unsigned top : {48u,79u,804u,2047u,kH}) {
-        const unsigned bar=top==kH ? 1814 : 1780;
+    for (unsigned top : {48u,79u,804u,2047u,kH,kH+1}) {
+        const unsigned bar=top==kH ? 1814 : top>kH ? 1796 : 1780;
         std::fill(out.begin(),out.end(),0xcd);
         paint.Draw(out.data()+64,wall.data(),app.data(),status.data(),taskbar.data(),
-                   top==kH ? nullptr : fg.data(),top,bar);
+                   top>=kH ? nullptr : fg.data(),top,bar);
         for (unsigned y=0;y<kH;y++) for(unsigned x=0;x<kW;x++) {
             unsigned off=y*kStride+4*x;
             for (unsigned c=0;c<3;c++) {

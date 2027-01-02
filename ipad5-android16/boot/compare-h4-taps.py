@@ -2,7 +2,9 @@
 import argparse
 import bisect
 import json
+import os
 from pathlib import Path
+import runpy
 import subprocess
 import zipfile
 
@@ -67,7 +69,24 @@ class Capture:
         return self.read(str(self.seq[i]) + ".rgb")
 
 
-def render(captures, output):
+def app_screens(capture):
+    """Use the same pre-overlay screen checks as the stock app tour."""
+    audit = runpy.run_path(str(Path(__file__).with_name("audit-h4-tour.py")))
+    tests = dict(Settings=audit["checks"]["settings_uncovered"], Files=audit["stock_downloads"],
+                 Clock=audit["checks"]["clock"])
+    for app, event in capture.metrics.items():
+        t = event["t"]
+        for i in range(bisect.bisect_left(capture.times, t),
+                       bisect.bisect_right(capture.times, t+SECONDS-PRE-1/RATE)):
+            rgb = capture.frame(i)
+            if tests[app]("AR24", rgb) and not audit["black"](rgb):
+                event["screen"] = capture.times[i]-t
+                break
+        else:
+            raise ValueError("No matching app layout in comparison interval for " + app)
+
+
+def render(captures, output, *, screens=False):
     from PIL import Image, ImageDraw, ImageFont
 
     width, height = 1200, 1024
@@ -86,7 +105,8 @@ def render(captures, output):
             d.text((68, 29), app, font=title, fill=pale)
             d.text((1132, 43), "ANDROID 16   /   J72t VM    •    0%d   /   03" % (j+1), font=small, fill=dim, anchor="rt")
             d.line((68,118,1132,118), fill="#30465f", width=2)
-            d.text((600,970), "Real time   /   First visible change near the tap   /   60 fps", font=small, fill=dim, anchor="mt")
+            metric = "Tap to first matching app screen" if screens else "First visible change near the tap"
+            d.text((600,970), f"Real time   /   {metric}   /   60 fps", font=small, fill=dim, anchor="mt")
             cache = {}
             for k in range(RATE*SECONDS):
                 t = k/RATE-PRE
@@ -103,7 +123,10 @@ def render(captures, output):
                     if 0 <= t < event["release"]-event["t"]:
                         x,y = left+round(event["x"]*1.25),205+round(event["y"]*1.25)
                         pen.ellipse((x-32,y-32,x+32,y+32),outline="#0695ff",width=4)
-                    if t >= event["response"]:
+                    if screens and t >= 0:
+                        moment = event["screen"]
+                        message = f"Opened in {moment:.2f} s" if t >= moment else f"{t:.2f} s"
+                    elif t >= event["response"]:
                         message = f'{event["response"]*1000:.0f} ms'
                     elif t >= 0:
                         message = "Tap"
@@ -122,12 +145,19 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("input", type=Path, nargs="+")
     parser.add_argument("--compare", type=Path)
+    parser.add_argument("--screens", action="store_true", help="Time matching stock app layouts")
     args = parser.parse_args()
     captures = [Capture(path) for path in args.input]
+    if args.screens:
+        os.environ.update(J72T_VM_TABLET_STYLE="1", J72T_VM_LAUNCHER_CANVAS="1",
+                          J72T_VM_APP_CANVAS="1", J72T_VM_CLOCK_CANVAS="1")
+        for cap in captures:
+            app_screens(cap)
+            print(cap.path.name, "screen ms", {k:round(v["screen"]*1000,1) for k,v in cap.metrics.items()})
     for path, cap in zip(args.input, captures):
         print(path.name, json.dumps({k: {"ms": round(v["response"]*1000, 2), "missed": v["missed"]}
                                     for k,v in cap.metrics.items()}), flush=True)
     if args.compare:
         if len(captures) != 2 or any(v["missed"] for c in captures for v in c.metrics.values()):
             parser.error("Need two captures with every preview recorded through feedback")
-        render(captures, args.compare)
+        render(captures, args.compare, screens=args.screens)

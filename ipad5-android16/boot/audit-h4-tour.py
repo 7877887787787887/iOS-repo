@@ -192,8 +192,8 @@ def audit(folder, *, stock_drawer=False):
             raise ValueError("Missing scheduler data")
     home = checks["vk"]["launcher_sample"]
     settings = checks["settings_uncovered"]
-    # With keyguard the initial row uses the canvas raster. Returning from
-    # an app switches to the H4 wallpaper raster. Pin the two phases separately.
+    # Trial 648 handles the initial taskbar directly. Earlier keyguard
+    # builds switch from Canvas to the H4 raster on returning from apps.
     def returned(fmt, rgb):
         return home(fmt, rgb, after_stock_app=True)
 
@@ -301,17 +301,21 @@ if __name__ == "__main__":
     parser.add_argument("--require-clear", action="store_true")
     parser.add_argument("--clock-canvas", action="store_true")
     parser.add_argument("--home-composer", action="store_true")
+    parser.add_argument("--launch-composer", action="store_true", help="Trial 648 direct initial taskbar")
     parser.add_argument("--stock-drawer", action="store_true", help="Check the trial 635 drawer and Settings tap")
     args = parser.parse_args()
     if args.home_composer and args.stock_drawer:
         parser.error("The stock drawer requires canvas on the first Home frame")
+    if args.launch_composer and (not args.stock_drawer or args.home_composer or
+            json.loads((args.folder.parent/"tour.json").read_text()).get("trial") != "648"):
+        parser.error("Expected trial 648 with the stock drawer")
     require_switches = os.getenv("J72T_VM_PREFETCH") == "1"
     require_timing = os.getenv("J72T_VM_PANEL_TIMING") == "1"
     for k in list(os.environ):
         if k.startswith("J72T_VM_"):
             del os.environ[k]
     os.environ.update(J72T_VM_TABLET_STYLE="1", J72T_VM_LAUNCHER_CANVAS="1", J72T_VM_APP_CANVAS="1")
-    if args.home_composer:
+    if args.home_composer or args.launch_composer:
         os.environ["J72T_VM_HOME_COMPOSER"] = "1"
     if require_switches:
         os.environ["J72T_VM_PREFETCH"] = "1"

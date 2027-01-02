@@ -111,6 +111,12 @@ def screen_layout(rows):
         return "home"
     if order == [plane(0, 2400, wall=True), plane(1, 2048), plane(2, 48), plane(3, 234, 1814)]:
         return "home_compact"
+    if len(order) == 4 and order[:3] == [plane(0, 2400, wall=True), plane(1, 2048), plane(2, 48)]:
+        if order[3] == plane(3, 252, 1796):
+            return "home_initial"
+        for y in (1796, 1814):
+            if order[3] == (*plane(3, 268, y)[:-1], 2048):
+                return "home_clipped"
     if len(order) == 5 and len(order[2]) == 12 and 48 <= order[2][9] < 2048:
         top = order[2][9]
         ime = (*plane(2, 2000, top)[:-1], 2048)
@@ -131,7 +137,59 @@ def screen_layout(rows):
             return "above_status_" + suffix
         if order == [bottom, plane(1, 2048), plane(2, 48), plane(3, height, y)]:
             return "below_status_" + suffix
+        for z in (1, 2):
+            # Bit zero records unit alpha. Only a full-size premultiplied
+            # layer can use the new path. Transforms and scaling stay out.
+            foreground = plane(z, 2048)
+            fade = (*foreground[:7], 24, *foreground[8:])
+            if order == sorted([bottom, fade, plane(3-z, 48), plane(3, height, y)]):
+                return "fade_" + suffix
     return "other"
+
+
+def launch_frames(records, commits, layers, data):
+    """Correlate the new 648 paths with the actual drawer and three app gestures."""
+    submissions = {row[0]: row for row in commits}
+    if len(submissions) != len(commits):
+        raise ValueError("Duplicate DRM submission")
+    report = {}
+    for name, points, _ in data["events"]:
+        if name not in ("Apps", "Settings", "Files", "Clock"):
+            continue
+        if name in report:
+            raise ValueError("Repeated launch")
+        start = points[0][0]
+        duration = 1.45 if name == "Apps" else 2.8
+        direct, client, costs = 0, 0, []
+        for stamp, seq in data["frames"]:
+            if not start <= stamp < start + duration:
+                continue
+            row = submissions.get(seq)
+            if (not row or len(row) != 7 or row[1] != 0x31544b56
+                    or row[2:] != sorted(row[2:]) or row[2] <= 0):
+                raise ValueError("Invalid launch submission")
+            # Some earlier presents have no associated DRM submission. Match
+            # the submission timestamp within a unique present, never by index.
+            matches = [(k, r) for k, r in records.items() if r[3] <= row[2] <= r[4]]
+            if len(matches) != 1:
+                raise ValueError("Non-unique launch presentation")
+            order, (begin, end, target, present, _, _) = matches[0]
+            if not 0 < begin <= end <= present or (target and not end <= target <= present):
+                raise ValueError("Incomplete launch timing")
+            if target:
+                client += 1
+                continue
+            direct += 1
+            route = screen_layout(layers.get(order, []))
+            if (route in ("home_initial", "home_clipped") if name == "Apps" else route.startswith("fade_")):
+                costs.append(present-begin)
+        if not costs:
+            raise ValueError("Missing direct launch path for " + name)
+        report[name] = dict(direct=direct, client=client, new_path=len(costs),
+                            new_median_ms=round(statistics.median(costs)/1e6, 2))
+    if set(report) != {"Apps", "Settings", "Files", "Clock"}:
+        raise ValueError("Incomplete launch sample")
+    return report
 
 
 def routes(records, commits, layers, profile):

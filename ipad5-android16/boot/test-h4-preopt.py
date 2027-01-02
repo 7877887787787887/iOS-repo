@@ -12,6 +12,19 @@ pre = vm["pre"]
 
 
 class Preopt(unittest.TestCase):
+    def test_live_and_retained_art_require_two_consistent_anchors(self):
+        join = vm["join_art"]
+        daemon = (1082, 956, 4117, 4, b"GetBestInfo: one")
+        result = (1000, 841, 4119, 4, b"Dexopt result: one")
+        prior = (1082, 956, 4100, 4, b"GetBestInfo: earlier")
+        live = 841, {daemon, prior}, {result}
+        self.assertEqual(join(841, live, {daemon}, {result}), live[1:])
+        for server, art, records in ((842, {daemon}, {result}), (841, set(), {result}),
+                                     (841, {daemon}, set()),
+                                     (841, {daemon, (*prior[:4], b"conflict")}, {result})):
+            with self.assertRaises(ValueError):
+                join(server, live, art, records)
+
     def test_compressed_first_boot_stream_requires_unique_resident_anchor(self):
         header = vm["ui"]["decoder"]["HEADER"]
         def entry(uid, pid, tid, seq, body):
@@ -90,6 +103,16 @@ class Preopt(unittest.TestCase):
         fields = header.unpack_from(mem, start-header.size)
         check = vm["art_continuation"]
         self.assertEqual(check(mem, start, fields), result)
+        gc = (b"\x04system_server\0Background concurrent mark compact GC freed 30MB AllocSpace bytes, "
+              b"203(11MB) LOS objects, 44% free, 10MB/18MB, paused 657us,1.144ms total 117.823ms\0")
+        for pid, tid, seq, message, expected in (
+                (851, 859, 5519, gc, result), (852, 859, 5519, gc, None),
+                (851, 851, 5519, gc, None), (851, 859, 5533, gc, None),
+                (851, 859, 5519, gc.replace(b"freed", b"other"), None)):
+            page = result[cut:] + entry(1000, pid, tid, seq, message) + tail[len(result)-cut:]
+            test = bytearray(mem)
+            test[32768:32768+len(page)] = page
+            self.assertEqual(check(test, start, fields), expected)
         for off in (16384-len(head), start-header.size-2, start-1, 32768,
                     32768+len(result)-cut+4, 32768+len(result)-cut+18,
                     32768+tail.index(b"ConnectivityModuleConnector"), 32768+len(tail)-2):

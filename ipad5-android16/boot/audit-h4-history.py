@@ -49,6 +49,7 @@ def observe(origin, *, retain=False):
     if not 0 <= elapsed() < 5:
         raise ValueError("Expected a new KVM run")
     early, events, controller = set(), set(), set()
+    art = None
     initial = None
     with policy["nav"]["guest_memory"](Path.cwd()) as mem:
         if retain:
@@ -69,6 +70,8 @@ def observe(origin, *, retain=False):
             early.update((b"SystemUIBootTiming", r)
                          for r in decoder["text_entries"](mem, b"SystemUIBootTiming")
                          if r[-1].startswith(b"StartServices took"))
+            art = load("verify-preopt-vm")["observe_art"](mem, initial)
+            print("Early ART daemon and APEX records", len(art[1]), len(art[2]), flush=True)
         time.sleep(max(0, 21.1 - elapsed()))
         ids = {r[1] for r in decoder["text_entries"](mem, b"ActivityManager") if r[0] == 1000}
         if len(ids) != 1:
@@ -82,13 +85,13 @@ def observe(origin, *, retain=False):
                 focus = elapsed()
                 if focus < 30:
                     print("Launcher focus observed", server, focus, flush=True)
-                    return early, server, events, focus, controller
+                    return early, server, events, focus, controller, art
                 break
     raise ValueError("No focus seen before 30 seconds")
 
 
 def timing(boot, data, rows, focus):
-    if (boot["trial"] not in ("642", "646") or not 0 < boot["policy_registered"] < 10
+    if (boot["trial"] not in ("642", "646", "647", "648") or not 0 < boot["policy_registered"] < 10
             or not 0 < boot["boot_checked"] < boot["home"] < 30
             or not boot["events"][-1][2] < focus < 30):
         raise ValueError("Incomplete sub-30-second boot or focus evidence")
@@ -120,7 +123,7 @@ def audit(path, folder, trial, evidence=None):
         match = re.fullmatch(r"Launcher focus observed ([1-9]\d*) (\d+\.\d+)\n", (work/"history.log").read_text())
         if not match:
             raise ValueError("Missing early focus observation")
-        evidence = set(), int(match[1]), set(), float(match[2]), set()
+        evidence = set(), int(match[1]), set(), float(match[2]), set(), None
     focus = evidence[3]
     boot = json.loads((folder/"tour.json").read_text())
     if boot["trial"] != trial:
@@ -141,7 +144,8 @@ def audit(path, folder, trial, evidence=None):
     # The stock 635-based system has no diagnostic PowerVR probe APKs.
     rows = json.loads(subprocess.check_output(
         [sys.executable, "-IB", HERE/"audit-h4-tour.py", "--stock-drawer", "--clock-canvas",
-         "--require-clear", sub], env=dict(os.environ, J72T_VM_PANEL_TIMING="1")))
+         "--require-clear", *(["--launch-composer"] if trial == "648" else []), sub],
+        env=dict(os.environ, J72T_VM_PANEL_TIMING="1")))
     report = timing(boot, data, rows, focus)
     comp = load("audit-h4-composer")
     with policy["nav"]["guest_memory"](work) as mem:
@@ -149,7 +153,7 @@ def audit(path, folder, trial, evidence=None):
         policy["verify"](mem, evidence[:4])
         # Keep the same strict binary/text matching and LMKD checks when
         # Android rotates the first events chunk during a cold app launch.
-        early, server, _, _, controller = evidence
+        early, server, _, _, controller, art = evidence
         pressure = load("verify-h4-pressure-vm")
         final, manager = decoder["controller_records"](mem, server, pressure["CONTROLLER"])
         manager.extend(row for tag, row in early if tag == b"ActivityManager")
@@ -157,14 +161,17 @@ def audit(path, folder, trial, evidence=None):
                                  decoder["text_entries"](mem, b"lowmemorykiller"))
         print("PASS Permission Controller PID, bind, LMKD PID, monitors and later kills", *info)
         entries, layers = comp["entries"](mem), comp["layouts"](mem)
+        if trial == "648":
+            report["launch"] = comp["launch_frames"](entries, history, layers, data)
         for direction in ("down", "up"):
             row = rows[direction]
             stats = comp["match_swipe"](entries, history, row["drm"], None, layers)
             if row["missed_captures"] or row["changes"] < 3 or stats["commits"] != row["drm"]["commits"]:
                 raise ValueError("Unconfirmed direct motion for " + direction)
             report[direction] = dict(changes_per_s=row["guest_changes_per_s"], commits=stats["commits"])
+        load("verify-preopt-vm")["verify"](mem, art)
     for script, *args in (("audit-graphics-services.py", "--panel", work),
-                          ("verify-preopt-vm.py", path), ("verify-extservices-vm.py", path),
+                          ("verify-extservices-vm.py", path),
                           ("read-vm-logd.py", "--check-exit", path)):
         cold["stopped"](path)
         subprocess.run([sys.executable, "-IB", HERE/script, *args], check=True)
@@ -187,8 +194,8 @@ if __name__ == "__main__":
             or not (work/"h4-selftest").is_file()):
         raise ValueError("Expected private VM")
     trial = keyguard["GUESTS"].get(hashlib.sha256((work/"guest.gz").read_bytes()).hexdigest())
-    if trial not in ("642", "646"):
-        raise ValueError("Expected trial 642 or 646")
+    if trial not in ("642", "646", "647", "648"):
+        raise ValueError("Expected trial 642, 646, 647 or 648")
     evidence = None
     if args.observe_ns is not None:
         origin = args.observe_ns / 1e9
@@ -209,5 +216,7 @@ if __name__ == "__main__":
         print("CPU policy kHz", first[0], "verified residency seconds", seconds, "samples", first, last)
     if args.check or args.follow:
         os.environ.pop("J72T_VM_HOME_COMPOSER", None)
+        if trial == "648":
+            os.environ["J72T_VM_HOME_COMPOSER"] = "1"
         os.environ.update(J72T_VM_TABLET_STYLE="1", J72T_VM_LAUNCHER_CANVAS="1")
         audit(work/"ram", args.check or args.follow, trial, evidence)

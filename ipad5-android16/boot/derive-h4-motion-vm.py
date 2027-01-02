@@ -25,11 +25,23 @@ VENDOR_BLOCK = 358035
 CHANGES = (0, 1, 2, 3, 37, 28877, 28884, 28885, 28886)
 
 
+class Parent(NamedTuple):
+    disk: str
+    size: int
+    guest: str
+    system: str
+    vendor: str
+
+
+STOCK = Parent(DISK, 524288, GUEST, SYSTEM, BEFORE)
+
+
 class Profile(NamedTuple):
     vendor: str
     delta: str
     ramdisk: str
     changes: tuple[int, ...]
+    parent: Parent = STOCK
 
 
 MOTION = Profile(AFTER, DELTA, RAMDISK, CHANGES)
@@ -38,6 +50,21 @@ HISTORY = Profile(
     "103b21ac86dbeb6eb1ee0c0abc7a07e99b7356a748dbae4a1561787744a34fc2",
     "8f00a0d6f881e8354b76caf8f0f344afdcbbcdb3715367cfde3c1a30187ce0f2",
     (21, 10750))
+FEEDBACK = Parent(
+    "6893ef0185856a628a8f6953412787c1d9816792e54264cacc89670ea5567962", 26214400,
+    "515de5f160ec5ee03d780c34ad149ba105813478808ee733d8ae4702a649a5b2",
+    "7b258fa182a3f3d69c0103f08eac995b80aaebdc070154137a5ca0ba7cd5d27b", HISTORY.vendor)
+LAUNCH = Profile(
+    "cb97f052dfd9788a889eb9bd28c6f0bcc8adbe567c0198f41209b4f8c9f1c396",
+    "0dd98a7d8e5b82f30e7da7ab02fad12c15d42e491f57cb1c35074f2a6b792638",
+    "252b423563aee2c4eefacc472bf7449ed05d2adba8e6985e348d2db5f414a017",
+    CHANGES, FEEDBACK)
+DIRECT = Profile(
+    "a537b8d714e9179963876a903349bb70a7ff7f2dec597e0bfeaf2cc0c4dbc3dc",
+    "f32deb02a649a0fdebfd82258a6c2399352e041c9d45590f9c28514df35a7245",
+    "62f6589e5c8f8d8046de025dd4adaf76520684a2f24319fd2895c3e5d9f25a02",
+    (0, 1, 2, 3, 37, 8935, 8936, 8939, 8940, 8948, 8949, *range(8954, 8998),
+     *range(28865, 28875), 28876, 28877, 28884, 28885, 28886), FEEDBACK)
 
 
 def check(data, digest):
@@ -46,7 +73,7 @@ def check(data, digest):
 
 
 def pack(old, new, profile=MOTION):
-    check(old, BEFORE)
+    check(old, profile.parent.vendor)
     check(new, profile.vendor)
     if tuple(i for i in range(len(old) // B)
              if old[i*B:i*B+B] != new[i*B:i*B+B]) != profile.changes:
@@ -85,17 +112,17 @@ def history_blocks(before):
         return pack(src, image.read_bytes(), HISTORY)
 
 
-def manifest(vendor):
-    return f"{SYSTEM}  system.img\n{vendor}  vendor.img\n".encode()
+def manifest(vendor, system=SYSTEM):
+    return f"{system}  system.img\n{vendor}  vendor.img\n".encode()
 
 
 def ramdisk(guest, profile=MOTION):
-    check(guest, GUEST)
+    check(guest, profile.parent.guest)
     raw = gzip.decompress(guest)
-    if raw.count(manifest(BEFORE)) != 1:
+    if raw.count(manifest(profile.parent.vendor, profile.parent.system)) != 1:
         raise ValueError("Unexpected original image manifest")
     entry = policy["entry"]
-    extra = (entry(1, "images.sha256", 0o100600, manifest(profile.vendor))
+    extra = (entry(1, "images.sha256", 0o100600, manifest(profile.vendor, profile.parent.system))
              + entry(0, "TRAILER!!!", 0, b""))
     extra += bytes(-len(extra) % 512)
     # Pin the gzip OS byte for a reproducible stream across Python versions.
@@ -125,7 +152,7 @@ def verify(disk, profile=MOTION):
         stage = Path(f"/proc/self/fd/{outer.fileno()}")
         read_image(disk, OFFSET, 2 << 30, stage, pass_fds=fds)
         subprocess.run(["e2fsck", "-fn", stage], pass_fds=fds, check=True)
-        for inode, expected in ((13, SYSTEM), (14, profile.vendor)):
+        for inode, expected in ((13, profile.parent.system), (14, profile.vendor)):
             with os.fdopen(os.memfd_create("inner"), "w+b") as image:
                 subprocess.run(["debugfs", "-R", f"cat <{inode}>", stage],
                                pass_fds=fds, stdout=image, check=True)
@@ -139,9 +166,9 @@ def verify(disk, profile=MOTION):
 
 def derive(disk, guest, blocks, out, profile=MOTION):
     disk = disk.resolve(strict=True)
-    if not disk.is_file() or disk.stat().st_size != 524288:
-        raise ValueError("Expected a small 639 QCOW2 overlay")
-    check(disk.read_bytes(), DISK)
+    if not disk.is_file() or disk.stat().st_size != profile.parent.size:
+        raise ValueError("Unexpected parent QCOW2 overlay size")
+    check(disk.read_bytes(), profile.parent.disk)
     check(blocks, profile.delta)
     initrd = ramdisk(guest, profile)
     out.mkdir(mode=0o700)
@@ -172,8 +199,26 @@ def derive(disk, guest, blocks, out, profile=MOTION):
         subprocess.run(["qemu-img", "check", target], check=True)
         verify(target, profile)
         target.rename(out / target.name)
-    (out / "images.sha256").write_bytes(manifest(profile.vendor))
+    (out / "images.sha256").write_bytes(manifest(profile.vendor, profile.parent.system))
     (out / "guest.gz").write_bytes(initrd)
+
+
+def install_direct(source, composer, output):
+    """Install the pinned 648 driver into a private copy of the 647 vendor."""
+    edit = runpy.run_path(str(Path(__file__).with_name("responsive-images.py")))
+    check(source.read_bytes(), LAUNCH.vendor)
+    data = composer.read_bytes()
+    check(data, "b749cfb5cce35a00de6178809fb7f77a9186f38020814805b1aed803ef07e86b")
+    with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
+        stage = Path(tmp) / "vendor.img"
+        stage.write_bytes(source.read_bytes())
+        check(stage.read_bytes(), LAUNCH.vendor)
+        edit["update"](stage, "/bin/hw/android.hardware.composer.hwc3-service.drm",
+                       "hal_graphics_composer_default_exec",
+                       "4a41211024d820647985171d1207c889027570268017aa205a201e952f0ab6be",
+                       lambda _: data, mode="0755")
+        check(stage.read_bytes(), DIRECT.vendor)
+        os.link(stage, output)
 
 
 if __name__ == "__main__":
@@ -182,15 +227,20 @@ if __name__ == "__main__":
     commands = parser.add_subparsers(dest="mode", required=True)
     for mode, args in (("pack", ("before", "after", "output")),
                        ("history", ("before", "output")),
-                       ("derive", ("disk", "guest", "blocks", "output"))):
+                       ("derive", ("disk", "guest", "blocks", "output")),
+                       ("install-direct", ("source", "composer", "output"))):
         command = commands.add_parser(mode)
-        if mode != "history":
-            command.add_argument("--history", action="store_true", help="Select trial 642")
+        if mode in ("pack", "derive"):
+            profiles = command.add_mutually_exclusive_group()
+            for label, target in (("history", HISTORY), ("launch", LAUNCH), ("direct", DIRECT)):
+                profiles.add_argument("--"+label, action="store_const", const=target, dest="profile")
         for arg in args:
             command.add_argument(arg, type=Path)
     ns = parser.parse_args()
-    selected = HISTORY if ns.mode == "history" or ns.history else MOTION
-    if ns.mode in ("pack", "history"):
+    selected = getattr(ns, "profile", None) or MOTION
+    if ns.mode == "install-direct":
+        install_direct(ns.source, ns.composer, ns.output)
+    elif ns.mode in ("pack", "history"):
         packed = (history_blocks(ns.before) if ns.mode == "history" else
                   pack(ns.before.read_bytes(), ns.after.read_bytes(), selected))
         with ns.output.open("xb") as stream:

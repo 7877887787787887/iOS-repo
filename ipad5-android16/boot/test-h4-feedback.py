@@ -47,6 +47,15 @@ class Feedback(unittest.TestCase):
         with self.assertRaises(ValueError):
             change(before, after, 8, 10)
 
+    def test_app_timer_rejects_blank_screen_even_after_feedback(self):
+        class Blank:
+            metrics = {"Settings": {"t": 1., "response": .05}}
+            times = [.75, 1., 1.05, 1.9, 3.8]
+            def frame(self, i):
+                return bytes(384*512*3)
+        with self.assertRaisesRegex(ValueError, "No matching app layout"):
+            compare["app_screens"](Blank())
+
 
 if __name__ == "__main__":
     unittest.main()

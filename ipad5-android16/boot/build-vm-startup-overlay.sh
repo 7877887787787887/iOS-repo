@@ -3,7 +3,7 @@
 # Keep the HAL, feature XML, SELinux, stored preferences and keyguard intact.
 set -euo pipefail
 umask 077
-[[ $# == 5 ]] || { echo "Usage: $0 AOSP TARGET_APK VENDOR_IMG NEW_DIR bluetooth|snapshots|motion" >&2; exit 2; }
+[[ $# == 5 ]] || { echo "Usage: $0 AOSP TARGET_APK VENDOR_IMG NEW_DIR bluetooth|snapshots|motion|launch" >&2; exit 2; }
 a=$(realpath -e "$1")
 apk=$(realpath -e "$2")
 vendor=$(realpath -e "$3")
@@ -31,13 +31,27 @@ case "$5" in
         target=com.android.providers.settings name=motion file=J72tVmMotion.apk
         expected=6b3eaccfc4e1213b2cacdc17e834ca4fea6268a25ed20e07e1e5e07d3ddf73a4
         ;;
+    launch)
+        verify "$apk" f78437d4d4de997d0aa3f4bbb9c77f734a0c647e5a6ce101c7eef926512c87f1
+        verify "$vendor" 7363002055f17719f7910730f9f2fa7e9aa66516dc7f9c82384eff8db28853d0
+        target=com.android.systemui name=launch file=J72tVmLaunch.apk
+        expected=cb97f052dfd9788a889eb9bd28c6f0bcc8adbe567c0198f41209b4f8c9f1c396
+        fields=(app_reveal_anim_delay app_reveal_anim_duration app_reveal_icon_fade_out_duration exit_animation_type)
+        defaults=(83 266 133 0)
+        revised=(0 84 50 1)
+        ;;
     *) echo "Unknown VM overlay" >&2; exit 2 ;;
 esac
 mkdir -m 700 -- "$4"
 cd -- "$4"
 aapt2 dump resources "$apk" >target.txt
 grep -F "Package name=$target " target.txt
-if [[ $5 == motion ]]; then
+if [[ $5 == launch ]]; then
+    for i in 0 1 2 3; do
+        grep -A1 -F "resource 0x7f0b00f$i integer/starting_window_${fields[i]}" target.txt |
+            grep -Fx "      () ${defaults[i]}"
+    done
+elif [[ $5 == motion ]]; then
     grep -A1 -F "resource 0x7f050001 fraction/def_window_animation_scale" target.txt | grep -Fx "      () 1.000000%"
     grep -A1 -F "resource 0x7f050002 fraction/def_window_transition_scale" target.txt | grep -Fx "      () 1.000000%"
 else
@@ -52,7 +66,15 @@ cat >AndroidManifest.xml <<XML
     <application android:hasCode="false"/>
 </manifest>
 XML
-if [[ $5 == motion ]]; then
+if [[ $5 == launch ]]; then
+    {
+        echo '<resources>'
+        for i in 0 1 2 3; do
+            printf '    <integer name="starting_window_%s">%s</integer>\n' "${fields[i]}" "${revised[i]}"
+        done
+        echo '</resources>'
+    } >res/values/config.xml
+elif [[ $5 == motion ]]; then
     cat >res/values/config.xml <<'XML'
 <resources>
     <fraction name="def_window_animation_scale">50%</fraction>
@@ -73,7 +95,12 @@ sign=(java -jar "$a/prebuilts/sdk/tools/linux/lib/apksigner.jar")
 "${sign[@]}" verify --print-certs "$file" |
     grep -Fx 'Signer #1 certificate SHA-256 digest: c8a2e9bccf597c2fb6dc66bee293fc13f2fc47ec77bc6b2b0d52c11f51192ab8'
 aapt2 dump resources "$file" >overlay.txt
-if [[ $5 == motion ]]; then
+if [[ $5 == launch ]]; then
+    [[ $(grep -c '    resource ' overlay.txt) == 4 ]]
+    for i in 0 1 2 3; do
+        grep -A1 -F "integer/starting_window_${fields[i]}" overlay.txt | grep -Fx "      () ${revised[i]}"
+    done
+elif [[ $5 == motion ]]; then
     [[ $(grep -c '    resource ' overlay.txt) == 2 ]]
     for entry in def_window_animation_scale def_window_transition_scale; do
         grep -A1 -F "fraction/$entry" overlay.txt | grep -Fx "      () 0.500000%"

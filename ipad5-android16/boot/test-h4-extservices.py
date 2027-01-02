@@ -83,6 +83,35 @@ class Cleanup(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Boot cleanup failed"):
                 self.check(receiver=read(fixture(cut, result=b"false")))
 
+    def test_split_schedule_requires_disable_and_correlated_system_entries(self):
+        def entry(seq, step, uid=10090, pid=1477, tag=b"extservices"):
+            level, msg = step
+            payload = bytes([level])+tag+b"\0"+msg+b"\0"
+            return decoder["HEADER"].pack(uid, pid, pid, seq, 12, seq, len(payload)) + payload
+
+        steps = probe["STEPS"]
+        def fixture(extra=(17, 18), disable=steps[3], pid=1477, dupe=False):
+            buf = bytearray(65536)
+            first = entry(14, steps[0])+entry(15, steps[1])
+            split = entry(16, steps[2])
+            buf[16384-16-len(first):16384] = first+split[:16]
+            tail = split[16:]+entry(19, disable, pid=pid)
+            buf[32768:32768+len(tail)] = tail
+            sys = b"".join(entry(n, (3,b"other"), 1000, 834, b"PackageManager") for n in extra)
+            buf[:len(sys)] = sys
+            if dupe:
+                buf[49152:49152+len(tail)] = tail
+            return probe["cleanup_entries"](bytes(buf))
+
+        scheduled = (10090, 1477, 16, *steps[2])
+        self.assertIn(scheduled, fixture())
+        self.assertEqual(self.check(receiver=fixture()), (1477, 10, 12, 19))
+        for bad in (dict(extra=(17,)), dict(extra=(16, 18)), dict(disable=(3,b"other")),
+                    dict(pid=1777)):
+            self.assertNotIn(scheduled, fixture(**bad))
+        with self.assertRaisesRegex(ValueError, "Ambiguous"):
+            fixture(dupe=True)
+
     def test_coherent_history(self):
         self.assertEqual(self.check(events=self.events[::-1]*2), (1477, 10, 12, 17))
         extra = (1000, 834, 18, 4, b"Start proc 1800:.adservices/u0a90 for broadcast {android.ext.services/other}")
