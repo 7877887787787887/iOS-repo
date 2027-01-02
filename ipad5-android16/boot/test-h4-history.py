@@ -159,10 +159,41 @@ class History(unittest.TestCase):
         self.assertNotEqual(p.vendor, parent.vendor)
         self.assertNotIn(p, build["DRIVERS"])
 
+    def test_only_add_the_logging_hook_to_the_device_pair(self):
+        p, parent = build["PAIR_HISTORY"], build["DEVICE_PAIR"]
+        self.assertEqual(history["keyguard"]["GUESTS"][p.ramdisk], "710")
+        self.assertEqual(p.parent.system, parent.target_system)
+        self.assertEqual(p.target_system, parent.target_system)
+        self.assertEqual((p.parent.vendor, p.parent.guest), (parent.vendor, parent.ramdisk))
+        self.assertNotEqual(p.vendor, parent.vendor)
+        self.assertEqual(p.changes, (21, 10750))
+        self.assertEqual(p.delta, build["HISTORY"].delta)
+        self.assertEqual([p.outer_block(n) for n in p.changes], [358056, 368785])
+        self.assertNotIn(p, build["DRIVERS"])
+        with self.assertRaisesRegex(ValueError, "retention profile"):
+            build["history_blocks"](None, parent)
+
+    def test_711_tunes_only_art_free_space_on_retained_pair(self):
+        p, parent = build["PAIR_RESERVE"], build["PAIR_HISTORY"]
+        self.assertEqual(history["keyguard"]["GUESTS"][p.ramdisk], "711")
+        self.assertEqual(p.target_system, parent.target_system)
+        self.assertEqual((p.parent.vendor, p.parent.guest), (parent.vendor, parent.ramdisk))
+        self.assertEqual(p.changes, (18, 10609))
+        self.assertNotIn(p, build["DRIVERS"])
+        api = history["load"]("h4-vm-pacing")["OFFSETS"]
+        start = b"ro.hardware.vulkan=pastel\n"
+        expected = (start + b"dalvik.vm.heaptargetutilization=0.75\n"
+                    b"dalvik.vm.heapminfree=512k\ndalvik.vm.heapmaxfree=4m\n")
+        self.assertEqual(build["property_bytes"](start, p, api), expected)
+        for invalid in (expected, start[:-1], start + b"dalvik.vm.heapminfree=1m\n",
+                        start + b"ro.surface_flinger.vsync_event_phase_offset_ns=4000000\n"):
+            with self.assertRaisesRegex(ValueError, "Unexpected base"):
+                build["property_bytes"](invalid, p, api)
+
     def test_log_buffers_stay_bound_to_the_correct_guest(self):
         with self.assertRaisesRegex(ValueError, "Unexpected VM log hook"):
             history["log_profile"]("709", iter([(2000, 42, 5, 4, b"resized")]), None)
-        for trial in ("699", "705", "707", "unknown"):
+        for trial in ("699", "705", "707", "710", "711", "unknown"):
             with self.assertRaisesRegex(ValueError, "Missing or ambiguous"):
                 history["log_profile"](trial, [], None)
 
@@ -890,11 +921,12 @@ class History(unittest.TestCase):
         def check(data):
             return history["window_scales"](data, "707")
         full = pair.replace(b"0.5", b"1.0")
-        self.assertEqual(history["window_scales"](full, "709"),
-                         dict(window_animation_scale=1., transition_animation_scale=1.))
-        for invalid in (pair, full+first, full[:-1], full.replace(b"1.0", b"0.5", 1)):
-            with self.assertRaises(ValueError):
-                history["window_scales"](invalid, "709")
+        for trial in ("709", "710", "711"):
+            self.assertEqual(history["window_scales"](full, trial),
+                             dict(window_animation_scale=1., transition_animation_scale=1.))
+            for invalid in (pair, full+first, full[:-1], full.replace(b"1.0", b"0.5", 1)):
+                with self.assertRaises(ValueError):
+                    history["window_scales"](invalid, trial)
         self.assertEqual(check(pair+pair), dict(window_animation_scale=.5, transition_animation_scale=.5))
         for invalid in (first, pair[:-1], pair.replace(b"android", b"unknown"),
                         pair.replace(b"0.5", b"1.0", 1), pair+first.replace(b"0.5", b"0.0")):

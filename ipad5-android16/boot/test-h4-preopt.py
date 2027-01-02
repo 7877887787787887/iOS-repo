@@ -191,6 +191,27 @@ class Preopt(unittest.TestCase):
             test = bytearray(mem)
             test[32768:32768+len(page)] = page
             self.assertEqual(check(test, start, fields), expected)
+        # Trial 711 split the prefix after "[pa" and placed one GC after
+        # the HIDL lookup. Keep both main-thread network messages intact.
+        short = len(vm["RESULT_PREFIX"])+3
+        first = head[:-cut]+result[:short]
+        rest = tail[len(result)-cut+header.size+len(middle):]
+        for pid, tid, seq, message, expected in (
+                (851, 859, 5542, gc, result), (852, 859, 5542, gc, None),
+                (851, 851, 5542, gc, None), (851, 859, 5533, gc, None),
+                (851, 859, 5568, gc, None), (851, 859, 5542, gc[:-1], None)):
+            event = entry(1000, pid, tid, seq, message)
+            anchor = entry(1000, 851, 851, 5533, middle)
+            for before, suffix, verdict in (
+                    (b"", rest, expected), (entry(1000, 851, 859, 5510, gc), rest, None),
+                    (b"", rest[:-1]+b"X", None)):
+                page = result[short:]+before+anchor+event+suffix
+                test = bytearray(65536)
+                test[16384-len(first):16384] = first
+                test[32768:32768+len(page)] = page
+                self.assertEqual(check(test, 16384-short, fields), verdict)
+                test[49152:49152+len(page)] = page
+                self.assertIsNone(check(test, 16384-short, fields))
         for off in (16384-len(head), start-header.size-2, start-1, 32768,
                     32768+len(result)-cut+4, 32768+len(result)-cut+18,
                     32768+tail.index(b"ConnectivityModuleConnector"), 32768+len(tail)-2):

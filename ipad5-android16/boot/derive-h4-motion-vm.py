@@ -439,6 +439,26 @@ DEVICE_PAIR = Profile(
     Parent("1c1c5b8ab1722dec43346cff8abe644fedc602c0f3ab4fca4dd62b598b61e731",
            917504, SCROLL_TILES.ramdisk, SCROLL_TILES.target_system, SCROLL_TILES.vendor))
 
+# Diagnostic control for 709. The only changes in the vendor image
+# are the same init log hook and inode metadata as HISTORY.
+PAIR_HISTORY = Profile(
+    "6af9f4d5d82e27de49c9466a425a18ff3a35e7fed38b11f32c1fbf95820db105",
+    HISTORY.delta,
+    "2ade717a0f70b9f93f041f1fd92ea1c9e306e7d04bd55c16b8758cd01ac8e5db",
+    HISTORY.changes,
+    Parent("eed6fcccf37736c5610c6cd6a83313278b113a5a6eb70f6f30176bbac2ab2c78",
+           786432, DEVICE_PAIR.ramdisk, DEVICE_PAIR.target_system, DEVICE_PAIR.vendor))
+
+# Keep the VM logging control, original animation scales, display timing
+# and all process limits. Only change the three ART free-space targets.
+PAIR_RESERVE = Profile(
+    "27eed93601038ef97fcba7c7cdcf120d05c9e2214a909a112777c34e8efeb7bf",
+    "dd36bbb9a83a51b65495acc9583351820edbe5f2ce6e6da4fe6d8666c3062a52",
+    "233109cee4bc600019425c42f049280d9fa8060a320529421d289a14f0c21562",
+    (18, 10609),
+    Parent("21f1e4227754acf33076eae878cfd145eb87d4a54604cb3580b459f108d8078b",
+           458752, PAIR_HISTORY.ramdisk, PAIR_HISTORY.target_system, PAIR_HISTORY.vendor))
+
 # Changed blocks in the system filesystem, including package and ART metadata.
 SETTINGS_RANGES = (
     (0, 1), (262157, 262157), (268893, 285553), (285556, 285557), (285559, 285560),
@@ -670,10 +690,12 @@ def pack(old, new, profile=MOTION):
     return result
 
 
-def history_blocks(before):
+def history_blocks(before, profile=HISTORY, *, full_image=False):
     """Extend one existing init file in an isolated copy of the pinned vendor image."""
+    if profile not in (HISTORY, PAIR_HISTORY):
+        raise ValueError("Expected a log retention profile")
     src = before.read_bytes()
-    check(src, BEFORE)
+    check(src, profile.parent.vendor)
     path = "/etc/init/init.j72s.memory.rc"
     extra = Path(__file__).with_name("h4-history.rc").read_bytes().replace(b"\r\n", b"\n")
     with tempfile.TemporaryDirectory() as scratch:
@@ -686,7 +708,7 @@ def history_blocks(before):
         old = read_rc()
         check(old, "6e75922e5fc6540b70c2be9b99e627dcc44f858049ec02a6b62e60b6fbd2ef27")
         new = old + b"\n" + extra
-        offset = HISTORY.changes[1] * B
+        offset = profile.changes[1] * B
         if len(new) > B or src[offset:offset+B] != old.ljust(B, b"\0"):
             raise ValueError("Unexpected vendor init file extent")
         with image.open("r+b") as f:
@@ -696,7 +718,9 @@ def history_blocks(before):
         if read_rc() != new:
             raise ValueError("Vendor init file did not round-trip")
         subprocess.run(["e2fsck", "-fn", image], check=True)
-        return pack(src, image.read_bytes(), HISTORY)
+        result = image.read_bytes()
+        delta = pack(src, result, profile)
+        return result if full_image else delta
 
 
 def manifest(vendor, system=SYSTEM):
@@ -893,8 +917,8 @@ def property_bytes(props, profile, offsets):
             raise ValueError("Expected the original tablet heap settings")
         phases = offsets[RESTORE_TIMING[profile]]
         return props + b"".join(f"{k}={v}\n".encode() for k, v in phases.items())
-    if profile in (HEAP, POOL):
-        changes = HEAP_PROPS if profile == HEAP else POOL_PROPS
+    if profile in (HEAP, POOL, PAIR_RESERVE):
+        changes = {HEAP: HEAP_PROPS, POOL: POOL_PROPS, PAIR_RESERVE: RESERVE_PROPS}[profile]
     elif profile in (SHIFT, PHASE, LEAD):
         changes = offsets["lead" if profile == LEAD else "shift"]
     else:
@@ -999,6 +1023,14 @@ if __name__ == "__main__":
                        ("install-pool", ("source", "output")),
                        ("install-shift", ("source", "output"))):
         command = commands.add_parser(mode)
+        if mode == "install-heap":
+            command.set_defaults(profile=HEAP)
+            command.add_argument("--pair-reserve", dest="profile", action="store_const", const=PAIR_RESERVE)
+        if mode == "history":
+            command.set_defaults(profile=HISTORY)
+            command.add_argument("--image", action="store_true",
+                                 help="Write the verified VM vendor image instead of its changed blocks")
+            command.add_argument("--pair-history", dest="profile", action="store_const", const=PAIR_HISTORY)
         if mode in ("pack", "derive"):
             profiles = command.add_mutually_exclusive_group()
             for label, target in (("history", HISTORY), ("launch", LAUNCH), ("direct", DIRECT), ("scale", SCALE),
@@ -1015,7 +1047,8 @@ if __name__ == "__main__":
                                   ("settings-image", SETTINGS_IMAGE), ("settings-views", SETTINGS_VIEWS),
                                   ("settings-layout", SETTINGS_LAYOUT), ("settings-pointer", SETTINGS_POINTER),
                                   ("pointer-work", POINTER_WORK), ("pointer-earlier", POINTER_EARLIER),
-                                  ("device-pair", DEVICE_PAIR),
+                                  ("device-pair", DEVICE_PAIR), ("pair-history", PAIR_HISTORY),
+                                  ("pair-reserve", PAIR_RESERVE),
                                   ("bar-blend", BAR_BLEND), ("headroom", HEADROOM), ("reserve", RESERVE), ("files", FILES), ("quick", QUICK),
                                   *((name, key) for key, name in RESTORE_TIMING.items())):
                 profiles.add_argument("--"+label, action="store_const", const=target, dest="profile")
@@ -1052,7 +1085,7 @@ if __name__ == "__main__":
         probe_restore(ns.disk, ns.guest.read_bytes(), ns.composer, ns.output, tiles=ns.mode == "probe-tiles")
     elif ns.mode in ("install-heap", "install-pool"):
         api = runpy.run_path(str(Path(__file__).with_name("h4-vm-pacing.py")))
-        install_properties(ns.source, ns.output, HEAP if ns.mode == "install-heap" else POOL, api)
+        install_properties(ns.source, ns.output, selected if ns.mode == "install-heap" else POOL, api)
     elif ns.mode == "install-shift":
         install_shift(ns.source, ns.output, selected)
     elif ns.mode == "install-reuse":
@@ -1060,7 +1093,7 @@ if __name__ == "__main__":
     elif ns.mode == "install-direct":
         install_direct(ns.source, ns.composer, ns.output, selected)
     elif ns.mode in ("pack", "history"):
-        packed = (history_blocks(ns.before) if ns.mode == "history" else
+        packed = (history_blocks(ns.before, selected, full_image=ns.image) if ns.mode == "history" else
                   pack(ns.before.read_bytes(), ns.after.read_bytes(), selected))
         with ns.output.open("xb") as stream:
             stream.write(packed)

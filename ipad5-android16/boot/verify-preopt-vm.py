@@ -167,6 +167,21 @@ def final_art_tail(mem, start, fields, first):
                b"IOemLock/default without hwservicemanager\0",
                b"\x03ConnectivityModuleConnector\0Network stack init\0",
                b"\x03NetworkStackClient\0Network stack init\0")
+    def after_gc(pos, previous):
+        if pos+header.size > len(mem):
+            return pos, previous
+        gc = header.unpack_from(mem, pos)
+        if (gc[:2] == (1000, server) and 0 < gc[2] < 4194304 and gc[2] != server
+                and previous[3] < gc[3] < seq+128 and gc[5] < 10**9
+                and stamp(previous) <= stamp(gc) <= stamp(info)+200000000 and 100 < gc[6] < 400):
+            end = pos + header.size + gc[6]
+            if re.fullmatch(rb"\x04system_server\0Background concurrent mark compact GC freed "
+                            rb"[0-9]+[KM]?B AllocSpace bytes, [0-9]+\([0-9]+[KM]?B\) LOS objects, "
+                            rb"[0-9]+% free, [0-9]+[KM]?B/[0-9]+[KM]?B, paused [0-9.,ums]+ "
+                            rb"total [0-9]+(?:\.[0-9]+)?ms\0", mem[pos+header.size:end]):
+                return end, gc
+        return pos, previous
+
     matches = []
     for page in range(0, len(mem)-tail-header.size, 16384):
         if page == low or mem[page+tail-1] != 0:
@@ -176,23 +191,20 @@ def final_art_tail(mem, start, fields, first):
         # verdict. Keep all three main-thread anchors and the same clock bound.
         gc = header.unpack_from(mem, pos)
         warning = b"\x05HWUI\0Image decoding logging dropped!\0"
-        if (gc[:2] == (1000, server) and 0 < gc[2] < 4194304 and gc[2] != server
-                and seq < gc[3] < seq+128 and gc[5] < 10**9
-                and stamp(fields) <= stamp(gc) <= stamp(info)+200000000 and 100 < gc[6] < 400):
-            end = pos + header.size + gc[6]
-            if re.fullmatch(rb"\x04system_server\0Background concurrent mark compact GC freed "
-                            rb"[0-9]+[KM]?B AllocSpace bytes, [0-9]+\([0-9]+[KM]?B\) LOS objects, "
-                            rb"[0-9]+% free, [0-9]+[KM]?B/[0-9]+[KM]?B, paused [0-9.,ums]+ "
-                            rb"total [0-9]+(?:\.[0-9]+)?ms\0", mem[pos+header.size:end]):
-                pos, prev = end, gc
-        elif (gc[0] == 1003 and 0 < gc[1] < 4194304 and 0 < gc[2] < 4194304
+        pos, prev = after_gc(pos, fields)
+        if (pos == page+tail and gc[0] == 1003 and 0 < gc[1] < 4194304 and 0 < gc[2] < 4194304
               and gc[1] not in (server, info[1]) and gc[2] != gc[1]
               and seq < gc[3] < seq+128 and gc[5] < 10**9
               and stamp(fields) <= stamp(gc) <= stamp(info)+200000000
               and gc[6] == len(warning)
               and mem[pos+header.size:pos+header.size+len(warning)] == warning):
             pos, prev = pos+header.size+len(warning), gc
-        for marker in markers:
+        for index, marker in enumerate(markers):
+            # On a busy boot a system_server GC can also finish between
+            # the OEM lock lookup and the first network startup record.
+            # Still require one interruption at most and all three anchors.
+            if index == 1 and pos == page+tail+header.size+len(markers[0]):
+                pos, prev = after_gc(pos, prev)
             end = pos+header.size+len(marker)
             if end > len(mem) or mem[pos+header.size:end] != marker:
                 break
